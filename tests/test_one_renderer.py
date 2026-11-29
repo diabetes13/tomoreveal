@@ -135,7 +135,8 @@ def test_clicks_while_the_file_sizes_are_estimated(window, demo):
     n = ren._draws; start_estimate(win, until_hd=True)
     assert ren._draws > n and ren.size == (1920, 1080) != ren.shown_size and win.export.est_gen is not None  # running, in HD
     assert np.allclose(ren.pick_point(0.5, 0.5), point) and win.prev.overlay.rects() == rects
-    win.start_region_pick(None, None); win.on_boxed(0.35, 0.35, 0.65, 0.65)  # "Frame a region" while it runs
+    from tomoreveal import gui_clicks as clk
+    win.clicks.start(clk.Region(None, None)); win.clicks.boxed(0.35, 0.35, 0.65, 0.65)  # "Frame a region" while it runs
     part = next(p for p in win.spec["shots"] if p.get("region"))
     assert np.allclose(part["region"]["lo"], box[0], atol=0.01) and np.allclose(part["region"]["hi"], box[1], atol=0.01)
     # painting the preview never draws (the rotation marker, the path, the selection)

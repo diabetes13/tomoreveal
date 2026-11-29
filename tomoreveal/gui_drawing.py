@@ -54,7 +54,7 @@ class DrawBar(QtW.QWidget):
         w = self.win; t = self.tool()
         w.prev.setCursor(QtC.Qt.CrossCursor if t != "select" else QtC.Qt.ArrowCursor)
         if t != "select":
-            w.end_picks()
+            w.clicks.end()  # one at a time: a drawing tool or a click mode
             w.say(dict((n, tip) for n, _, _, tip in TOOLS)[t] + ". Esc: back to Select.")
 
     def _label(self):

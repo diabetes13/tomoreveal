@@ -148,6 +148,40 @@ def test_wrong_voxel_size_warns_and_can_be_typed(window, demo, tmp_path):
     assert not errs, errs
 
 
+def activate(app, win):
+    """Typing tests need the window active, also off-screen."""
+    win.show(); win.activateWindow(); win.windowHandle().requestActivate()
+    for _ in range(200):
+        app.processEvents()
+        if win.isActiveWindow():
+            return
+    pytest.skip("the window could not be made active here")
+
+
+def test_voxel_size_can_be_typed_key_by_key(window, demo, tmp_path, monkeypatch):
+    app, win, errs = window
+    wait(app, win, lambda: win.load(paths=[demo["tomogram"], demo["labels"]]))
+    if win.st.ren is None:
+        pytest.skip("3D rendering is not available here")
+    activate(app, win); win.tabs.setCurrentIndex(0)
+    sp = win.voxel_row.spin; sp.setFocus(); app.processEvents()
+    for text, want in (("0.8", 0.8), ("1.36", 1.36)):
+        sp.selectAll(); QtTest.QTest.keyClicks(sp, text); QtTest.QTest.keyClick(sp, QtCore.Qt.Key_Return)
+        assert win.spec["data"]["voxel_size_nm"] == pytest.approx(want)
+    from tomoreveal import project as pj
+    win.project.path = str(tmp_path / ("typed" + pj.EXT))
+    sp.selectAll(); QtTest.QTest.keyClicks(sp, "2.5")  # no Enter: Ctrl+S takes the number as it is typed
+    assert app.focusWidget() in (sp, sp.lineEdit())
+    win.project.act_save.trigger()
+    assert pj.read_project(win.project.path)["spec"]["data"]["voxel_size_nm"] == pytest.approx(2.5)
+    asked = []
+    monkeypatch.setattr(type(win.project), "ask_save", lambda self, what: asked.append(what) or "cancel")
+    sp.selectAll(); QtTest.QTest.keyClicks(sp, "3")
+    assert not win.project.confirm_discard("closing TomoReveal") and asked  # the typed 3 is a change
+    assert win.spec["data"]["voxel_size_nm"] == pytest.approx(3.0)
+    assert not errs, errs
+
+
 def test_drag_the_legend_to_the_bottom_left(window, demo):
     app, win, errs = window
     wait(app, win, lambda: win.load(paths=[demo["tomogram"], demo["labels"]]))

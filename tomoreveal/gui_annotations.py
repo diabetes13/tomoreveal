@@ -336,8 +336,8 @@ def _sync_bar(win):
 
 def start_move_tip(win, aid):
     """Move tip...: the next click in the preview is where the tip goes (pinned to what is there, or on the picture)."""
-    win.pick_btn.setChecked(False); win.end_picks(); win.arrow_pick = ("tip", aid); win.prev.setCursor(QtC.Qt.CrossCursor)
-    win.say("Click where the tip should point. Esc cancels.")
+    from .gui_clicks import MoveTip
+    win.clicks.start(MoveTip(aid))
 
 
 def move_tip_to(win, aid, f):
@@ -511,8 +511,8 @@ def item_menu(win, aid, gpos, pointer=None):
     exec_menu(m, gpos)
 
 
-def commit(win):
-    win.editor.commit(); win.schedule(0)
+def commit(win, select=None):
+    win.editor.commit(select=select); win.schedule(0)
     if hasattr(win, "ann_panel"):
         win.ann_panel.rebuild()
 
@@ -588,13 +588,24 @@ def set_box(win, aid, box, x=None, y=None):
     a["pos"] = dict(x=float(box[0] if x is None else x), y=float(box[1] if y is None else y), anchor="top-left")
 
 
+class LabelEditor(QtW.QLineEdit):
+    """The line for a label over the preview: Esc drops what was typed and closes it, and no key reaches the preview
+    while it is open (arrow keys would move the view, Esc would end a click mode)."""
+    cancelled = False
+
+    def keyPressEvent(self, e):
+        if e.key() == QtC.Qt.Key_Escape:
+            self.cancelled = True; self.hide(); self.editingFinished.emit(); e.accept(); return
+        super().keyPressEvent(e); e.accept()
+
+
 def edit_label(win, aid):
     """A line to type in, over the preview at the item (Enter keeps it, Esc cancels)."""
     a = an.find(win.spec, aid)
     if a is None:
         return
     cur = (a.get("label") or {}).get("text", "") if a["kind"] != "text" else a.get("text", "")
-    le = QtW.QLineEdit(win.prev); le.setText(cur); le.setPlaceholderText("type the label"); le.setMinimumWidth(200)
+    le = LabelEditor(win.prev); le.setText(cur); le.setPlaceholderText("type the label"); le.setMinimumWidth(200)
     od = win.prev.overlay; r = od.rects().get(f"anntail:{aid}") or od.rects().get(f"ann:{aid}") if od is not None else None
     pt = win.prev.to_widget(r[0][0], r[0][1]).toPoint() if r and win.prev.image_px() else QtC.QPoint(40, 40)
     le.move(max(4, min(pt.x(), win.prev.width() - 210)), max(4, min(pt.y(), win.prev.height() - 30))); le.show(); le.setFocus(); le.selectAll()
@@ -602,7 +613,7 @@ def edit_label(win, aid):
 
     def done():
         b = an.find(win.spec, aid) if win.spec else None
-        if b is not None and le.isVisible():
+        if b is not None and le.isVisible() and not le.cancelled:
             if b["kind"] != "text":
                 b.setdefault("label", {})["text"] = le.text()
             else:
@@ -612,8 +623,22 @@ def edit_label(win, aid):
     le.returnPressed.connect(done); le.editingFinished.connect(done)
 
 
+def part_on_screen(win):
+    """Where a new arrow or text goes: (ok, part id or None for all parts). The part at the playhead, the one on screen (a
+    transition counts to the part it leads into); not ok on a card, which draws no arrows or text."""
+    from .storyboard import part_at_frame
+    plan = win.timeline.canvas.plan
+    part = win.parts_panel.part(part_at_frame(plan, win.frame)) if plan is not None and 0 <= win.frame < len(plan.frames) else None
+    if part is not None and part["type"] == "card":
+        win.say("A card shows no arrows or text. Move the playhead to another part first.", "err"); return False, None
+    return True, (part["id"] if part else None)
+
+
 def add_arrow_at(win, f):
-    """A new arrow whose tip is the 3D point under f; label: the structure's name; shown during the selected part."""
+    """A new arrow whose tip is the 3D point under f; label: the structure's name; shown during the part on screen."""
+    ok, pid = part_on_screen(win)
+    if not ok:
+        return None
     ren = win.st.ren
     p = ren.pick_point(*f) if ren is not None else None
     if p is None:
@@ -624,27 +649,28 @@ def add_arrow_at(win, f):
     except Exception:
         pass
     found = bool(hit and hit.get("found"))
-    pid = win.selected_part if win.selected_part else None
     a = an.new_arrow(p, hit["class"] if found else None, hit.get("component") if found else None,
                      hit.get("name", "") if found else "", parts=[pid] if pid else "all")
-    win.spec.setdefault("annotations", []).append(a); commit(win)
+    win.spec.setdefault("annotations", []).append(a); commit(win, select=pid)  # its part is selected: it is in the list
     QtC.QTimer.singleShot(0, lambda: edit_label(win, a["id"]))
     win.say("Arrow added. Type its label, drag its tail to turn it, or right-click it for more.", "ok")
     return a
 
 
 def add_text_at(win, f):
-    pid = win.selected_part if win.selected_part else None
+    ok, pid = part_on_screen(win)
+    if not ok:
+        return None
     a = an.new_text("Text", x=f[0] if f else 0.7, y=f[1] if f else 0.2, parts=[pid] if pid else "all")
-    win.spec.setdefault("annotations", []).append(a); commit(win)
+    win.spec.setdefault("annotations", []).append(a); commit(win, select=pid)
     QtC.QTimer.singleShot(0, lambda: edit_label(win, a["id"]))
     return a
 
 
 def start_add_pointer(win, aid):
     """Click things in the preview: the arrow or text box points at each of them too; a click on empty space ends."""
-    win.pick_btn.setChecked(False); win.end_picks(); win.arrow_pick = aid; win.prev.setCursor(QtC.Qt.CrossCursor)
-    win.say("Click each thing it should also point at. Click on empty space when done.")
+    from .gui_clicks import MorePointers
+    win.clicks.start(MorePointers(aid))
 
 
 def add_pointer_at(win, aid, f):
@@ -666,8 +692,8 @@ def add_pointer_at(win, aid, f):
 
 
 def start_add_arrow(win):
-    win.pick_btn.setChecked(False); win.end_picks(); win.arrow_pick = True; win.prev.setCursor(QtC.Qt.CrossCursor)
-    win.say("Click the spot the arrow should point to.")
+    from .gui_clicks import NewArrow
+    win.clicks.start(NewArrow())
 
 
 def preview_menu(win):
@@ -813,6 +839,12 @@ class AnnotationPanel(QtC.QObject):
             h2.addWidget(x)
         h2.addStretch(1)
         return row
+
+    def delete_clicked(self):
+        """Delete after a click on an arrow's or text's bar on the timeline: that one goes (one undo step), the parts stay."""
+        c = self.win.timeline.canvas; aid, c.selected_ann = c.selected_ann, None
+        if aid is not None:
+            delete(self.win, aid); self.win.say("Removed the arrow or text. Undo brings it back.")
 
     def at_playhead(self, aid, which):
         w = self.win; plan = w.timeline.canvas.plan; a = an.find(w.spec, aid)

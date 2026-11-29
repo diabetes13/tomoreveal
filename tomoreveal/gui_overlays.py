@@ -5,6 +5,7 @@ from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
 from .gui_numbers import NumberEdit
 from . import overlays as ov
+from .gui_clicks import PathPoints
 from .gui_fold import Section
 from .gui_theme import DIM
 
@@ -330,8 +331,11 @@ class OverlayDrag(QtC.QObject):
     def press(self, f, mods):
         """True when the press starts moving or resizing an item (the camera does not move then)."""
         w = self.win
-        if w.spec is None or w.pick_mode or w.gen is not None or w.busy or f is None:
+        if w.spec is None or w.gen is not None or w.busy or f is None:
             return False
+        m = w.clicks.mode
+        if m is not None and not (isinstance(m, PathPoints) and (self.hit(f) or "").startswith(("marker:", "look:"))):
+            return False  # a click mode is on: the click is for it (numbered path points stay draggable while adding points)
         am = getattr(w, "ann_mouse", None)
         if am is not None and am.press(self, f, mods):  # arrows and text boxes (3.5) are on top
             self.drag = dict(name="ann", mode="ann"); return True
@@ -486,7 +490,7 @@ class OverlayDrag(QtC.QObject):
         on_h = name is not None and self.on_handle(name, f)
         if name != self.hover_name:
             self.hover_name = name; self.win.prev.update()
-        if self.win.pick_mode:
+        if self.win.clicks.mode is not None:  # it keeps its cross
             return
         self.win.prev.setCursor(QtC.Qt.SizeFDiagCursor if on_h else QtC.Qt.SizeAllCursor if name else QtC.Qt.ArrowCursor)
 
@@ -595,6 +599,7 @@ class VoxelRow(QtW.QWidget):
         h.addWidget(QtW.QLabel("<b>Voxel size</b>"))
         self.spin = QtW.QDoubleSpinBox(); self.spin.setRange(0.0, 1000.0); self.spin.setDecimals(3); self.spin.setSuffix(" nm")
         self.spin.setSpecialValueText("unknown"); self.spin.setToolTip("Size of one voxel in nanometres; used by the scale bar")
+        self.spin.setKeyboardTracking(False)  # the value counts after Enter or leaving the box, not at every key
         self.spin.valueChanged.connect(self.changed); h.addWidget(self.spin)
         self.reset_btn = QtW.QPushButton("Use the file's value"); self.reset_btn.clicked.connect(self.reset); h.addWidget(self.reset_btn)
         h.addStretch(1)

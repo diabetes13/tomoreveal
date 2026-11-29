@@ -134,14 +134,15 @@ def test_add_arrows_and_text_in_the_window(window, monkeypatch):
     from PySide6 import QtCore
     from tomoreveal import gui_annotations as ga
     app, win, errs = window
-    ga.start_add_arrow(win); assert win.arrow_pick
+    from tomoreveal import gui_clicks as clk
+    ga.start_add_arrow(win); assert isinstance(win.clicks.mode, clk.NewArrow)
     f = next((fx, 0.55) for fx in np.linspace(0.3, 0.7, 17) if win.st.ren.pick_point(fx, 0.55) is not None)
     p = win.st.ren.pick_point(*f)
     win.on_click(*f)
     for _ in range(10):
         app.processEvents()
     a = an.items(win.spec)[-1]
-    assert np.linalg.norm(np.asarray(a["anchor"]["xyz"]) - p) <= 1.0 and not win.arrow_pick
+    assert np.linalg.norm(np.asarray(a["anchor"]["xyz"]) - p) <= 1.0 and win.clicks.mode is None
     if win.label_editor is not None:
         win.label_editor.setText("here"); win.label_editor.returnPressed.emit()
     assert a["label"]["text"] == "here"
@@ -290,3 +291,101 @@ def test_frames_to_the_picture_edge_are_counted_quickly():
     on = np.ones(20000, bool); on[[5, 9000, 19999]] = False
     t = time.perf_counter(); d = an.frames_from_off(on); t = time.perf_counter() - t
     assert d[0] == 5 and d[9001] == 1 and d[19998] == 1 and t < 0.1, t
+
+
+def test_a_new_arrow_or_text_goes_into_the_part_on_screen(window):
+    """Not into the selected part: the playhead is in part 2, part 1 is selected. On a card nothing is added."""
+    from tomoreveal import gui_annotations as ga
+    from tomoreveal import storyboard as sb
+    app, win, errs = window
+    s1, s2, card = sb.new_part("slide", seconds=3), sb.new_part("slide", seconds=3), sb.new_part("card", seconds=3)
+    win.spec["shots"] = [s1, s2, card]; win.spec["annotations"] = []; win.editor.commit(select=s1["id"])
+    win.prev_timer.stop(); win.do_preview(); app.processEvents()
+    win.ann_panel.only_part.setChecked(True)
+    def go(pid, u=0.5):
+        win.req = {"at": {"part": pid, "u": u}}; win.prev_timer.stop(); win.do_preview(); app.processEvents()
+    go(s2["id"]); win.selected_part = s1["id"]
+    f = next((fx, 0.55) for fx in np.linspace(0.3, 0.7, 17) if win.st.ren.pick_point(fx, 0.55) is not None)
+    a = ga.add_arrow_at(win, f); t = ga.add_text_at(win, None)
+    assert a["show"]["parts"] == [s2["id"]] and t["show"]["parts"] == [s2["id"]] and win.selected_part == s2["id"]
+    if win.label_editor is not None:
+        win.label_editor.setText("x"); win.label_editor.returnPressed.emit()
+    go(s2["id"])
+    assert {a["id"], t["id"]} <= set(win.timeline.canvas.plan.frames[win.frame].get("ann", {}))  # seen in this frame
+    assert win.ann_panel.rows.count() == 2  # and in the list of the selected part
+    go(card["id"]); n = len(win.spec["annotations"])
+    assert ga.add_arrow_at(win, f) is None and ga.add_text_at(win, None) is None
+    assert len(win.spec["annotations"]) == n and "card" in win.msg_lbl.text().lower()
+    assert not errs, errs
+
+
+def test_typing_in_the_list_of_arrows_is_not_interrupted(window):
+    """G-45: every change rebuilt all rows inside the signal of one of them: digits, focus and the next click were lost."""
+    from PySide6 import QtCore, QtTest, QtWidgets
+    from tomoreveal import storyboard as sb
+    app, win, errs = window
+    s = sb.new_part("slide", seconds=20); win.spec["shots"] = [s]
+    a = an.new_arrow([128.0, 160.0, 20.0], parts=[s["id"]]); win.spec["annotations"] = [a]; win.editor.commit(select=s["id"])
+    win.tabs.setCurrentIndex(win.TAB_LOOK); win.show(); win.activateWindow(); win.windowHandle().requestActivate()
+    for _ in range(200):
+        app.processEvents()
+        if win.isActiveWindow():
+            break
+    else:
+        pytest.skip("the window could not be made active here")
+    win.prev_timer.stop(); win.do_preview(); app.processEvents()
+    row = win.ann_panel.rows.itemAt(0).widget()
+    to = [sp for sp in row.findChildren(QtWidgets.QDoubleSpinBox) if sp.prefix() == "to "][0]
+    label = row.findChildren(QtWidgets.QLineEdit)[0]; vis = row.findChildren(QtWidgets.QCheckBox)[0]
+    win.ann_panel.group.body.parentWidget().setVisible(True)
+    to.setFocus(); to.selectAll(); QtTest.QTest.keyClicks(to, "12.5"); QtTest.QTest.keyClick(to, QtCore.Qt.Key_Return)
+    for _ in range(5):
+        app.processEvents()
+    assert an.find(win.spec, a["id"])["show"]["end"] == pytest.approx(12.5)
+    assert win.ann_panel.rows.itemAt(0).widget() is row and to.hasFocus() and to.isVisibleTo(win)
+    # type a label, then click "shown" with one click on the window: both happen
+    label.setFocus(); label.selectAll(); QtTest.QTest.keyClicks(label, "here")
+    win.ensurePolished(); vis.window().raise_()
+    at = vis.mapTo(win, vis.rect().center())
+    QtTest.QTest.mouseClick(win.windowHandle(), QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, at)
+    for _ in range(10):
+        app.processEvents()
+    b = an.find(win.spec, a["id"])
+    assert b["label"]["text"] == "here" and b.get("visible", True) is False
+    assert win.ann_panel.rows.itemAt(0).widget() is row  # the same widgets, filled again
+    assert not errs, errs
+
+
+def test_esc_in_the_label_editor_cancels(window):
+    """G-55: Esc did not close the label editor; the next click elsewhere kept the text, and keys reached the preview."""
+    from PySide6 import QtCore, QtTest
+    from tomoreveal import gui_annotations as ga
+    from tomoreveal import gui_clicks as clk
+    app, win, errs = window
+    a = an.new_arrow([128.0, 160.0, 20.0]); a["label"]["text"] = "old"; win.spec["annotations"] = [a]; win.editor.commit()
+    win.prev_timer.stop(); win.do_preview(); app.processEvents()
+    win.show(); win.activateWindow(); win.windowHandle().requestActivate()
+    for _ in range(200):
+        app.processEvents()
+        if win.isActiveWindow():
+            break
+    else:
+        pytest.skip("the window could not be made active here")
+    win.clicks.start(clk.NewArrow()); n = len(win.editor.history.states); view = dict(win.spec["view"])
+    ga.edit_label(win, a["id"]); le = win.label_editor; app.processEvents()
+    QtTest.QTest.keyClicks(le, "new"); QtTest.QTest.keyClick(le, QtCore.Qt.Key_Up)
+    QtTest.QTest.keyClick(le, QtCore.Qt.Key_Escape)
+    for _ in range(5):
+        app.processEvents()
+    from shiboken6 import isValid
+    assert win.label_editor is None and not (isValid(le) and le.isVisible())
+    win.name_le.setFocus(); app.processEvents()
+    assert an.find(win.spec, a["id"])["label"]["text"] == "old" and len(win.editor.history.states) == n
+    assert isinstance(win.clicks.mode, clk.NewArrow)  # Esc was the editor's
+    assert win.spec["view"] == view  # Up did not move the view
+    # Enter and clicking elsewhere keep what was typed
+    ga.edit_label(win, a["id"]); le = win.label_editor; QtTest.QTest.keyClicks(le, "kept"); QtTest.QTest.keyClick(le, QtCore.Qt.Key_Return)
+    assert an.find(win.spec, a["id"])["label"]["text"] == "kept"
+    ga.edit_label(win, a["id"]); le = win.label_editor; QtTest.QTest.keyClicks(le, "again"); win.name_le.setFocus(); app.processEvents()
+    assert an.find(win.spec, a["id"])["label"]["text"] == "again"
+    assert not errs, errs

@@ -71,7 +71,7 @@ def start(win, pid):
         return
     if (part.get("source") or {}).get("kind") != "points":
         win.parts_panel.set(pid, "source", dict(part.get("source") or {}, kind="points"))
-    win.end_picks(keep=pid); win.top_edit = dict(pid=pid, draw=False); win.selected_part = pid
+    win.clicks.end_for(pid); win.top_edit = dict(pid=pid, draw=False); win.selected_part = pid
     win.path_edit_paused = None
     if win.parts_panel.open_id == pid:
         win.parts_panel.fill_details(pid)

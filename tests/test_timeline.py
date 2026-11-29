@@ -5,7 +5,7 @@ import sys
 import pytest
 
 QtCore = pytest.importorskip("PySide6.QtCore")
-from PySide6 import QtGui, QtTest  # noqa: E402
+from PySide6 import QtGui, QtTest, QtWidgets  # noqa: E402
 
 
 @pytest.fixture
@@ -137,4 +137,49 @@ def test_dragging_the_end_of_a_bar_keeps_a_start_before_the_part(window):
     sh = drag("start", one); assert sh["start"] == pytest.approx(1.0, abs=0.11)  # (from 0, where it is drawn)
     sh["start"] = -2.37; sh["end"] = 3.0; win.do_preview(); pump(app)
     sh = drag("move", one); assert (sh["start"], sh["end"]) == (pytest.approx(1.0, abs=0.11), pytest.approx(4.0, abs=0.11))  # (the bar drawn from 0 to 3 s)
+    assert not errors, errors
+
+
+def test_delete_after_clicking_an_arrow_bar_deletes_the_arrow(window):
+    """Delete means what was clicked last: an arrow's bar, or else the selected part. A redraw of the preview keeps it."""
+    from tomoreveal import annotations as an
+    from tomoreveal.gui_timeline import LANE_H
+    app, win, errors = window
+    pid = win.spec["shots"][1]["id"]; n = len(win.spec["shots"])
+    a = an.new_arrow([128.0, 160.0, 20.0], parts=[pid]); win.spec["annotations"] = [a]; win.editor.commit()
+    win.prev_timer.stop(); win.do_preview(); pump(app)
+    c = win.timeline.canvas; b = c.ann_bars()[0]
+    QtTest.QTest.mouseClick(c, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier,
+                            QtCore.QPoint(int((b[2] + b[3]) / 2), c.lanes_top() + b[4] * LANE_H + LANE_H // 2)); pump(app)
+    win.prev_timer.stop(); win.do_preview(); pump(app)  # (the preview selects the part again at every redraw)
+    QtTest.QTest.keyClick(c, QtCore.Qt.Key_Delete); pump(app)
+    assert an.find(win.spec, a["id"]) is None and len(win.spec["shots"]) == n
+    win.editor.undo(); pump(app)
+    assert an.find(win.spec, a["id"]) is not None and len(win.spec["shots"]) == n
+    win.prev_timer.stop(); win.do_preview(); pump(app)
+    start, count = c.parts[pid]["main"]
+    QtTest.QTest.mouseClick(c, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, QtCore.QPoint(int(c.x_of(start + count / 2)), 22 + 18)); pump(app)
+    QtTest.QTest.keyClick(c, QtCore.Qt.Key_Delete); pump(app)
+    assert len(win.spec["shots"]) == n - 1 and pid not in [p["id"] for p in win.spec["shots"]]
+    assert not errors, errors
+
+
+def test_the_zoom_row_is_by_the_text_and_a_long_name_does_not_widen_the_timeline(window):
+    """G-21: the zoom row sits on the line of text, not in the button row; that text shortens with "..." instead."""
+    app, win, errors = window
+    tl = win.timeline
+    assert tl.buttons.indexOf(tl.zoom_bar) == -1 and tl.info_row.indexOf(tl.zoom_bar) >= 0
+    assert tl.buttons.indexOf(win.play_btn) == tl.buttons.count() - 1  # Play stays at the right end of the buttons
+    w0 = tl.minimumSizeHint().width()
+    from tomoreveal import storyboard as sb
+    long = "x" * 100
+    key = win.st.ds.key_of(2); win.spec["classes"].setdefault(key, {})["name"] = long  # a structure with a long name
+    part = sb.new_part("focus", target=sb.make_target([(key, None)]), motion="none"); win.editor.insert(part); win.do_preview(); pump(app)
+    start, count = tl.canvas.parts[part["id"]]["main"]; tl.set_frame(start + count // 2); pump(app, 5)
+    shown = long in tl.info.text()
+    assert shown, tl.info.text()
+    assert tl.minimumSizeHint().width() == w0, (tl.minimumSizeHint().width(), w0)
+    tl.info.resize(200, tl.info.height()); pump(app, 5)
+    assert tl.info.text().endswith(long) and tl.info.toolTip() == tl.info.text()  # the whole text, also in the tooltip
+    assert QtWidgets.QLabel.text(tl.info).endswith("…")  # what is drawn
     assert not errors, errors

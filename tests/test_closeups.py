@@ -143,7 +143,8 @@ def test_pick_several_objects_then_one_close_up_each(window):
     app, win, errs = window
     part = sb.new_part("focus", target=sb.make_target([]), caption=""); win.editor.insert(part)
     pid = part["id"]; win.parts_panel.open(pid)
-    win.start_multi_pick(pid); win.prev_timer.stop(); win.do_preview()
+    from tomoreveal import gui_clicks as clk
+    win.clicks.start(clk.CloseupObjects(pid)); win.prev_timer.stop(); win.do_preview()
     spec = win.spec_for(); seen = {}
     for fx in np.linspace(0.2, 0.8, 13):
         for fy in np.linspace(0.25, 0.8, 8):
@@ -159,7 +160,7 @@ def test_pick_several_objects_then_one_close_up_each(window):
     win.on_click(*picks[0][1])
     assert sb.target_items(win.parts_panel.part(pid)["target"]) == [k for k, _ in picks[1:]]
     win.on_click(*picks[0][1])  # back to three
-    win.end_multi_pick()
+    win.clicks.end()
     n = len(win.spec["shots"])
     win.editor.split_closeup(pid)
     shots = win.spec["shots"]; i = len(shots) - 3
@@ -184,25 +185,26 @@ def test_a_later_close_up_does_not_add_to_the_first(window):
     """3.5 bug fix: with "+ Click objects" still on for close-up A, clicks for a new close-up went into A."""
     app, win, errs = window
     a = sb.new_part("focus", target=sb.make_target([]), caption=""); win.editor.insert(a)
-    win.parts_panel.open(a["id"]); win.start_multi_pick(a["id"]); win.prev_timer.stop(); win.do_preview()
+    from tomoreveal import gui_clicks as clk
+    win.parts_panel.open(a["id"]); win.clicks.start(clk.CloseupObjects(a["id"])); win.prev_timer.stop(); win.do_preview()
     picks = _objects(win, 3); assert len(picks) == 3
     win.on_click(*picks[0][1])
     assert sb.target_items(win.parts_panel.part(a["id"])["target"]) == [picks[0][0]]
     # without pressing Esc: add a new close-up by clicking an object
     n = len(win.spec["shots"])
     win.editor.pick_closeup(); win.prev_timer.stop(); win.do_preview()
-    assert win.multi_pick is None
+    assert isinstance(win.clicks.mode, clk.NewCloseup)  # (the clicking for A ended)
     win.on_click(*picks[1][1])
     assert len(win.spec["shots"]) == n + 1
     assert sb.target_items(win.parts_panel.part(a["id"])["target"]) == [picks[0][0]]  # A unchanged
     b = win.spec["shots"][-1] if win.spec["shots"][-1]["id"] != a["id"] else win.spec["shots"][-2]
     assert sb.target_items(b["target"])[0][0] == picks[1][0][0]
     # selecting another part also ends the clicking for A
-    win.parts_panel.open(a["id"]); win.start_multi_pick(a["id"])
-    win.select_part(b["id"]); assert win.multi_pick is None
+    win.parts_panel.open(a["id"]); win.clicks.start(clk.CloseupObjects(a["id"]))
+    win.select_part(b["id"]); assert win.clicks.mode is None
     # later, objects can still be added to A
-    win.select_part(a["id"]); win.start_multi_pick(a["id"]); win.prev_timer.stop(); win.do_preview()
-    win.on_click(*picks[2][1]); win.end_multi_pick()
+    win.select_part(a["id"]); win.clicks.start(clk.CloseupObjects(a["id"])); win.prev_timer.stop(); win.do_preview()
+    win.on_click(*picks[2][1]); win.clicks.end()
     assert sb.target_items(win.parts_panel.part(a["id"])["target"]) == [picks[0][0], picks[2][0]]
     assert not errs, errs
 
@@ -243,9 +245,10 @@ def test_close_up_of_a_drawn_frame(window):
     win.prev_timer.stop(); win.do_preview()
     for _ in range(10):
         app.processEvents()
-    n = len(win.spec["shots"]); win.start_region_pick(None, win.spec["shots"][-1]["id"])
+    from tomoreveal import gui_clicks as clk
+    n = len(win.spec["shots"]); win.clicks.start(clk.Region(None, win.spec["shots"][-1]["id"]))
     assert win.prev.box_mode
-    win.on_boxed(0.42, 0.42, 0.58, 0.58)
+    win.clicks.boxed(0.42, 0.42, 0.58, 0.58)
     assert not win.prev.box_mode and len(win.spec["shots"]) == n + 1
     part = win.spec["shots"][-1]
     assert part["type"] == "focus" and sb.part_region(part) is not None and not sb.target_items(part["target"])
@@ -258,6 +261,6 @@ def test_close_up_of_a_drawn_frame(window):
     assert pose["dist"] < 0.5 * ov["dist"]  # closes in on the frame
     assert sb.part_name(part, win.spec, win.st.ds) == "Close-up: framed region"
     win.parts_panel.open(part["id"])  # its settings build without errors
-    win.start_region_pick(part["id"]); win.on_boxed(0.45, 0.45, 0.5, 0.5)
+    win.clicks.start(clk.Region(part["id"])); win.clicks.boxed(0.45, 0.45, 0.5, 0.5)
     assert not np.allclose(sb.part_region(win.spec["shots"][-1])[0], lo)
     assert not errs, errs

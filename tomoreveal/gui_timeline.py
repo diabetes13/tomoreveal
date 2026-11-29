@@ -48,6 +48,7 @@ class TimelineCanvas(QtW.QWidget):
         self.setMinimumHeight(ROW_TOP + ROW_H + 6); self.setFocusPolicy(QtC.Qt.StrongFocus); self.setMouseTracking(True)
         self.setAttribute(QtC.Qt.WA_AcceptTouchEvents, False)
         self.plan = None; self.spec = None; self.ds = None; self.frame = 0; self.selected = None
+        self.selected_ann = None  # the arrow or text whose bar was clicked last: Delete removes it, not the part
         self.ppf = 1.0; self.offset = 0.0; self.fit = True; self._drag = None
         self.pending_view = None  # zoom and scroll read from a project, applied when the plan arrives
         self.parts = {}  # id -> dict(index, part, start, end, main=(start, count))
@@ -459,7 +460,7 @@ class TimelineCanvas(QtW.QWidget):
     def mousePressEvent(self, e):
         if not self.total:
             return
-        self.setFocus(); pos = e.position()
+        self.setFocus(); pos = e.position(); self.selected_ann = None
         if e.button() == QtC.Qt.MiddleButton:  # drag to scroll
             self._drag = dict(kind="pan", x0=pos.x(), off=self.offset); self.setCursor(QtC.Qt.ClosedHandCursor); return
         if e.button() == QtC.Qt.RightButton:
@@ -610,7 +611,7 @@ class TimelineCanvas(QtW.QWidget):
             if order:
                 here = next((i for i, pid in enumerate(order) if self.parts[pid]["start"] <= self.frame < self.parts[pid]["end"]), 0)
                 pid = order[max(0, min(len(order) - 1, here + (1 if k == QtC.Qt.Key_Down else -1)))]
-                d = self.parts[pid]
+                d = self.parts[pid]; self.selected_ann = None
                 self._move_playhead((d["main"] or (d["start"],))[0])
                 self.selected = pid; self.part_selected.emit(pid)
         elif k == QtC.Qt.Key_Escape and self._drag and self._drag.get("kind") == "block":
@@ -620,6 +621,8 @@ class TimelineCanvas(QtW.QWidget):
             cmd = {(QtC.Qt.Key_Delete, False): "delete", (QtC.Qt.Key_Backspace, False): "delete", (QtC.Qt.Key_D, True): "duplicate",
                    (QtC.Qt.Key_S, False): "split", (QtC.Qt.Key_Z, True): "redo" if shift else "undo", (QtC.Qt.Key_Space, False): "play",
                    (QtC.Qt.Key_Y, True): "redo"}.get((k, ctrl))
+            if cmd == "delete" and self.selected_ann in {b[0] for b in self.ann_bars()}:
+                cmd = "delete_annotation"
             if cmd:
                 self.command.emit(cmd); return
             return super().keyPressEvent(e)
@@ -722,8 +725,33 @@ class OverviewStrip(QtW.QWidget):
         self._drag = None
 
 
+class ElidedLabel(QtW.QLabel):
+    """A line of text that shortens with "..." when there is no room, and so never makes its row wider.
+    `text()` is the whole text."""
+
+    def __init__(self, text=""):
+        super().__init__(); self._full = ""
+        self.setSizePolicy(QtW.QSizePolicy.Ignored, QtW.QSizePolicy.Preferred); self.setText(text)
+
+    def setText(self, text):
+        self._full = text or ""; self._fit()
+
+    def text(self):
+        return self._full
+
+    def minimumSizeHint(self):
+        return QtC.QSize(0, super().minimumSizeHint().height())
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e); self._fit()
+
+    def _fit(self):
+        short = self.fontMetrics().elidedText(self._full, QtC.Qt.ElideRight, max(0, self.contentsRect().width()))
+        super().setText(short); self.setToolTip(self._full if short != self._full else "")
+
+
 class Timeline(QtW.QWidget):
-    """Timeline strip, a scroll bar when zoomed in, a row of buttons, and the time line of text below."""
+    """Timeline strip, a scroll bar when zoomed in, a row of buttons, and below it the time line of text with the zoom row."""
     frame_changed = QtC.Signal(int)
     released = QtC.Signal()
     part_selected = QtC.Signal(str)
@@ -756,8 +784,10 @@ class Timeline(QtW.QWidget):
         self.compact_btn = QtW.QToolButton(); self.compact_btn.setText("Compact"); self.compact_btn.setCheckable(True)
         self.compact_btn.setToolTip("Lower blocks, for long movies."); self.compact_btn.toggled.connect(self.canvas.set_compact); zl.addWidget(self.compact_btn)
         self._syncing = False
-        self.buttons.addStretch(1); self.buttons.addWidget(zb)
-        self.info = QtW.QLabel(""); self.info.setStyleSheet("color: palette(placeholder-text)"); lay.addWidget(self.info)
+        self.buttons.addStretch(1)
+        self.info_row = QtW.QHBoxLayout(); lay.addLayout(self.info_row)  # (the zoom row is here, not in the buttons: G-21)
+        self.info = ElidedLabel(""); self.info.setStyleSheet("color: palette(placeholder-text)")
+        self.info_row.addWidget(self.info, 1); self.info_row.addWidget(zb)
         c = self.canvas
         c.frame_changed.connect(self._frame); c.released.connect(self.released)
         c.part_selected.connect(self.part_selected); c.part_activated.connect(self.part_activated)
@@ -778,6 +808,8 @@ class Timeline(QtW.QWidget):
         self.canvas.update(); self._text()
 
     def set_selected(self, pid):
+        if pid != self.canvas.selected:  # (the preview calls this at every redraw, with the same part)
+            self.canvas.selected_ann = None
         self.canvas.selected = pid; self.canvas.update(); self._text(); self.part_btn.setEnabled(pid in self.canvas.parts)
 
     @property

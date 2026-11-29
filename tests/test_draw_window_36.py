@@ -84,9 +84,9 @@ def test_move_tip_from_the_menu_and_the_pin_button(window):
     ds = win.st.ds; a = an.new_arrow(vesicle_centre(ds), ds.key_of(2), 1, "v")
     win.spec["annotations"] = [a]; win.editor.commit(); show_middle(app, win)
     dst, hit = other_spot(win, ds, (ds.key_of(2), 1))
-    ga.start_move_tip(win, a["id"]); assert win.arrow_pick == ("tip", a["id"])
+    ga.start_move_tip(win, a["id"]); m = win.clicks.mode; assert type(m).__name__ == "MoveTip" and m.arrow == a["id"]
     win.on_click(*dst); pump(app)
-    b = an.find(win.spec, a["id"]); assert not win.arrow_pick and b["anchor"]["structure"] == hit["class"]
+    b = an.find(win.spec, a["id"]); assert win.clicks.mode is None and b["anchor"]["structure"] == hit["class"]
     show_middle(app, win)
     win.ann_mouse.selected = [a["id"]]; win.drawbar.sync(); assert win.drawbar.pin.isChecked()
     win.drawbar.pin.click(); pump(app)  # stays on the picture now

@@ -128,7 +128,7 @@ def merge(info, out=None, layers=None, crf=18):
     """Lay the layer movies listed in `info` (name_layers.json) over the base movie into one MP4 (no re-rendering).
     layers: names to include (default: all). Returns the path written."""
     from .common import UserError
-    from .encode import ffmpeg_exe
+    from .encode import BT709, ffmpeg_exe
     try:
         rec = json.load(open(info))
     except (OSError, ValueError) as exc:
@@ -146,15 +146,13 @@ def merge(info, out=None, layers=None, crf=18):
         raise UserError("the merged movie would overwrite one of its layers; choose another name")
     chain, last = [], "[0:v]"
     for i in range(1, len(files)):
-        nxt = f"[m{i}]" if i < len(files) - 1 else "[out]"
-        chain.append(f"{last}[{i}:v]overlay=format=auto:alpha=straight{nxt}"); last = nxt
+        chain.append(f"{last}[{i}:v]overlay=format=auto:alpha=straight[m{i}]"); last = f"[m{i}]"
+    # encoded and tagged as BT.709 like every movie (video_args); layer movies from 3.6.1 and older are BT.601 without tags
+    chain.append(f"{last}{BT709[1]}[out]")
     cmd = [ffmpeg_exe(), "-y", "-loglevel", "error"]
     for f in files:
         cmd += ["-i", f]
-    if chain:
-        cmd += ["-filter_complex", ";".join(chain), "-map", "[out]"]
-    else:
-        cmd += ["-map", "0:v"]
+    cmd += ["-filter_complex", ";".join(chain), "-map", "[out]"]
     tmp = os.path.splitext(out)[0] + ".partial.mp4"
     cmd += ["-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", str(int(crf)), "-preset", "medium",
             "-movflags", "+faststart", tmp]

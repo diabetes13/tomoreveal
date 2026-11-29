@@ -64,6 +64,26 @@ def load_demo(folder):
     return st.ds
 
 
+AZ = 4  # the azimuth in a pose row (after the centre and the tilt)
+
+
+def same_pose(g, w, atol=2e-3):
+    """Rows of the same length are equal; the azimuth is compared modulo 360 (an az of -0.00001 is stored as 360.0)."""
+    if len(g) != len(w):
+        return False
+    d = np.asarray(g, float) - np.asarray(w, float)
+    d[AZ] = (d[AZ] + 180.0) % 360.0 - 180.0
+    return bool(np.all(np.abs(d) <= atol + 1e-9))
+
+
+def test_the_azimuth_is_compared_modulo_360():
+    """The pinned rows store az % 360, so an az a hair below 0 became 360.0 on one machine and 0.0 on another (round 3)."""
+    row = [1.0, 2.0, 3.0, 60.0, 0.0, 400.0]
+    assert same_pose(row, row[:AZ] + [360.0] + row[AZ + 1:]) and same_pose(row, row[:AZ] + [359.999] + row[AZ + 1:])
+    assert not same_pose(row, row[:AZ] + [359.9] + row[AZ + 1:]) and not same_pose(row, row[:AZ] + [180.0] + row[AZ + 1:])
+    assert not same_pose(row, row[:-1])
+
+
 def test_motion_matches_the_pinned_one(demo):
     st = tr.Studio(headless=True)
     st.add_files([demo["tomogram"], demo["labels"]], log=lambda *a: None, make_renderer=False)
@@ -72,7 +92,7 @@ def test_motion_matches_the_pinned_one(demo):
         got = describe(spec, st.ds)
         assert len(got) == len(golden[name]), name
         for i, (g, w) in enumerate(zip(got, golden[name])):
-            assert np.allclose(g, w, atol=2e-3), f"{name}: frame {i} differs: {g} != {w}"
+            assert same_pose(g, w), f"{name}: frame {i} differs: {g} != {w}"
 
 
 if __name__ == "__main__":

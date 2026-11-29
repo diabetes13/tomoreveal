@@ -164,6 +164,40 @@ def test_movies_are_tagged_and_encoded_as_bt709(tmp_path, fmt):
         assert np.abs(got - RED).max() <= 4, (n, got)
 
 
+
+BLUE = (60, 110, 220)
+
+
+@pytest.mark.parametrize("made_by", ["3.6.2", "3.6.1"])
+def test_merged_layer_movies_are_tagged_and_encoded_as_bt709(tmp_path, monkeypatch, made_by):
+    """layers.merge only passed on the colour tags of its inputs: layer movies from 3.6.1 and older (BT.601, no tags) gave
+    a merged movie without tags, which players show with shifted colours (round 3). A red base and a layer that is blue
+    on its right half and clear on its left: the merged movie is tagged BT.709 and both colours decode as drawn."""
+    import json
+    from tomoreveal import layers
+    if made_by == "3.6.1":
+        monkeypatch.setattr(encode, "BT709", [])  # the inputs as 3.6.1 wrote them
+    w, h = 64, 36
+    def movie(name, fmt, img):
+        wr = encode.ChunkedWriter(str(tmp_path / name), {fmt: encode.video_args(fmt)}, (w, h), 10, 3, "s", chunk_frames=3)
+        for _ in range(3):
+            wr.write(img)
+        wr.close(); return wr.paths[fmt]
+    base = np.zeros((h, w, 3), np.uint8); base[...] = RED
+    top = np.zeros((h, w, 4), np.uint8); top[:, w // 2:, :3] = BLUE; top[:, w // 2:, 3] = 255
+    b, L = movie("c.mp4", "mp4", base), movie("c_arrows.mov", "mov-transparent", top)
+    monkeypatch.undo(); info = str(tmp_path / "c_layers.json"); tol = 4 if made_by == "3.6.2" else 6  # (old: encoded twice)
+    json.dump(dict(fps=10, size=[w, h], frames=3, base=os.path.basename(b),
+                   layers=[dict(name="arrows", title="Arrows", file=os.path.basename(L))]), open(info, "w"))
+    for chosen in (None, []):  # with the layer, and the base alone
+        out = layers.merge(info, out=str(tmp_path / f"m{0 if chosen is None else 1}.mp4"), layers=chosen)
+        assert colour_tags(out) == ("tv", "bt709")
+        got = decoded_bt709(out, 1, w, h)
+        left, right = got[4:-4, 4:w // 2 - 4].reshape(-1, 3).mean(0), got[4:-4, w // 2 + 4:-4].reshape(-1, 3).mean(0)
+        assert np.abs(left - RED).max() <= tol, left
+        assert np.abs(right - (BLUE if chosen is None else RED)).max() <= tol, right
+
+
 def broken_encoder(*a, **k):
     raise RuntimeError("the encoder broke")
 

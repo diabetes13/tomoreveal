@@ -142,7 +142,9 @@ def test_layers_lay_back_into_the_merged_frame(studio):
         if plain is not None:
             assert np.array_equal(L["base"], plain)  # the 3D movie has no overlay pixels at all
         back = layers.composite(L["base"], [L["labels"], L["arrows"]])
-        assert _ssim(back, merged) >= 0.99 and np.abs(back.astype(int) - merged).max() <= 40
+        # Mixing the layers one by one is not exactly mixing the merged pictures: where an arrow is in one of the two
+        # pictures only, they differ by up to q(1 - q) * 255 = 64 (since G-14 the picture blended away keeps its arrows)
+        assert _ssim(back, merged) >= 0.99 and np.abs(back.astype(int) - merged).max() <= 64
         for n in ("arrows", "labels"):
             assert L[n].shape == (180, 320, 4) and (L[n][..., 3] == 0).mean() > 0.8  # transparent outside the shapes
     f = mains[len(mains) // 2]; L = ren.draw_layers(f, spec, (320, 180)); ren.draw(f, spec, (320, 180))

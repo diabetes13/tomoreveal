@@ -198,6 +198,20 @@ def style35(spec):
     return out
 
 
+def part_style35(spec, own):
+    """The look settings of 3.5 in a part with its own look `own` (storyboard.part_look; {}: the movie's). A whole look
+    for the part keeps the movie's background."""
+    L35 = style35(spec)
+    if not own:
+        return L35
+    if own.get("style") in LOOK_PRESETS:
+        L35 = {**STYLE35_DEFAULTS, **LOOK_PRESETS[own["style"]], "background": L35["background"], "preset": own["style"]}
+    L35 = dict(L35, **{k: v for k, v in own.items() if k in ("shadow", "outline", "depth_fade")})
+    if "membranes" in own:
+        L35.update(glass=own["membranes"] == "glass", membrane_colour=solid_colour(spec) if own["membranes"] == "cream" else None)
+    return L35
+
+
 def solid_colour(spec):
     """The colour chosen for solid membranes ("solid colour"; cream unless another was chosen from the colour wheel)."""
     return ((spec.get("look") or {}).get("style35") or {}).get("solid_colour") or CREAM

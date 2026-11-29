@@ -154,7 +154,10 @@ def add_bar_lengths(frames, spec, ds, w, h, fov, ortho):
         if pid not in per_part:
             pose = first.get(pid, f["pose"])
             per_part[pid] = auto_length(px_per_voxel(pose, h, fov, ortho) * 10.0 / vox, w) if pid in first or last is None else last
-        f["bar_nm"] = last = per_part[pid]
+        last = per_part[pid]
+    from .frame_passes import each_state
+    for f in each_state(frames):  # (also the frames a dissolve blends away)
+        f["bar_nm"] = per_part[f.get("part")]
 
 
 # ---------------------------------------------------------------------------------------------------------------

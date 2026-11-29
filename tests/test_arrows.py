@@ -201,3 +201,92 @@ def test_clicks_beside_an_arrow_do_not_fail(window):
     for _ in range(5):
         app.processEvents()
     assert not errs, errs
+
+
+def paused_slide(ds):
+    """A slide with pauses before and after it, then a close-up (and the flight back)."""
+    spec = tr.default_spec(ds)
+    s = sb.new_part("slide", seconds=2, pause_before=1.5, pause_after=1.5)
+    spec["shots"] = [s, sb.new_part("focus", target=sb.make_target([(ds.key_of(2), 1)]), seconds=1)]
+    return spec, s
+
+
+def test_an_arrow_without_an_end_time_shows_to_the_end_of_its_part(studio):
+    """Its end was the length of the main phase, counted from the start of the pause before it: it vanished 1.5 s early
+    and was never in the pause after."""
+    ds = studio.ds; spec, s = paused_slide(ds)
+    a = an.new_arrow([128.0, 160.0, 20.0], parts=[s["id"]]); a["show"]["appear"] = "pop"
+    b = an.new_arrow([100.0, 100.0, 20.0]); b["show"].update(start=1.0, end=2.0)
+    c = an.new_arrow([60.0, 60.0, 20.0]); c["show"]["end"] = 100.0
+    spec["annotations"] = [a, b, c]
+    frames = sb.build_plan(spec, ds).frames
+    mine = [f for f in frames if f["part"] == s["id"] and f["phase"] in ("main", "pause")]
+    assert len(mine) == 150 and all(a["id"] in f.get("ann", {}) for f in mine)
+    assert all(1.0 <= f["tp"] <= 2.0 for f in frames if b["id"] in f.get("ann", {}))  # explicit times: as before
+    back = max(i for i, f in enumerate(frames) if f["phase"] == "transition")
+    assert frames[back + 1:] and not any(f.get("ann") for f in frames[back + 1:])  # nothing after the flight back
+
+
+def arrow_in_a_closeup(ds, target, others, look=None, **classes):
+    """An arrow on vesicle 1 seen in the middle of a close-up of `target`."""
+    from tomoreveal import look as lk
+    spec = tr.default_spec(ds)
+    if look:
+        lk.apply_look(spec, look)
+    for key, kw in classes.items():
+        spec["classes"][ds.key_of(int(key[1:]))].update(kw)
+    a = an.new_arrow(vesicle_centre(ds), ds.key_of(2), 1, "v")
+    part = sb.new_part("focus", target=sb.make_target(target), others=others, motion="none", seconds=1)
+    spec["shots"] = [part]; spec["annotations"] = [a]
+    f = [g for g in sb.build_plan(spec, ds).frames if g["part"] == part["id"] and g["phase"] == "main"][-1]
+    assert f["e"] == 1.0
+    return a, spec, f
+
+
+@pytest.mark.parametrize("case", ["hidden in this close-up", "opacity 0", "all at opacity 0", "another object, others hidden"])
+def test_an_arrow_goes_with_what_the_close_up_hides(studio, case):
+    """It stayed, pointing at nothing: the close-up's per-structure settings, opacity 0 and the other objects of its own
+    structure were not asked."""
+    ds = studio.ds; ves, mem = ds.key_of(2), ds.key_of(1)
+    if case == "hidden in this close-up":
+        a, spec, f = arrow_in_a_closeup(ds, [(mem, None)], dict(colour="grey", opacity=1.0, each={ves: "hide"}))
+    elif case == "opacity 0":
+        a, spec, f = arrow_in_a_closeup(ds, [(mem, None)], dict(colour="grey", opacity=1.0), c2=dict(opacity=0.0))
+    elif case == "all at opacity 0":
+        a, spec, f = arrow_in_a_closeup(ds, [(mem, None)], dict(colour="grey", opacity=1.0)); spec["style"]["structures_opacity"] = 0.0
+    else:
+        a, spec, f = arrow_in_a_closeup(ds, [(ves, 2)], dict(colour="grey", opacity=0.0))
+    assert an._visible_here(a, f, spec, ds, an.anchor_xyz(a)) == 0.0
+    studio.ren.draw(f, spec, (320, 180)); assert f"ann:{a['id']}" not in studio.ren.last_rects
+
+
+@pytest.mark.parametrize("case", ["glass in this close-up", "glass look", "x-ray look", "its own object in focus"])
+def test_an_arrow_stays_where_the_close_up_only_changes_the_look(studio, case):
+    """Glass and X-ray draw structures at 30 % or less: that is the look, not hiding (the arrow would be dimmed)."""
+    ds = studio.ds; ves, mem = ds.key_of(2), ds.key_of(1)
+    if case == "glass in this close-up":
+        a, spec, f = arrow_in_a_closeup(ds, [(mem, None)], dict(colour="grey", opacity=1.0, each={ves: "glass"}))
+    elif case == "its own object in focus":
+        a, spec, f = arrow_in_a_closeup(ds, [(ves, 1)], dict(colour="grey", opacity=0.0))
+    else:
+        a, spec, f = arrow_in_a_closeup(ds, [(mem, None)], dict(colour="grey", opacity=1.0), look="glass" if "glass" in case else "xray",
+                                        c2=dict(membrane=True) if "glass" in case else {})
+    assert an._visible_here(a, f, spec, ds, an.anchor_xyz(a)) == 1.0
+
+
+def test_frames_to_the_picture_edge_are_counted_quickly():
+    """The off-screen fade measured each frame against every frame off the picture: a frames x frames table (1.7 GB and
+    11 s for every preview of a long movie)."""
+    import time
+    rng = np.random.default_rng(5)
+    for n in (1, 7, 2000):
+        for p in (0.02, 0.5, 0.98):
+            on = rng.random(n) > p
+            off = np.nonzero(~on)[0]
+            if not len(off):
+                continue
+            want = np.min(np.abs(np.arange(n)[:, None] - off[None, :]), axis=1)  # (as it was counted)
+            assert np.array_equal(an.frames_from_off(on), want)
+    on = np.ones(20000, bool); on[[5, 9000, 19999]] = False
+    t = time.perf_counter(); d = an.frames_from_off(on); t = time.perf_counter() - t
+    assert d[0] == 5 and d[9001] == 1 and d[19998] == 1 and t < 0.1, t

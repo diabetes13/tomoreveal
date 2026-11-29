@@ -1479,7 +1479,7 @@ def build_gui(args):
                 return
             if (a.get("show") or {}).get("parts", "all") == "all" and len([p for p in self.spec["shots"] if p.get("on", True)]) > 1:
                 a["show"]["parts"] = [pid]  # its timing is now for this part
-            a["show"]["start"] = round(float(start), 2); a["show"]["end"] = round(float(end), 2)
+            a["show"].update(start=float(start), end=float(end))  # (rounded by the timeline; what was not dragged is kept as it is)
             self.editor.commit(); self.ann_panel.rebuild()
 
         def set_transition(self, pid, key, value):

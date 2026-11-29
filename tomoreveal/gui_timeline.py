@@ -71,6 +71,9 @@ class TimelineCanvas(QtW.QWidget):
             d["end"] = sg["start"] + sg["count"]
             if sg["phase"] == "main" and d["main"] is None:
                 d["main"] = (sg["start"], sg["count"])
+        for pid, d in self.parts.items():  # the clock of arrows and text in each part: (frames, seconds), as in the movie
+            js = [j for j in range(d["start"], d["end"]) if plan.frames[j].get("part") == pid and plan.frames[j].get("tp") is not None]
+            d["tp"] = (js, [plan.frames[j]["tp"] for j in js])
         self.frame = min(self.frame, max(0, self.total - 1))
         if self.pending_view is not None and self.total:
             v, self.pending_view = self.pending_view, None
@@ -214,20 +217,22 @@ class TimelineCanvas(QtW.QWidget):
     def ann_bars(self):
         """Bars of the arrows and text boxes: [(annotation id, part id, x0, x1, lane, start s, end s)], in lanes so that
         overlapping items never hide each other."""
-        from .annotations import items, shown_in
+        import bisect
+        from .annotations import items, show_times, shown_in
         if not self.plan or not self.spec:
             return []
         fps = self.plan.fps; bars = []
         for a in items(self.spec):
-            sh = a.get("show") or {}
+            s0, s1 = show_times(a)
             for pid, d in self.parts.items():
-                if not d["main"] or not shown_in(a, pid):
+                js, ts = d.get("tp") or ([], [])
+                if not d["main"] or not js or not shown_in(a, pid):
                     continue
-                n = d["main"][1] / fps; s0 = float(sh.get("start") or 0.0); s1 = float(sh["end"]) if sh.get("end") is not None else n
-                s1 = min(s1, n)
-                if s1 <= s0:
+                i0, i1 = bisect.bisect_left(ts, s0 - 1e-9), len(ts) if s1 is None else bisect.bisect_right(ts, s1 + 1e-9)  # (as shown_at)
+                if i1 <= i0:
                     continue
-                bars.append([a["id"], pid, self.x_of(d["main"][0] + s0 * fps), self.x_of(d["main"][0] + s1 * fps), 0, s0, s1, a])
+                end = s1 if s1 is not None else round(ts[-1] + 1.0 / fps, 2)  # without an end time: to the end of the part
+                bars.append([a["id"], pid, self.x_of(js[i0]), self.x_of(js[i1 - 1] + 1), 0, s0, end, a])
         bars.sort(key=lambda b: b[2]); ends = []
         for b in bars:
             lane = next((i for i, e in enumerate(ends) if e <= b[2] - 2), len(ends))
@@ -503,14 +508,15 @@ class TimelineCanvas(QtW.QWidget):
         elif d["kind"] == "ann":
             fps = self.plan.fps if self.plan else 30; dt = (pos.x() - d["x0"]) / (self.ppf * fps)
             step = 0.5 if e.modifiers() & QtC.Qt.ShiftModifier else 0.1
-            s0, s1 = d["s0"], d["s1"]
+            s0, s1 = d["s0"], d["s1"]; drawn = max(0.0, s0)  # (a start before the part, left by a split: drawn at 0)
+            snap = lambda x: round(round(x / step) * step, 2)
             if d["how"] == "start":
-                s0 = min(s1 - 0.1, max(0.0, s0 + dt))
-            elif d["how"] == "end":
-                s1 = max(s0 + 0.1, s1 + dt)
+                d["new"] = (snap(min(s1 - 0.1, max(0.0, drawn + dt))), s1)
+            elif d["how"] == "end":  # the stored start is kept
+                d["new"] = (s0, snap(max(drawn + 0.1, s1 + dt)))
             else:
-                s0, s1 = max(0.0, s0 + dt), max(0.0, s0 + dt) + (s1 - s0)
-            d["new"] = (round(round(s0 / step) * step, 2), round(round(s1 / step) * step, 2)); self.update()
+                d["new"] = (snap(max(0.0, drawn + dt)), snap(max(0.0, drawn + dt) + s1 - drawn))
+            self.update()
         elif d["kind"] == "tedge":
             step = 0.5 if e.modifiers() & QtC.Qt.ShiftModifier else 0.1
             dt = (pos.x() - d["x0"]) / (self.ppf * (self.plan.fps if self.plan else 30))

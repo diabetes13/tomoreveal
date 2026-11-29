@@ -195,7 +195,7 @@ class Renderer(PreviewPicking, PictureLooks):
             out = (out[..., :3] * al + bgc * (1 - al)).astype(np.uint8)
         q = float(s.get("dissolve", 0.0) or 0.0); nxt_layers = None
         if q > 0 and s.get("dissolve_to") is not None:
-            b = self.draw(s["dissolve_to"], spec, size, aa=aa, transparent=transparent, annotate=annotate)
+            b = self.draw(dict(s["dissolve_to"], blend=None), spec, size, aa=aa, transparent=transparent, annotate=annotate)  # (it may blend this card)
             if isinstance(b, dict):  # separate layers (3.6): the next part's arrows and labels fade in on their own layers
                 nxt_layers = {k: v * q for k, v in b.items() if k != "base"}; b = b["base"]
             out = np.clip(np.round(out.astype(np.float32) * (1 - q) + b.astype(np.float32) * q), 0, 255).astype(np.uint8)
@@ -254,19 +254,11 @@ class Renderer(PreviewPicking, PictureLooks):
                     warnings.simplefilter("ignore")
                     self.pl.enable_anti_aliasing(mode)
             self.aa = mode
-        from .look import GRADIENT_TOP, LOOK_PRESETS, style35
-        L35 = style35(spec)
+        from .look import GRADIENT_TOP, part_style35
         own = s.get("lk") or {}
-        if own:  # this part's own look and effects (3.5)
-            if own.get("style") in LOOK_PRESETS:  # a whole look for this part; the background stays the movie's
-                from .look import STYLE35_DEFAULTS
-                L35 = {**STYLE35_DEFAULTS, **LOOK_PRESETS[own["style"]], "background": L35["background"], "preset": own["style"]}
-            L35 = dict(L35, **{k: v for k, v in own.items() if k in ("shadow", "outline", "depth_fade")})
-            if "membranes" in own:
-                from .look import solid_colour
-                L35.update(glass=own["membranes"] == "glass", membrane_colour=solid_colour(spec) if own["membranes"] == "cream" else None)
-            if "tomo_shadow" in own:
-                lk["shadows"]["slice"]["on"] = bool(own["tomo_shadow"])
+        L35 = part_style35(spec, own)  # this part's own look and effects (3.5)
+        if "tomo_shadow" in own:
+            lk["shadows"]["slice"]["on"] = bool(own["tomo_shadow"])
         self._l35 = L35
         self._use_surfaces(spec, own.get("soften"))
         bg = style.get("bg", "#000000"); bgkey = (bg, L35["background"] == "gradient")
@@ -276,7 +268,6 @@ class Renderer(PreviewPicking, PictureLooks):
             else:
                 self.pl.set_background(hex2rgb(bg))
             self.bg = bgkey
-        del LOOK_PRESETS
         # tomogram slice
         con = style.get("contrast", [1, 99]); inv = bool(style.get("invert", False)); k = int(s["k"])
         key = (k, tuple(con), inv, id(ds.tomo))

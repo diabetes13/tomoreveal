@@ -819,11 +819,9 @@ class AnnotationPanel(QtC.QObject):
         if plan is None or a is None:
             return
         f = plan.frames[w.frame]; pid = f.get("part")
-        from .storyboard import main_range
-        rng = main_range(plan, pid) if pid else None
-        if rng is None:
+        if pid is None:
             return
-        t = max(0.0, (w.frame - rng[0]) / plan.fps)
+        t = f.get("tp") or 0.0  # the clock of the movie (in a transition, a card or after the flight back: the start)
         if not an.shown_in(a, pid):
             a["show"]["parts"] = [pid]
         a["show"][which] = round(t, 2); commit(w)

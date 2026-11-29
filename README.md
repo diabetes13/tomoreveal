@@ -237,7 +237,7 @@ The default movie has three parts: **Slide up through the slices**, **Slide back
 - **Remove a part** with **Delete** (or the Delete key). Any part can be removed, also the default ones. **Undo** brings it back. **Reset to the default movie** (Movie tab) starts again from the three default parts.
 - **Make a part longer or shorter**: drag the right edge of its block.
 - **Move a part**: drag its block to another place.
-- **Split** cuts a slide or a hold in two at the playhead. Then **+ Add part** puts something between the halves, for example a hold to stop the slice in the middle, or a close-up.
+- **Split** cuts a slide or a hold in two at the playhead. Its arrows and text go on in the second half. Then **+ Add part** puts something between the halves, for example a hold to stop the slice in the middle, or a close-up.
 - Untick a part in the Movie tab to leave it out without removing it.
 - Right-click a block for the same actions.
 

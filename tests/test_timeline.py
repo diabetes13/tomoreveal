@@ -87,3 +87,54 @@ def test_zoom_and_paint_in_both_themes(window):
         win.set_theme(theme)
         assert not win.timeline.grab().toImage().isNull()
     assert not errors, errors
+
+
+def test_arrow_bars_and_here_use_the_clock_of_the_movie(window):
+    """The bars and "here" counted from the main phase, the movie from the pause before it."""
+    from tomoreveal import annotations as an
+    from tomoreveal import storyboard as sb
+    app, win, errors = window
+    s = sb.new_part("slide", seconds=2, pause_before=1.5, pause_after=1.5)
+    a = an.new_arrow([128.0, 160.0, 20.0]); a["show"]["appear"] = "pop"
+    b = an.new_arrow([100.0, 100.0, 20.0]); b["show"].update(start=0.5, end=2.5, appear="pop")
+    win.spec["shots"] = [s]; win.spec["annotations"] = [a, b]
+    win.prev_timer.stop(); win.do_preview(); pump(app)
+    c = win.timeline.canvas; plan = c.plan
+    for bar in c.ann_bars():
+        shows = [j for j, f in enumerate(plan.frames) if bar[0] in f.get("ann", {})]
+        j0, j1 = c.frame_at(bar[2] + 0.01), c.frame_at(bar[3] - 0.01)
+        assert j0 == shows[0] and j1 - shows[-1] == (0 if bar[0] == a["id"] else 1), bar[0]  # (a fade-out reaches 0 at the end time)
+    j = max(i for i, f in enumerate(plan.frames) if f["phase"] == "pause")  # the end of the pause after the slide
+    win.timeline.set_frame(j); win.on_scrub(j); win.prev_timer.stop(); win.do_preview(); pump(app, 5)
+    assert win.frame == j
+    win.ann_panel.at_playhead(b["id"], "end")
+    assert an.find(win.spec, b["id"])["show"]["end"] == pytest.approx(round(plan.frames[j]["tp"], 2)) and not errors
+
+
+def test_dragging_the_end_of_a_bar_keeps_a_start_before_the_part(window):
+    """A start before the part (left by a split) was set to the edge of the part when the end was dragged; dragging the
+    start or the whole bar starts from where the bar is drawn."""
+    from tomoreveal import annotations as an
+    from tomoreveal import storyboard as sb
+    from tomoreveal.gui_timeline import LANE_H
+    app, win, errors = window
+    s = sb.new_part("slide", seconds=6)
+    a = an.new_arrow([128.0, 160.0, 20.0], parts=[s["id"]]); a["show"].update(start=-2.37, end=3.0)
+    win.spec["shots"] = [s]; win.spec["annotations"] = [a]
+    win.prev_timer.stop(); win.do_preview(); pump(app); win.ann_panel.rebuild(); pump(app)
+    assert an.find(win.spec, a["id"])["show"]["start"] == -2.37  # (filling its row does not write it back)
+    c = win.timeline.canvas
+    def drag(at, dx):
+        b = c.ann_bars()[0]; y = c.lanes_top() + b[4] * LANE_H + LANE_H // 2; x = int(round(b[2] if at == "start" else b[3] if at == "end" else (b[2] + b[3]) / 2))
+        assert c.ann_at(QtCore.QPointF(x, y))[1] == at
+        QtTest.QTest.mousePress(c, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, QtCore.QPoint(x, y))
+        QtTest.QTest.mouseMove(c, QtCore.QPoint(x + dx, y)); pump(app, 2)
+        QtTest.QTest.mouseRelease(c, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, QtCore.QPoint(x + dx, y)); pump(app)
+        win.prev_timer.stop(); win.do_preview(); pump(app)
+        return an.find(win.spec, a["id"])["show"]
+    one = round(c.ppf * 30)  # pixels per second
+    sh = drag("end", one); assert sh["start"] == -2.37 and sh["end"] == pytest.approx(4.0, abs=0.11)
+    sh = drag("start", one); assert sh["start"] == pytest.approx(1.0, abs=0.11)  # (from 0, where it is drawn)
+    sh["start"] = -2.37; sh["end"] = 3.0; win.do_preview(); pump(app)
+    sh = drag("move", one); assert (sh["start"], sh["end"]) == (pytest.approx(1.0, abs=0.11), pytest.approx(4.0, abs=0.11))  # (the bar drawn from 0 to 3 s)
+    assert not errors, errors

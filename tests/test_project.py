@@ -107,7 +107,7 @@ def test_chunked_movie_joins_and_resumes(studio, tmp_path):
     for i, total, _ in job:
         if i == 350:
             break
-    job.crash()
+    job.close(keep=True)  # as a crash leaves it
     rec = read_partial(out2)
     assert rec["chunks_done"] == 1 and rec["frames_done"] == 300 and not os.path.exists(out2)
     job = tr.movie_frames(studio.ren, spec, out2, poster=False, resume=True)
@@ -117,7 +117,7 @@ def test_chunked_movie_joins_and_resumes(studio, tmp_path):
     assert count_frames(out2) == 700 and read_partial(out2) is None
     # other settings: the old chunks are not used
     job = tr.movie_frames(studio.ren, spec, out2, poster=False)
-    next(job); job.crash()
+    next(job); job.close(keep=True)
     spec["style"]["bg"] = "#ffffff"
     assert tr.movie_frames(studio.ren, spec, out2, poster=False, resume=True).start == 0
 

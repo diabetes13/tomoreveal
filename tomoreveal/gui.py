@@ -13,9 +13,10 @@ from .common import UserError, VIEWS
 from .flat_membrane import key as flat_key
 from .demo import make_demo
 from .edits import whole_structure
-from .movie import movie_frames, poster_path
+from .movie import poster_path
+from .paths import missing_paths, work_out
 from .render import software_rendering_available
-from .storyboard import flip_spec, focus_shot, merge_settings, shot_tomogram
+from .storyboard import clip_box, flip_spec, focus_shot, merge_settings, shot_tomogram
 from .studio import Studio
 from .webapp import cmd_app
 
@@ -59,6 +60,7 @@ def build_gui(args):
     from .gui_numbers import ClipNumbers, NumberEdit
     from .gui_visibility import EyeButton, eye_toggled, refresh_eyes
     from .gui_export import ExportControls
+    from .gui_render import movie_steps, start_surfaces, surfaces_wanted
     from .encode import output_paths
     from .gui_widgets import Preview, RangeSlider, TipFilter, Worker, fmt_time, to_qimage
     QUALITY = [("Draft 960 x 540 (fast)", (960, 540)), ("HD 1920 x 1080", (1920, 1080)), ("4K 3840 x 2160 (slow)", (3840, 2160)),
@@ -78,11 +80,11 @@ def build_gui(args):
             self.region_pick = None    # (part id or None for a new close-up, insert after) while drawing a frame
             self.path_pick = None      # part id while clicking the object a camera path follows
             self._path_worker = None
-            self.busy = False; self.gen = None; self.pick_mode = False; self.worker = None; self._drag0 = None
+            self.busy = False; self.gen = self.job = None; self.pick_mode = False; self.worker = None; self._drag0 = None
             self._thr_reset = 0; self.vox_lbl = {}; self.last_movie = None
             self._struct_open = set()  # structures whose settings are open in the Structures panel
             self._param_pending = {}; self._soften_cb = {}; self._surf_worker = None
-            self._surf_failed = {}  # structure key -> the settings (a cache key) whose surface could not be made
+            self._surf_failed = {}  # structure key -> (the settings (a cache key) whose surface could not be made, why)
             self.setWindowTitle("TomoReveal"); self.setAcceptDrops(True); self.resize(1480, 940)
             self.prev_timer = QtC.QTimer(self); self.prev_timer.setSingleShot(True); self.prev_timer.timeout.connect(self.do_preview)
             self.thr_timer = QtC.QTimer(self); self.thr_timer.setSingleShot(True); self.thr_timer.setInterval(400)
@@ -764,6 +766,7 @@ def build_gui(args):
         def apply_info(self, info, keep_message=False):
             prev = self.info
             self.info = info; self.data.refresh(info)
+            self.st.ds.path_async = True  # the window plans without waiting for paths (it may be a new dataset)
             if not info.get("can_show"):
                 if not keep_message:
                     self.say(info.get("message", ""))
@@ -861,8 +864,8 @@ def build_gui(args):
         def _param_changed(self, key, name, v):
             self.spec["classes"][key][name] = v; self._param_pending[key] = True; self.param_timer.start(); self.schedule()
 
-        def _wanted_params(self, c):
-            sc = self.spec["classes"].get(c["key"], {})
+        def _wanted_params(self, c, spec):
+            sc = spec["classes"].get(c["key"], {})
             return dict(min_object_voxels=int(sc.get("min_object_voxels", 0) or 0),
                         smoothing=int(sc["smoothing"]) if sc.get("smoothing") is not None else self.st.ds.smooth,
                         soften=int(sc.get("soften", 0) or 0), detail=2 if sc.get("detail") == 2 else 1, flat=flat_key(sc.get("flat")))
@@ -874,37 +877,21 @@ def build_gui(args):
                 self.param_timer.start(); return
             if not self.spec or not self.info:
                 return
-            ds = self.st.ds; todo = []
-            for c in self.info.get("structures", []):
-                k = c["id"]; want = self._wanted_params(c)
-                if any(ds.param(k, n) != v for n, v in want.items()) and ds.needs_surface(k, want):
-                    ck = ds._cache_key(k, params=want)
-                    if self._surf_failed.get(c["key"]) != ck:
-                        todo.append((c["key"], want, ck))
+            todo = [t for t in surfaces_wanted(self, self.spec) if self._surf_failed.get(t[0], (None,))[0] != t[2]]
             if not todo:
                 return self._params_ready()
-            self.say("Making the new surfaces ..."); self._param_pending = {}
-
-            def work(log):
-                failed, why = {}, ""
-                for key, want, ck in todo:
-                    try:
-                        ds.make_surface(key, params=want)
-                    except Exception as exc:  # the others are made all the same; this one when its settings change
-                        traceback.print_exc(); failed[key] = ck; why = f"{type(exc).__name__}: {exc}"
-                return failed, why
-
-            def done(result):
-                failed, why = result; self._surf_failed.update(failed)
-                self.say(why, "err" if why else None); self._params_ready()
-            self._surf_worker = Worker(work); self._surf_worker.done.connect(done); self._surf_worker.start()
+            self._param_pending = {}; start_surfaces(self, todo)
 
         def _params_ready(self):
-            """Swap in the surfaces of the current settings (made already: quick) and bring the controls in line."""
             if self.busy or self.gen is not None:
                 self.param_timer.start(); return
+            if self.spec is not None:
+                self.swap_surfaces(self.spec)
+
+        def swap_surfaces(self, spec):
+            """Swap in the surfaces of these settings (made already: quick) and bring the controls in line."""
             self._param_pending = {}
-            if self._sync_params(ready_only=True):
+            if self._sync_params(ready_only=True, spec=spec):
                 self.sync_surface_controls()
             if hasattr(self, "look35"):
                 self.look35.sync()
@@ -927,19 +914,19 @@ def build_gui(args):
                 except RuntimeError:  # rebuilt meanwhile
                     self._soften_cb.pop(key, None)
 
-        def _sync_params(self, ready_only=False):
+        def _sync_params(self, ready_only=False, spec=None):
             """Bring the surfaces in line with the settings (after a change, undo, or opening a project). ready_only:
             only those whose new surface is made already; the others are made in a worker thread (apply_params)."""
             if not self.spec or not self.info:
                 return False
             changed = False; later = False; ds = self.st.ds
             for c in self.info.get("structures", []):
-                k = c["id"]; want = self._wanted_params(c)
+                k = c["id"]; want = self._wanted_params(c, spec or self.spec)
                 if not any(ds.param(k, n) != v for n, v in want.items()):
                     self._surf_failed.pop(c["key"], None)
                 else:
                     if ready_only and ds.needs_surface(k, want):  # made in the worker thread first (apply_params)
-                        later |= self._surf_failed.get(c["key"]) != ds._cache_key(k, params=want); continue
+                        later |= self._surf_failed.get(c["key"], (None,))[0] != ds._cache_key(k, params=want); continue
                     try:
                         r = self.st.set_structure_params(c["key"], **want)
                     except UserError as exc:
@@ -1213,30 +1200,41 @@ def build_gui(args):
             self.thr_timer.start(); self.schedule()
 
         def _thr_settled(self):
-            changed = self._sync_thresholds()
-            if self.thr_timer.isActive():
-                return  # put off
-            n, self._thr_reset = self._thr_reset, 0
-            if changed:
-                self.say("Threshold updated." + (f" {n} close-up{'s' if n > 1 else ''} of one object now show{'' if n > 1 else 's'} "
-                                                 "the whole structure, because the objects changed." if n else ""), "ok")
-                self.build_controls(); self.schedule(0)
+            if self._sync_thresholds():
+                self.thresholds_set()
+            elif not self.thr_timer.isActive():  # not put off
+                self._thr_reset = 0
 
-        def _sync_thresholds(self):
-            """Bring the data in line with the thresholds in the settings, which go back with undo and come back with a
-            project or a file. Put off while a job or a movie needs the data as they are. True when something changed."""
+        def thresholds_set(self):
+            """After the threshold slider: say what changed and show the new numbers."""
+            n, self._thr_reset = self._thr_reset, 0
+            self.say("Threshold updated." + (f" {n} close-up{'s' if n > 1 else ''} of one object now show{'' if n > 1 else 's'} "
+                                             "the whole structure, because the objects changed." if n else ""), "ok")
+            self.build_controls(); self.schedule(0)
+
+        def thresholds_wanted(self, spec):
+            """(structure key, threshold) of the score structures whose threshold in the settings is not the data's."""
             ds, todo = self.st.ds, []
-            for k in ds.scores if self.spec is not None else ():
+            for k in ds.scores if spec is not None else ():
                 try:
-                    v = min(0.99, max(0.01, float(self.spec["classes"][ds.key_of(k)]["threshold"])))
+                    v = min(0.99, max(0.01, float(spec["classes"][ds.key_of(k)]["threshold"])))
                 except (KeyError, TypeError, ValueError):
                     continue
                 if abs(v - ds.classes[k]["threshold"]) > 1e-9:
                     todo.append((ds.key_of(k), v))
+            return todo
+
+        def _sync_thresholds(self):
+            """Bring the data in line with the thresholds in the settings, which go back with undo and come back with a
+            project or a file. Put off while a job or a movie needs the data as they are. True when something changed."""
+            todo = self.thresholds_wanted(self.spec)
             if not todo:
                 return False
             if self.busy or self.gen is not None:
                 self.thr_timer.start(); return False
+            return self.set_thresholds(todo)
+
+        def set_thresholds(self, todo):
             QtW.QApplication.setOverrideCursor(QtC.Qt.WaitCursor)
             try:
                 for key, v in todo:
@@ -1313,7 +1311,7 @@ def build_gui(args):
             spec = self.spec_for(); req = self.req or {"t": self.frame / max(1, self.total - 1)}; self.req = None
             plan, i = self.st.plan_frame(spec, req); frames = plan.frames
             w, h = self.st._psize(spec); size = (w * 2 // 3, h * 2 // 3) if quick else (w, h)
-            self.st.ren.preview_part = self.selected_part; self.st.ds.path_async = True
+            self.st.ren.preview_part = self.selected_part
             state, dspec = frames[i], spec
             if self.top_edit is not None:  # 3.6: the path being edited, seen from above (the settings are unchanged)
                 from . import gui_topview
@@ -1399,22 +1397,11 @@ def build_gui(args):
             """Centre lines of camera paths are worked out in a worker thread (a large membrane can take seconds)."""
             if self._path_worker is not None and self._path_worker.isRunning():
                 return
-            from .paths import centre_line, path_key
-            from .storyboard import clip_box
-            ds = self.st.ds.frozen(); cb = clip_box(spec, ds.shape); todo = []  # a late line never reaches newer data
-            for p in spec["shots"]:
-                if p.get("type") == "path" and (p.get("source") or {}).get("kind", "follow") == "follow":
-                    items = [(it.get("structure"), it.get("component")) for it in p["source"].get("items", [])]
-                    if items and path_key(items, cb) not in ds.path_cache:
-                        todo.append(items)
+            ds = self.st.ds.frozen(); cb = clip_box(spec, ds.shape); todo = missing_paths(spec, ds)  # a late line never reaches newer data
 
             def work(log):
                 for items in todo:
-                    log("working out the camera path ...")
-                    try:
-                        ds.path_cache[path_key(items, cb)] = centre_line(ds, items, cb)
-                    except UserError as exc:
-                        ds.path_cache[path_key(items, cb)] = exc
+                    log("working out the camera path ..."); work_out(ds, items, cb)
                 return True
             self._path_worker = Worker(work); self._path_worker.log.connect(self.say)
             self._path_worker.done.connect(lambda _r: (self.say(""), self.parts_panel.sync(force=True), self.schedule(0)))
@@ -1793,19 +1780,19 @@ def build_gui(args):
                 self.say(f"Cannot use that folder: {exc}", "err"); return
             self.settings.setValue("outdir", folder)
             self.stop_play(); self.project.autosave_now(); self.export.stop()
-            try:
-                self.gen = movie_frames(self.st.ren, spec, path, resume=resume)
-            except Exception as exc:
-                traceback.print_exc(); self.say(f"Could not start the movie: {exc}", "err"); return
-            self.render_path = path; self.gen_paths = dict(self.gen.paths); self.t0 = time.time()
-            self._rendering(True); self.progress.setMaximum(len(self.gen)); self.progress.setValue(self.gen.start); self.status_lbl.setText("Starting ..." if not self.gen.start else
-                                                           f"Continuing after frame {self.gen.start} ..."); self.render_timer.start()
+            self.job = None; self.gen = movie_steps(self, spec, path, resume); self._rendering(True)
+            self._render_step()  # at once; the timer only after it, so that a question in it can't lead back into the generator
+            if self.gen is not None:
+                self.render_timer.start()
+
+        def ask_left_out(self, text):
+            return QtW.QMessageBox.question(self, "TomoReveal", text) == QtW.QMessageBox.Yes
 
         def ask_resume(self, part, same):
             """An interrupted movie of this name: True = continue, False = start again, None = do nothing."""
             if not same:
-                r = QtW.QMessageBox.question(self, "TomoReveal", "A movie of this name was interrupted, but the settings have changed "
-                                             "since. Start it again from the beginning?")
+                r = QtW.QMessageBox.question(self, "TomoReveal", "A movie of this name was interrupted, but the settings, the data or the "
+                                             "program have changed since. Start it again from the beginning?")
                 return False if r == QtW.QMessageBox.Yes else None
             box = QtW.QMessageBox(self); box.setWindowTitle("TomoReveal")
             box.setText(f"A movie was interrupted after {part['frames_done']} of {part['total']} frames. Continue it or start again?")
@@ -1815,51 +1802,65 @@ def build_gui(args):
 
         def _rendering(self, on):
             # everything is locked while the movie is made, except Cancel (in the Make the movie box)
-            for i, page in enumerate(self.pages):
-                if i != self.TAB_MOVIE:
+            self.struct_dock.widget().setEnabled(not on)  # (3.6 moved the Structures list from a tab into this dock)
+            for page in self.pages:  # (in the order they were made, which is not that of the tabs)
+                if not page.isAncestorOf(self.cancel_btn):
                     page.setEnabled(not on)
             for g in (self.view_group, self.clip_group, self.movie_group):
                 g.setEnabled(not on)
             self.timeline.setEnabled(not on); self.play_btn.setEnabled(not on)
-            for w in (self.quality_cb, self.name_le, self.folder_le, self.aa_movie, *self.export.fmt.values(), self.export.size_cb, self.export.codec_cb):
+            for w in (self.quality_cb, self.name_le, self.folder_le, self.aa_movie, self.fps_cb, self.blur_cb, *self.export.fmt.values(), self.export.size_cb, self.export.codec_cb):
                 w.setEnabled(not on)
             self.go_btn.setVisible(not on); self.cancel_btn.setVisible(on); self.progress.setVisible(on)
             if on:
                 self.progress.setValue(0)
+            else:
+                self.export.sync()  # the size and codec of ProRes files can't be chosen
 
         def _render_step(self):
             try:
-                i, n, img = next(self.gen)
+                step = next(self.gen)
             except StopIteration:
                 return self._render_done()
             except Exception as exc:
-                traceback.print_exc(); self._render_stop()
-                self.say(f"Making the movie failed: {exc}", "err"); self.status_lbl.setText(""); return
+                text = str(exc)
+                if not isinstance(exc, UserError):
+                    traceback.print_exc(); text = f"Making the movie failed: {exc}"
+                self._render_stop(); self.say(text, "err"); self.status_lbl.setText(""); self.schedule(0); return
+            self.render_timer.setInterval(50 if step is None else 0)
+            if step is None:  # waiting
+                return
+            i, n, img = step
             self.progress.setMaximum(n); self.progress.setValue(i)
-            el = time.time() - self.t0; done = max(1, i - self.gen.start)
+            el = time.time() - self.t0; done = max(1, i - self.job.start)
             self.status_lbl.setText(f"frame {i} of {n} \u00b7 about {fmt_time(el / done * (n - i))} left")
             if i % 6 == 1 or i == n:
                 self.prev.set_image(to_qimage(img))
 
         def _render_stop(self):
             self.render_timer.stop()
-            if self.gen is not None:
-                self.gen.close(); self.gen = None
-            self._rendering(False)
+            gen, self.gen, self.job = self.gen, None, None
+            try:
+                if gen is not None: gen.close()
+            finally:  # the window is unlocked, also when the files can't be tidied up
+                self._rendering(False)
 
         def cancel_render(self):
             self._render_stop()  # deletes the partial files and the new poster; the old movie and poster are left alone
             self.status_lbl.setText("Cancelled."); self.schedule(0)
 
         def _render_done(self):
-            self.render_timer.stop(); self.gen = None; self._rendering(False)
-            el = time.time() - self.t0
-            outs = self.gen_paths if hasattr(self, "gen_paths") else {"mp4": self.render_path}
+            job = self.job
+            if job is None:  # a question was answered with No
+                return self.cancel_render()
+            self.render_timer.stop(); self.gen = self.job = None; self._rendering(False)
+            el = time.time() - self.t0; outs = job.paths
             self.last_movie = next(iter(outs.values())); self.open_btn.setEnabled(True)
-            n = self.progress.maximum(); secs = n / int(self.spec["output"].get("fps", 30))
+            n = len(job); secs = n / job.fps
             sizes = self.export.log_true_size(self.quality_cb.currentIndex(), outs)
-            self.status_lbl.setText(f"Finished in {fmt_time(el)} \u00b7 {secs:.1f} s movie \u00b7 {sizes} \u00b7 saved in {os.path.dirname(self.last_movie)}")
-            self.say("Movie saved.", "ok"); self.schedule(0)
+            where = (f"saved as {os.path.basename(self.last_movie)} in " if job.note else "saved in ") + os.path.dirname(self.last_movie)
+            self.status_lbl.setText(f"Finished in {fmt_time(el)} \u00b7 {secs:.1f} s movie \u00b7 {sizes} \u00b7 {where}")
+            self.say(job.note or "Movie saved.", None if job.note else "ok"); self.schedule(0)
 
         def _open(self, path):
             if path and os.path.exists(path):

@@ -1,6 +1,8 @@
 """Reading volumes, recognising what a file is, surfaces, and the loaded dataset."""
 import copy
+import hashlib
 import itertools
+import json
 import os
 import threading
 
@@ -227,6 +229,7 @@ class Dataset:
         self.params = {}       # structure key -> {"min_object_voxels": N, "smoothing": iterations, "soften": 0..3} (the user's choices)
         self.path_cache = {}   # camera paths along structures (paths.centre_line), computed once per change
         self.path_async = False  # the window computes missing paths in a worker thread instead of in build_plan
+        self._fp = None        # (versions and flip, fingerprint()) of the voxels it was worked out for
 
     def frozen(self):
         """This dataset as it is now, for work that may last while the data changes (worker threads): keys, voxels, boxes and
@@ -234,6 +237,26 @@ class Dataset:
         under _mesh_lock. Its caches of objects and paths are those of now, so a late result never reaches newer data."""
         with self._mesh_lock:
             return copy.copy(self)
+
+    FINGERPRINT_VOXELS = 1_000_000
+
+    def fingerprint(self):
+        """What a movie shows of the data, to tell whether an interrupted movie can be continued (encode.settings_hash):
+        the grid, the voxel size, the voxel count of each label structure, and about a million voxels of the tomogram and of
+        each segmentation, taken as arr[::s, ::s, ::s] (nothing else is copied). The same voxels loaded again give the same
+        answer. Thresholds and the flip are in the settings. Kept until the voxels or the flip change."""
+        key = (self.tomo_version, tuple(sorted({str(c["data"]) for c in self.classes.values()})), self.flip)
+        if self._fp is not None and self._fp[0] == key:
+            return self._fp[1]
+        counts = {c["key"]: c["voxels"] for c in self.classes.values() if c["kind"] == "label"}
+        h = hashlib.sha256(json.dumps(dict(shape=self.shape, vox=self.vox, counts=counts), sort_keys=True, default=str).encode())
+        arrays = {id(a): a for a in [lab for lab, _ in self._labels.values()] + [f["arr"] for f in self.scores.values()]}
+        for a in ([self.tomo] if self.tomo is not None else []) + list(arrays.values()):
+            s = max(1, round((a.size / self.FINGERPRINT_VOXELS) ** (1 / 3)))
+            sample = np.ascontiguousarray(a[::s, ::s, ::s])
+            h.update(f"{sample.dtype.str}{sample.shape}".encode()); h.update(sample.tobytes())
+        self._fp = (key, h.hexdigest()[:16])
+        return self._fp[1]
 
     @property
     def shape(self):

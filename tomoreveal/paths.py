@@ -6,6 +6,7 @@ through the middle of the voxels at each position along it. Lines are smoothed a
 """
 import json
 import math
+import traceback
 from collections import deque
 
 import numpy as np
@@ -354,17 +355,45 @@ def path_key(items, cb):
     return json.dumps([list(i) for i in items]) + json.dumps(cb, default=list)
 
 
+def path_items(part):
+    """(structure, object) of what a path part follows; [] when it goes through points or nothing is chosen yet."""
+    src = part.get("source") or {}
+    if src.get("kind", "follow") != "follow":
+        return []
+    return [(it.get("structure"), it.get("component")) for it in src.get("items", []) if it.get("structure") is not None]
+
+
+def work_out(ds, items, cb):
+    """Work out the centre line of the items and keep it on the dataset, or why there is none: a failure of any kind is
+    that path's, is not tried again until the structures change, and never ends the others. Returns the line or the error."""
+    cache = ds.path_cache
+    try:
+        r = centre_line(ds, items, cb)
+    except UserError as exc:
+        r = exc
+    except Exception as exc:
+        traceback.print_exc(); r = UserError(f"the path could not be worked out ({type(exc).__name__}: {exc})")
+    cache[path_key(items, cb)] = r
+    return r
+
+
+def missing_paths(spec, ds):
+    """The items of every path part that is switched on and whose centre line has still to be worked out."""
+    from .storyboard import clip_box
+    cb, out = clip_box(spec, ds.shape), {}
+    for p in spec.get("shots", []):
+        items = path_items(p) if p.get("type") == "path" and p.get("on", True) else []
+        if items and path_key(items, cb) not in ds.path_cache:
+            out[path_key(items, cb)] = items
+    return list(out.values())
+
+
 def path_line(ds, items, cb):
     """The centre line of the items (cached on the dataset). The window computes it in a worker (PathPending)."""
     key, cache = path_key(items, cb), ds.path_cache
-    if key not in cache:
-        if ds.path_async:
-            raise PathPending(key)
-        try:
-            cache[key] = centre_line(ds, items, cb)
-        except UserError as exc:
-            cache[key] = exc
-    r = cache[key]
+    if key not in cache and ds.path_async:
+        raise PathPending(key)
+    r = cache[key] if key in cache else work_out(ds, items, cb)
     if isinstance(r, Exception):
         raise r
     return r
@@ -560,7 +589,7 @@ def path_poses(part, ds, fr, spec, n, fps, cb):
     src = part.get("source") or {}; cam = dict(PATH_CAMERA, **(part.get("camera") or {}))
     v = spec.get("view", {}); main_dir, main_up = fr.axes(float(v.get("tilt", 42)), float(v.get("az", 0)))
     if src.get("kind", "follow") == "follow":
-        items = [(it.get("structure"), it.get("component")) for it in src.get("items", []) if it.get("structure") is not None]
+        items = path_items(part)
         if not items:
             raise UserError("Choose the structure the camera should follow.")
         line = path_line(ds, items, cb)

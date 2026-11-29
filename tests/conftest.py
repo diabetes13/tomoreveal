@@ -55,6 +55,27 @@ def private_settings(tmp_path_factory):
     QtCore.QSettings.setPath(QtCore.QSettings.IniFormat, QtCore.QSettings.UserScope, str(tmp_path_factory.mktemp("settings")))
 
 
+@pytest.fixture(autouse=True)
+def free_closed_windows():
+    """Delete the windows a test closed. Qt only hides a closed window: each one kept its menus, docks and timers
+    (about 70 top-level widgets), and a theme change or a pumped event loop in a later test went through all of them.
+    Over the whole suite the window tests became 3 to 600 times slower (test_theme: 0.3 s alone, 232 s at the end)."""
+    yield
+    try:
+        from PySide6 import QtCore, QtWidgets
+    except ImportError:
+        return
+    app = QtWidgets.QApplication.instance()
+    if app is None:
+        return
+    closed = [w for w in app.topLevelWidgets() if isinstance(w, QtWidgets.QMainWindow) and not w.isVisible()]
+    for w in closed:
+        w.deleteLater()
+    if closed:
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+        app.processEvents()
+
+
 @pytest.fixture(scope="session", autouse=True)
 def private_data_dir(tmp_path_factory):
     """Autosaves and logs go to a temporary folder, and the window never waits for an answer in a dialog."""

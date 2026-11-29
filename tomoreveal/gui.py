@@ -93,7 +93,7 @@ def build_gui(args):
             self._build(); self._menus(); self.editor = MovieEditor(self); self.show_empty()
             self.project = ProjectManager(self, getattr(args, "files", None) or ())
             self._help_menu(); self.apply_help()
-            QtC.QTimer.singleShot(500, self._test_real_shadows)
+            QtC.QTimer.singleShot(500, self, self._test_real_shadows)
             # playback in the preview (real time: frames are skipped when drawing is slower than the frame rate)
             self.play_btn = QtW.QPushButton("Play"); self.play_btn.setToolTip("Play the movie in the preview from the playhead (Space)")
             self.play_btn.clicked.connect(self.toggle_play); self.timeline.buttons.addWidget(self.play_btn)
@@ -545,7 +545,7 @@ def build_gui(args):
                 self.explore.view.setFocus()
             self.schedule(0)
             if i == self.TAB_PRESETS:
-                QtC.QTimer.singleShot(300, self.presets.refresh)  # after the preview
+                QtC.QTimer.singleShot(300, self, self.presets.refresh)  # after the preview
 
         def _set_z_range(self, zr):
             if self.spec:
@@ -943,7 +943,7 @@ def build_gui(args):
                         self.say(str(exc), "err"); continue
                     c.update(mesh=r["mesh"]); changed = True
             if later:
-                QtC.QTimer.singleShot(0, self.apply_params)  # (the timer keeps its pause)
+                QtC.QTimer.singleShot(0, self, self.apply_params)  # (the timer keeps its pause)
             return changed
 
         # ---- the Structures list (3.6: built again only when the list of structures changes) ----

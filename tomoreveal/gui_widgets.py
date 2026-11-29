@@ -101,7 +101,7 @@ class Preview(QtW.QLabel):
             if not st.value("nav/hint_shown", False, type=bool):
                 from .gui_navigate import HINT
                 st.setValue("nav/hint_shown", True); self.set_note(HINT)
-                QtC.QTimer.singleShot(10000, lambda: self.set_note("") if self.note.text() == HINT else None)
+                QtC.QTimer.singleShot(10000, self.note, lambda: self.set_note("") if self.note.text() == HINT else None)  # (ends with the window)
 
     def clear_image(self, text):
         self._img = None; self.clear(); self.setText(text)

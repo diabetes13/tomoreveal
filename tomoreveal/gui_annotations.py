@@ -652,7 +652,7 @@ def add_arrow_at(win, f):
     a = an.new_arrow(p, hit["class"] if found else None, hit.get("component") if found else None,
                      hit.get("name", "") if found else "", parts=[pid] if pid else "all")
     win.spec.setdefault("annotations", []).append(a); commit(win, select=pid)  # its part is selected: it is in the list
-    QtC.QTimer.singleShot(0, lambda: edit_label(win, a["id"]))
+    QtC.QTimer.singleShot(0, win, lambda: edit_label(win, a["id"]))
     win.say("Arrow added. Type its label, drag its tail to turn it, or right-click it for more.", "ok")
     return a
 
@@ -663,7 +663,7 @@ def add_text_at(win, f):
         return None
     a = an.new_text("Text", x=f[0] if f else 0.7, y=f[1] if f else 0.2, parts=[pid] if pid else "all")
     win.spec.setdefault("annotations", []).append(a); commit(win, select=pid)
-    QtC.QTimer.singleShot(0, lambda: edit_label(win, a["id"]))
+    QtC.QTimer.singleShot(0, win, lambda: edit_label(win, a["id"]))
     return a
 
 

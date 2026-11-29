@@ -49,7 +49,7 @@ class TimelineCanvas(QtW.QWidget):
         self.setAttribute(QtC.Qt.WA_AcceptTouchEvents, False)
         self.plan = None; self.spec = None; self.ds = None; self.frame = 0; self.selected = None
         self.selected_ann = None  # the arrow or text whose bar was clicked last: Delete removes it, not the part
-        self.ppf = 1.0; self.offset = 0.0; self.fit = True; self._drag = None
+        self.ppf = 1.0; self.offset = 0.0; self.fit = True; self._drag = None; self._restored = None
         self.pending_view = None  # zoom and scroll read from a project, applied when the plan arrives
         self.parts = {}  # id -> dict(index, part, start, end, main=(start, count))
 
@@ -78,7 +78,7 @@ class TimelineCanvas(QtW.QWidget):
         self.frame = min(self.frame, max(0, self.total - 1))
         if self.pending_view is not None and self.total:
             v, self.pending_view = self.pending_view, None
-            self.set_view(v); self._keep_view = True  # the saved scroll wins over "keep the playhead in sight" once
+            self.set_view(v); self._keep_view = True; self._restored = v  # the saved scroll wins over "keep the playhead in sight" once
         elif self.fit:
             self.fit_all()
         else:  # after an edit: keep the zoom; a playhead that was in sight stays in sight
@@ -96,7 +96,7 @@ class TimelineCanvas(QtW.QWidget):
 
     # ---- geometry ----
     def fit_all(self):
-        self.fit = True; self.offset = 0.0
+        self._restored = None; self.fit = True; self.offset = 0.0
         self.ppf = self.fit_ppf(); self.zoomed.emit(); self.update()
 
     def fit_ppf(self):
@@ -124,7 +124,7 @@ class TimelineCanvas(QtW.QWidget):
         if x is None:
             x = min(max(MARGIN, self._playhead_x()), self.width() - MARGIN)
         f = (x + self.offset - MARGIN) / self.ppf
-        self.ppf = ppf; self.fit = ppf <= a * 1.0001
+        self._restored = None; self.ppf = ppf; self.fit = ppf <= a * 1.0001
         self.offset = 0.0 if self.fit else self.clamp_offset(MARGIN + f * ppf - x)
         self.zoomed.emit(); self.update()
 
@@ -143,7 +143,7 @@ class TimelineCanvas(QtW.QWidget):
         n = max(1, d["end"] - d["start"]); W = self.width() - 2 * MARGIN
         self.set_ppf(0.8 * W / n, 0)
         x0 = MARGIN + d["start"] * self.ppf
-        self.offset = self.clamp_offset(x0 - MARGIN - 0.1 * W); self.zoomed.emit(); self.update()
+        self._restored = None; self.offset = self.clamp_offset(x0 - MARGIN - 0.1 * W); self.zoomed.emit(); self.update()
         return True
 
     def visible_frames(self):
@@ -153,7 +153,7 @@ class TimelineCanvas(QtW.QWidget):
 
     def scroll_to_frame(self, f):
         """Scroll so frame position f is at the left edge (zoom unchanged)."""
-        self.offset = self.clamp_offset(MARGIN + f * self.ppf - MARGIN); self.zoomed.emit(); self.update()
+        self._restored = None; self.offset = self.clamp_offset(MARGIN + f * self.ppf - MARGIN); self.zoomed.emit(); self.update()
 
     def view_state(self):
         """Zoom and scroll for the project file: seconds shown and the time at the left edge."""
@@ -292,7 +292,9 @@ class TimelineCanvas(QtW.QWidget):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        if self.fit:
+        if self._restored is not None:  # the window is still laid out after a project was opened: show what was saved
+            self.set_view(self._restored)
+        elif self.fit:
             self.fit_all()
         else:
             self.ppf = max(self.ppf, self.fit_ppf()); self.offset = self.clamp_offset(self.offset); self.zoomed.emit()
@@ -415,7 +417,7 @@ class TimelineCanvas(QtW.QWidget):
             return
         x = self.x_of(self.frame)
         if x < MARGIN or x > self.width() - MARGIN:
-            self.offset = max(0.0, min(self.content_width() - self.width(), self.offset + x - self.width() / 2)); self.zoomed.emit()
+            self._restored = None; self.offset = max(0.0, min(self.content_width() - self.width(), self.offset + x - self.width() / 2)); self.zoomed.emit()
 
     # editing gestures: drag a block's right edge (length), drag a block sideways (order)
     EDGE, MOVE_START = 5, 6
@@ -503,7 +505,7 @@ class TimelineCanvas(QtW.QWidget):
                            QtC.Qt.PointingHandCursor if self.on_handle(pos) else QtC.Qt.ArrowCursor)
             return
         if d["kind"] == "pan":
-            self.offset = self.clamp_offset(d["off"] - (pos.x() - d["x0"])); self.zoomed.emit(); self.update()
+            self._restored = None; self.offset = self.clamp_offset(d["off"] - (pos.x() - d["x0"])); self.zoomed.emit(); self.update()
         elif d["kind"] == "playhead":
             self._move_playhead(self.frame_at(pos.x()))
         elif d["kind"] == "ann":
@@ -579,7 +581,7 @@ class TimelineCanvas(QtW.QWidget):
         else:
             d = (ad.x() if abs(ad.x()) >= abs(ad.y()) else ad.y()) * 0.5
         if d and not self.fit:
-            self.offset = self.clamp_offset(self.offset - d)
+            self._restored = None; self.offset = self.clamp_offset(self.offset - d)
             self.zoomed.emit(); self.update()
 
     def event(self, e):

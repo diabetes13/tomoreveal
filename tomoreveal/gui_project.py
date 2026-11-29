@@ -115,7 +115,7 @@ class ProjectManager(QtC.QObject):
         self.auto_timer = QtC.QTimer(self); self.auto_timer.setSingleShot(True); self.auto_timer.timeout.connect(self.autosave_now)
         self._menus()
         self.refresh()
-        QtC.QTimer.singleShot(0, self.startup_checks)
+        QtC.QTimer.singleShot(0, self, self.startup_checks)
 
     # ---- menus ----
     def _menus(self):

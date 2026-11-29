@@ -567,7 +567,7 @@ class PartsPanel(QtW.QWidget):
             if self.win.timeline.canvas.parts.get(pid):
                 self.win.req = {"at": {"part": pid, "u": 0}}; self.win.schedule(0)
             self.win.editor.refresh_buttons()
-        QtC.QTimer.singleShot(0, lambda: self.scroll_to(pid))
+        QtC.QTimer.singleShot(0, self, lambda: self.scroll_to(pid))
 
     def scroll_to(self, pid):
         r = self.rows.get(pid); w = self.parentWidget()
@@ -604,7 +604,7 @@ class PartsPanel(QtW.QWidget):
     def _fill_details(self, pid):
         r, p = self.rows[pid], self.part(pid)
         form = r["form"]; clear_layout(form)
-        QtC.QTimer.singleShot(0, self.win.apply_help)  # tooltips for the new rows
+        QtC.QTimer.singleShot(0, self.win, self.win.apply_help)  # tooltips for the new rows
         add = form.addRow
         t = p["type"]
         if t == "slide":

@@ -551,7 +551,7 @@ class OverlayDrag(QtC.QObject):
         if name.startswith("block:"):
             w.open_part(self.card()["id"]); return True
         w.tabs.setCurrentIndex(w.TAB_LOOK)
-        QtC.QTimer.singleShot(0, lambda: w._scroll_to(w.overlay_controls.group))
+        QtC.QTimer.singleShot(0, w, lambda: w._scroll_to(w.overlay_controls.group))
         return True
 
     # ---- painting on the preview ----

@@ -49,8 +49,8 @@ class Navigator:
     def __init__(self, win):
         self.win = win; self.history, self.future = [], []; self._last_push = 0.0
         self.drag = None; self.marker_until = 0.0; self.marker_on = False
-        self.anim = QtC.QTimer(); self.anim.setInterval(30); self.anim.timeout.connect(self._step); self._anim = None
-        self.fade = QtC.QTimer(); self.fade.setInterval(50); self.fade.timeout.connect(self._fade_step)
+        self.anim = QtC.QTimer(win); self.anim.setInterval(30); self.anim.timeout.connect(self._step); self._anim = None
+        self.fade = QtC.QTimer(win); self.fade.setInterval(50); self.fade.timeout.connect(self._fade_step)  # (both end with the window)
 
     # ---- settings ----
     @property

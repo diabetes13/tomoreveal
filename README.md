@@ -168,7 +168,7 @@ The **Structures** panel on the right of the preview lists the structures with t
 - change the name. The legend uses this name.
 - click the **⚙** button to open the structure's settings:
   - **Opacity**: 100 % is solid; lower values let you see through it.
-  - **Threshold** (easymode and Ais structures only): the surface is drawn where the score of the network is above it.
+  - **Threshold** (easymode and Ais structures only): the surface is drawn where the score of the network is above it. It is saved with the movie, and Undo brings it back. A close-up of one object then shows the whole structure, because the objects change with the threshold.
   - **Remove specks smaller than** a number of voxels: leaves out small separate bits of a noisy segmentation.
   - **Smoothing**: how round the surface is; 0 shows the raw voxel steps.
   - **Smoother surface**: off, a little, more or much takes away the bumps a segmentation leaves. **Flat sheet, even thickness** draws a membrane as a smooth sheet of the thickness measured in the segmentation (or one you type), with holes and breaks up to the **Fill gaps** size bridged. It is a model of the membrane, not the segmentation as it is: use the other levels to show what was segmented. **Flatness: less** keeps membranes that run 2 to 4 voxels apart as two sheets.

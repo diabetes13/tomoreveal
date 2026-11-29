@@ -12,6 +12,7 @@ import numpy as np
 from .common import UserError, VIEWS
 from .flat_membrane import key as flat_key
 from .demo import make_demo
+from .edits import whole_structure
 from .movie import movie_frames, poster_path
 from .render import software_rendering_available
 from .storyboard import flip_spec, focus_shot, merge_settings, shot_tomogram
@@ -78,13 +79,14 @@ def build_gui(args):
             self.path_pick = None      # part id while clicking the object a camera path follows
             self._path_worker = None
             self.busy = False; self.gen = None; self.pick_mode = False; self.worker = None; self._drag0 = None
-            self._thr_pending = {}; self.vox_lbl = {}; self.last_movie = None
+            self._thr_reset = 0; self.vox_lbl = {}; self.last_movie = None
             self._struct_open = set()  # structures whose settings are open in the Structures panel
             self._param_pending = {}; self._soften_cb = {}; self._surf_worker = None
+            self._surf_failed = {}  # structure key -> the settings (a cache key) whose surface could not be made
             self.setWindowTitle("TomoReveal"); self.setAcceptDrops(True); self.resize(1480, 940)
             self.prev_timer = QtC.QTimer(self); self.prev_timer.setSingleShot(True); self.prev_timer.timeout.connect(self.do_preview)
             self.thr_timer = QtC.QTimer(self); self.thr_timer.setSingleShot(True); self.thr_timer.setInterval(400)
-            self.thr_timer.timeout.connect(self.apply_thresholds)
+            self.thr_timer.timeout.connect(self._thr_settled)
             self.param_timer = QtC.QTimer(self); self.param_timer.setSingleShot(True); self.param_timer.setInterval(500)
             self.param_timer.timeout.connect(self.apply_params)
             self.render_timer = QtC.QTimer(self); self.render_timer.setInterval(0); self.render_timer.timeout.connect(self._render_step)
@@ -578,14 +580,13 @@ def build_gui(args):
             elif paths:
                 e.acceptProposedAction(); self.load(paths=paths)
 
-        def run_job(self, fn, msg="Reading the files and building 3D surfaces. This can take a minute for large tomograms ..."):
-            """Run a Studio call that returns info() in the Worker thread; the renderer is made afterwards on this thread."""
+        def run_job(self, fn, msg="Reading the files and building 3D surfaces. This can take a minute for large tomograms ...", then=None):
+            """Run a Studio call that returns info() in the Worker thread; the renderer is made afterwards on this thread.
+            then: what has to change together with the data, done here first, only if the job succeeds; returns a problem or ""."""
             if self.busy or self.gen is not None:
                 return
-            if self._thr_pending:  # now, while the structures still have these numbers
-                self.thr_timer.stop(); self.apply_thresholds()
             self.editor.record_pending(); self.project.hold(); self.set_busy(True, msg)
-            self.worker = Worker(fn)
+            self.worker = Worker(fn); self._then = then
             self.worker.log.connect(lambda m: (self.say(m), self.data.log(m)))
             self.worker.done.connect(self._loaded); self.worker.failed.connect(self._load_failed)
             self.worker.start()
@@ -623,40 +624,44 @@ def build_gui(args):
             return out
 
         def flip_volume(self, axes):
-            """Show the volume flipped (Data tab, 3.5). The settings' points move along; the objects in focus are found
-            again after the flip by one of their voxels (their numbers change when the volume is flipped)."""
+            """Show the volume flipped (Data tab, 3.5). The settings change when the data have."""
             axes = tuple(a for a in "xyz" if a in axes)
             if self.busy or self.gen is not None or not self.spec or not self.info:
                 self.data.refresh(self.st.info()); return
             toggled = set(self.st.flip) ^ set(axes)
             if not toggled:
                 return
-            ds = self.st.ds; nz, ny, nx = ds.shape; n = {"x": nx, "y": ny, "z": nz}
+            before = self.st.ds.frozen()
+            self.run_job(lambda log: self.st.set_flip(axes, log=log, make_renderer=False),
+                         "Flipping the volume and building 3D surfaces ...", lambda: self._flip_settings(before, toggled, axes))
+
+        def _flip_settings(self, before, toggled, axes):
+            """After a flip: the settings' points move along, and the objects in focus are found again by one of their
+            voxels, as their numbers change. before: the dataset before the flip. Returns a message if some are lost."""
+            n = dict(zip("zyx", before.shape))
 
             def moved(p):
                 for a in toggled:
                     p[a] = n[a] - 1 - p[a]
                 return p
-            fix = self._object_points(moved)
-            flip_spec(self.spec, ds.shape, toggled)
+            fix = self._object_points(moved, before)
+            flip_spec(self.spec, before.shape, toggled); self.spec.pop("flip", None)
             if axes:
                 self.spec["flip"] = list(axes)
-            else:
-                self.spec.pop("flip", None)
-            self._flip_fix = fix
-            self.run_job(lambda log: self.st.set_flip(axes, log=log, make_renderer=False), "Flipping the volume and building 3D surfaces ...")
+            return self._refind(fix, "flip")
 
-        def _object_points(self, move):
-            """(ref, field, new xyz) of every object in focus: one of its voxels, moved by move({"x","y","z"})."""
-            ds = self.st.ds; fix = []
+        def _object_points(self, move, ds=None):
+            """(ref, field, new xyz) of every object in focus: one of its voxels, moved by move({"x","y","z"}). ds: the
+            dataset the objects are in (a frozen() one from before a change); the current one when left out."""
+            ds = ds or self.st.ds; fix = []
             for ref, field in self._object_refs():
-                k = ds.id_of(ref.get(field))
+                k, cid = ds.id_of(ref.get(field)), ref.get("component")
                 try:
-                    sl = ds._comp_slices(k, int(ref["component"])); lbl, objs, _ = ds.components(k)
-                    o = objs[int(ref["component"]) - 1]; vox = np.argwhere(lbl[o] == int(ref["component"]))
+                    sl = ds._comp_slices(k, int(cid)); lbl, objs, _ = ds.components(k)
+                    vox = np.argwhere(lbl[objs[int(cid) - 1]] == int(cid))
                     z, y, x = vox[len(vox) // 2] + np.array([s.start for s in sl])
                 except (KeyError, IndexError, TypeError, ValueError):
-                    continue
+                    continue  # it was not there before either
                 p = move({"x": float(x), "y": float(y), "z": float(z)})
                 fix.append((ref, field, (p["x"], p["y"], p["z"])))
             return fix
@@ -676,9 +681,9 @@ def build_gui(args):
             from .volumes import binned_shape
             from .storyboard import bin_spec
             bin_spec(self.spec, r, binned_shape(native, b))
-            for kw in ds.params.values():  # the surfaces about to be made use the scaled sizes at once
-                if kw.get("min_object_voxels"):
-                    kw["min_object_voxels"] = max(1, int(round(kw["min_object_voxels"] * r ** 3)))
+            with ds._mesh_lock:  # the surfaces about to be made use the scaled sizes at once (replaced, never changed: frozen())
+                ds.params = {key: dict(kw, min_object_voxels=max(1, int(round(kw["min_object_voxels"] * r ** 3))))
+                             if kw.get("min_object_voxels") else kw for key, kw in ds.params.items()}
             if b > 1:
                 self.spec["bin"] = b
             else:
@@ -688,10 +693,15 @@ def build_gui(args):
             self.run_job(lambda log: self.st.set_bin(b, log=log, make_renderer=False), f"Making the volume {what} and building 3D surfaces ...")
 
         def _refind_objects(self):
-            """After a flip: each object in focus by the voxel it had, now flipped."""
+            """After Open smaller: each object in focus by the voxel it had, now scaled."""
             fix, self._flip_fix = getattr(self, "_flip_fix", None), None
-            if not fix:
-                return
+            if fix:
+                msg = self._refind(fix, "change")
+                if msg:
+                    self.say(msg, "err")
+
+        def _refind(self, fix, what):
+            """Find each object in focus again by a voxel of it (ref, field, xyz) in the current data; a message if some are lost."""
             ds = self.st.ds; lost = 0
             for ref, field, xyz in fix:
                 k = ds.id_of(ref.get(field)); cid = None
@@ -703,19 +713,25 @@ def build_gui(args):
                     ref["component"] = int(cid)
                 else:
                     lost += 1
-            if lost:
-                self.say(f"{lost} object{'s' if lost != 1 else ''} in focus could not be found again after the change; "
-                         "choose them again in their close-up.", "err")
+            return f"{lost} object{'s' if lost != 1 else ''} in focus could not be found again after the {what}; " \
+                   "choose them again in their close-up." if lost else ""
 
         def _loaded(self, info):
+            then, self._then = self._then, None
+            try:
+                problem = then() if then is not None else ""
+            except Exception as exc:  # the data are there all the same
+                traceback.print_exc(); problem = f"{type(exc).__name__}: {exc}"
             try:
                 self.st.ensure_renderer()
             except Exception as exc:
                 traceback.print_exc(); self.set_busy(False); self.say(f"Could not start the 3D renderer: {exc}", "err"); return
             self.set_busy(False); self.apply_info(info)
+            if problem:
+                self.say(problem, "err")
 
         def _load_failed(self, msg):
-            self.set_busy(False); msg = self.project.load_failed() + msg
+            self._then = None; self.set_busy(False); msg = self.project.load_failed() + msg
             try:
                 self.st.ensure_renderer()
                 self.apply_info(self.st.info(), keep_message=True)
@@ -741,7 +757,7 @@ def build_gui(args):
                 le.hide(); le.deleteLater()
             for t in (self.thr_timer, self.param_timer, self.prev_timer, self.editor.hist_timer, self.nav.anim):
                 t.stop()
-            self._thr_pending = {}; self._param_pending = {}; self.nav._anim = None
+            self._thr_reset = 0; self._param_pending = {}; self.nav._anim = None
             self.st.reset(); self.info = self.spec = None
             self.editor.reset_history(); self.data.refresh(self.st.info()); self.project.forget(); self.show_empty()
 
@@ -751,8 +767,7 @@ def build_gui(args):
             if not info.get("can_show"):
                 if not keep_message:
                     self.say(info.get("message", ""))
-                self._thr_pending = {}; self.thr_timer.stop()  # for structures that are not there now
-                self.spec = None; self.project.nothing_shown(); self.show_empty(); return
+                self.thr_timer.stop(); self.spec = None; self.project.nothing_shown(); self.show_empty(); return
             kept, note = self.project.take_kept(info)
             if kept is not None:
                 self.spec, prev = kept.spec, kept.info
@@ -774,7 +789,7 @@ def build_gui(args):
             for i in (self.TAB_EXPLORE, self.TAB_MOVIE, self.TAB_LOOK, self.TAB_PRESETS):
                 self.tabs.setTabVisible(i, True)
             self.struct_dock.setVisible(True)
-            self.explore.set_data(info)
+            self._sync_thresholds(); self.explore.set_data(info)
             self.timeline.setVisible(True); self.go_btn.setEnabled(True); self.toolbar.setVisible(True); self.drawbar.setVisible(True)
             self.build_controls()
             if not keep_message:
@@ -801,8 +816,8 @@ def build_gui(args):
             f.addRow("Opacity", slider(0, 100, 100 * float(sc.get("opacity", 1.0)), lambda x: f"{x} %",
                                        lambda x, k=k: self._class_set(k, "opacity", x / 100)))
             if c["kind"] == "score":
-                f.addRow("Threshold", slider(1, 19, (c["threshold"] or 0.5) * 20, lambda x: f"{x / 20:.2f}",
-                                             lambda x, cid=c["id"]: self._thr_changed(cid, x / 20)))
+                f.addRow("Threshold", slider(1, 19, (sc.get("threshold") or c["threshold"] or 0.5) * 20, lambda x: f"{x / 20:.2f}",
+                                             lambda x, k=k: self._thr_changed(k, x / 20)))
             sp = QtW.QSpinBox(); sp.setRange(0, 10_000_000); sp.setSingleStep(10); sp.setSuffix(" voxels"); sp.setSpecialValueText("keep all")
             sp.setValue(int(sc.get("min_object_voxels", 0) or 0))
             sp.setToolTip("Leave out separate bits smaller than this. Helps with noisy segmentations.")
@@ -862,28 +877,34 @@ def build_gui(args):
             ds = self.st.ds; todo = []
             for c in self.info.get("structures", []):
                 k = c["id"]; want = self._wanted_params(c)
-                if k in ds.classes and any(ds.param(k, n) != v for n, v in want.items()) and not ds.surface_ready(k, params=want) \
-                        and (k in ds.meshes or not ds.classes[k]["background"]):
-                    todo.append((k, want))
+                if any(ds.param(k, n) != v for n, v in want.items()) and ds.needs_surface(k, want):
+                    ck = ds._cache_key(k, params=want)
+                    if self._surf_failed.get(c["key"]) != ck:
+                        todo.append((c["key"], want, ck))
             if not todo:
                 return self._params_ready()
             self.say("Making the new surfaces ..."); self._param_pending = {}
 
             def work(log):
-                for k, want in todo:
-                    ds.make_surface(k, params=want)
-                return True
-            self._surf_worker = Worker(work)
-            self._surf_worker.done.connect(lambda _r: (self.say(""), self._params_ready()))
-            self._surf_worker.failed.connect(lambda msg: (self.say(msg, "err"), self._params_ready()))
-            self._surf_worker.start()
+                failed, why = {}, ""
+                for key, want, ck in todo:
+                    try:
+                        ds.make_surface(key, params=want)
+                    except Exception as exc:  # the others are made all the same; this one when its settings change
+                        traceback.print_exc(); failed[key] = ck; why = f"{type(exc).__name__}: {exc}"
+                return failed, why
+
+            def done(result):
+                failed, why = result; self._surf_failed.update(failed)
+                self.say(why, "err" if why else None); self._params_ready()
+            self._surf_worker = Worker(work); self._surf_worker.done.connect(done); self._surf_worker.start()
 
         def _params_ready(self):
             """Swap in the surfaces of the current settings (made already: quick) and bring the controls in line."""
             if self.busy or self.gen is not None:
                 self.param_timer.start(); return
             self._param_pending = {}
-            if self._sync_params():
+            if self._sync_params(ready_only=True):
                 self.sync_surface_controls()
             if hasattr(self, "look35"):
                 self.look35.sync()
@@ -911,19 +932,21 @@ def build_gui(args):
             only those whose new surface is made already; the others are made in a worker thread (apply_params)."""
             if not self.spec or not self.info:
                 return False
-            changed = False; later = False
+            changed = False; later = False; ds = self.st.ds
             for c in self.info.get("structures", []):
                 k = c["id"]; want = self._wanted_params(c)
-                if any(self.st.ds.param(k, n) != v for n, v in want.items()):
-                    if ready_only and not self.st.ds.surface_ready(k, params=want):
-                        later = True; continue  # made in the worker thread first (apply_params)
+                if not any(ds.param(k, n) != v for n, v in want.items()):
+                    self._surf_failed.pop(c["key"], None)
+                else:
+                    if ready_only and ds.needs_surface(k, want):  # made in the worker thread first (apply_params)
+                        later |= self._surf_failed.get(c["key"]) != ds._cache_key(k, params=want); continue
                     try:
                         r = self.st.set_structure_params(c["key"], **want)
                     except UserError as exc:
                         self.say(str(exc), "err"); continue
                     c.update(mesh=r["mesh"]); changed = True
             if later:
-                self.param_timer.start(0)
+                QtC.QTimer.singleShot(0, self.apply_params)  # (the timer keeps its pause)
             return changed
 
         # ---- the Structures list (3.6: built again only when the list of structures changes) ----
@@ -988,7 +1011,7 @@ def build_gui(args):
                         w = lay.takeAt(0).widget()
                         if w:
                             w.setParent(None); w.deleteLater()
-            self.vox_lbl = {}; r = 0
+            r = 0
             structs = self.info.get("structures", [])
             self.struct_note.setVisible(not structs); self.pick_btn.setEnabled(bool(structs))
             several = len({c["source"] for c in structs}) > 1; src = None
@@ -1000,7 +1023,7 @@ def build_gui(args):
                 colb = QtW.QPushButton(); colb.setFixedSize(30, 22); self._paint(colb, sc["color"])
                 colb.clicked.connect(lambda _=False, k=k, b=colb: self.pick_color(k, b))
                 ne = QtW.QLineEdit(sc["name"]); ne.setMinimumWidth(70); ne.textChanged.connect(lambda t, k=k: self._class_set(k, "name", t))
-                v = QtW.QLabel(f"{c['voxels']:,}"); v.setStyleSheet(DIM); v.setAlignment(QtC.Qt.AlignRight | QtC.Qt.AlignVCenter); self.vox_lbl[c["id"]] = v
+                v = QtW.QLabel(f"{c['voxels']:,}"); v.setStyleSheet(DIM); v.setAlignment(QtC.Qt.AlignRight | QtC.Qt.AlignVCenter)
                 cb.setToolTip("Show or hide this structure in the preview and the movie")
                 colb.setToolTip("Choose the colour of this structure"); ne.setToolTip("The name shown in the legend")
                 zb = QtW.QPushButton("Zoom"); zb.setToolTip("Add a close-up of this structure to the movie")
@@ -1183,43 +1206,47 @@ def build_gui(args):
                 self.say(f"Could not write the demo data: {exc}", "err"); return
             self.load(paths=[p["tomogram"], p["labels"]])
 
-        def _thr_changed(self, cid, v):
-            self._thr_pending[cid] = v; self.thr_timer.start()
+        def _thr_changed(self, key, v):
+            """The threshold slider: the settings change at once, the data when the slider rests (thr_timer). Object numbers
+            change with the threshold: close-ups of single objects show the whole structure again."""
+            self.spec["classes"][key]["threshold"] = v; self._thr_reset += whole_structure(self.spec, key)
+            self.thr_timer.start(); self.schedule()
 
-        def apply_thresholds(self):
+        def _thr_settled(self):
+            changed = self._sync_thresholds()
+            if self.thr_timer.isActive():
+                return  # put off
+            n, self._thr_reset = self._thr_reset, 0
+            if changed:
+                self.say("Threshold updated." + (f" {n} close-up{'s' if n > 1 else ''} of one object now show{'' if n > 1 else 's'} "
+                                                 "the whole structure, because the objects changed." if n else ""), "ok")
+                self.build_controls(); self.schedule(0)
+
+        def _sync_thresholds(self):
+            """Bring the data in line with the thresholds in the settings, which go back with undo and come back with a
+            project or a file. Put off while a job or a movie needs the data as they are. True when something changed."""
+            ds, todo = self.st.ds, []
+            for k in ds.scores if self.spec is not None else ():
+                try:
+                    v = min(0.99, max(0.01, float(self.spec["classes"][ds.key_of(k)]["threshold"])))
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if abs(v - ds.classes[k]["threshold"]) > 1e-9:
+                    todo.append((ds.key_of(k), v))
+            if not todo:
+                return False
             if self.busy or self.gen is not None:
-                self.thr_timer.start(); return
-            pend, self._thr_pending = self._thr_pending, {}
-            if self.spec is None:
-                return
-            reset = 0  # close-ups of single objects set back to the whole structure
+                self.thr_timer.start(); return False
             QtW.QApplication.setOverrideCursor(QtC.Qt.WaitCursor)
             try:
-                for cid, v in pend.items():
-                    r = self.st.set_threshold(cid, v)
-                    key = None
+                for key, v in todo:
+                    r = self.st.set_threshold(key, v)
                     for c in self.info["structures"]:
-                        if c["id"] == cid:
-                            c.update(threshold=r["threshold"], voxels=r["voxels"], mesh=r["mesh"]); key = c["key"]
-                    if cid in self.vox_lbl:
-                        self.vox_lbl[cid].setText(f"{r['voxels']:,}")
-                    # object numbers change with the threshold: those close-ups show the whole structure again
-                    from .storyboard import make_target, target_items
-                    for s in self.spec["shots"]:
-                        if s["type"] == "focus" and (s.get("target") or {}).get("class") == key and s["target"].get("component") is not None:
-                            s["target"] = {"class": key}; reset += 1
-                        elif s["type"] == "focus" and "items" in (s.get("target") or {}):
-                            its = target_items(s["target"])
-                            if any(k2 == key and c is not None for k2, c in its):
-                                new = list(dict.fromkeys((k2, None if k2 == key else c) for k2, c in its))
-                                s["target"] = make_target(new); reset += 1
-                self.say("Threshold updated." + (f" {reset} close-up{'s' if reset > 1 else ''} of one object now show{'' if reset > 1 else 's'} "
-                                                 "the whole structure, because the objects changed." if reset else ""), "ok")
-            except UserError as exc:
-                self.say(str(exc), "err")
+                        if c["key"] == key:
+                            c.update(threshold=r["threshold"], voxels=r["voxels"], mesh=r["mesh"])
             finally:
                 QtW.QApplication.restoreOverrideCursor()
-            self.build_controls(); self.editor.record(); self.schedule(0)
+            return True
 
         # ---------- view and preview ----------
         def _main_req(self):
@@ -1351,12 +1378,12 @@ def build_gui(args):
             ren = self.st.ren
             if ren is None or not ren.surfaces_pending or (self._surf_worker is not None and self._surf_worker.isRunning()):
                 return
-            todo = sorted(ren.surfaces_pending); ren.surfaces_pending = set(); ds = self.st.ds
+            ds = self.st.ds; todo = [(ds.key_of(k), lvl) for k, lvl in sorted(ren.surfaces_pending) if k in ds.classes]
+            ren.surfaces_pending = set()
 
             def work(log):
-                for k, lvl in todo:
-                    if k in ds.classes:
-                        ds.make_surface(k, lvl)
+                for key, lvl in todo:
+                    ds.make_surface(key, lvl)
                 return True
             self.prev.set_note("Making smoother membranes for this part ...")
             self._surf_worker = Worker(work)
@@ -1374,7 +1401,7 @@ def build_gui(args):
                 return
             from .paths import centre_line, path_key
             from .storyboard import clip_box
-            ds = self.st.ds; cb = clip_box(spec, ds.shape); todo = []
+            ds = self.st.ds.frozen(); cb = clip_box(spec, ds.shape); todo = []  # a late line never reaches newer data
             for p in spec["shots"]:
                 if p.get("type") == "path" and (p.get("source") or {}).get("kind", "follow") == "follow":
                     items = [(it.get("structure"), it.get("component")) for it in p["source"].get("items", [])]

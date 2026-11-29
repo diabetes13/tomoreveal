@@ -17,8 +17,8 @@ TOO_SMALL = "This object is too small or too compact to follow. Use points inste
 
 
 def _items_mask(ds, items, clip=None, max_voxels=4_000_000):
-    """Boolean mask of the items (z, y, x) in their joint bounding box, binned so it has at most max_voxels voxels.
-    Returns (mask, offset (x, y, z) of the box, bin factor)."""
+    """Boolean mask of the items (z, y, x) in their joint bounding box, binned so it has at most max_voxels voxels, as it
+    is in the files (not flipped). Returns (mask, offset (x, y, z) of the box there, bin factor)."""
     boxes = []
     for key, comp in items:
         k = ds.id_of(key)
@@ -44,6 +44,10 @@ def _items_mask(ds, items, clip=None, max_voxels=4_000_000):
             sub = tuple(slice(max(s.start, b.start) - b.start, min(s.stop, b.stop) - b.start) for s, b in zip(sl, bb))
             tgt = tuple(slice(max(s.start, b.start) - s.start, min(s.stop, b.stop) - s.start) for s, b in zip(sl, bb))
             m[tgt] |= lbl[sub] == int(comp)
+    flipped = [i for i, a in enumerate("zyx") if a in ds.flip]  # shown flipped (3.5): back, before anything depends on it
+    m = np.flip(m, flipped)
+    for i in flipped:
+        lo[i] = ds._shape[i] - hi[i]
     f = 1
     while m.size / f ** 3 > max_voxels:
         f += 1
@@ -109,7 +113,8 @@ def smooth_resample(line, n=None, smooth=None):
 
 
 def centre_line(ds, items, clip=None):
-    """Evenly spaced points (x, y, z voxels) along the middle of the items, from one end to the other."""
+    """Evenly spaced points (x, y, z voxels) along the middle of the items, from one end to the other. Worked out in the
+    files' coordinates and then mirrored if the volume is shown flipped, so the path and its direction stay the same."""
     m, off, f = _items_mask(ds, items, clip)
     if m.sum() < 20:
         raise UserError(TOO_SMALL)
@@ -133,7 +138,11 @@ def centre_line(ds, items, clip=None):
             line = None
     if line is None:
         line = _spine(pts)
-    return smooth_resample(line)
+    line = smooth_resample(line)
+    for i, a in enumerate("xyz"):
+        if a in ds.flip:
+            line[:, i] = ds._shape[2 - i] - 1 - line[:, i]
+    return line
 
 
 def catmull_rom(points, samples_per_segment=40):
@@ -347,15 +356,15 @@ def path_key(items, cb):
 
 def path_line(ds, items, cb):
     """The centre line of the items (cached on the dataset). The window computes it in a worker (PathPending)."""
-    key = path_key(items, cb)
-    if key not in ds.path_cache:
+    key, cache = path_key(items, cb), ds.path_cache
+    if key not in cache:
         if ds.path_async:
             raise PathPending(key)
         try:
-            ds.path_cache[key] = centre_line(ds, items, cb)
+            cache[key] = centre_line(ds, items, cb)
         except UserError as exc:
-            ds.path_cache[key] = exc
-    r = ds.path_cache[key]
+            cache[key] = exc
+    r = cache[key]
     if isinstance(r, Exception):
         raise r
     return r

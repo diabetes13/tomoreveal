@@ -134,7 +134,7 @@ class Navigator:
         """Move the view so the scene follows the mouse by (dfx, dfy) fractions of the frame."""
         ren = self.win.st.ren; pos, foc, right, up, d = ren.camera_frame()
         D = float((foc - pos) @ d) if depth is None else depth
-        wph = ren.world_per_height(D); W, H = ren.size
+        wph = ren.world_per_height(D); W, H = ren.shown_size
         delta = -right * dfx * (W / H) * wph + up * dfy * wph
         v = dict(v); v["pan"] = [float(a + b) for a, b in zip(v.get("pan") or [0, 0, 0], delta)]
         return v
@@ -243,11 +243,7 @@ class Navigator:
             if left <= 0:
                 return None
             a = left / MARKER_FADE
-        ren = self.win.st.ren
-        if ren is None:
-            return None
-        _, c, _, _, _ = ren.camera_frame(); f, ok = ren.project(c)
-        return (f, a) if ok else None
+        return ((0.5, 0.5), a) if self.win.st.ren is not None else None  # the focal point is the middle of the picture
 
     def _fade_step(self):
         self.win.prev.update()
@@ -266,7 +262,7 @@ class Navigator:
             if shift:
                 v = dict(v, az=v["az"] - 5 * dx, tilt=min(85.0, max(0.0, v["tilt"] + 5 * dy)))
             else:
-                v = self.pan_by(v, -0.05 * dx * self.win.st.ren.size[1] / self.win.st.ren.size[0], -0.05 * dy)
+                v = self.pan_by(v, -0.05 * dx * self.win.st.ren.shown_size[1] / self.win.st.ren.shown_size[0], -0.05 * dy)
             self.glide(v); return True
         if k in (QtC.Qt.Key_Plus, QtC.Qt.Key_Equal, QtC.Qt.Key_Minus, QtC.Qt.Key_Underscore):
             self.push(); self.glide(self.zoom_at(v, 1.25 if k in (QtC.Qt.Key_Plus, QtC.Qt.Key_Equal) else 0.8)); return True
@@ -316,7 +312,7 @@ class Navigator:
         hit = None
         if f is not None and w.st.has_segmentation:
             try:
-                hit = w.st.pick(w.spec_for(), {"frame": w.frame, "x": f[0], "y": f[1]})
+                hit = w.st.pick_at(w.spec_for(), f[0], f[1])
             except Exception:
                 hit = None
             if hit is not None and not hit.get("found"):

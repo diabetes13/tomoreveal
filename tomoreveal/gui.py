@@ -55,7 +55,7 @@ def build_gui(args):
     from .gui_project import ProjectManager, log_exception, setup_crash_log, start_hang_watch
     from .encode import read_partial
     from .gui_overlays import OverlayControls, OverlayDrag, OverlayToolbar, VoxelRow
-    from .look import look_settings, AA_MOVIE, ensure as ensure_look
+    from .look import look_settings, AA_MOVIE, aa_mode, ensure as ensure_look
     from .gui_look import LookControls, style_rows
     from .gui_numbers import ClipNumbers, NumberEdit
     from .gui_visibility import EyeButton, eye_toggled, refresh_eyes
@@ -452,6 +452,7 @@ def build_gui(args):
                 self.prev.set_note("")
             if last is not None:  # leave the preview on the frame it stopped at, at full quality
                 self.req = {"frame": last}; self.schedule(0)
+            self.presets.resume()
 
         def _play_step(self):
             p = self.playing
@@ -465,14 +466,14 @@ def build_gui(args):
             step = p.get("step", 1)
             f = min(p["f0"] + (f - p["f0"]) // step * step, last) if not end else last
             if f != p["last"]:
-                t0 = time.monotonic(); self.st.ren.surface_async = True; self.st.ren.text_ref_h = self.st._psize(p["spec"])[1]
+                t0 = time.monotonic(); self.st.ren.text_ref_h = self.st._psize(p["spec"])[1]
                 self.st.ren.blur_cap = 0.25  # 3.6: playback shows the background blur at the light level
                 try:
-                    img = self.st.ren.draw(p["frames"][f], p["spec"], p["size"], aa=look_settings(p["spec"])["aa"]["preview"])
+                    img = self.st.ren.show(p["frames"][f], p["spec"], p["size"], aa=look_settings(p["spec"])["aa"]["preview"])
                 except Exception as exc:
                     traceback.print_exc(); self.stop_play(); self.say(f"Playback stopped: {exc}", "err"); return
                 finally:
-                    self.st.ren.surface_async = False; self.st.ren.text_ref_h = None; self.st.ren.blur_cap = None
+                    self.st.ren.text_ref_h = None; self.st.ren.blur_cap = None
                 self._make_part_surfaces()
                 dt = time.monotonic() - t0
                 p["avg"] = dt if p.get("avg") is None else 0.7 * p["avg"] + 0.3 * dt
@@ -564,10 +565,15 @@ def build_gui(args):
                 w.setEnabled(not flag)  # nothing may use Studio or the renderer while the worker replaces them
             self.data.set_busy(flag, msg or "")
             if flag:
-                self.stop_play(); self.pick_btn.setChecked(False)
+                self.stop_play(); self.pick_btn.setChecked(False); self.export.stop()  # it starts again after a change
                 QtW.QApplication.setOverrideCursor(QtC.Qt.BusyCursor); self.say(msg)
             else:
-                QtW.QApplication.restoreOverrideCursor()
+                QtW.QApplication.restoreOverrideCursor(); self.presets.resume()
+
+        def mouse_down(self):
+            """A drag in the preview (moving around, or an overlay item, an arrow or a path point)."""
+            od = self.prev.overlay
+            return self.nav.drag is not None or (od is not None and od.drag is not None)
 
         # ---------- loading ----------
         def dragEnterEvent(self, e):
@@ -1053,7 +1059,7 @@ def build_gui(args):
             self._setv(self.invert_cb, st.get("invert", False)); self._setv(self.allop_s, 100 * float(st.get("structures_opacity", 1.0)))
             self.overlay_controls.sync(); self.toolbar.sync(); self.voxel_row.sync(); self.look_controls.sync(); self.export.sync()
             self.ann_panel.rebuild()
-            self.aa_movie.setCurrentIndex(max(0, self.aa_movie.findData(look_settings(sp)["aa"]["movie"])))
+            self.aa_movie.setCurrentIndex(max(0, self.aa_movie.findData(aa_mode(look_settings(sp)["aa"]["movie"]))))
             self.fps_cb.setCurrentIndex(max(0, self.fps_cb.findData(int(sp.get("output", {}).get("fps", 30)))))
             self.blur_cb.blockSignals(True); self.blur_cb.setChecked(bool(sp.get("output", {}).get("motion_blur", False))); self.blur_cb.blockSignals(False)
             self.apply_help()
@@ -1320,8 +1326,8 @@ def build_gui(args):
                 else:
                     state, dspec = gui_topview.draw_state(self, spec, frames, i, size)
             try:
-                self.st.ren.surface_async = True; self.st.ren.text_ref_h = h  # quick (2/3) frames: text as in the full one
-                img = self.st.ren.draw(state, dspec, size, aa=look_settings(spec)["aa"]["preview"], preview=True)
+                self.st.ren.text_ref_h = h  # quick (2/3) frames: text as in the full one
+                img = self.st.ren.show(state, dspec, size, aa=look_settings(spec)["aa"]["preview"], preview=True)
             except Exception as exc:
                 traceback.print_exc(); soft = software_rendering_available()  # OSMesa hard-crashes where it is missing
                 log_exception(type(exc), exc, exc.__traceback__)
@@ -1338,7 +1344,7 @@ def build_gui(args):
                 self.say(f"Preview failed: {exc}" + ("" if soft else " (software rendering is not available on this computer)"), "err"); return
             finally:
                 if self.st.ren is not None:
-                    self.st.ren.surface_async = False; self.st.ren.text_ref_h = None
+                    self.st.ren.text_ref_h = None
             self._gpu_retried = False  # drawn: a later error gets its own retry
             if not getattr(self, "_renderer_logged", False):  # 3.6: what draws the pictures, once, in the log
                 from .diagnose import in_plain_words, renderer_string
@@ -1433,7 +1439,7 @@ def build_gui(args):
         def point_frame(self, pid, i):
             """The frame where the camera of a path is at point i."""
             plan = self.timeline.canvas.plan; ren = self.st.ren
-            marks = (ren._path3d or {}).get("marks") if ren is not None else None
+            marks = (ren.shown_path3d or {}).get("marks") if ren is not None else None
             if plan is None or not marks or i >= len(marks):
                 return None
             target = np.asarray(marks[i][1], float)
@@ -1545,9 +1551,7 @@ def build_gui(args):
             if self.region_pick is None or self.st.ren is None or self.gen is not None:
                 self.end_region_pick(); return
             pid, after = self.region_pick; self.end_region_pick()
-            plan, i = self.st.plan_frame(self.spec_for(), {"frame": self.frame})
-            self.st.ren.draw(plan.frames[i], self.spec_for(), self.st.ren.size, annotate=False)  # the frame that was drawn
-            box = self.st.ren.region_box(fx0, fy0, fx1, fy1)
+            box = self.st.ren.region_box(fx0, fy0, fx1, fy1)  # in the picture on screen
             if box is None:
                 self.say("There is nothing inside that frame. Draw it around structures or the slice.", "err"); return
             region = dict(lo=[round(float(v), 2) for v in box[0]], hi=[round(float(v), 2) for v in box[1]])
@@ -1596,7 +1600,7 @@ def build_gui(args):
         def _multi_click(self, fx, fy):
             from .storyboard import target_items
             try:
-                p = self.st.pick(self.spec_for(), {"frame": self.frame, "x": fx, "y": fy})
+                p = self.st.pick_at(self.spec_for(), fx, fy)
             except Exception as exc:
                 self.say(f"Could not pick: {exc}", "err"); return
             if not p.get("found"):
@@ -1624,7 +1628,7 @@ def build_gui(args):
                 part["waypoints"] = ws; self.editor.commit(select=self.waypoint_pick)
                 self.say(f"Point {len(ws)} added. Click more, or press Esc when done.", "ok"); return
             if self.path_pick and self.st.has_segmentation and self.gen is None:
-                p = self.st.pick(self.spec_for(), {"frame": self.frame, "x": fx, "y": fy}); part = self.parts_panel.part(self.path_pick)
+                p = self.st.pick_at(self.spec_for(), fx, fy); part = self.parts_panel.part(self.path_pick)
                 if not p.get("found") or part is None:
                     self.say("Nothing there. Click directly on a coloured structure.", "err"); return
                 part["source"] = dict(kind="follow", items=[{"structure": p["class"], "component": p.get("component")}])
@@ -1660,7 +1664,7 @@ def build_gui(args):
             if not self.pick_mode or not self.st.has_segmentation or self.gen is not None:
                 return
             try:
-                p = self.st.pick(self.spec_for(), {"frame": self.frame, "x": fx, "y": fy})
+                p = self.st.pick_at(self.spec_for(), fx, fy)
             except Exception as exc:
                 self.say(f"Could not pick: {exc}", "err"); return
             if not p.get("found"):
@@ -1816,6 +1820,7 @@ def build_gui(args):
                 self.progress.setValue(0)
             else:
                 self.export.sync()  # the size and codec of ProRes files can't be chosen
+                self.presets.resume()
 
         def _render_step(self):
             try:

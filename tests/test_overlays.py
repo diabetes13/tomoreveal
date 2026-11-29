@@ -60,6 +60,24 @@ def test_scale_bar_length_in_orthographic_view(studio):
     assert ov.length_text(50) == "50 nm" and ov.length_text(2000) == "2 µm"
 
 
+@pytest.mark.parametrize("fov", [30.0, 60.0])
+def test_scale_bar_length_where_a_camera_path_changes_the_field_of_view(studio, fov):
+    """The bar used the Look's field of view, not the frame's: 2.15 times too long at 60 degrees."""
+    from test_waypoints import fov_spec
+    spec, part = fov_spec(studio); part["waypoints"][1]["fov"] = fov; part["waypoints"][0]["fov"] = fov
+    spec["style"].update(legend=False, slice_label=False, bg="#000000"); spec["style"]["tomogram"]["show"] = False
+    ov.set_show(spec, "scale_bar", True); ov.set_item(spec, "scale_bar", length_nm=50, label=True)
+    f = [g for g in tr.storyboard.build_plan(spec, studio.ds).frames if g["part"] == part["id"] and g["phase"] == "main"][-1]
+    assert abs(float(f["pose"].get("fov", 30.0)) - fov) < 1e-6
+    W, H = 640, 360; img = studio.ren.draw(f, spec, (W, H))
+    _, foc, right, _, _ = studio.ren.camera_frame()
+    (ax, _), _ = studio.ren.project(foc); (bx, _), _ = studio.ren.project(foc + right * 50 * 10 / studio.ds.vox)
+    expect = abs(bx - ax) * W  # a 50 nm line at the focal point, as VTK draws it
+    x0, y0, x1, y1 = studio.ren.last_rects["scale_bar"]["box"]
+    row = img[int(y1) - 1, int(x0):int(x1) + 1].astype(int).sum(1) > 600  # the bar is white
+    assert abs(row.sum() - expect) <= 0.02 * expect + 1, (row.sum(), expect)
+
+
 def test_auto_length_is_nice_and_fits(studio):
     spec = tr.default_spec(studio.ds); W, H = 1920, 1080
     frames, _ = tr.build_timeline(spec, studio.ds)

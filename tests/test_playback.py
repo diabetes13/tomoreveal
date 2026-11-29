@@ -86,6 +86,7 @@ def test_nothing_draws_while_files_are_loading(window, demo, monkeypatch):
     monkeypatch.setattr(win.st.ren, "draw", lambda *a, **k: draws.append(1) or real_draw(*a, **k))
     monkeypatch.setattr(gx, "slice_image", lambda *a, **k: slices.append(1) or real_slice(*a, **k))
     monkeypatch.setattr(win.st, "pick", lambda *a, **k: picks.append(1) or {"found": False})
+    monkeypatch.setattr(win.st, "pick_at", lambda *a, **k: picks.append(1) or {"found": False})
     go = threading.Event()
     monkeypatch.setattr(win.st, "load", lambda *a, **k: go.wait(10) and real_load(*a, **k))
     win.play_btn.click(); run_for(app, 0.1)

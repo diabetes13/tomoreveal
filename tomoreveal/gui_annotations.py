@@ -149,7 +149,7 @@ class AnnotationMouse:
             tp = self.tip_at(a)
             if tp is None:
                 return
-            (tx, ty) = tp; W, H = ren.size
+            (tx, ty) = tp; W, H = ren.shown_size
             dx, dy = (f[0] - tx) * W, (f[1] - ty) * H
             a["tail"]["angle"] = round(math.degrees(math.atan2(-dy, dx)) % 360, 1)
             a["tail"]["length"] = round(max(0.02, min(0.6, math.hypot(dx, dy) / H)), 4)
@@ -265,7 +265,7 @@ def pick_anchor(win, f):
         return None
     hit = None
     try:
-        hit = win.st.pick(win.spec_for(), {"frame": win.frame, "x": f[0], "y": f[1]})
+        hit = win.st.pick_at(win.spec_for(), f[0], f[1])
     except Exception:
         pass
     found = bool(hit and hit.get("found"))
@@ -620,7 +620,7 @@ def add_arrow_at(win, f):
         win.say("Nothing there. Click on a structure or on the slice.", "err"); return None
     hit = None
     try:
-        hit = win.st.pick(win.spec_for(), {"frame": win.frame, "x": f[0], "y": f[1]})
+        hit = win.st.pick_at(win.spec_for(), f[0], f[1])
     except Exception:
         pass
     found = bool(hit and hit.get("found"))
@@ -655,7 +655,7 @@ def add_pointer_at(win, aid, f):
         return False
     hit = None
     try:
-        hit = win.st.pick(win.spec_for(), {"frame": win.frame, "x": f[0], "y": f[1]})
+        hit = win.st.pick_at(win.spec_for(), f[0], f[1])
     except Exception:
         pass
     found = bool(hit and hit.get("found"))

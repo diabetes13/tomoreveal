@@ -424,7 +424,7 @@ In the Look tab:
 
 - **Lighting**: the **Preset** Default is the lighting of earlier versions. Simple uses one light; Soft adds soft shadows in creases (ambient occlusion; it works on the whole picture); Full adds slice shadows; Flat shows colours only. Set the **direction** with the sliders or by dragging on the ball, and **Brightness**, **Fill light**, **Ambient** and **Shininess**. **Light moves with the camera** keeps the light where the viewer is; without it, the light stays in place and highlights move when the camera turns.
 - **Shadows**: **Structures cast shadows on the tomogram slice**, with **Strength** and **Softness**, lit from the direction above. **Shadows between structures** needs a graphics card and is offered only where TomoReveal's test of the graphics card passes.
-- **Smooth edges** for the preview (Off or Fast). The movie has its own choice in Make the movie (Best is the default).
+- **Smooth edges** for the preview (Off or Fast). The movie has its own choice in Make the movie: Off, Fast or Best (the default). Projects that chose Multisample in an earlier version are drawn with Best. Previews without a choice of their own (the command line's `preview`, the browser, Explore and the preset pictures) use Fast.
 
 ![Cartoon membranes and vesicles with slice shadows](docs/images/13-cartoon-shadows.png)
 

@@ -292,7 +292,7 @@ class OverlayDrag(QtC.QObject):
             return {}
         W, H = sz
         return {n: ((r["box"][0] / W, r["box"][1] / H, r["box"][2] / W, r["box"][3] / H), r["shown"])
-                for n, r in (getattr(ren, "last_rects", None) or {}).items()}
+                for n, r in (getattr(ren, "shown_rects", None) or {}).items()}
 
     def hit(self, f):
         if f is None:
@@ -400,7 +400,7 @@ class OverlayDrag(QtC.QObject):
             if p is None or i >= len(p.get("waypoints") or []):
                 return
             d["moved"] = True
-            wp = p["waypoints"][i]; ren = w.st.ren; info = ren._path3d or {}
+            wp = p["waypoints"][i]; ren = w.st.ren; info = ren.shown_path3d or {}
             F = np.asarray(wp.get("focal") or wp.get("point") or wp.get("pos"), float)
             raw = info.get("raw") or []
             P = np.asarray(wp["pos"], float) if wp.get("pos") is not None else (np.asarray(raw[i], float) if i < len(raw) else F)

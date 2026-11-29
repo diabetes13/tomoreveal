@@ -449,7 +449,7 @@ class PointPanel(QtW.QFrame):
         self.note.setVisible(bool(self.note.text())); self.adjustSize(); self._busy = False
 
     def place(self):
-        rects = self.win.st.ren.last_rects if self.win.st.ren is not None else {}
+        rects = self.win.st.ren.shown_rects if self.win.st.ren is not None else {}
         r = rects.get(f"marker:{self.i}"); prev = self.win.prev
         img = prev._img
         if r and img is not None:

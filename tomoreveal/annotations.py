@@ -351,7 +351,7 @@ def _draw_all(d, P, ren, s, spec, W, H, ds, dark, px, vis, zbuf, only=None):
         anc = anchor_xyz(a)
         tip = (float(a["tip2d"][0]) * W, float(a["tip2d"][1]) * H) if is_2d(a) and a["kind"] == "arrow" else None
         if anc is not None:
-            (fx, fy), front = ren.project(anc)
+            (fx, fy), front = ren._project(anc)
             if not front:
                 continue
             tip = (fx * W, fy * H)
@@ -369,7 +369,7 @@ def _draw_all(d, P, ren, s, spec, W, H, ds, dark, px, vis, zbuf, only=None):
         outline = (0, 0, 0, int(A * 0.7)) if sum(col) > 380 else (255, 255, 255, int(A * 0.7))
         extra = []  # more things it points at: (index, screen point, opacity)
         for j, m in enumerate(pointers(a)):
-            (mx, my), front = ren.project(m["xyz"])
+            (mx, my), front = ren._project(m["xyz"])
             aj = _visible_here(a, s, spec, ds, m["xyz"], m) if front else 0.0
             if front and -0.02 <= mx <= 1.02 and -0.02 <= my <= 1.02 and aj > 0.002:
                 extra.append((j, (mx * W, my * H), aj))

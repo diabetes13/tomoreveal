@@ -1,5 +1,6 @@
 """Plan 3.4 phase 6: close-ups of several objects, the other structures' colour and opacity, vignette, background blur."""
 import argparse
+import json
 import sys
 
 import numpy as np
@@ -37,6 +38,46 @@ def test_two_whole_structures_in_focus(studio):
     assert sb.closeup_caption([(mem, None), (ves, None)], lambda k: spec["classes"][k]["name"]) == "membrane and vesicles"
     assert sb.part_name(part, spec, ds) == "Close-up: membrane and vesicles"
     assert studio.ren.last_rects["legend"]["shown"]
+
+
+def object_closeup(ds, look):
+    spec = tr.default_spec(ds); spec["style"].update(legend=False, slice_label=False, title="")
+    lk.apply_look(spec, look)
+    part = sb.new_part("focus", target=sb.make_target([(ds.key_of(2), 1)]), others=dict(colour="grey", opacity=1.0),
+                       motion="none", caption="")
+    spec["shots"] = [part]
+    return spec, [f for f in sb.build_plan(spec, ds).frames if f["phase"] == "main" and f["part"] == part["id"]][-1]
+
+
+@pytest.mark.parametrize("look", ["soft", "glass", "ceramic", "xray"])
+def test_an_object_in_focus_keeps_the_look(studio, look):
+    """A single object in focus snapped to its raw colour and opacity, without glass, cream, X-ray or soft shadows."""
+    ds, ren = studio.ds, studio.ren; spec, f = object_closeup(ds, look); size = (480, 270)
+    k = ds.id_of(ds.key_of(2))
+    before = ren.draw(dict(f, e=0.0), spec, size).astype(int)
+    starts = ren.draw(dict(f, e=0.01), spec, size).astype(int)
+    idimg, _, _ = ren._id_pass(size)
+    def where(act):
+        out = np.zeros(idimg.shape[:2], bool)
+        for c, a in ren._id_actors.items():
+            if a is act:
+                out |= (idimg == np.array(c)).all(2)
+        return out
+    obj, struct = where(ren.comp_actors[(k, 1)]), where(ren.actors[k])
+    struct &= ~obj
+    changed = lambda a, b, m: float(((np.abs(a - b).max(2) > 30) & m).sum() / max(1, m.sum()))
+    assert obj.sum() > 300 and struct.sum() > 300
+    assert changed(before, starts, obj) < 0.05, ("the object as the close-up starts", changed(before, starts, obj))
+    assert changed(before, starts, struct) < 0.05, ("the rest of its structure", changed(before, starts, struct))
+    # With the others hidden: what shows through a see-through object changes, and close-ups draw finer outlines on
+    # purpose (X-ray makes them glow). So the object alone is compared with its structure alone, without outlines.
+    lk.set_look(spec, outline="off")
+    only = json.loads(json.dumps(spec))
+    for key, c in only["classes"].items():
+        c["show"] = key == ds.key_of(2)
+    ref = ren.draw(dict(f, e=0.0), only, size).astype(int)
+    alone = ren.draw(dict(f, e=1.0, others=dict(colour="hide", opacity=1.0)), spec, size).astype(int)
+    assert changed(ref, alone, obj) < 0.05, ("the object alone", changed(ref, alone, obj))
 
 
 def test_old_hide_means_opacity_zero():

@@ -19,8 +19,12 @@ CARD_ENTRIES = (("Title card", "title_card"), ("End card (thank you)", "end_card
 
 
 def _mouse_held(win):
-    """True while the mouse drags something in the preview (an item, an arrow, the camera, a drawing): the history
-    timer then waits, so a slow drag is not split into several undo steps (3.6, R16)."""
+    """True while the mouse drags something in the preview (an item, an arrow, the camera, a drawing) or on the
+    timeline (the end of a part, a part, a transition): the history timer then waits, so a slow drag is not split
+    into several undo steps (3.6, R16; the timeline since N-15)."""
+    canvas = getattr(getattr(win, "timeline", None), "canvas", None)
+    if canvas is not None and getattr(canvas, "_drag", None) is not None:
+        return True
     prev = getattr(win, "prev", None)
     if prev is None:
         return False

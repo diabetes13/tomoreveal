@@ -35,7 +35,10 @@ def test_plays_in_real_time_from_the_playhead(window):
     assert win.playing and win.play_btn.text() == "Stop"
     run_for(app, 1.0); wall = time.monotonic() - t
     moved = win.timeline.frame - f0
-    assert moved == pytest.approx(wall * 30, abs=8)          # keeps real time
+    # Keeps real time. The frame shown was picked before its draw and rounded down to every n-th frame, so it may trail
+    # the clock by one draw and one step (a busy machine: 29 frames where 41 were due, 2026-11-29).
+    p = win.playing; lag = p.get("step", 1) + (p.get("avg") or 0) * 30 + 2
+    assert wall * 30 - max(8, lag) <= moved <= wall * 30 + 1, (moved, wall, lag)
     assert 0 < win.playing["drawn"] <= moved + 1            # skips frames when drawing is slower
     assert win.frame == win.timeline.frame
     QtTest.QTest.mouseClick(win.timeline.canvas, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, QtCore.QPoint(60, 5))

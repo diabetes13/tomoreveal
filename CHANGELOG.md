@@ -1,5 +1,9 @@
 # Change log
 
+## Unreleased
+
+- **On Windows, long movies in a folder with accents or symbols in its name are finished.** A movie of more than 300 frames is made in pieces that are joined at the end. In a folder such as "Données" or "µm" the join failed on Windows, because the list of pieces was written in Windows' own text encoding and FFmpeg reads it as UTF-8.
+
 ## 3.6.1 (2026-11-28)
 
 - **Large, much-edited Dragonfly segmentations open again.** A multi-ROI that had been edited a lot (for example a U-Net result cleaned up by hand) could be refused with "decoded … labelled voxels … but Dragonfly records …". Dragonfly had freed more pieces of it than its list of free pieces holds; TomoReveal now follows the pieces in their stored order instead, and still checks the voxel and piece counts against what Dragonfly records.

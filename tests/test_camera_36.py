@@ -185,7 +185,7 @@ def test_one_writer_of_the_camera():
     pkg = Path(tr.__file__).parent
     hits = []
     for f in pkg.glob("*.py"):
-        for i, line in enumerate(f.read_text().splitlines(), 1):
+        for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
             if re.search(r"(cam|camera)\.(position|focal_point|parallel_scale|view_angle)\s*=(?!=)|camera_position\s*=", line):
                 hits.append(f"{f.name}:{i}")
     assert all(h.startswith(("render.py", "shadows.py")) for h in hits), hits

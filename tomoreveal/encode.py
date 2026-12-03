@@ -182,7 +182,7 @@ def free_new_name(path, taken=os.path.exists):
 def join(chunks, path):
     """Join chunk files into one without re-encoding."""
     lst = path + ".list.txt"
-    with open(lst, "w") as f:
+    with open(lst, "w", encoding="utf-8") as f:  # FFmpeg reads the list as UTF-8 (Windows would write its code page)
         for c in chunks:
             f.write("file '" + os.path.abspath(c).replace("'", "'\\''") + "'\n")
     try:

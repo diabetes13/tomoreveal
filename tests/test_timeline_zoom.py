@@ -132,6 +132,27 @@ def test_zoom_is_saved_with_the_project(window, tmp_path):
         win.worker.finished.connect(loop.quit); loop.exec()
     pump(app); win.do_preview(); pump(app)
     got = c.view_state()
-    assert not got["fit"] and got["compact"] and got["seconds"] == pytest.approx(v["seconds"], rel=0.02)
-    assert got["start"] == pytest.approx(v["start"], abs=0.05)
+    assert not got["fit"] and got["compact"] and got["seconds"] == pytest.approx(v["seconds"], rel=0.005)
+    assert got["start"] == pytest.approx(v["start"], abs=0.01)
+    assert not errors, errors
+
+
+def test_a_saved_zoom_shows_the_same_time_at_any_width(window):
+    """Saving counted all the time in sight; opening left out both margins, so 16 px more time showed at each opening:
+    1.2 % in a timeline 1,324 px wide (Windows fonts), 2.4 % in one 685 px wide (the wider fonts of off-screen Linux)."""
+    from tomoreveal.gui_timeline import TimelineCanvas
+    app, win, errors = window
+    shown = win.timeline.canvas
+    c = TimelineCanvas(); c.set_plan(shown.plan, shown.spec, shown.ds)  # on its own: no layout sets its width back
+    try:
+        for w in (500, 700, 1300):
+            for frame in (0, 40, c.total):  # scrolled to the start, to the middle, to the end of the movie
+                c.resize(w, 60); assert c.width() == w
+                c.set_zoom_level(0.6); c.scroll_to_frame(frame); v = c.view_state(); assert not v["fit"]
+                for w2 in (w, 500, 1300):  # opened in a window of the same width, a narrow one, a wide one
+                    c.resize(w2, 60); c.fit_all(); c.set_view(v); got = c.view_state()
+                    assert c.width() == w2 and not got["fit"] and got["seconds"] == pytest.approx(v["seconds"], abs=0.002), (w, frame, w2)
+                    assert got["start"] == pytest.approx(v["start"], abs=0.002), (w, frame, w2)
+    finally:
+        c.deleteLater()
     assert not errors, errors

@@ -168,10 +168,14 @@ class TimelineCanvas(QtW.QWidget):
         if v.get("fit", True) or not self.total:
             self.fit_all(); return
         fps = self.plan.fps if self.plan else 30
-        secs = max(1e-3, float(v.get("seconds", 1)))
+        secs = max(1e-3, float(v.get("seconds", 1))); start = max(0.0, float(v.get("start", 0)))
+        # The reverse of view_state at any width: "seconds" is all the time in sight, so it fills the whole width, less
+        # the margin that is in sight at an end of the movie. (It was the width less both margins: 16 px more time at
+        # each opening, 1.2 % in a wide window and 2.4 % in a narrow one.)
+        at_end = start <= 0 or (start + secs) * fps >= self.total - 0.1
         a, b = self.fit_ppf(), self.max_ppf()
-        self.ppf = min(b, max(a, (self.width() - 2 * MARGIN) / (secs * fps))); self.fit = self.ppf <= a * 1.0001
-        self.offset = 0.0 if self.fit else self.clamp_offset(float(v.get("start", 0)) * fps * self.ppf)
+        self.ppf = min(b, max(a, (self.width() - (MARGIN if at_end else 0)) / (secs * fps))); self.fit = self.ppf <= a * 1.0001
+        self.offset = 0.0 if self.fit or start <= 0 else self.clamp_offset(MARGIN + start * fps * self.ppf)
         self.zoomed.emit(); self.update()
 
     def set_compact(self, on):

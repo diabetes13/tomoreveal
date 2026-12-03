@@ -95,9 +95,14 @@ def test_a_drawing_error_retries_the_graphics_card_and_asks_before_software(wind
     monkeypatch.setattr(win, "ask_software", lambda exc: calls.__setitem__("ask", calls["ask"] + 1) or False)
     win._gpu_retried = False; win.do_preview(); pump(app)
     assert calls["ensure"] == 1 and calls["ask"] == 0 and not st.headless  # one quiet retry, still the graphics card
+    import tomoreveal.gui as gui
+    monkeypatch.setattr(gui, "software_rendering_available", lambda: True)  # Windows has no OSMesa: it would not ask
     calls["fail"] = 5; win._gpu_retried = False; win.do_preview(); pump(app)
     assert calls["ask"] == 1 and not st.headless  # asked, and "Not now" keeps it
-    assert "Preview failed" in win.msg.text() if hasattr(win, "msg") else True
+    assert "Preview failed" in win.msg_lbl.text()
+    monkeypatch.setattr(gui, "software_rendering_available", lambda: False)
+    calls["fail"] = 5; win._gpu_retried = False; win.do_preview(); pump(app)
+    assert calls["ask"] == 1 and "not available" in win.msg_lbl.text()  # without software rendering it says so, no question
 
 
 def test_performance_window_and_diagnose(window):

@@ -1,7 +1,9 @@
 """3.6 camera: reports from the user reproduced as tests (PLAN-3.6 phase 0.2)."""
+import glob
 import math
 
 import numpy as np
+import pytest
 
 import tomoreveal as tr
 from tomoreveal import storyboard as sb
@@ -38,11 +40,21 @@ def test_y_spin_after_a_top_view_turned_90_does_not_swing_round_first(studio):
     assert angle(first[0], ax[lo - 1][0]) < 5.0 and angle(first[1], ax[lo - 1][1]) < 5.0
 
 
-def test_caption_and_legend_keep_their_size_when_the_preview_plays(studio):
+ARIAL_LIKE = sorted(glob.glob("/usr/share/fonts/**/LiberationSans-Regular.ttf", recursive=True))[:1]
+
+
+@pytest.mark.parametrize("font", [None] + ARIAL_LIKE)
+def test_caption_and_legend_keep_their_size_when_the_preview_plays(studio, font, monkeypatch):
     """User report (2026-11-25): the caption box changes while the preview plays. Playback draws at 2/3 and 1/2 of
     the 960 x 540 preview; a 10-pixel floor on text made the caption and legend up to half as big again there. The
     window now sizes text from the still preview (ren.text_ref_h); movies keep the old rule."""
     ds, ren = studio.ds, studio.ren
+    if font:  # Arial's metrics, as on Windows: hinted to whole pixels, the legend was 10 % narrower at 270 px (3.6.2)
+        from PIL import ImageFont
+        from tomoreveal import render
+        monkeypatch.setattr(render, "get_font", lambda px, bold=False: ImageFont.truetype(
+            font.replace("Regular", "Bold") if bold else font, px))
+    monkeypatch.setattr(ren, "_fonts", {})  # fonts made with another face are not reused
     spec = tr.default_spec(ds); spec["style"].update(legend=True)
     part = sb.new_part("overview", motion="none", seconds=1, caption="Outer membrane and inner membrane"); spec["shots"] = [part]
     f = sb.build_plan(spec, ds).frames[5]
@@ -59,10 +71,9 @@ def test_caption_and_legend_keep_their_size_when_the_preview_plays(studio):
     for H in (360, 270):
         for k, (w, h) in rel[H].items():
             w0, h0 = rel[540][k]
-            assert abs(w / w0 - 1) < 0.08 and abs(h / h0 - 1) < 0.08, (k, H, w / w0, h / h0)
+            assert abs(w / w0 - 1) < 0.04 and abs(h / h0 - 1) < 0.04, (k, H, w / w0, h / h0)
 
 
-import pytest  # noqa: E402
 
 from test_tidy_panels import pump, window  # noqa: E402,F401 (fixture)
 

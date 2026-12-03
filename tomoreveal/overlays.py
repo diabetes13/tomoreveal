@@ -197,7 +197,8 @@ class Painter:
         from PIL import ImageDraw
         self.layer, self.d, self.font = layer, ImageDraw.Draw(layer), font_fn
         self.W, self.H = size; self.px = max(10, round(self.H * 0.024))
-        if ref_h and ref_h != self.H:  # a smaller copy of a picture ref_h high (preview playback, 3.6): text in proportion
+        self.exact = bool(ref_h and ref_h != self.H)  # window playback frames: text measured exactly (never in movies)
+        if self.exact:  # a smaller copy of a picture ref_h high (preview playback, 3.6): text in proportion
             self.px = max(10, round(ref_h * 0.024)) * self.H / ref_h  # (the 10 px floor made it up to half as big again)
         dark = sum(bg_rgb) < 1.5; self.dark = dark
         self.fg = (255, 255, 255, 255) if dark else (0, 0, 0, 255)
@@ -222,12 +223,23 @@ class Painter:
     def caption(self, item, text, shown, alpha=1.0):
         """The part's caption. Options (3.5): box dark (see-through, as before) / light / outline / none, colour, bold;
         alpha < 1 while it fades in or out."""
-        s = _size(item); px = self.px * s / 1.4
-        try:
-            big = self.font(round(self.px * s), bool(item.get("bold")))
-        except TypeError:
-            big = self.font(round(self.px * s))
-        wt = self.d.textlength(text or " ", font=big)
+        s = _size(item); px = self.px * s / 1.4; bold = bool(item.get("bold"))
+
+        def font(size):
+            try:
+                return self.font(size, bold)
+            except TypeError:
+                return self.font(size)
+        if self.exact:  # window playback frames: a quarter-pixel font, width measured at 48 px (hinting, as in the legend)
+            q = round(self.px * s * 4) / 4
+            try:
+                big = font(q if q != int(q) else int(q))
+            except ValueError:  # Pillow before 10.1: whole pixels only
+                big = font(round(self.px * s))
+            wt = self.d.textlength(text or " ", font=font(48)) * self.px * s / 48
+        else:
+            big = font(round(self.px * s))
+            wt = self.d.textlength(text or " ", font=big)
         bw, bh = wt + 2 * px, 2.4 * px
         default = ((self.W - wt) / 2 - px, self.H - round(self.px * 3.4) - px * 0.4)
         x0, y0 = place(item, bw, bh, self.W, self.H, default)
@@ -268,7 +280,7 @@ class Painter:
 
     def legend(self, item, rows, shown):
         """rows: [(name, colour)] or [(name, colour, alpha)] (3.6 'fixed': every row keeps its place, leaving rows fade)."""
-        s = _size(item); fixed = bool(item.get("fixed"))
+        s = _size(item); fixed = bool(item.get("fixed")) or self.exact  # exact: whole-pixel fonts made it 10 % narrower on Windows
         if fixed:
             px = self.px * s; f = self._font_exact(px)
         else:

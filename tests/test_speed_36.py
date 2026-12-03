@@ -203,3 +203,46 @@ def test_own_folder_without_the_window(monkeypatch):
         assert os.path.basename(os.path.normpath(data_dir())) == "TomoReveal"  # nothing is written: only the path
     finally:
         A.setOrganizationName(old[0]); A.setApplicationName(old[1])
+
+
+def test_open_smaller_that_fails_changes_nothing(demo, monkeypatch):
+    """N-26: a failed "Open smaller" kept the new size in Studio.bin and the scaled object sizes in ds.params."""
+    from tomoreveal.volumes import Dataset
+    st = tr.Studio(headless=True); st.add_files([demo["tomogram"], demo["labels"]], log=lambda *x: None, make_renderer=False)
+    key = next(c["key"] for c in st.ds.classes.values() if c["name"] == "vesicles")
+    st.ds.params = {**st.ds.params, key: dict(min_object_voxels=80)}
+    before = (st.bin, st._tomo_native, st.ds.shape, st.ds.vox, dict(st.ds.params), set(st.ds.meshes))
+
+    def broken(*a, **k):
+        raise RuntimeError("test: out of memory")
+    monkeypatch.setattr(Dataset, "set_segmentation", broken)
+    with pytest.raises(RuntimeError):
+        st.set_bin(2, log=lambda *x: None, make_renderer=False)
+    assert (st.bin, st._tomo_native, st.ds.shape, st.ds.vox, dict(st.ds.params), set(st.ds.meshes)) == before
+    monkeypatch.undo()
+    st.set_bin(2, log=lambda *x: None, make_renderer=False)  # and it works afterwards, sizes scaled once
+    assert st.bin == 2 and st.ds.params[key]["min_object_voxels"] == 10
+
+
+def test_open_smaller_in_the_window_that_fails_keeps_the_settings(window, monkeypatch):
+    """N-26: the window scaled the settings (points, slices, sizes, spec["bin"]) before the job; when it failed, the movie
+    was at half size over full-size data."""
+    import json
+    from PySide6 import QtCore
+    from tomoreveal import storyboard as sb
+    from tomoreveal.volumes import Dataset
+    app, win, errs = window
+    ds = win.st.ds; key = next(c["key"] for c in ds.classes.values() if c["name"] == "vesicles")
+    p = sb.new_part("focus", target={"class": key, "component": 1}); win.editor.insert(p, "start"); pump(app)
+    before = json.dumps(win.spec, sort_keys=True); params = dict(ds.params)
+
+    def broken(*a, **k):
+        raise RuntimeError("test: out of memory")
+    monkeypatch.setattr(Dataset, "set_segmentation", broken)
+    loop = QtCore.QEventLoop(); win.bin_volume(2); win.worker.finished.connect(loop.quit); loop.exec(); pump(app)
+    assert win.st.bin == 1 and json.dumps(win.spec, sort_keys=True) == before and dict(win.st.ds.params) == params
+    assert "out of memory" in win.msg_lbl.text()
+    monkeypatch.undo()
+    loop = QtCore.QEventLoop(); win.bin_volume(2); win.worker.finished.connect(loop.quit); loop.exec(); pump(app)
+    assert win.st.bin == 2 and win.spec["bin"] == 2 and win.parts_panel.part(p["id"])["target"].get("component")
+    assert not errs

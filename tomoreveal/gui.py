@@ -686,30 +686,24 @@ def build_gui(args):
             old = self.st.bin
             if b == old:
                 return
+            from .volumes import binned_shape
             r = old / b; ds = self.st.ds
             native = self.st._tomo_native or tuple(int(n) * old for n in ds.shape)
-            fix = self._object_points(lambda p: {a: v * r for a, v in p.items()})
-            from .volumes import binned_shape
+            fix = self._object_points(lambda p: {a: v * r for a, v in p.items()})  # read only: nothing changes before the job
+            what = "full size" if b == 1 else f"1/{b} size"
+            self.run_job(lambda log: self.st.set_bin(b, log=log, make_renderer=False), f"Making the volume {what} and building 3D surfaces ...",
+                         lambda: self._bin_settings(r, binned_shape(native, b), b, fix))
+
+        def _bin_settings(self, r, shape, b, fix):
+            """After Open smaller has worked (N-26: before, the settings were scaled first and stayed scaled when it failed):
+            points, slice numbers and object sizes scaled by r, and the objects in focus found again by a voxel of each."""
             from .storyboard import bin_spec
-            bin_spec(self.spec, r, binned_shape(native, b))
-            with ds._mesh_lock:  # the surfaces about to be made use the scaled sizes at once (replaced, never changed: frozen())
-                ds.params = {key: dict(kw, min_object_voxels=max(1, int(round(kw["min_object_voxels"] * r ** 3))))
-                             if kw.get("min_object_voxels") else kw for key, kw in ds.params.items()}
+            bin_spec(self.spec, r, shape)
             if b > 1:
                 self.spec["bin"] = b
             else:
                 self.spec.pop("bin", None)
-            self._flip_fix = fix
-            what = "full size" if b == 1 else f"1/{b} size"
-            self.run_job(lambda log: self.st.set_bin(b, log=log, make_renderer=False), f"Making the volume {what} and building 3D surfaces ...")
-
-        def _refind_objects(self):
-            """After Open smaller: each object in focus by the voxel it had, now scaled."""
-            fix, self._flip_fix = getattr(self, "_flip_fix", None), None
-            if fix:
-                msg = self._refind(fix, "change")
-                if msg:
-                    self.say(msg, "err")
+            return self._refind(fix, "change")
 
         def _refind(self, fix, what):
             """Find each object in focus again by a voxel of it (ref, field, xyz) in the current data; a message if some are lost."""
@@ -807,7 +801,6 @@ def build_gui(args):
             self.build_controls()
             if not keep_message:
                 self.say(note or "Loaded. Change anything on the left; the preview follows.", "ok")
-            self._refind_objects()
             if same and prev.get("dims") == info.get("dims") and prev.get("flip") == info.get("flip"):
                 self.editor.history.merge(info["spec"]); self.editor.refresh_buttons()
             else:  # older steps belong to another movie, another grid, or name objects whose numbers have changed

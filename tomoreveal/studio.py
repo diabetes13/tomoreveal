@@ -26,7 +26,7 @@ from .volumes import (Dataset, bin_volume, binned_shape, clean_labels, guess_kin
 
 # what _init_sources creates: the whole state of the loaded sources, which a failed change puts back
 _SOURCE_STATE = ("ds", "sessions", "tomo_files", "seg_sources", "hidden", "tomo_source", "_tomo_auto", "_tomo_loaded",
-                 "_seg_loaded", "_matches", "_stale", "match_note")
+                 "_seg_loaded", "_matches", "_stale", "match_note", "bin", "_tomo_native")
 
 
 def _atomic(method):
@@ -501,11 +501,16 @@ class Studio:
     def _vox(self, v):
         return v * self.bin if v else v
 
+    @_atomic
     def set_bin(self, b, log=print, make_renderer=True):
         """Show the tomogram and every segmentation at full size (1), half (2) or a quarter (4) in each direction."""
         b = int(b) if int(b) in (1, 2, 4) else 1
         if b == self.bin:
             return self.info()
+        r = self.bin / b
+        with self.ds._mesh_lock:  # object sizes in voxels scale with the volume (replaced, never changed: frozen())
+            self.ds.params = {key: dict(kw, min_object_voxels=max(1, int(round(kw["min_object_voxels"] * r ** 3))))
+                              if kw.get("min_object_voxels") else kw for key, kw in self.ds.params.items()}
         self.bin = b; self.ds._mesh_cache.clear(); self.ds.meshes = {}; self._tomo_loaded = None; self._seg_loaded = None
         self._drop_renderer()
         log("making the volume " + ("full size" if b == 1 else f"1/{b} size") + " and building 3D surfaces ...")

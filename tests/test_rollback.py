@@ -132,6 +132,7 @@ def test_a_surface_made_during_a_tick_belongs_to_its_structure(tmp_path, monkeyp
 
 def test_asking_while_the_segmentation_is_replaced_never_fails(tmp_path, monkeypatch):
     import threading
+    import time
     from tomoreveal import surface_cache
     monkeypatch.setattr(surface_cache, "enabled", False)  # (3.6: writing each surface to disk made the worker ask far less often)
     a, b = one_sided(tmp_path, "a", 10), one_sided(tmp_path, "b", 40)
@@ -152,6 +153,10 @@ def test_asking_while_the_segmentation_is_replaced_never_fails(tmp_path, monkeyp
             st.set_segmentation_enabled("labels:" + st._norm(a), on, **kw)
         for axes in (("x",), (), ("z", "y"), ()):
             st.set_flip(axes, **kw)
+        limit = time.monotonic() + 60  # a slow worker (it had asked exactly 20 times on Linux): go on until it asked enough
+        while n[0] <= 20 and not errors and time.monotonic() < limit:
+            for on in (False, True):
+                st.set_segmentation_enabled("labels:" + st._norm(a), on, **kw)
         real = Dataset.set_segmentation
         monkeypatch.setattr(Dataset, "set_segmentation", lambda self, *a, **k: real(self, *a, **k) or exec("raise Injected()", globals()))
         for _ in range(3):  # a rollback while the worker runs

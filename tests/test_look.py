@@ -151,3 +151,47 @@ def test_window_offers_the_settings(tmp_path, demo):
         win.prev_timer.stop(); win.do_preview()
     finally:
         win.close()
+
+
+def test_a_shadow_test_that_ends_after_its_window_never_reaches_it(tmp_path, demo, monkeypatch):
+    """The shadow test of the first seconds runs in a worker. Closing the window did not know it, so its answer came to
+    a window that was closed, and in the tests deleted ("Internal C++ object (QComboBox) already deleted")."""
+    QtCore = pytest.importorskip("PySide6.QtCore")
+    import argparse
+    import sys
+    import threading
+    from tomoreveal import shadows
+    from tomoreveal.gui import build_gui
+    errs = []
+
+    def gone(app, win):
+        win.deleteLater(); QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+        for _ in range(20):
+            app.processEvents()
+
+    def started(go):
+        """A window whose shadow test waits in its worker until go is set."""
+        inside = threading.Event()
+        monkeypatch.setattr(shadows, "real_shadows_available", lambda headless: (headless or (inside.set(), go.wait(20))) and (False, "test"))
+        app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
+        monkeypatch.setattr(sys, "excepthook", lambda t, v, tb: errs.append(v))  # (after build_gui, which sets its own)
+        loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+        for _ in range(30):
+            app.processEvents()
+        assert win.spec is not None  # (the answer is shown in the Look settings only when something is loaded)
+        win.st.headless = False; win._test_real_shadows(); win.st.headless = True
+        assert inside.wait(20) and win._shadow_worker.isRunning()
+        return app, win, win._shadow_worker
+
+    # closing waits for it, and nothing hears it any more
+    go = threading.Event(); app, win, wk = started(go)
+    threading.Timer(0.3, go.set).start(); win.close()
+    assert wk.isFinished()
+    gone(app, win); assert not errs, errs
+    # a window deleted while it runs (closing is left out here): the answer does nothing
+    go = threading.Event(); app, win, wk = started(go)
+    win._shadow_worker = None; win.close(); assert wk.isRunning()
+    gone(app, win); go.set(); assert wk.wait(20000)
+    for _ in range(20):
+        app.processEvents()
+    assert not errs, errs

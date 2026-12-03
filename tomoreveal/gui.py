@@ -63,7 +63,7 @@ def build_gui(args):
     from .gui_export import ExportControls
     from .gui_render import movie_steps, start_surfaces, surfaces_wanted
     from .encode import output_paths
-    from .gui_widgets import Preview, RangeSlider, TipFilter, Worker, fmt_time, to_qimage
+    from .gui_widgets import Preview, RangeSlider, TipFilter, Worker, fmt_time, to_qimage, while_alive
     QUALITY = [("Draft 960 x 540 (fast)", (960, 540)), ("HD 1920 x 1080", (1920, 1080)), ("4K 3840 x 2160 (slow)", (3840, 2160)),
                ("Square 1080 x 1080", (1080, 1080)), ("Portrait 1080 x 1920", (1080, 1920))]
 
@@ -79,7 +79,7 @@ def build_gui(args):
             self.busy = False; self.gen = self.job = None; self.worker = None; self._drag0 = None
             self._thr_reset = 0; self.vox_lbl = {}; self.last_movie = None
             self._struct_open = set()  # structures whose settings are open in the Structures panel
-            self._param_pending = {}; self._soften_cb = {}; self._surf_worker = None
+            self._param_pending = {}; self._soften_cb = {}; self._surf_worker = None; self._shadow_worker = None
             self._surf_failed = {}  # structure key -> (the settings (a cache key) whose surface could not be made, why)
             self.setWindowTitle("TomoReveal"); self.setAcceptDrops(True)
             free = QtW.QApplication.primaryScreen().availableGeometry()  # never larger than the screen's free area
@@ -507,7 +507,7 @@ def build_gui(args):
                 if self.st.ren is not None:
                     self.st.ren.real_shadows_ok = r[0]
                 self.look_controls.sync()
-            self._shadow_worker.done.connect(done); self._shadow_worker.start()
+            self._shadow_worker.done.connect(while_alive(self, done)); self._shadow_worker.start()
 
         def apply_help(self):
             """Tooltips for every control (texts in help_texts.py); called after lists are rebuilt."""
@@ -598,7 +598,7 @@ def build_gui(args):
                 return
             self.editor.record_pending(); self.project.hold(); self.set_busy(True, msg)
             self.worker = Worker(fn); self._then = then
-            self.worker.log.connect(lambda m: (self.say(m), self.data.log(m)))
+            self.worker.log.connect(while_alive(self, lambda m: (self.say(m), self.data.log(m))))
             self.worker.done.connect(self._loaded); self.worker.failed.connect(self._load_failed)
             self.worker.start()
 
@@ -1398,8 +1398,8 @@ def build_gui(args):
                 return True
             self.prev.set_note("Making smoother membranes for this part ...")
             self._surf_worker = Worker(work)
-            self._surf_worker.done.connect(lambda _r: (self._clear_surface_note(), self.schedule(0)))
-            self._surf_worker.failed.connect(lambda msg: (self._clear_surface_note(), self.say(msg, "err")))
+            self._surf_worker.done.connect(while_alive(self, lambda _r: (self._clear_surface_note(), self.schedule(0))))
+            self._surf_worker.failed.connect(while_alive(self, lambda msg: (self._clear_surface_note(), self.say(msg, "err"))))
             self._surf_worker.start()
 
         def _clear_surface_note(self):
@@ -1417,7 +1417,7 @@ def build_gui(args):
                     log("working out the camera path ..."); work_out(ds, items, cb)
                 return True
             self._path_worker = Worker(work); self._path_worker.log.connect(self.say)
-            self._path_worker.done.connect(lambda _r: (self.say(""), self.parts_panel.sync(force=True), self.schedule(0)))
+            self._path_worker.done.connect(while_alive(self, lambda _r: (self.say(""), self.parts_panel.sync(force=True), self.schedule(0))))
             self._path_worker.start()
 
         def select_part(self, pid):
@@ -1751,7 +1751,8 @@ def build_gui(args):
             if self.worker is not None and self.worker.isRunning():  # let the load end, but never make a renderer for it
                 self.worker.let_go(); self.hide(); self.worker.wait()
             self.param_timer.stop()
-            for wk in (self._surf_worker, self._path_worker):  # surfaces and camera paths being worked out: let them end
+            # surfaces and camera paths being worked out, and the shadow test of the first seconds: let them end
+            for wk in (self._surf_worker, self._path_worker, self._shadow_worker):
                 if wk is not None and wk.isRunning():
                     wk.let_go(); self.hide(); wk.wait()
             self.project.clean_exit(); self.st._drop_renderer(); e.accept()

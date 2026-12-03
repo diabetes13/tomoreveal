@@ -68,6 +68,17 @@ class Worker(QtC.QThread):
                 sig.disconnect()
 
 
+def while_alive(owner, fn):
+    """fn for a worker's signal: does nothing once owner (the window) was deleted. A worker can end after its window
+    is gone, and an answer that was already on its way is still delivered after let_go()."""
+    from shiboken6 import isValid
+
+    def call(*a):
+        if isValid(owner):
+            return fn(*a)
+    return call
+
+
 class Preview(QtW.QLabel):
     clicked = QtC.Signal(float, float); dragged = QtC.Signal(int, int); released = QtC.Signal(); wheel = QtC.Signal(int)
     boxed = QtC.Signal(float, float, float, float)  # a frame drawn with the mouse (fractions of the image)

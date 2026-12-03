@@ -3,7 +3,7 @@ import time
 import traceback
 
 from .common import UserError
-from .gui_widgets import Worker
+from .gui_widgets import Worker, while_alive
 from .movie import movie_frames
 from .paths import missing_paths
 from .storyboard import build_plan, left_out
@@ -100,4 +100,4 @@ def start_surfaces(win, todo):
         if win.gen is None or not why:  # Make movie says it itself
             win.say(why, "err" if why else None)
         win._params_ready()
-    win._surf_worker = Worker(work); win._surf_worker.done.connect(done); win._surf_worker.start()
+    win._surf_worker = Worker(work); win._surf_worker.done.connect(while_alive(win, done)); win._surf_worker.start()

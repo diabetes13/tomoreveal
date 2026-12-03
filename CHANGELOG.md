@@ -80,8 +80,9 @@ These fixes come from a second review, of 3.5.0, made on the `DS_Branch` branch 
 - **The window fits smaller screens.** The timeline's zoom bar is now on the line of text below the buttons, and that text shortens with "…" (the whole text is in its tooltip) instead of making the window wider. The window opens no larger than the screen. Its smallest width goes from 1,450 to 1,050 pixels.
 - **The Light theme is light on a Windows in dark mode** (it was dark grey). Light and Dark now also set the title bar and Qt's own dialogs (with Qt 6.8 or later); System follows the desktop.
 - Closing the window while surfaces or camera paths are worked out no longer prints "Failed to disconnect" warnings.
+- **Quitting in the first seconds is clean.** The test for real shadows runs in the background when the program starts. Closing the window now waits for it (the window is hidden at once), as it does for surfaces and camera paths; before, its answer could come to a window that was gone.
 - **The Structures panel is locked while a movie is made,** like the tabs; since it moved into a panel on the right (3.6) it could be changed during the movie.
-- **The timeline opens with the zoom it was saved with.** It was set while the window was still being laid out, so up to a tenth more time showed.
+- **The timeline opens with the zoom it was saved with.** It was set while the window was still being laid out, so up to a tenth more time showed. It also showed a little more time at each opening (1 to 2 %, the two margins of the timeline); now the same time shows again, in a window of any width.
 
 #### Command line
 
@@ -89,7 +90,7 @@ These fixes come from a second review, of 3.5.0, made on the `DS_Branch` branch 
 
 #### Tests
 
-- **The tests run several times faster:** windows that a test closed are now deleted (each kept its menus and timers, and later tests went through all of them). On Windows the full suite took 18.5 minutes instead of almost 2 hours. The camera motion test compares angles modulo 360 (an angle of −0.00001° was stored as 360 and failed on Linux). A test checks that surfaces made before are found on disk when the same voxels are read again. The pictures and the camera motion that the tests pin are made again for the fixes above (on Windows), and tests that depended on how fast the computer is (playback, undo after a threshold change) now wait for what they check.
+- **The tests run several times faster:** windows that a test closed are now deleted (each kept its menus and timers, and later tests went through all of them). On Windows the full suite took 18.5 minutes instead of almost 2 hours. The camera motion test compares angles modulo 360 (an angle of −0.00001° was stored as 360 and failed on Linux). A test checks that surfaces made before are found on disk when the same voxels are read again. The pictures and the camera motion that the tests pin are made again for the fixes above (on Windows), and tests that depended on how fast the computer is (playback, undo after a threshold change) now wait for what they check. Three tests that failed on Linux only are settled: a worker's answer no longer reaches a window that a test deleted, the saved timeline zoom is checked at several widths, and the test that asks for surfaces while the segmentation is replaced no longer depends on how fast the worker is.
 
 ## 3.6.1 (2026-11-28)
 

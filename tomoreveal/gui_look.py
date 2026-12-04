@@ -461,4 +461,7 @@ def membrane_row(win, form, key, name):
             sc[name] = True
         win.schedule()
     sh.toggled.connect(lambda on: flag("no_shadow", on)); ol.toggled.connect(lambda on: flag("no_outline", on))
-    form.addRow("", _row(cb, sh, ol))
+    col = QtW.QWidget(); v = QtW.QVBoxLayout(col); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(2)
+    for w in (cb, sh, ol):  # 3.7: one under the other, so the inspector stays narrow
+        v.addWidget(w)
+    form.addRow("In the look", col)

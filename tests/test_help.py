@@ -68,14 +68,18 @@ def test_every_control_has_a_tooltip(window):
                         ("focus", dict(target=sb.make_target([(ds.key_of(2), None), (ds.key_of(1), None)]), motion="wiggle",
                                        highlight=dict(kind="pulse"), effect=dict(kind="section"), vignette=dict(on=True)))):
         win.editor.insert(sb.new_part(kind, **extra))
-    win._struct_open = {c["key"] for c in win.info["structures"]}; win.build_controls()
+    win.build_controls()
     seen_generic = set(); allmiss = set()
     for tab in range(win.tabs.count()):
         win.tabs.setCurrentIndex(tab)
-        parts = win.spec["shots"] if tab == win.TAB_MOVIE else [None]
-        for p in parts:
-            if p is not None:
-                win.parts_panel.open(p["id"])
+        # 3.7: the settings of each part (Movie) and each structure (Structures) are shown in the inspector one at a time
+        items = ([("part", p["id"]) for p in win.spec["shots"]] if tab == win.STEP_MOVIE else
+                 [("structure", c["key"]) for c in win.info["structures"]] if tab == win.STEP_STRUCTURES else [None])
+        for p in items:
+            if p is not None and p[0] == "part":
+                win.parts_panel.open(p[1])
+            elif p is not None:
+                win.select_structure(p[1])
             for _ in range(5):
                 app.processEvents()
             allmiss.update(f"{win.tabs.tabText(tab)}: {m}" for m in missing_tooltips(win))

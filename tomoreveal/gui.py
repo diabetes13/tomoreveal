@@ -78,7 +78,8 @@ def build_gui(args):
             self._path_worker = None
             self.busy = False; self.gen = self.job = None; self.worker = None; self._drag0 = None
             self._thr_reset = 0; self.vox_lbl = {}; self.last_movie = None
-            self._struct_open = set()  # structures whose settings are open in the Structures step
+            self.selected_structure = None  # 3.7: the structure whose settings the inspector shows (its ⚙ in the Structures step)
+            self._insp_last = "part"  # what was selected last: the inspector shows it ("part" or "structure")
             self._param_pending = {}; self._soften_cb = {}; self._surf_worker = None; self._shadow_worker = None
             self._surf_failed = {}  # structure key -> (the settings (a cache key) whose surface could not be made, why)
             self.setWindowTitle("TomoReveal"); self.setAcceptDrops(True)
@@ -215,11 +216,13 @@ def build_gui(args):
                                          "easymode structures have a threshold: the surface is drawn where the network's score is above it.")
             lay.addStretch(1)
             # explore (3.7: the Slices view of the stage; its settings are in the inspector while it is shown)
-            self.inspector = QtW.QStackedWidget(); self.inspector.setObjectName("inspector"); self.inspector.setVisible(False)
+            from .gui_inspector import Inspector  # 3.7: the settings of what is selected, right of the picture
+            self.inspector = Inspector(self)
             self.explore = ExplorePanel(self.st, lambda: self.spec, self.spec_for, self._set_z_range,
                                         lambda key, name: self.add_focus({"class": key}, name), self.say)
-            iscroll = QtW.QScrollArea(); iscroll.setWidgetResizable(True); iscroll.setFrameShape(QtW.QFrame.NoFrame)
-            iscroll.setWidget(self.explore); self.inspector.addWidget(iscroll)
+            self.inspector.put("slices", self.explore)
+            sbox = QtW.QWidget(); self.struct_settings = QtW.QVBoxLayout(sbox); self.struct_settings.setContentsMargins(0, 0, 0, 0)
+            self.inspector.put("structure", sbox)
             # view
             lay = lays[self.STEP_MOVIE]; self.movie_lay = lay
             self.view_group, vl = self._group("Main view", lay)
@@ -252,6 +255,8 @@ def build_gui(args):
             self.reset_parts_btn.setToolTip("Slide up, slide back revealing the segmentation, overview. Undo brings your parts back.")
             self.reset_parts_btn.clicked.connect(lambda: self.editor.reset_default()); row.addWidget(self.reset_parts_btn); ml.addLayout(row)
             self.parts_panel = PartsPanel(self); ml.addWidget(self.parts_panel)
+            from .gui_visibility import PartEyes
+            self.part_eyes = PartEyes(self); ml.addWidget(self.part_eyes)  # 3.7 (Q3): hide structures in the selected part
             self.sweep_hint = self._note("A slide-up shows only the moving slice; with the tomogram hidden it shows nothing.", ml)
             self.sweep_hint.setVisible(False)
             self.movie_group.setToolTip("Add, remove, split and reorder parts on the timeline under the preview, or with its right-click menu.")
@@ -566,13 +571,7 @@ def build_gui(args):
             self.stage_btns["slices" if on else "movie"].setChecked(True)
             if on == self.slices_shown():
                 return
-            self.stop_play(); self.right.setCurrentIndex(1 if on else 0)
-            sizes = self.hsplit.sizes(); self.inspector.setVisible(on)
-            if on:  # the inspector takes its width from the picture, never from the left panel
-                w = max(self.inspector.minimumWidth(), self.inspector.sizeHint().width())
-                self.hsplit.setSizes([sizes[0], max(200, sizes[1] - w), w])
-            else:
-                self.hsplit.setSizes([sizes[0], sizes[1] + sizes[2], 0])
+            self.stop_play(); self.right.setCurrentIndex(1 if on else 0); self.inspector.sync()
             if on:
                 self.explore.view.setFocus()
             self.schedule(0)
@@ -844,6 +843,7 @@ def build_gui(args):
         def _struct_details(self, c, sc):
             """The settings that open under a structure: opacity, threshold (score volumes), specks, smoothing."""
             w = QtW.QWidget(); f = QtW.QFormLayout(w); f.setContentsMargins(0, 0, 0, 6); k = c["key"]
+            f.setRowWrapPolicy(QtW.QFormLayout.WrapLongRows)  # 3.7: in the inspector, about 360 px wide
 
             def slider(lo, hi, v, fmt, fn):
                 row = QtW.QWidget(); h = QtW.QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0)
@@ -1015,13 +1015,15 @@ def build_gui(args):
             row["zb"].setEnabled(bool(c["mesh"]))
             if row.get("lab") is not None:
                 row["lab"].setText(f"{row['why']}, so not drawn at first" if not sc["show"] else row["why"])
-            old = row["det"]; det = self._struct_details(c, sc); det.setVisible(k in self._struct_open)
-            self.struct_grid.addWidget(det, row["r"], 2, 1, 4); old.setParent(None); old.deleteLater(); row["det"] = det
+            old = row["det"]; det = self._struct_details(c, sc); det.setVisible(k == self.selected_structure)
+            self.struct_settings.insertWidget(self.struct_settings.indexOf(old), det); old.setParent(None); old.deleteLater(); row["det"] = det
             self._watch(k, det); self._grid_snap[k] = self._class_snap(k)
+            if k == self.selected_structure:
+                self.select_structure(k)  # its name or colour in the inspector's heading
 
         def _build_struct_grid(self):
             sp = self.spec; self._grid_rows = {}; self._grid_snap = {}
-            grid = self.struct_grid
+            grid = self.struct_grid; clear_layout(self.struct_settings)  # 3.7: their settings are in the inspector
             while grid.count():
                 it = grid.takeAt(0); w = it.widget()  # store it first: after setParent(None), it.widget() is None
                 if w:
@@ -1054,19 +1056,36 @@ def build_gui(args):
                        "no name in the session" if not c["named"] else "")
                 if why:  # listed in grey, switched off at first; click its eye to show it anyway
                     ne.setStyleSheet(DIM); ne.setToolTip(f"{why}; click the eye to show it anyway")
-                more = QtW.QToolButton(); more.setText("\u2699"); more.setCheckable(True); more.setChecked(k in self._struct_open)
-                more.setToolTip("Opacity, threshold, small specks and smoothing of this structure")
+                more = QtW.QToolButton(); more.setText("\u2699"); more.setCheckable(True); more.setChecked(k == self.selected_structure)
+                more.setToolTip("Opacity, threshold, small specks, smoothing and style of this structure, on the right of the picture")
                 for col, w in enumerate((cb, colb, ne, v, zb, more)):
                     grid.addWidget(w, r, col)
                 r += 1
-                det = self._struct_details(c, sc); det.setVisible(k in self._struct_open); grid.addWidget(det, r, 2, 1, 4); r += 1
-                row = dict(cb=cb, colb=colb, ne=ne, zb=zb, det=det, r=r - 1, why=why, lab=None); self._grid_rows[k] = row
-                more.toggled.connect(lambda on, row=row, k=k: (row["det"].setVisible(on), self._struct_open.add(k) if on else self._struct_open.discard(k)))
+                det = self._struct_details(c, sc); det.setVisible(k == self.selected_structure); self.struct_settings.addWidget(det)
+                row = dict(cb=cb, colb=colb, ne=ne, zb=zb, det=det, more=more, r=r, why=why, lab=None); self._grid_rows[k] = row
+                more.clicked.connect(lambda on, k=k: self.select_structure(k if on else None))
                 if why and why != "no name in the session":
                     lab = QtW.QLabel(f"{why}, so not drawn at first" if not sc["show"] else why); lab.setStyleSheet(DIM)
                     grid.addWidget(lab, r, 2, 1, 3); r += 1; row["lab"] = lab
                 self._watch(k, [cb, colb, ne]); self._watch(k, det); self._grid_snap[k] = self._class_snap(k)
-            refresh_eyes(self)
+            refresh_eyes(self); self.select_structure(self.selected_structure)
+
+        def select_structure(self, k, sync=True):
+            """Show the settings of structure k in the inspector (None: no structure). The part selected on the timeline
+            stays selected (the eyes may act on it); the inspector shows what was chosen last."""
+            rows = getattr(self, "_grid_rows", {}) or {}
+            k = k if k in rows else None
+            self.selected_structure = k
+            if k is not None:
+                self._insp_last = "structure"
+                name = self.spec["classes"].get(k, {}).get("name", "")
+                self.inspector.title("structure", f"Structure: {name}", "Opacity, surface, style and how it takes part in the look",
+                                     self.spec["classes"].get(k, {}).get("color"))
+            for key, row in rows.items():
+                row["more"].blockSignals(True); row["more"].setChecked(key == k); row["more"].blockSignals(False)
+                row["det"].setVisible(key == k)
+            if sync:
+                self.inspector.sync()
 
         def build_controls(self):
             sp = self.spec

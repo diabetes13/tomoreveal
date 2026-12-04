@@ -434,6 +434,10 @@ class PartsPanel(QtW.QWidget):
     def __init__(self, win):
         super().__init__(); self.win = win; self.rows = {}; self.open_id = None; self._sig = None; self._filled = None
         self.lay = QtW.QVBoxLayout(self); self.lay.setContentsMargins(0, 0, 0, 0); self.lay.setSpacing(3)
+        # 3.7: one form for the settings of the selected part, in the inspector right of the picture (was inside its line)
+        self.details = QtW.QWidget(); self.details.setVisible(False); self.form = QtW.QFormLayout(self.details)
+        self.form.setContentsMargins(0, 0, 0, 0); self.form.setRowWrapPolicy(QtW.QFormLayout.WrapLongRows)
+        win.inspector.put("part", self.details)
 
     # ---- helpers ----
     def part(self, pid):
@@ -494,7 +498,7 @@ class PartsPanel(QtW.QWidget):
             v = QtW.QVBoxLayout(box); v.setContentsMargins(4, 2, 4, 2); v.setSpacing(2)
             head = ClickableHeader(); h = QtW.QHBoxLayout(head); h.setContentsMargins(0, 0, 0, 0)
             arrow = QtW.QToolButton(); arrow.setArrowType(QtC.Qt.RightArrow); arrow.setAutoRaise(True)
-            arrow.setToolTip("Open or close the settings of this part")
+            arrow.setToolTip("Show or hide the settings of this part, on the right of the picture")
             tick = QtW.QCheckBox(); tick.setToolTip("Untick to leave this part out of the movie without deleting it")
             num = QtW.QLabel(f"{i + 1}"); num.setFixedWidth(18)
             name = QtW.QLabel(""); dur = QtW.QLabel(""); dur.setStyleSheet(DIM)
@@ -515,11 +519,10 @@ class PartsPanel(QtW.QWidget):
             arrow.clicked.connect(lambda _=False, pid=pid: self.toggle(pid)); head.clicked.connect(lambda pid=pid: self.toggle(pid))
             tick.toggled.connect(lambda on, pid=pid: self.set_on(pid, on))
             note = QtW.QLabel(""); note.setStyleSheet(DIM); note.setWordWrap(True); note.setContentsMargins(46, 0, 0, 0)
-            details = QtW.QWidget(); details.setVisible(False); dl = QtW.QFormLayout(details); dl.setContentsMargins(24, 2, 0, 4)
-            v.addWidget(head); v.addWidget(note); v.addWidget(details)
+            v.addWidget(head); v.addWidget(note)
             self.lay.addWidget(box)
             self.rows[pid] = dict(box=box, head=head, stripe=stripe, arrow=arrow, on=tick, num=num, name=name, dur=dur, note=note,
-                                  details=details, form=dl)
+                                  details=self.details, form=self.form)
             self.refresh_line(pid)
         if not self.win.spec["shots"]:
             lab = QtW.QLabel("The movie has no parts. Add one with + Add part."); lab.setStyleSheet(DIM); self.lay.addWidget(lab)
@@ -541,6 +544,15 @@ class PartsPanel(QtW.QWidget):
         why = self._reason(p)
         r["note"].setText(why); r["note"].setVisible(bool(why))
         r["name"].setStyleSheet(DIM if why else ""); r["on"].setToolTip(why or "Untick to leave this part out of the movie without deleting it")
+        if pid == self.open_id:
+            self._title(pid)
+
+    def _title(self, pid):
+        """The inspector's heading for the selected part: its number, name, kind and length, in its timeline colour."""
+        p = self.part(pid); n = [q["id"] for q in self.win.spec["shots"]].index(pid) + 1
+        why = self._reason(p)
+        sub = f"{TYPE_NAMES.get(p['type'], p['type'] + 's')[:-1].capitalize()} · {float(p.get('seconds', 5)):.1f} s" + (f" · {why}" if why else "")
+        self.win.inspector.title("part", f"Part {n}: {sb.part_name(p, self.win.spec, self.win.st.ds)}", sub, part_colour(p))
 
     # ---- opening and closing ----
     def toggle(self, pid):
@@ -549,21 +561,26 @@ class PartsPanel(QtW.QWidget):
         else:
             self.open(pid)
 
-    def close_open(self):
+    def close_open(self, sync=True):
         self._filled = None
         r = self.rows.get(self.open_id)
         if r:
             clear_layout(r["form"]); r["details"].setVisible(False); r["arrow"].setArrowType(QtC.Qt.RightArrow)
             r["box"].setStyleSheet("")
         self.open_id = None
+        if sync:
+            self.win.inspector.sync()
 
     def open(self, pid, select=True):
         """Open one line (closing the others); select=True also selects the part on the timeline and shows it."""
         if pid not in self.rows:
             return
         self.win.clicks.end_for(pid)
-        self.close_open(); self.open_id = pid; r = self.rows[pid]
-        self.fill_details(pid); r["details"].setVisible(True); r["arrow"].setArrowType(QtC.Qt.DownArrow)
+        self.close_open(sync=False); self.open_id = pid; r = self.rows[pid]
+        self.fill_details(pid); r["details"].setVisible(True); r["arrow"].setArrowType(QtC.Qt.LeftArrow)
+        if getattr(self.win, "selected_structure", None) is not None:
+            self.win.select_structure(None, sync=False)  # one thing in the inspector: the part chosen now
+        self._title(pid); self.win._insp_last = "part"; self.win.inspector.sync()
         r["box"].setStyleSheet("QFrame#part { border: 1px solid palette(highlight); border-radius: 3px }")  # not its labels
         if select:
             self.win.selected_part = pid; self.win.timeline.set_selected(pid)

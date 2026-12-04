@@ -86,8 +86,10 @@ def test_an_edit_does_not_rebuild_the_panels(window):
     from PySide6 import QtWidgets
     app, win, errs = window
     pid = win.spec["shots"][1]["id"]; win.select_part(pid); pump(app)
-    before = [w for w in win.parts_panel.findChildren(QtWidgets.QComboBox)] + \
-             [w for w in win.struct_grid.parentWidget().findChildren(QtWidgets.QWidget) if isinstance(w, (QtWidgets.QCheckBox, QtWidgets.QSlider))]
+    k = next(iter(win._grid_rows)); win.select_structure(k); pump(app)  # 3.7: its settings in the inspector
+    before = [w for w in win.parts_panel.details.findChildren(QtWidgets.QComboBox)] + \
+             [w for w in win.struct_grid.parentWidget().findChildren(QtWidgets.QWidget) if isinstance(w, (QtWidgets.QCheckBox, QtWidgets.QSlider))] + \
+             [w for w in win._grid_rows[k]["det"].findChildren(QtWidgets.QWidget) if isinstance(w, (QtWidgets.QCheckBox, QtWidgets.QSlider))]
     assert len(before) > 10
     other = win.spec["shots"][0]["id"]
     win.parts_panel.set_on(other, False); pump(app)  # untick another part: one commit

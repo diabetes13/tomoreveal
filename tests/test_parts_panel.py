@@ -53,13 +53,15 @@ def test_one_line_per_part_and_one_open_at_a_time(window):
     panel.rows[b]["head"].clicked.emit(); pump(app)
     assert panel.open_id == b and not panel.rows[b]["details"].isHidden()
     panel.rows[c]["head"].clicked.emit(); win.do_preview(); pump(app)
-    assert panel.open_id == c and panel.rows[b]["details"].isHidden() and not panel.rows[c]["details"].isHidden()
+    # 3.7: one form in the inspector, right of the picture, shows the selected part's settings
+    assert panel.open_id == c and not panel.details.isHidden() and win.inspector.current() == "part"
+    assert "Part 3:" in win.inspector.pages["part"]["head"].text()
     assert win.selected_part == c and win.timeline.canvas.selected == c
     assert win.timeline.canvas.plan.frames[win.timeline.frame]["part"] == c  # the playhead moved into it
     win.timeline.part_selected.emit(a); pump(app)   # selecting on the timeline opens the line
-    assert panel.open_id == a and panel.rows[c]["details"].isHidden()
+    assert panel.open_id == a and "Part 1:" in win.inspector.pages["part"]["head"].text()
     panel.rows[a]["arrow"].click(); pump(app)        # the arrow closes it again
-    assert panel.open_id is None and panel.rows[a]["details"].isHidden()
+    assert panel.open_id is None and panel.rows[a]["details"].isHidden() and win.inspector.isHidden()
     assert not errors, errors
 
 

@@ -48,7 +48,7 @@ def test_old_closeup_blur_settings_draw_the_same(studio):
 
 
 def _blur_combo(win):
-    found = [c for c in win.findChildren(QtWidgets.QComboBox) if c.findData("medium") >= 0 and c.findData("strong") >= 0]
+    found = [c for c in win.parts_panel.details.findChildren(QtWidgets.QComboBox) if c.findData("medium") >= 0 and c.findData("strong") >= 0]
     assert found, [c.toolTip()[:40] for c in win.parts_panel.findChildren(QtWidgets.QComboBox)]
     return found[-1]
 

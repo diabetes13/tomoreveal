@@ -77,6 +77,8 @@ def _part(win):
 
 def refresh_eyes(win):
     """Set every eye from the settings (after any edit, undo, or a new selection)."""
+    if getattr(win, "part_eyes", None) is not None and win.spec is not None:
+        win.part_eyes.refresh()  # 3.7: the Movie step's eyes for the selected part
     rows = getattr(win, "_grid_rows", None)
     if not rows or win.spec is None or not hasattr(win, "vis_scope"):
         return
@@ -136,3 +138,62 @@ def set_hidden(win, pid, key, hide):
     else:
         p.pop("each", None)
     win.editor.commit()
+
+
+class PartEyes(QtW.QWidget):
+    """3.7 (Q3): the Movie step's own eyes, under the outline of parts: one per structure, acting on the part selected
+    on the timeline only (the Structures step's eyes can still act on the whole movie)."""
+
+    def __init__(self, win):
+        super().__init__(); self.win = win; self.eyes = {}; self._sig = None
+        v = QtW.QVBoxLayout(self); v.setContentsMargins(0, 4, 0, 0); v.setSpacing(2)
+        self.head = QtW.QLabel(""); self.head.setWordWrap(True); v.addWidget(self.head)
+        self.grid = QtW.QGridLayout(); self.grid.setContentsMargins(0, 0, 0, 0); self.grid.setHorizontalSpacing(6); v.addLayout(self.grid)
+
+    def _rebuild(self, structs):
+        while self.grid.count():
+            w = self.grid.takeAt(0).widget()  # stored before setParent(None)
+            if w is not None:
+                w.setParent(None); w.deleteLater()
+        self.eyes = {}
+        for i, c in enumerate(structs):
+            k = c["key"]; eye = EyeButton(); eye.toggled.connect(lambda on, k=k: self._toggled(k, on))
+            sw = QtW.QLabel(""); sw.setFixedSize(12, 12); name = QtW.QLabel("")
+            r, col = divmod(i, 2)
+            for j, w in enumerate((eye, sw, name)):
+                self.grid.addWidget(w, r, col * 3 + j)
+            self.eyes[k] = dict(eye=eye, sw=sw, name=name)
+        self.grid.setColumnStretch(2, 1); self.grid.setColumnStretch(5, 1)
+
+    def refresh(self):
+        w = self.win
+        structs = [c for c in (w.info or {}).get("structures", []) if c.get("mesh")] if w.spec is not None else []
+        sig = tuple(c["key"] for c in structs)
+        if sig != self._sig:
+            self._sig = sig; self._rebuild(structs)
+        self.setVisible(bool(structs))
+        part = _part(w)
+        if part is None:
+            self.head.setText("Select a part on the timeline to hide structures in that part only."); self.head.setStyleSheet(DIM)
+        else:
+            n = w.spec["shots"].index(part) + 1
+            self.head.setText(f"<b>Shown in part {n}</b>"); self.head.setStyleSheet("")
+        hidden = sb.hidden_in(part) if part is not None else set()
+        for k, e in self.eyes.items():
+            sc = w.spec["classes"].get(k, {}); on = bool(sc.get("show", True))
+            e["sw"].setStyleSheet(f"background:{sc.get('color', '#888')}; border:1px solid palette(mid)")
+            e["name"].setText(sc.get("name", k)); e["name"].setStyleSheet("" if on else DIM)
+            if part is None:
+                e["eye"].set_state(on, enabled=False, tip="Select a part on the timeline first")
+            elif not on:
+                e["eye"].set_state(False, enabled=False, tip="Hidden in the whole movie (Structures step)")
+            else:
+                gone = k in hidden
+                e["eye"].set_state(not gone, dot=gone, tip=("Hidden in this part only; click to show it here" if gone else
+                                                            "Shown in this part; click to hide it in this part only"))
+
+    def _toggled(self, k, on):
+        part = _part(self.win)
+        if part is not None:
+            set_hidden(self.win, part["id"], k, not on)
+        refresh_eyes(self.win)

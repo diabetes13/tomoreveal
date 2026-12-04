@@ -104,7 +104,7 @@ def test_keys_and_hand_over_to_the_movie(window):
     frames, _ = tr.build_timeline(win.spec_for(), win.st.ds)
     assert {f["k"] for f in frames if f["shot"] == 0} == set(range(10, 31))
     win.stage_btns["movie"].click()
-    assert win.right.currentIndex() == 0 and win.inspector.isHidden()
+    assert win.right.currentIndex() == 0 and win.inspector.current() != "slices"  # (the Data step's own page, 3.7)
     assert not errors, errors
 
 

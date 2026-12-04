@@ -12,7 +12,7 @@ def test_a_part_selected_anywhere_shows_its_settings_on_the_right(window):
     app, win, errs = window
     win.resize(1600, 900); win.show(); pump(app)
     pid = closeup(win, app); panel = win.parts_panel
-    panel.close_open(); win.selected_part = None; pump(app)
+    win.show_step(win.STEP_MOVIE); panel.close_open(); win.selected_part = None; pump(app)
     assert win.inspector.isHidden()
     left = win.hsplit.sizes()[0]
     win.timeline.part_selected.emit(pid); pump(app)  # from the timeline

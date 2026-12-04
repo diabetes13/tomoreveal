@@ -28,6 +28,7 @@ LOAD_FIRST = "Load data first"
 class Steps(QtC.QObject):
     """The six steps: rail buttons on the left, one scrollable page each in the left panel, Next at its foot."""
     currentChanged = QtC.Signal(int)
+    reselected = QtC.Signal(int)  # the open step's rail button clicked again
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -45,7 +46,7 @@ class Steps(QtC.QObject):
             b.setToolButtonStyle(QtC.Qt.ToolButtonTextOnly); b.setMinimumHeight(56)
             b.setSizePolicy(QtW.QSizePolicy.Expanding, QtW.QSizePolicy.Fixed); b.setAccessibleName(text)
             self.group.addButton(b, i); rl.addWidget(b)
-            b.clicked.connect(lambda _=False, i=i: self.setCurrentIndex(i))
+            b.clicked.connect(lambda _=False, i=i: self._clicked(i))
             self.buttons.append(b); self.texts.append(text); self.tips.append(tip); self._shown.append(True)
             b.setToolTip(tip)
         rl.addStretch(1)
@@ -95,6 +96,12 @@ class Steps(QtC.QObject):
             return
         self._current = i; self.stack.setCurrentIndex(i); self._sync_next()
         self.currentChanged.emit(i)
+
+    def _clicked(self, i):
+        if i == self._current:
+            self.reselected.emit(i)
+        else:
+            self.setCurrentIndex(i)
 
     def key(self, i=None):
         return STEPS[self._current if i is None else i][0]

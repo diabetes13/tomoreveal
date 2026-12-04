@@ -79,7 +79,7 @@ def build_gui(args):
             self.busy = False; self.gen = self.job = None; self.worker = None; self._drag0 = None
             self._thr_reset = 0; self.vox_lbl = {}; self.last_movie = None
             self.selected_structure = None  # 3.7: the structure whose settings the inspector shows (its ⚙ in the Structures step)
-            self._insp_last = "part"  # what was selected last: the inspector shows it ("part" or "structure")
+            self._insp_last = "part"; self.selected_file = None  # what was selected last: the inspector shows it ("part" or "structure")
             self._param_pending = {}; self._soften_cb = {}; self._surf_worker = None; self._shadow_worker = None
             self._surf_failed = {}  # structure key -> (the settings (a cache key) whose surface could not be made, why)
             self.setWindowTitle("TomoReveal"); self.setAcceptDrops(True)
@@ -202,8 +202,18 @@ def build_gui(args):
                     else:
                         names.pop(key, None)
                     win.editor.record(); win.schedule()
-            self.data = DataPanel(self.st, self.run_job, self.settings, self.load_demo, self.start_over, names=Names()); lay.addWidget(self.data)
-            self.voxel_row = VoxelRow(self); lay.addWidget(self.voxel_row); self.voxel_row.setVisible(False)
+            self.data = DataPanel(self.st, self.run_job, self.settings, self.load_demo, names=Names()); lay.addWidget(self.data)
+            self.data.on_select = self.select_file
+            # 3.7: the settings of the data are in the inspector (Data step, no file selected): Scale, Orientation,
+            # Size, Keep only a part; a clicked file has a page of its own
+            from .gui_inspector import Inspector  # 3.7: the settings of what is selected, right of the picture
+            self.inspector = Inspector(self)
+            dbox = QtW.QWidget(); dpl = QtW.QVBoxLayout(dbox); dpl.setContentsMargins(0, 0, 0, 0); self.inspector.put("data", dbox)
+            self.inspector.put("file", self.data.file_box)
+            g, gl = self._group("Scale", dpl, "insp_scale", True)
+            self.voxel_row = VoxelRow(self); gl.addWidget(self.voxel_row); self.voxel_row.setVisible(False)
+            g, gl = self._group("Orientation", dpl, "insp_orientation", True); gl.addWidget(self.data.flip_w)
+            g, gl = self._group("Size", dpl, "insp_size", True); gl.addWidget(self.data.size_w)
             # structures (3.6: a panel docked on the right, with an eye per structure; 3.7: the Structures step)
             from .gui_visibility import ScopeRow
             lay = lays[self.STEP_STRUCTURES]
@@ -216,8 +226,6 @@ def build_gui(args):
                                          "easymode structures have a threshold: the surface is drawn where the network's score is above it.")
             lay.addStretch(1)
             # explore (3.7: the Slices view of the stage; its settings are in the inspector while it is shown)
-            from .gui_inspector import Inspector  # 3.7: the settings of what is selected, right of the picture
-            self.inspector = Inspector(self)
             self.explore = ExplorePanel(self.st, lambda: self.spec, self.spec_for, self._set_z_range,
                                         lambda key, name: self.add_focus({"class": key}, name), self.say)
             self.inspector.put("slices", self.explore)
@@ -235,7 +243,7 @@ def build_gui(args):
             self.zoom_s = self._slider(vl, "Zoom", 50, 300, lambda v: self.set_view(zoom=v / 100), lambda v: f"{v / 100:.2f}x")
             self.view_group.setToolTip("Tip: drag in the preview to rotate, scroll to zoom.")
             # clip
-            self.clip_group, cl = self._group("Clip: show only part of the tomogram", lay, "clip", False,
+            self.clip_group, cl = self._group("Keep only a part", dpl, "clip", True,
                                               "Like the clip box in Dragonfly: drag the two handles of a bar to keep only that range. "
                                               "Everything outside is left out of the preview and the movie.")
             self.clip_s = {}
@@ -248,6 +256,11 @@ def build_gui(args):
             row = QtW.QHBoxLayout(); self.clipfit_cb = QtW.QCheckBox("Fit the view to the kept part")
             self.clipfit_cb.toggled.connect(self._clipfit_changed)
             b = QtW.QPushButton("Reset"); b.clicked.connect(self.reset_clip); row.addWidget(self.clipfit_cb, 1); row.addWidget(b); cl.addLayout(row)
+            cl.addWidget(QtW.QLabel("<b>Slices in the movie</b>"))  # 3.7: the slice sweep's range (was in Explore only)
+            row = QtW.QHBoxLayout(); self.zr_s = RangeSlider(); self.zr_lbl = QtW.QLabel(""); self.zr_lbl.setMinimumWidth(80)
+            self.zr_s.setToolTip("The first and last slice the slice sweep goes through (slide parts that go from the "
+                                 "first to the last slice). The Slices view has buttons to set them at the slice shown.")
+            self.zr_s.changed.connect(self._zr_changed); row.addWidget(self.zr_s, 1); row.addWidget(self.zr_lbl); cl.addLayout(row)
             # movie
             self.movie_group, ml = self._group("Movie", lay)
             row = QtW.QHBoxLayout(); row.addWidget(QtW.QLabel("<b>Parts of the movie</b>"), 1)
@@ -319,7 +332,7 @@ def build_gui(args):
             self.right = QtW.QStackedWidget()
             right = QtW.QWidget(); rl = QtW.QVBoxLayout(right); rl.setContentsMargins(0, 0, 0, 0)
             self.right.addWidget(right); self.right.addWidget(self.explore.page)
-            self.tabs.currentChanged.connect(self._tab_changed)
+            self.tabs.currentChanged.connect(self._tab_changed); self.steps.reselected.connect(self._step_reselected)
             self.prev = Preview()
             self.toolbar = OverlayToolbar(self); rl.addWidget(self.toolbar)
             from .gui_drawing import DrawBar, Pen  # 3.6: drawing arrows and shapes (R17)
@@ -548,8 +561,16 @@ def build_gui(args):
         def _tab_changed(self, i):
             """Another step was opened (3.7: the rail)."""
             self.stop_play(); self._sync_stage_bars(); self.schedule(0)
+            if i == self.STEP_DATA:  # opening Data shows the settings of the data (or of the file selected there)
+                self._insp_last = "file" if self.data.selected else "data"
+            self.inspector.sync()
             if i == self.STEP_LOOK:
                 QtC.QTimer.singleShot(300, self, self.presets.refresh)  # the pictures of the looks, after the preview
+
+        def _step_reselected(self, i):
+            """The open step's rail button clicked again: its own settings come back on the right."""
+            if i == self.STEP_DATA:
+                self.data.select(None); self._insp_last = "data"; self.inspector.sync()
 
         def _sync_stage_bars(self):
             """What is on the picture and the Draw tools sit over the picture in the Labels step only (3.7)."""
@@ -578,7 +599,32 @@ def build_gui(args):
 
         def _set_z_range(self, zr):
             if self.spec:
-                self.spec["z_range"] = zr; self.schedule()
+                self.spec["z_range"] = zr; self._sync_zr(); self.schedule()
+
+        def _sync_zr(self):
+            """The Slices in the movie bar (inspector of the Data step) from spec["z_range"]."""
+            nz = self.info["dims"][2]; lo, hi = self.spec.get("z_range") or (0, nz - 1)
+            self.zr_s.set_range(0, nz - 1, lo, hi); self.zr_lbl.setText(f"{self.zr_s.lo + 1} – {self.zr_s.hi + 1}")
+
+        def _zr_changed(self, lo, hi):
+            if not self.spec:
+                return
+            nz = self.info["dims"][2]
+            self.spec["z_range"] = None if (lo, hi) == (0, nz - 1) else [int(lo), int(hi)]
+            self.zr_lbl.setText(f"{lo + 1} – {hi + 1}")
+            self.explore._range_text(); self.explore._cache.clear()
+            if self.slices_shown():
+                self.explore.refresh()
+            self.schedule()
+
+        def select_file(self, key, chosen=True):
+            """A file was clicked in the Data step (None: put away): its page in the inspector (3.7)."""
+            self.selected_file = key
+            if key is not None:
+                name, kind = self.data.file_title(); self.inspector.title("file", name, kind)
+            if chosen:
+                self._insp_last = "file" if key is not None else "data"
+            self.inspector.sync()
 
         def show_empty(self):
             for i in range(self.STEP_STRUCTURES, self.STEP_MAKE + 1):
@@ -586,6 +632,7 @@ def build_gui(args):
             self.show_slices(False); self.stage_btns["slices"].setEnabled(False)
             self.steps.setCurrentIndex(self.STEP_DATA)
             self.timeline.setVisible(False); self.go_btn.setEnabled(False); self._sync_stage_bars(); self.voxel_row.setVisible(False)
+            self.inspector.sync()
             kept = hasattr(self, "project") and self.project.kept is not None
             self.prev.clear_image("Your movie is kept. Add data, or File ▸ New to start over." if kept else
                                   "Drop files to begin.\n\nA tomogram, a segmentation, or both: the preview appears here.")
@@ -838,6 +885,7 @@ def build_gui(args):
             self.schedule(0)
             self.project.after_apply(fresh=not same)
             self.data.refresh(self.info); self.apply_help()  # names the user gave the files, from the settings
+            self.inspector.sync()  # 3.7: in the Data step, the settings of the data
 
         # ---------- controls ----------
         def _struct_details(self, c, sc):
@@ -1203,7 +1251,7 @@ def build_gui(args):
             for a in "xyz":
                 lo, hi = c.get(a) or (0, dims[a] - 1)
                 self.clip_s[a].set_range(0, dims[a] - 1, lo, hi); self.clip_s[a]._val.setText(f"{self.clip_s[a].lo} - {self.clip_s[a].hi}")
-            self._setv(self.clipfit_cb, c.get("fit", True))
+            self._setv(self.clipfit_cb, c.get("fit", True)); self._sync_zr()
 
         def _nm_per_voxel(self):
             from .overlays import voxel_size
@@ -1716,7 +1764,7 @@ def build_gui(args):
             for page in self.pages:  # (in the order they were made, which is not that of the tabs)
                 if not page.isAncestorOf(self.cancel_btn):
                     page.setEnabled(not on)
-            for g in (self.view_group, self.clip_group, self.movie_group):
+            for g in (self.view_group, self.clip_group, self.movie_group, self.inspector):
                 g.setEnabled(not on)
             self.timeline.setEnabled(not on); self.play_btn.setEnabled(not on)
             for w in (self.quality_cb, self.name_le, self.folder_le, self.aa_movie, self.fps_cb, self.blur_cb, *self.export.fmt.values(), self.export.size_cb, self.export.codec_cb):

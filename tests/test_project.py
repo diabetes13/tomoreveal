@@ -380,12 +380,12 @@ def asked(monkeypatch):
     return log, answers
 
 
-def test_the_start_over_button_asks_about_unsaved_changes(work, asked):
+def test_file_new_asks_about_unsaved_changes(work, asked):
     app, win, d = work; log, answers = asked
     spec = win.spec
-    win.data.over_btn.click()
+    win.project.act_new.trigger()
     assert log == ["save"] and win.spec is spec and win.info["can_show"]
-    answers["save"] = "discard"; win.data.over_btn.click()
+    answers["save"] = "discard"; win.project.act_new.trigger()
     assert win.spec is None
 
 

@@ -4,7 +4,10 @@ Left adds, right adjusts (design guide-1-window). What it shows, in this order:
 - the Slices view's settings while the stage shows slices;
 - the selected part (from the timeline or the outline in the Movie step);
 - the selected structure (its row in the Structures step);
+- in the Data step: the selected file, or the settings of the data (3.7 phase 3.1);
 - nothing: the pane is hidden and the picture takes its room.
+Of the part, the structure, the file and the data, the one chosen last is shown (opening the Data step chooses the
+data).
 
 The pages are made once. A page's body is filled by its owner (PartsPanel fills the part form, the structures grid
 fills the structure box) and updated in place on a commit, as before (no rebuild on every edit)."""
@@ -20,7 +23,7 @@ def _scrolled(w):
 
 
 class Inspector(QtW.QStackedWidget):
-    PAGES = ("slices", "part", "structure")
+    PAGES = ("slices", "part", "structure", "data", "file")
 
     def __init__(self, win):
         super().__init__(); self.win = win; self.setObjectName("inspector"); self.pages = {}
@@ -33,6 +36,8 @@ class Inspector(QtW.QStackedWidget):
             body = QtW.QWidget(); bl = QtW.QVBoxLayout(body); bl.setContentsMargins(0, 0, 0, 0)
             v.addWidget(head); v.addWidget(sub); v.addWidget(body); v.addStretch(1)
             self.addWidget(_scrolled(page)); self.pages[key] = dict(page=page, head=head, sub=sub, body=body, lay=bl)
+        self.pages["data"]["head"].setText("The data")
+        self.pages["data"]["sub"].setText("For the tomogram and the segmentation together. Your files are never changed.")
         self.pages["slices"]["head"].setText("Slices")
         self.pages["slices"]["sub"].setText("Go through the tomogram slice by slice. These settings never change the movie, "
                                             "except through the buttons under Use in the movie.")
@@ -57,9 +62,12 @@ class Inspector(QtW.QStackedWidget):
         w = self.win
         if w.spec is not None and w.slices_shown():
             key = "slices"
-        else:  # a part and a structure may both be selected: the one chosen last
-            have = [k for k, on in (("part", w.parts_panel.open_id is not None),
-                                    ("structure", getattr(w, "selected_structure", None) is not None)) if on and w.spec is not None]
+        else:  # a part, a structure and a file may all be selected: the one chosen last
+            data = w.steps.currentIndex() == w.STEP_DATA
+            have = [k for k, on in (("file", data and getattr(w, "selected_file", None) is not None),
+                                    ("part", w.parts_panel.open_id is not None),
+                                    ("structure", getattr(w, "selected_structure", None) is not None),
+                                    ("data", data)) if on and w.spec is not None]  # something selected before the step's page
             key = getattr(w, "_insp_last", "part") if getattr(w, "_insp_last", "part") in have else (have[0] if have else None)
         was = self.current()
         if key == was:

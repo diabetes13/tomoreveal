@@ -40,7 +40,7 @@ def test_pages_hold_what_their_tab_held(window):
 
 def test_slices_view_and_its_settings_in_the_inspector(window):
     app, win, errs = window
-    win.resize(1600, 900); win.show(); pump(app)
+    win.resize(1600, 900); win.show(); win.show_step(win.STEP_MOVIE); pump(app)
     left = win.hsplit.sizes()[0]
     assert win.inspector.isHidden() and not win.slices_shown()
     win.stage_btns["slices"].click(); pump(app)

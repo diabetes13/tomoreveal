@@ -98,6 +98,7 @@ def test_move_tip_from_the_menu_and_the_pin_button(window):
 
 def test_draw_arrows_and_shapes(window):
     app, win, errs = window
+    win.show_step(win.STEP_LABELS); pump(app)  # 3.7: the Draw tools are over the picture in the Labels step
     ds = win.st.ds; win.spec["annotations"] = []; win.editor.commit(); show_middle(app, win)
     dst, hit = other_spot(win, ds, (None, None))
     # an arrow: tail to tip, pinned to the structure under the tip

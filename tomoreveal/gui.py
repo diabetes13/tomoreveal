@@ -217,19 +217,28 @@ def build_gui(args):
             # structures (3.6: a panel docked on the right, with an eye per structure; 3.7: the Structures step)
             from .gui_visibility import ScopeRow
             lay = lays[self.STEP_STRUCTURES]
-            self.vis_scope = ScopeRow(self); lay.addWidget(self.vis_scope)
+            self.vis_scope = ScopeRow(self)  # (added under the All structures slider)
+            # 3.7: "All structures" above the list (was in the Look step), then one row per structure
+            g = QtW.QWidget(); al = QtW.QVBoxLayout(g); al.setContentsMargins(0, 0, 0, 0); lay.addWidget(g)
+            al.addWidget(QtW.QLabel("<b>All structures</b>"))
+            self.allop_s = self._slider(al, "Opacity", 0, 100, lambda v: self._style_set("structures_opacity", v / 100), lambda v: f"{v} %")
+            self.allop_s.setToolTip("Fades all structures together, for a 'ghost' look. Each structure's own opacity is on the "
+                                    "right when you click it.")
+            self.allop_row = g; lay.addWidget(self.vis_scope)
             self.struct_group = QtW.QWidget(); sl = QtW.QVBoxLayout(self.struct_group); sl.setContentsMargins(0, 0, 0, 0); lay.addWidget(self.struct_group)
-            self.struct_box = QtW.QWidget(); self.struct_grid = QtW.QGridLayout(self.struct_box); self.struct_grid.setContentsMargins(0, 0, 0, 0)
-            self.struct_grid.setColumnStretch(2, 1); sl.addWidget(self.struct_box)
+            self.struct_box = QtW.QWidget(); self.struct_list = QtW.QVBoxLayout(self.struct_box); self.struct_list.setContentsMargins(0, 0, 0, 0)
+            self.struct_list.setSpacing(0); sl.addWidget(self.struct_box)
             self.struct_note = QtW.QLabel("No segmentation loaded. Add one in the Data step."); sl.addWidget(self.struct_note)
-            self.struct_group.setToolTip("Click an eye to hide a structure. Zoom adds a close-up of that structure to the movie. "
-                                         "easymode structures have a threshold: the surface is drawn where the network's score is above it.")
+            self.struct_group.setToolTip("Click a structure to see its settings on the right of the picture. Click an eye to "
+                                         "hide a structure, and the colour to change it.")
             lay.addStretch(1)
             # explore (3.7: the Slices view of the stage; its settings are in the inspector while it is shown)
             self.explore = ExplorePanel(self.st, lambda: self.spec, self.spec_for, self._set_z_range,
                                         lambda key, name: self.add_focus({"class": key}, name), self.say)
             self.inspector.put("slices", self.explore)
-            sbox = QtW.QWidget(); self.struct_settings = QtW.QVBoxLayout(sbox); self.struct_settings.setContentsMargins(0, 0, 0, 0)
+            sbox = QtW.QWidget(); sbl = QtW.QVBoxLayout(sbox); sbl.setContentsMargins(0, 0, 0, 0)
+            self.struct_head = self._struct_head(); sbl.addWidget(self.struct_head)
+            self.struct_settings = QtW.QVBoxLayout(); self.struct_settings.setContentsMargins(0, 0, 0, 0); sbl.addLayout(self.struct_settings)
             self.inspector.put("structure", sbox)
             # view
             lay = lays[self.STEP_MOVIE]; self.movie_lay = lay
@@ -303,10 +312,7 @@ def build_gui(args):
             self.contrast_s.valueChanged.connect(lambda v: self._style_set("contrast", [v / 2, 100 - v / 2]))
             self.title_le = QtW.QLineEdit(); self.title_le.setPlaceholderText("optional text, bottom left")
             self.title_le.textChanged.connect(lambda t: self._style_set("title", t))
-            self.allop_s = QtW.QSlider(QtC.Qt.Horizontal); self.allop_s.setRange(0, 100)
-            self.allop_s.setToolTip("Fades all structures together, for a 'ghost' look. Each structure's own opacity is in the Structures step.")
-            self.allop_s.valueChanged.connect(lambda v: self._style_set("structures_opacity", v / 100))
-            form.addRow("Background", self.bg_cb); form.addRow("Contrast", self.contrast_s); form.addRow("All structures", self.allop_s)
+            form.addRow("Background", self.bg_cb); form.addRow("Contrast", self.contrast_s)  # (3.7: All structures is in the Structures step)
             form.addRow("Title", self.title_le); ll.addLayout(form)
             from .gui_look import Look35Controls
             self.look35 = Look35Controls(self, lay)
@@ -563,6 +569,8 @@ def build_gui(args):
             self.stop_play(); self._sync_stage_bars(); self.schedule(0)
             if i == self.STEP_DATA:  # opening Data shows the settings of the data (or of the file selected there)
                 self._insp_last = "file" if self.data.selected else "data"
+            elif i == self.STEP_STRUCTURES and self.selected_structure is not None:  # the structure clicked there before
+                self._insp_last = "structure"
             self.inspector.sync()
             if i == self.STEP_LOOK:
                 QtC.QTimer.singleShot(300, self, self.presets.refresh)  # the pictures of the looks, after the preview
@@ -571,6 +579,8 @@ def build_gui(args):
             """The open step's rail button clicked again: its own settings come back on the right."""
             if i == self.STEP_DATA:
                 self.data.select(None); self._insp_last = "data"; self.inspector.sync()
+            elif i == self.STEP_STRUCTURES:
+                self.select_structure(None)
 
         def _sync_stage_bars(self):
             """What is on the picture and the Draw tools sit over the picture in the Labels step only (3.7)."""
@@ -889,29 +899,26 @@ def build_gui(args):
 
         # ---------- controls ----------
         def _struct_details(self, c, sc):
-            """The settings that open under a structure: opacity, threshold (score volumes), specks, smoothing."""
-            w = QtW.QWidget(); f = QtW.QFormLayout(w); f.setContentsMargins(0, 0, 0, 6); k = c["key"]
-            f.setRowWrapPolicy(QtW.QFormLayout.WrapLongRows)  # 3.7: in the inspector, about 360 px wide
+            """The settings of one structure, in the inspector (3.7: sections Appearance, Surface, Style, In the look)."""
+            w = QtW.QWidget(); v = QtW.QVBoxLayout(w); v.setContentsMargins(0, 0, 0, 6); k = c["key"]
 
-            def slider(lo, hi, v, fmt, fn):
+            def section(title, key):
+                g, gl = self._group(title, v, key, True); f = QtW.QFormLayout(); f.setContentsMargins(0, 0, 0, 0)
+                f.setRowWrapPolicy(QtW.QFormLayout.WrapLongRows); gl.addLayout(f)  # about 360 px wide
+                return f
+
+            def slider(lo, hi, val0, fmt, fn):
                 row = QtW.QWidget(); h = QtW.QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0)
-                s = QtW.QSlider(QtC.Qt.Horizontal); s.setRange(lo, hi); s.setValue(int(round(v))); val = QtW.QLabel(fmt(s.value())); val.setFixedWidth(44)
+                s = QtW.QSlider(QtC.Qt.Horizontal); s.setRange(lo, hi); s.setValue(int(round(val0))); val = QtW.QLabel(fmt(s.value())); val.setFixedWidth(44)
                 s.valueChanged.connect(lambda x: (val.setText(fmt(x)), fn(x))); h.addWidget(s, 1); h.addWidget(val)
                 return row
+            f = section("Appearance", "struct_appearance")
             f.addRow("Opacity", slider(0, 100, 100 * float(sc.get("opacity", 1.0)), lambda x: f"{x} %",
                                        lambda x, k=k: self._class_set(k, "opacity", x / 100)))
             if c["kind"] == "score":
                 f.addRow("Threshold", slider(1, 19, (sc.get("threshold") or c["threshold"] or 0.5) * 20, lambda x: f"{x / 20:.2f}",
                                              lambda x, k=k: self._thr_changed(k, x / 20)))
-            sp = QtW.QSpinBox(); sp.setRange(0, 10_000_000); sp.setSingleStep(10); sp.setSuffix(" voxels"); sp.setSpecialValueText("keep all")
-            sp.setValue(int(sc.get("min_object_voxels", 0) or 0))
-            sp.setToolTip("Leave out separate bits smaller than this. Helps with noisy segmentations.")
-            sp.valueChanged.connect(lambda v, k=k: self._param_changed(k, "min_object_voxels", int(v)))
-            f.addRow("Remove specks smaller than", sp)
-            sm = QtW.QSpinBox(); sm.setRange(0, 200); sm.setValue(int(sc.get("smoothing", self.st.ds.smooth) if sc.get("smoothing") is not None else self.st.ds.smooth))
-            sm.setToolTip("Surface smoothing steps; 0 shows the raw voxel steps")
-            sm.valueChanged.connect(lambda v, k=k: self._param_changed(k, "smoothing", int(v)))
-            f.addRow("Smoothing", sm)
+            f = section("Surface", "struct_surface")
             from .volumes import FLAT, SURFACES
             so = QtW.QComboBox(); so.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
             for t, _ in SURFACES:
@@ -925,11 +932,23 @@ def build_gui(args):
                 flat_box.setVisible(SURFACES[i][1] == FLAT); self._param_changed(k, "soften", SURFACES[i][1])
             so.activated.connect(chose); self._soften_cb[k] = so
             f.addRow("Smoother surface", so)
+            from .gui_fold import Fold
+            fine = Fold("Smoothing steps", "struct_smoothing", tip="The number of smoothing steps after the surface is made "
+                        "(fine-tuning of the smoother surface)")
+            sm = QtW.QSpinBox(); sm.setRange(0, 200); sm.setValue(int(sc.get("smoothing", self.st.ds.smooth) if sc.get("smoothing") is not None else self.st.ds.smooth))
+            sm.setToolTip("Surface smoothing steps; 0 shows the raw voxel steps")
+            sm.valueChanged.connect(lambda val, k=k: self._param_changed(k, "smoothing", int(val)))
+            fine.form.addRow("Steps", sm); f.addRow(fine)
             from .gui_flat import flat_rows
             flat_box = flat_rows(self, k, sc, f); flat_box.setVisible(int(sc.get("soften", 0) or 0) == FLAT)
             if not hasattr(self, "_flat_box"):
                 self._flat_box = {}
             self._flat_box[k] = flat_box
+            sp = QtW.QSpinBox(); sp.setRange(0, 10_000_000); sp.setSingleStep(10); sp.setSuffix(" voxels"); sp.setSpecialValueText("keep all")
+            sp.setValue(int(sc.get("min_object_voxels", 0) or 0))
+            sp.setToolTip("Leave out separate bits smaller than this. Helps with noisy segmentations.")
+            sp.valueChanged.connect(lambda val, k=k: self._param_changed(k, "min_object_voxels", int(val)))
+            f.addRow("Remove specks smaller than", sp)
             de = QtW.QComboBox(); de.addItem("full", 1); de.addItem("half (faster)", 2)
             de.setCurrentIndex(1 if sc.get("detail") == 2 else 0)
             kk = self.st.ds.id_of(k); m = self.st.ds.meshes.get(kk) if kk is not None else None
@@ -938,9 +957,9 @@ def build_gui(args):
                           "triangles, so large structures draw much faster; small details get rounder." + tri)
             de.activated.connect(lambda i, k=k, de=de: self._param_changed(k, "detail", 2 if de.itemData(i) == 2 else None))
             f.addRow("Detail", de)
-            style_rows(self, f, k)
+            style_rows(self, section("Style", "struct_style"), k)
             from .gui_look import membrane_row
-            membrane_row(self, f, k, self.spec["classes"].get(k, {}).get("name", c.get("name", "")))
+            membrane_row(self, section("In the look", "struct_look"), k, self.spec["classes"].get(k, {}).get("name", c.get("name", "")), label="")
             return w
 
         def _param_changed(self, key, name, v):
@@ -1057,10 +1076,7 @@ def build_gui(args):
             """Settings of one structure changed outside its row (undo, a preset, the Look step): set the row's controls
             in place and remake only its settings panel (one panel, not the whole list)."""
             k = c["key"]; sc = self.spec["classes"][k]
-            self._paint(row["colb"], sc["color"])
-            if row["ne"].text() != sc["name"] and not row["ne"].hasFocus():
-                row["ne"].blockSignals(True); row["ne"].setText(sc["name"]); row["ne"].blockSignals(False)
-            row["zb"].setEnabled(bool(c["mesh"]))
+            self._paint(row["colb"], sc["color"]); row["name"].setText(sc["name"])
             if row.get("lab") is not None:
                 row["lab"].setText(f"{row['why']}, so not drawn at first" if not sc["show"] else row["why"])
             old = row["det"]; det = self._struct_details(c, sc); det.setVisible(k == self.selected_structure)
@@ -1069,53 +1085,85 @@ def build_gui(args):
             if k == self.selected_structure:
                 self.select_structure(k)  # its name or colour in the inspector's heading
 
+        def _struct_head(self):
+            """3.7: the top of a structure's page in the inspector: its name, colour and Add close-up."""
+            w = QtW.QWidget(); f = QtW.QFormLayout(w); f.setContentsMargins(0, 0, 0, 4)
+            row = QtW.QHBoxLayout(); row.setContentsMargins(0, 0, 0, 0)
+            self.sname_le = QtW.QLineEdit(); self.sname_le.setToolTip("The name shown in the legend")
+            self.sname_le.textChanged.connect(self._sname_changed)
+            self.scol_btn = QtW.QPushButton(); self.scol_btn.setFixedSize(30, 22); self.scol_btn.setToolTip("Choose the colour of this structure")
+            self.scol_btn.clicked.connect(lambda: self.selected_structure is not None and self.pick_color(self.selected_structure))
+            row.addWidget(self.sname_le, 1); row.addWidget(self.scol_btn); f.addRow("Name", row)
+            self.sclose_btn = QtW.QPushButton("Add close-up")
+            self.sclose_btn.setToolTip("Add a close-up of this structure to the movie (after the selected part)")
+            self.sclose_btn.clicked.connect(lambda: self._struct_closeup()); f.addRow(self.sclose_btn)
+            return w
+
+        def _sname_changed(self, t):
+            k = self.selected_structure
+            if k is None or self.spec is None or k not in self.spec["classes"]:
+                return
+            self._class_set(k, "name", t)
+            row = self._grid_rows.get(k)
+            if row is not None:
+                row["name"].setText(t)
+            self._grid_snap[k] = self._class_snap(k)
+            self.inspector.title("structure", f"Structure: {t}", "", self.spec["classes"][k].get("color"))
+
+        def _struct_closeup(self, k=None):
+            k = self.selected_structure if k is None else k
+            if k is not None and self.spec is not None and k in self.spec["classes"]:
+                self.add_focus({"class": k}, self.spec["classes"][k]["name"])
+
+        def _struct_menu(self, k, pos):
+            row = self._grid_rows.get(k)
+            if row is None:
+                return
+            m = QtW.QMenu(self)
+            m.addAction("Settings", lambda: self.select_structure(k))
+            a = m.addAction("Add close-up", lambda: self._struct_closeup(k)); a.setEnabled(row["mesh"])
+            m.addAction("Choose colour...", lambda: self.pick_color(k))
+            m.exec(row["w"].mapToGlobal(pos))
+
         def _build_struct_grid(self):
             sp = self.spec; self._grid_rows = {}; self._grid_snap = {}
-            grid = self.struct_grid; clear_layout(self.struct_settings)  # 3.7: their settings are in the inspector
-            while grid.count():
-                it = grid.takeAt(0); w = it.widget()  # store it first: after setParent(None), it.widget() is None
-                if w:
-                    w.setParent(None); w.deleteLater()
-                elif it.layout():
-                    lay = it.layout()
-                    while lay.count():
-                        w = lay.takeAt(0).widget()
-                        if w:
-                            w.setParent(None); w.deleteLater()
-            r = 0
+            clear_layout(self.struct_list); clear_layout(self.struct_settings)  # 3.7: their settings are in the inspector
             structs = self.info.get("structures", [])
-            self.struct_note.setVisible(not structs); self.pick_btn.setEnabled(bool(structs))
+            self.struct_note.setVisible(not structs); self.pick_btn.setEnabled(bool(structs)); self.allop_row.setVisible(bool(structs))
             several = len({c["source"] for c in structs}) > 1; src = None
+            from .gui_data import FileRow
             for c in structs:
                 k = c["key"]; sc = sp["classes"][k]
                 if several and c["source"] != src:
-                    src = c["source"]; head = QtW.QLabel(f"<b>{c['source_title']}</b>"); grid.addWidget(head, r, 0, 1, 5); r += 1
-                cb = EyeButton(); cb.setChecked(bool(sc["show"])); cb.toggled.connect(lambda v, c=c: eye_toggled(self, c, v))
-                colb = QtW.QPushButton(); colb.setFixedSize(30, 22); self._paint(colb, sc["color"])
-                colb.clicked.connect(lambda _=False, k=k, b=colb: self.pick_color(k, b))
-                ne = QtW.QLineEdit(sc["name"]); ne.setMinimumWidth(70); ne.textChanged.connect(lambda t, k=k: self._class_set(k, "name", t))
-                v = QtW.QLabel(f"{c['voxels']:,}"); v.setStyleSheet(DIM); v.setAlignment(QtC.Qt.AlignRight | QtC.Qt.AlignVCenter)
-                cb.setToolTip("Show or hide this structure in the preview and the movie")
-                colb.setToolTip("Choose the colour of this structure"); ne.setToolTip("The name shown in the legend")
-                zb = QtW.QPushButton("Zoom"); zb.setToolTip("Add a close-up of this structure to the movie")
-                zb.clicked.connect(lambda _=False, k=k: self.add_focus({"class": k}, self.spec["classes"][k]["name"]))
-                zb.setEnabled(bool(c["mesh"]))
+                    src = c["source"]; head = QtW.QLabel(f"<b>{c['source_title']}</b>"); self.struct_list.addWidget(head)
+                rw = FileRow(k); rw.setToolTip("Click to see the settings of this structure on the right of the picture")
+                h = QtW.QHBoxLayout(rw); h.setContentsMargins(2, 3, 4, 3); h.setSpacing(6)
+                cb = EyeButton(); cb.setChecked(bool(sc["show"])); cb.toggled.connect(lambda val, c=c: eye_toggled(self, c, val))
+                colb = QtW.QPushButton(); colb.setFixedSize(22, 16); self._paint(colb, sc["color"])
+                colb.clicked.connect(lambda _=False, k=k: self.pick_color(k))
                 why = ("background" if c["background"] else "hidden in Dragonfly" if c["hidden"] else
                        "no name in the session" if not c["named"] else "")
+                txt = QtW.QWidget(); tv = QtW.QVBoxLayout(txt); tv.setContentsMargins(0, 0, 0, 0); tv.setSpacing(0)
+                name = QtW.QLabel(sc["name"]); name.setMinimumWidth(40); tv.addWidget(name)
+                count = QtW.QLabel(f"{c['voxels']:,}"); count.setStyleSheet(DIM); count.setAlignment(QtC.Qt.AlignRight | QtC.Qt.AlignVCenter)
+                count.setToolTip("Voxels in this structure")
+                cb.setToolTip("Show or hide this structure in the preview and the movie")
+                colb.setToolTip("Choose the colour of this structure")
+                lab = None
                 if why:  # listed in grey, switched off at first; click its eye to show it anyway
-                    ne.setStyleSheet(DIM); ne.setToolTip(f"{why}; click the eye to show it anyway")
-                more = QtW.QToolButton(); more.setText("\u2699"); more.setCheckable(True); more.setChecked(k == self.selected_structure)
-                more.setToolTip("Opacity, threshold, small specks, smoothing and style of this structure, on the right of the picture")
-                for col, w in enumerate((cb, colb, ne, v, zb, more)):
-                    grid.addWidget(w, r, col)
-                r += 1
+                    name.setStyleSheet(DIM); rw.setToolTip(f"{why}; click the eye to show it anyway")
+                    if why != "no name in the session":
+                        lab = QtW.QLabel(f"{why}, so not drawn at first" if not sc["show"] else why); lab.setStyleSheet(DIM); tv.addWidget(lab)
+                for x in (cb, colb):
+                    h.addWidget(x)
+                h.addWidget(txt, 1); h.addWidget(count)
+                rw.clicked.connect(lambda k=k: self.select_structure(None if self.selected_structure == k else k))
+                rw.setContextMenuPolicy(QtC.Qt.CustomContextMenu)
+                rw.customContextMenuRequested.connect(lambda pos, k=k: self._struct_menu(k, pos))
+                self.struct_list.addWidget(rw)
                 det = self._struct_details(c, sc); det.setVisible(k == self.selected_structure); self.struct_settings.addWidget(det)
-                row = dict(cb=cb, colb=colb, ne=ne, zb=zb, det=det, more=more, r=r, why=why, lab=None); self._grid_rows[k] = row
-                more.clicked.connect(lambda on, k=k: self.select_structure(k if on else None))
-                if why and why != "no name in the session":
-                    lab = QtW.QLabel(f"{why}, so not drawn at first" if not sc["show"] else why); lab.setStyleSheet(DIM)
-                    grid.addWidget(lab, r, 2, 1, 3); r += 1; row["lab"] = lab
-                self._watch(k, [cb, colb, ne]); self._watch(k, det); self._grid_snap[k] = self._class_snap(k)
+                row = dict(w=rw, cb=cb, colb=colb, name=name, det=det, why=why, lab=lab, mesh=bool(c["mesh"])); self._grid_rows[k] = row
+                self._watch(k, [cb, colb]); self._watch(k, det); self._grid_snap[k] = self._class_snap(k)
             refresh_eyes(self); self.select_structure(self.selected_structure)
 
         def select_structure(self, k, sync=True):
@@ -1126,12 +1174,14 @@ def build_gui(args):
             self.selected_structure = k
             if k is not None:
                 self._insp_last = "structure"
-                name = self.spec["classes"].get(k, {}).get("name", "")
-                self.inspector.title("structure", f"Structure: {name}", "Opacity, surface, style and how it takes part in the look",
-                                     self.spec["classes"].get(k, {}).get("color"))
+                sc = self.spec["classes"].get(k, {})
+                self.inspector.title("structure", f"Structure: {sc.get('name', '')}", "", sc.get("color"))
+                if self.sname_le.text() != sc.get("name", "") and not self.sname_le.hasFocus() or self.sname_le.property("key") != k:
+                    self.sname_le.blockSignals(True); self.sname_le.setText(sc.get("name", "")); self.sname_le.blockSignals(False)
+                self.sname_le.setProperty("key", k); self._paint(self.scol_btn, sc.get("color", "#888888"))
+                self.sclose_btn.setEnabled(rows[k]["mesh"])
             for key, row in rows.items():
-                row["more"].blockSignals(True); row["more"].setChecked(key == k); row["more"].blockSignals(False)
-                row["det"].setVisible(key == k)
+                row["w"].mark(key == k); row["det"].setVisible(key == k)
             if sync:
                 self.inspector.sync()
 
@@ -1169,10 +1219,20 @@ def build_gui(args):
         def _paint(self, b, hexc):
             b.setStyleSheet(f"background:{hexc}; border:1px solid palette(mid); border-radius:3px")
 
-        def pick_color(self, k, b):
+        def pick_color(self, k, b=None):
             c = QtW.QColorDialog.getColor(QtG.QColor(self.spec["classes"][k]["color"]), self, "Colour")
             if c.isValid():
-                self.spec["classes"][k]["color"] = c.name(); self._paint(b, c.name()); self.schedule()
+                self.set_struct_colour(k, c.name())
+
+        def set_struct_colour(self, k, hexc):
+            """A structure's colour, from its row or its page in the inspector (one undo step)."""
+            self.spec["classes"][k]["color"] = hexc
+            row = getattr(self, "_grid_rows", {}).get(k)
+            if row is not None:
+                self._paint(row["colb"], hexc); self._grid_snap[k] = self._class_snap(k)
+            if k == self.selected_structure:
+                self.select_structure(k, sync=False)
+            self.schedule()
 
         def _show_set(self, c, v):
             self._class_set(c["key"], "show", v)

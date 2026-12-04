@@ -31,17 +31,17 @@ def test_a_structure_and_a_part_the_one_chosen_last_is_shown(window):
     app, win, errs = window
     pid = closeup(win, app); win.select_part(pid); pump(app)
     k = next(iter(win._grid_rows)); row = win._grid_rows[k]
-    row["more"].click(); pump(app)  # its ⚙ in the Structures step
+    row["w"].clicked.emit(); pump(app)  # its row in the Structures step
     assert win.selected_structure == k and win.inspector.current() == "structure" and not row["det"].isHidden()
     assert win.inspector.isAncestorOf(row["det"]) and win.selected_part == pid  # the part stays selected (eyes)
     assert win.spec["classes"][k]["name"] in win.inspector.pages["structure"]["head"].text()
     others = [r["det"] for key, r in win._grid_rows.items() if key != k]
     assert all(d.isHidden() for d in others)  # one structure at a time
     win.select_part(pid); pump(app)  # choosing the part puts the structure away
-    assert win.inspector.current() == "part" and win.selected_structure is None and not row["more"].isChecked()
-    row["more"].click(); pump(app)
+    assert win.inspector.current() == "part" and win.selected_structure is None and row["w"].autoFillBackground() is False
+    row["w"].clicked.emit(); pump(app)
     assert win.inspector.current() == "structure"
-    row["more"].click(); pump(app)  # put away again: the part that is still selected comes back
+    row["w"].clicked.emit(); pump(app)  # a second click puts it away again: the part that is still selected comes back
     assert win.selected_structure is None and win.inspector.current() == "part"
     win.show_slices(True); pump(app)
     assert win.inspector.current() == "slices"  # the stage's Slices view comes first

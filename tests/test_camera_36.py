@@ -88,7 +88,7 @@ def test_an_edit_does_not_rebuild_the_panels(window):
     pid = win.spec["shots"][1]["id"]; win.select_part(pid); pump(app)
     k = next(iter(win._grid_rows)); win.select_structure(k); pump(app)  # 3.7: its settings in the inspector
     before = [w for w in win.parts_panel.details.findChildren(QtWidgets.QComboBox)] + \
-             [w for w in win.struct_grid.parentWidget().findChildren(QtWidgets.QWidget) if isinstance(w, (QtWidgets.QCheckBox, QtWidgets.QSlider))] + \
+             [w for w in win.struct_box.findChildren(QtWidgets.QWidget) if isinstance(w, (QtWidgets.QCheckBox, QtWidgets.QSlider))] + \
              [w for w in win._grid_rows[k]["det"].findChildren(QtWidgets.QWidget) if isinstance(w, (QtWidgets.QCheckBox, QtWidgets.QSlider))]
     assert len(before) > 10
     other = win.spec["shots"][0]["id"]
@@ -108,14 +108,14 @@ def test_undo_still_shows_in_the_panels(window):
     app, win, errs = window
     k = next(iter(win._grid_rows)); row = win._grid_rows[k]
     old = win.spec["classes"][k]["name"]
-    row["ne"].setText("Renamed"); win.editor.record(); pump(app)
+    win.select_structure(k); win.sname_le.setText("Renamed"); win.editor.record(); pump(app)  # 3.7: in the inspector
     assert win.spec["classes"][k]["name"] == "Renamed"
     win.spec["classes"][k]["color"] = "#123456"; win.editor.commit(); pump(app)
     win.editor.undo(); pump(app)
-    assert win._grid_rows[k]["ne"].text() == "Renamed" and win.spec["classes"][k]["color"] != "#123456"
+    assert win._grid_rows[k]["name"].text() == "Renamed" == win.sname_le.text() and win.spec["classes"][k]["color"] != "#123456"
     assert "#123456" not in win._grid_rows[k]["colb"].styleSheet()
     win.editor.undo(); pump(app); QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
-    assert win._grid_rows[k]["ne"].text() == old
+    assert win._grid_rows[k]["name"].text() == old == win.sname_le.text()
     pid = win.spec["shots"][0]["id"]; win.select_part(pid); pump(app)
     secs = win.spec["shots"][0]["seconds"]; win.editor.resized(pid, secs + 2); pump(app)  # a timeline drag
     spins = [s for s in win.parts_panel.rows[pid]["details"].findChildren(QtWidgets.QDoubleSpinBox) if abs(s.value() - (secs + 2)) < 1e-6]

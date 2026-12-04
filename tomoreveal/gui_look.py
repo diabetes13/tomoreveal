@@ -437,7 +437,7 @@ def _row(*ws):
     return w
 
 
-def membrane_row(win, form, key, name):
+def membrane_row(win, form, key, name, label="In the look"):
     """'Treat as membrane' of one structure (Structures step): see-through with the Glass looks."""
     cb = QtW.QCheckBox("Treat as membrane"); cb.setChecked(lk.is_membrane(win.spec, key, name))
     cb.setToolTip("With 'See-through membranes' (Look step), this structure is drawn pale and see-through")
@@ -464,4 +464,4 @@ def membrane_row(win, form, key, name):
     col = QtW.QWidget(); v = QtW.QVBoxLayout(col); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(2)
     for w in (cb, sh, ol):  # 3.7: one under the other, so the inspector stays narrow
         v.addWidget(w)
-    form.addRow("In the look", col)
+    form.addRow(label, col) if label else form.addRow(col)

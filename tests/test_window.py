@@ -30,8 +30,7 @@ def wait(app, win, start):
 
 
 def structure_names(win):
-    g = win.struct_grid
-    return [w.text() for w in (g.itemAt(i).widget() for i in range(g.count())) if isinstance(w, QtWidgets.QLineEdit)]
+    return [r["name"].text() for r in (win._grid_rows or {}).values()]  # 3.7: one row per structure
 
 
 def seg_ticks(win):

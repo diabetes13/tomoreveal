@@ -1,6 +1,6 @@
 # Change log
 
-## Unreleased
+## 3.6.2 (2026-12-04)
 
 ### Fixes from a second code review
 

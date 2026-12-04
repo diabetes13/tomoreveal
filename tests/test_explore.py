@@ -73,7 +73,7 @@ def window(tmp_path, demo, needs_3d):
     for _ in range(40):
         app.processEvents()
     assert win.st.ren is not None, "the 3D renderer did not start after loading"
-    win.tabs.setCurrentIndex(win.TAB_EXPLORE)
+    win.show_slices(True)  # (3.7: the Slices view of the stage; was the Explore tab)
     for _ in range(20):
         app.processEvents()
     yield app, win, errors
@@ -103,8 +103,8 @@ def test_keys_and_hand_over_to_the_movie(window):
     assert win.spec["z_range"] == [10, 30] and {k for k in before if before[k] is not win.spec[k]} <= {"z_range"}
     frames, _ = tr.build_timeline(win.spec_for(), win.st.ds)
     assert {f["k"] for f in frames if f["shot"] == 0} == set(range(10, 31))
-    win.tabs.setCurrentIndex(win.TAB_MOVIE)
-    assert win.right.currentIndex() == 0
+    win.stage_btns["movie"].click()
+    assert win.right.currentIndex() == 0 and win.inspector.isHidden()
     assert not errors, errors
 
 

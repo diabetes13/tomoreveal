@@ -1,4 +1,4 @@
-"""Settings of a camera path part in the Movie tab: what to follow or which points, and how the camera moves."""
+"""Settings of a camera path part in the Movie step: what to follow or which points, and how the camera moves."""
 import numpy as np
 from PySide6 import QtCore as QtC, QtWidgets as QtW
 

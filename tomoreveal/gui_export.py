@@ -186,7 +186,7 @@ class ExportControls(QtC.QObject):
 
     def visible(self):
         w = self.win
-        return w.tabs.currentIndex() == w.TAB_MOVIE and w.isVisible()
+        return w.steps.currentIndex() == w.STEP_MAKE and w.isVisible()  # (3.7: the Make movie step)
 
     def start(self):
         w = self.win

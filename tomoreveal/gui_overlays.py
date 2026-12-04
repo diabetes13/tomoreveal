@@ -1,5 +1,5 @@
 """Overlay items in the window: the "On the picture" settings, the quick toolbar above the preview, dragging and
-resizing items in the preview, and the voxel size in the Data tab."""
+resizing items in the preview, and the voxel size in the Data step."""
 import numpy as np
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
@@ -39,7 +39,7 @@ def _quiet(widget, fn):
 
 
 class OverlayControls(QtC.QObject):
-    """The Look tab group "On the picture" (each item: shown, size, reset position, and its own options)."""
+    """The Look step group "On the picture" (each item: shown, size, reset position, and its own options)."""
 
     def __init__(self, win, layout):
         super().__init__(win); self.win = win
@@ -189,7 +189,7 @@ class OverlayControls(QtC.QObject):
                 _quiet(le, lambda le=le, want=want: le.setText(want))
         vox = ov.voxel_size(self.win.spec, self.win.st.ds)
         ortho = bool(self.win.spec.get("style", {}).get("ortho"))
-        self.bar_note.setText("" if vox else "The scale bar needs the voxel size (Data tab).")
+        self.bar_note.setText("" if vox else "The scale bar needs the voxel size (Data step).")
         self.bar_note.setVisible(not vox)  # (3.5: the explanation is the tooltip of the choice)
         self.bar_mode.setToolTip("Lying on the slice, the bar is exact in every view. Flat on the picture, it is exact "
                                  + ("everywhere (orthographic view)." if ortho else "at the centre of view; things nearer or "
@@ -550,7 +550,7 @@ class OverlayDrag(QtC.QObject):
             return True
         if name.startswith("block:"):
             w.open_part(self.card()["id"]); return True
-        w.tabs.setCurrentIndex(w.TAB_LOOK)
+        w.show_step(w.STEP_LABELS)  # (3.7: the Labels step)
         QtC.QTimer.singleShot(0, w, lambda: w._scroll_to(w.overlay_controls.group))
         return True
 
@@ -590,7 +590,7 @@ class OverlayDrag(QtC.QObject):
 
 
 class VoxelRow(QtW.QWidget):
-    """Data tab: the voxel size (from the file, or the user's value) with a warning when the header looks wrong."""
+    """Data step: the voxel size (from the file, or the user's value) with a warning when the header looks wrong."""
 
     def __init__(self, win):
         super().__init__(); self.win = win

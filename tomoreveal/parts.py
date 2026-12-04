@@ -231,7 +231,7 @@ def closeup_caption(items, name_of):
 
 
 def tomogram_setting(mode="default", opacity=0.4, fade=0.5):
-    """How a shot shows the tomogram slice: as the default (Look tab), shown, faded to `opacity`, or hidden;
+    """How a shot shows the tomogram slice: as the default (Look step), shown, faded to `opacity`, or hidden;
     the change happens over `fade` seconds at the start of the shot."""
     return dict(mode=mode, opacity=opacity, fade=fade)
 
@@ -245,7 +245,7 @@ def shot_tomogram(shot):
 
 
 def default_opacity(spec, has_tomo=True):
-    """Tomogram slice opacity for the whole movie and the preview (Look tab)."""
+    """Tomogram slice opacity for the whole movie and the preview (Look step)."""
     if not has_tomo:
         return 0.0
     t = spec.get("style", {}).get("tomogram") or {}

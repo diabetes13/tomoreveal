@@ -333,11 +333,11 @@ def test_cancel_and_close_while_make_movie_waits(window, monkeypatch, how):
     monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.Yes)
     slow_surfaces(monkeypatch, 0.6)
     win._param_changed(key, "smoothing", 3); spec = win.spec_for(); win.make_movie(); run_for(app, 0.2)
-    assert win.gen is not None and win.job is None and "surface" in win.status_lbl.text() and not win.struct_dock.widget().isEnabled()
+    assert win.gen is not None and win.job is None and "surface" in win.status_lbl.text() and not win.pages[win.STEP_STRUCTURES].isEnabled()
     if how == "close":
         win.close()
     else:
-        win.cancel_render(); assert not win.go_btn.isHidden() and win.struct_dock.widget().isEnabled()
+        win.cancel_render(); assert not win.go_btn.isHidden() and win.pages[win.STEP_STRUCTURES].isEnabled()
     assert win.gen is None
     run_for(app, 1.5)  # no late start
     assert win.gen is None and win.job is None and not os.path.exists(movie_file(win))
@@ -406,7 +406,7 @@ def test_a_movie_of_which_nothing_can_be_drawn(window, monkeypatch, capfd):
 
 def test_cancel_can_be_clicked_while_a_movie_is_made(window, monkeypatch):
     """The page with Cancel was the one that was locked (Presets had been moved before Movie), and Look was not (N-17)."""
-    app, win, errs = window; movie_page = win.pages[[win.tabs.indexOf(p.parentWidget().parentWidget()) for p in win.pages].index(win.TAB_MOVIE)]
+    app, win, errs = window; movie_page = win.pages[win.STEP_MAKE]  # (3.7: Cancel is in the Make movie step)
     slow_surfaces(monkeypatch, 0.6)
     for wait in (False, True):
         if wait:
@@ -539,7 +539,7 @@ def test_a_movie_without_the_window_works_out_every_path(studio, tmp_path):
 
 def test_the_size_estimate_does_not_work_out_paths(window, monkeypatch):
     app, win, errs = window; calls = slow_paths(monkeypatch, 0.0)
-    add_path(win, win.st.ds.key_of(1)); win.tabs.setCurrentIndex(win.TAB_MOVIE); win.prev_timer.stop(); win.export.wait.stop()
+    add_path(win, win.st.ds.key_of(1)); win.show_step(win.STEP_MAKE); win.prev_timer.stop(); win.export.wait.stop()
     win.export.start()
     assert win.export.est_gen is None and win.export.wait.isActive() and not calls  # tried again 2 s later
     win.do_preview(); run_for(app, 0.6); win.prev_timer.stop(); win.export.wait.stop(); win.export.start()

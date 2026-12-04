@@ -3,7 +3,7 @@ from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
 CHOICES = (("System", "system"), ("Light", "light"), ("Dark", "dark"))
 DIM = "color: palette(placeholder-text)"  # grey notes that follow the theme
-# colour of each kind of movie part: timeline blocks, the Movie tab's stripes and menus that list parts (3.6: one table)
+# colour of each kind of movie part: timeline blocks, the Movie step's stripes and menus that list parts (3.6: one table)
 TYPE_COLOURS = {"slide": "#4e79a7", "overview": "#59a14f", "focus": "#d1495b", "hold": "#8a8f98", "card": "#9c6ade", "path": "#e0a030"}
 
 

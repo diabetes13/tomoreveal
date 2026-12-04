@@ -1,4 +1,4 @@
-"""Settings of a title / end / blank card in the Movie tab: background, text and picture blocks, fades."""
+"""Settings of a title / end / blank card in the Movie step: background, text and picture blocks, fades."""
 import copy
 import os
 

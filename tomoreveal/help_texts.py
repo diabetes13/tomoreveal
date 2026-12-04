@@ -7,7 +7,7 @@ also as status tip (shown in the status bar) and as "What's this?" text.
 import re
 
 TEXTS = {
-    # Data tab
+    # Data step
     "text:Add tomogram...": "Open a tomogram file (.mrc, .rec, .tif). It is always used as the tomogram, even if it looks like a segmentation.",
     "text:Add segmentation...": "Open a Dragonfly session (.ORSSession), a label volume, or easymode / Ais score files (name__feature.mrc).",
     "text:Try demo data": "Load a small made-up tomogram with membranes, vesicles, filaments and particles, to try the program.",
@@ -18,10 +18,10 @@ TEXTS = {
     "label:From the side": "Where the light comes from, around the scene (in degrees).",
     "label:Height": "How high the light is above the slice: 90\u00b0 is straight from above.",
     "label:Legend": "A title above the legend (optional).",
-    "label:Tomogram": "Show the tomogram as set in the Look tab, always, faded or hidden during this part.",
+    "label:Tomogram": "Show the tomogram as set in the Look step, always, faded or hidden during this part.",
     "label:speed": "Even speed along the path, or slower at the start and the end.",
     "label:Voxel size": "Size of one voxel in nanometres. The scale bar and the depth shown with the slice number use it.",
-    # Structures panel
+    # Structures step
     "text:Zoom": "Add a close-up of this structure to the movie.",
     "text:⚙": "Opacity, threshold, small specks, smoothing and surface style of this structure.",
     "label:Opacity": "How solid the structure looks: 100 % is solid, lower values let you see through it.",
@@ -41,7 +41,7 @@ TEXTS = {
     "label:Overlay opacity": "How strongly the segmentation colours are drawn over the slice.",
     "label:Show": "Draw the segmentation filled, as outlines, or not at all.",
     "label:Segmentation": "How the segmentation is drawn on the slice.",
-    # Movie tab: main view and clip
+    # Movie step: main view and clip
     "label:Tilt": "How steeply the camera looks down: 0° is straight from above.",
     "label:Rotate": "Turns the view around the vertical axis.",
     "label:Zoom": "Moves the camera closer (above 1) or further away (below 1).",
@@ -51,7 +51,7 @@ TEXTS = {
     "text:Reset to the default movie": "Slide up, slide back revealing the segmentation, overview. Undo brings your parts back.",
     "text:+ Click a structure in the preview": "Then click a structure in the preview to add a close-up of it. Esc cancels.",
     "text:Return to the overview at the end": "After the last close-up, the camera flies back to the whole view.",
-    # Movie tab: parts
+    # Movie step: parts
     "label:Duration": "How long this part lasts, in seconds. You can also drag the right edge of its block on the timeline.",
     "label:Caption": "Text shown at the bottom of the picture while this part plays.",
     "label:Transition in": "Seconds of camera flight into this part. 0 cuts straight to it; automatic picks a smooth flight.",
@@ -70,7 +70,7 @@ TEXTS = {
     "label:Camera push-in": "The camera moves slowly closer during the close-up.",
     "label:Highlight": "Make the objects in focus pulse brighter, or draw a glowing outline around them.",
     "label:Object effect": "Cross-section: a cut moves through the objects and shows their inside. Grow in: they appear gradually.",
-    "label:Vignette": "Darker edges around the objects in focus, as set in the Look tab, or this close-up's own.",
+    "label:Vignette": "Darker edges around the objects in focus, as set in the Look step, or this close-up's own.",
     "label:On the picture": "Show or hide the legend, slice number and scale bar during this part only.",
     "label:Background": "The background of the card: a colour, a gradient, a picture, or see-through.",
     "label:Blocks": "Text and pictures on the card. Drag them in the preview to move them.",
@@ -91,7 +91,7 @@ TEXTS = {
     "text:move the tomogram slice with the cut": "The slice follows the cut, so you see the density inside the object.",
     "text:blur": "Blur what is nearer or further away than the objects in focus.",
     "text:+ Click objects in the preview": "Click objects to add them; click again to take one out; Shift-click adds the whole structure. Esc ends.",
-    # Look tab
+    # Look step
     "text:Show the tomogram slice": "Show the grey tomogram slice in the preview and the movie.",
     "text:Invert contrast": "Swap dark and light in the tomogram.",
     "label:Contrast": "Stretch the grey levels: more contrast makes dark darker and light lighter.",

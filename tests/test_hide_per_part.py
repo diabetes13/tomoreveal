@@ -42,7 +42,7 @@ def test_plans_without_hiding_are_unchanged(studio):
 
 def test_eyes_hide_in_the_selected_part_and_undo(window, tmp_path):
     app, win, errs = window
-    assert not win.struct_dock.isHidden()
+    assert win.steps.isTabVisible(win.STEP_STRUCTURES)
     k = next(iter(win._grid_rows)); eye = win._grid_rows[k]["cb"]
     pid = win.spec["shots"][1]["id"]; win.select_part(pid); pump(app)
     assert win.vis_scope.scope() == "part" and eye.isChecked()

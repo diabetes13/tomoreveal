@@ -326,7 +326,7 @@ def test_typing_in_the_list_of_arrows_is_not_interrupted(window):
     app, win, errs = window
     s = sb.new_part("slide", seconds=20); win.spec["shots"] = [s]
     a = an.new_arrow([128.0, 160.0, 20.0], parts=[s["id"]]); win.spec["annotations"] = [a]; win.editor.commit(select=s["id"])
-    win.tabs.setCurrentIndex(win.TAB_LOOK); win.show(); win.activateWindow(); win.windowHandle().requestActivate()
+    win.show_step(win.STEP_LABELS); win.show(); win.activateWindow(); win.windowHandle().requestActivate()
     for _ in range(200):
         app.processEvents()
         if win.isActiveWindow():

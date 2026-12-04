@@ -452,7 +452,7 @@ def busy_with_a_label(app, win):
 def test_new_ends_what_is_running(work, errors, busy):
     app, win, d = work
     p = scores(d, "a"); wait(app, win, lambda: win.load(paths=p, features=p))
-    win.tabs.setCurrentIndex(win.TAB_MOVIE); win.prev_timer.stop(); win.do_preview()
+    win.show_step(win.STEP_MAKE); win.prev_timer.stop(); win.do_preview()
     busy(app, win)
     win.project.new()
     assert win.spec is None and not win.playing and not win.editor.history.can_undo

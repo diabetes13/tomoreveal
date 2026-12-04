@@ -1,4 +1,4 @@
-"""The Presets tab (3.5): every look as a small picture of the user's own data, and looks the user saved.
+"""The looks at the top of the Look step (3.5): every look as a small picture of the user's own data, and looks the user saved.
 
 Built-in looks come from `look.LOOKS`; saved ones are kept in QSettings ("presets/looks", JSON {name: preset}), so they
 are offered in every project. A saved preset holds the whole Look (style, lighting, shadows, vignette and blur, but not
@@ -47,7 +47,7 @@ def apply_preset(spec, p):
 class PresetsPanel(QtC.QObject):
     def __init__(self, win, layout):
         super().__init__(win); self.win = win; self.cards = {}; self._todo = []; self._key = None
-        g = Section("Looks", "presets_looks", True, "Click a picture to use that look. Each one can then be changed in the Look tab.")
+        g = Section("Looks", "presets_looks", True, "Click a picture to use that look. Each one can then be changed in the Look step.")
         layout.addWidget(g); v = QtW.QVBoxLayout(g.body)
         note = QtW.QLabel("Click a picture to use that look. The pictures show the frame in the preview."); note.setStyleSheet(DIM)
         note.setWordWrap(True); v.addWidget(note)

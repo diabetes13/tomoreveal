@@ -1,4 +1,4 @@
-"""Editing the movie: adding, removing, reordering, splitting parts, undo and redo, and the parts list of the Movie tab."""
+"""Editing the movie: adding, removing, reordering, splitting parts, undo and redo, and the parts list of the Movie step."""
 import copy
 
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
@@ -91,6 +91,9 @@ class MovieEditor(QtC.QObject):
         sel = self.target() if has else None
         self.add_btn.setEnabled(has); self.dup_btn.setEnabled(bool(sel)); self.del_btn.setEnabled(bool(sel))
         self.undo_btn.setEnabled(has and self.history.can_undo); self.redo_btn.setEnabled(has and self.history.can_redo)
+        bar = getattr(self.win, "app_bar", None)
+        if bar is not None:  # 3.7: the same Undo and Redo in the app bar
+            bar.undo.setEnabled(self.undo_btn.isEnabled()); bar.redo.setEnabled(self.redo_btn.isEnabled())
         self.split_btn.setEnabled(self.can_split())
 
     def can_split(self):
@@ -104,7 +107,7 @@ class MovieEditor(QtC.QObject):
         return False
 
     def commit(self, select=None, show=None):
-        """After an edit: one undo step, rebuild the Movie tab, redraw; optionally select a part and show its start."""
+        """After an edit: one undo step, rebuild the Movie step, redraw; optionally select a part and show its start."""
         self.hist_timer.stop(); self.history.push(self.spec)
         if select is not None:
             self.win.clicks.end_for(select); self.win.selected_part = select
@@ -425,7 +428,7 @@ OTHER_COLOURS = (("grey", "grey"), ("darker", "darken"), ("unchanged colour", "k
 
 
 class PartsPanel(QtW.QWidget):
-    """The parts of the movie in the Movie tab: one line each that opens to show its settings (one open at a time).
+    """The parts of the movie in the Movie step: one line each that opens to show its settings (one open at a time).
     The open line is the part selected on the timeline. Widgets look parts up by id, never by position."""
 
     def __init__(self, win):
@@ -665,11 +668,11 @@ class PartsPanel(QtW.QWidget):
                    ("Smoother membranes", "soften"), ("Shadows on the slice", "tomo_shadow"))
 
     def _effects_rows(self, pid, p, form):
-        """Effects in this part only (3.5): shadows, outlines, depth fade, membranes. "As in the Look tab" = the whole movie."""
+        """Effects in this part only (3.5): shadows, outlines, depth fade, membranes. "As in the Look step" = the whole movie."""
         own = sb.part_look(p); n = len(own)
         fd = Fold(f"Look and effects in this part ({n} changed)" if n else "Look and effects in this part", key="part_effects",
                   tip="A look of its own for this part (for example Ceramic in the overview and see-through membranes in a "
-                      "close-up), or effects on or off in this part only. 'As in the Look tab' follows the Look tab, which "
+                      "close-up), or effects on or off in this part only. 'As in the Look step' follows the Look step, which "
                       "sets them for the whole movie. Changes blend in smoothly at the start of the part.")
 
         combos = {}
@@ -702,18 +705,18 @@ class PartsPanel(QtW.QWidget):
                           "change single effects" if name == "style" else
                           "Smoother surfaces of the membranes (structures ticked 'Treat as membrane') in this part only. "
                           "Thin parts are kept. The first time, the smoother surfaces take a few seconds to make" if name == "soften" else
-                          f"{label} in this part: as in the Look tab (the whole movie), or its own choice")
+                          f"{label} in this part: as in the Look step (the whole movie), or its own choice")
             fd.form.addRow(label, cb)
             if name == "outline":
                 fd.form.addRow("Outline these", self._outline_only_button(pid, choose))
         form.addRow(fd)
 
     def _outline_only_button(self, pid, choose):
-        """Which structures get an outline in this part: every one (as in the Structures panel) or the ticked ones only."""
+        """Which structures get an outline in this part: every one (as in the Structures step) or the ticked ones only."""
         b = QtW.QToolButton(); b.setPopupMode(QtW.QToolButton.InstantPopup)
         b.setToolButtonStyle(QtC.Qt.ToolButtonTextOnly); menu = QtW.QMenu(b); b.setMenu(menu)
         b.setToolTip("Outlines on some structures only, in this part: tick the ones to outline. 'Every structure' follows the "
-                     "outline boxes in the Structures panel. If outlines are off, picking structures turns them on (medium) "
+                     "outline boxes in the Structures step. If outlines are off, picking structures turns them on (medium) "
                      "in this part.")
 
         def structures():
@@ -749,14 +752,14 @@ class PartsPanel(QtW.QWidget):
 
         def toggle(key, on):
             own = sb.part_look(self.part(pid) or {}); only = own.get(sb.OUTLINE_ONLY)
-            if only is None:  # start from what the Structures panel outlines
+            if only is None:  # start from what the Structures step outlines
                 only = [c["key"] for c in structures() if not (self.win.spec.get("classes", {}).get(c["key"]) or {}).get("no_outline")]
             only = [k for k in only if k != key] + ([key] if on else [])
             put(only)
 
         def fill():
             menu.clear(); only = sb.part_look(self.part(pid) or {}).get(sb.OUTLINE_ONLY)
-            a = menu.addAction("Every structure (as in the Structures panel)"); a.setCheckable(True); a.setChecked(only is None)
+            a = menu.addAction("Every structure (as in the Structures step)"); a.setCheckable(True); a.setChecked(only is None)
             a.triggered.connect(lambda _=False: put(None))
             menu.addSeparator()
             for c in structures():
@@ -1045,18 +1048,18 @@ class PartsPanel(QtW.QWidget):
             mv.toggled.connect(lambda v: self._fx(pid, "effect", move_slice=bool(v))); form.addRow("", mv)
 
     def _vignette_row(self, pid, p):
-        """As in the Look tab, or this close-up's own vignette (strength) and background blur."""
+        """As in the Look step, or this close-up's own vignette (strength) and background blur."""
         v = p.get("vignette") if isinstance(p.get("vignette"), dict) else None
         w = QtW.QWidget(); h = QtW.QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
 
         def vmode(m):
             own = dict(self.part(pid).get("vignette") or {})
-            if m == "default":  # the Look tab's vignette; this close-up's own blur (3.6 row) stays
+            if m == "default":  # the Look step's vignette; this close-up's own blur (3.6 row) stays
                 own = dict(on="default", blur=own["blur"]) if "blur" in own else None
             else:
                 own["on"] = m == "on"
             self.set(pid, "vignette", own, rebuild=True)
-        mode = _combo((("as in the Look tab", "default"), ("on", "on"), ("off", "off")),
+        mode = _combo((("as in the Look step", "default"), ("on", "on"), ("off", "off")),
                       "default" if v is None or v.get("on") == "default" else ("on" if v.get("on", True) else "off"), vmode)
         mode.setToolTip("Darkens the edges of the picture around the objects in focus")
         h.addWidget(mode)
@@ -1068,12 +1071,12 @@ class PartsPanel(QtW.QWidget):
         return w
 
     def _blur_row(self, pid, p):
-        """3.6 (R13): Blur the background: as in the Look tab / off / light / medium / strong. Sets the close-up's own
+        """3.6 (R13): Blur the background: as in the Look step / off / light / medium / strong. Sets the close-up's own
         part["vignette"]["blur"] (the same values as before); the vignette itself is not changed."""
         from .look import BLUR_LEVELS
         v = p.get("vignette") if isinstance(p.get("vignette"), dict) else None
         b = (v or {}).get("blur") if v is not None and "blur" in v else None
-        items = [("as in the Look tab", "default"), ("off", "off")] + [(t, t) for t, _ in BLUR_LEVELS]
+        items = [("as in the Look step", "default"), ("off", "off")] + [(t, t) for t, _ in BLUR_LEVELS]
         if b is None:
             cur = "default"
         elif not b.get("on"):
@@ -1092,7 +1095,7 @@ class PartsPanel(QtW.QWidget):
                 own = None if own.get("on") == "default" or not own else own
             else:
                 if not own:
-                    own = dict(on="default")  # the vignette stays as in the Look tab
+                    own = dict(on="default")  # the vignette stays as in the Look step
                 own["blur"] = dict(on=False) if m == "off" else dict(on=True, strength=dict(BLUR_LEVELS)[m])
             self.set(pid, "vignette", own, rebuild=True)
         cb = _combo(items, cur, chose)

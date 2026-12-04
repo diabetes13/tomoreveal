@@ -524,7 +524,7 @@ def build_plan(spec, ds):
                 problems[part.get("id")] = "structure not loaded" if target_items(tgt) else "choose what to show: objects, or draw a frame"
                 continue
             if target_items(tgt) and not any(class_spec(spec, ds, ds.id_of(key)).get("show", True) for key, _ in target_items(tgt)):  # every object is off
-                problems[part.get("id")] = "structure switched off in the Structures panel"
+                problems[part.get("id")] = "structure switched off in the Structures step"
                 continue
             t = part.get("transition"); t = CLOSEUP_TRANSITION if t is None else float(t)
             nt = round(fps * max(0.0, t)); k0 = st["k"]

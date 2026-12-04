@@ -78,7 +78,7 @@ def build_gui(args):
             self._path_worker = None
             self.busy = False; self.gen = self.job = None; self.worker = None; self._drag0 = None
             self._thr_reset = 0; self.vox_lbl = {}; self.last_movie = None
-            self._struct_open = set()  # structures whose settings are open in the Structures panel
+            self._struct_open = set()  # structures whose settings are open in the Structures step
             self._param_pending = {}; self._soften_cb = {}; self._surf_worker = None; self._shadow_worker = None
             self._surf_failed = {}  # structure key -> (the settings (a cache key) whose surface could not be made, why)
             self.setWindowTitle("TomoReveal"); self.setAcceptDrops(True)
@@ -164,28 +164,22 @@ def build_gui(args):
         def set_theme(self, choice):
             """Change the window theme now and remember it (QSettings key "theme")."""
             self.settings.setValue("theme", choice)
-            apply_theme(QtW.QApplication.instance(), choice); self._sync_theme()
+            apply_theme(QtW.QApplication.instance(), choice); self._sync_theme(); self.app_bar.sync_theme()
             self.say(*getattr(self, "_msg", ("", None)))
             if self.spec is not None and self.info is not None:
                 self.build_controls()  # colour swatches and grey notes
             for w in (self.timeline.canvas, *self.clip_s.values()):
                 w.update()
 
-        def _tab(self, name):
-            """A scrollable page of the tab widget; returns its layout."""
-            scroll = QtW.QScrollArea(); scroll.setWidgetResizable(True); scroll.setHorizontalScrollBarPolicy(QtC.Qt.ScrollBarAsNeeded)
-            page = QtW.QWidget(); lay = QtW.QVBoxLayout(page); scroll.setWidget(page)
-            lay.setSizeConstraint(QtW.QLayout.SetMinimumSize)  # grow and scroll rather than squash rows together
-            self.tabs.addTab(scroll, name); self.pages.append(page)
-            return lay
-
         def _build(self):
-            split = QtW.QSplitter(); self.setCentralWidget(split)
-            left = QtW.QWidget(); left.setMinimumWidth(470); outer = QtW.QVBoxLayout(left); outer.setContentsMargins(4, 4, 4, 4)
-            self.msg_lbl = QtW.QLabel(""); self.msg_lbl.setWordWrap(True); outer.addWidget(self.msg_lbl)
-            self.tabs = QtW.QTabWidget(); self.pages = []; outer.addWidget(self.tabs, 1)
+            # 3.7: app bar, a rail of six steps with a page each in the left panel, the stage, the inspector, and the
+            # timeline across the bottom (gui_shell). self.tabs is the old name of self.steps (it offers the same calls).
+            from .gui_shell import PANEL_W, Steps, build_frame
+            self.steps = self.tabs = Steps(self)
+            made = self.steps.add_pages(); self.pages = [p for p, _ in made]; lays = [lay for _, lay in made]
+            self.msg_lbl = QtW.QLabel(""); self.msg_lbl.setWordWrap(True); self.msg_lbl.setObjectName("message")
             # data
-            lay = self._tab("Data")
+            lay = lays[self.STEP_DATA]
             win = self
 
             class Names:  # names the user gave to files, kept in the project (spec["data"]["names"])
@@ -209,32 +203,25 @@ def build_gui(args):
                     win.editor.record(); win.schedule()
             self.data = DataPanel(self.st, self.run_job, self.settings, self.load_demo, self.start_over, names=Names()); lay.addWidget(self.data)
             self.voxel_row = VoxelRow(self); lay.addWidget(self.voxel_row); self.voxel_row.setVisible(False)
-            # structures (3.6: a panel docked on the right of the preview, with an eye per structure; was a tab)
+            # structures (3.6: a panel docked on the right, with an eye per structure; 3.7: the Structures step)
             from .gui_visibility import ScopeRow
-            self.struct_dock = QtW.QDockWidget("Structures", self); self.struct_dock.setObjectName("structures_dock")
-            self.struct_dock.setFeatures(QtW.QDockWidget.DockWidgetMovable | QtW.QDockWidget.DockWidgetFloatable)
-            self.struct_dock.setAllowedAreas(QtC.Qt.LeftDockWidgetArea | QtC.Qt.RightDockWidgetArea)
-            dscroll = QtW.QScrollArea(); dscroll.setWidgetResizable(True); dpage = QtW.QWidget(); dscroll.setWidget(dpage)
-            lay = QtW.QVBoxLayout(dpage); lay.setContentsMargins(4, 4, 4, 4)
+            lay = lays[self.STEP_STRUCTURES]
             self.vis_scope = ScopeRow(self); lay.addWidget(self.vis_scope)
             self.struct_group = QtW.QWidget(); sl = QtW.QVBoxLayout(self.struct_group); sl.setContentsMargins(0, 0, 0, 0); lay.addWidget(self.struct_group)
             self.struct_box = QtW.QWidget(); self.struct_grid = QtW.QGridLayout(self.struct_box); self.struct_grid.setContentsMargins(0, 0, 0, 0)
             self.struct_grid.setColumnStretch(2, 1); sl.addWidget(self.struct_box)
-            self.struct_note = QtW.QLabel("No segmentation loaded. Add one in the Data tab."); sl.addWidget(self.struct_note)
+            self.struct_note = QtW.QLabel("No segmentation loaded. Add one in the Data step."); sl.addWidget(self.struct_note)
             self.struct_group.setToolTip("Click an eye to hide a structure. Zoom adds a close-up of that structure to the movie. "
                                          "easymode structures have a threshold: the surface is drawn where the network's score is above it.")
             lay.addStretch(1)
-            self.struct_dock.setWidget(dscroll); self.struct_dock.setMinimumWidth(330)
-            self.addDockWidget(QtC.Qt.RightDockWidgetArea, self.struct_dock); self.struct_dock.setVisible(False)
-            for b in self.struct_dock.findChildren(QtW.QAbstractButton, options=QtC.Qt.FindDirectChildrenOnly):
-                b.setToolTip("Take the Structures panel out as a window of its own (double-click its title to put it back)")
-            # explore
-            lay = self._tab("Explore")
+            # explore (3.7: the Slices view of the stage; its settings are in the inspector while it is shown)
+            self.inspector = QtW.QStackedWidget(); self.inspector.setObjectName("inspector"); self.inspector.setVisible(False)
             self.explore = ExplorePanel(self.st, lambda: self.spec, self.spec_for, self._set_z_range,
                                         lambda key, name: self.add_focus({"class": key}, name), self.say)
-            lay.addWidget(self.explore)
+            iscroll = QtW.QScrollArea(); iscroll.setWidgetResizable(True); iscroll.setFrameShape(QtW.QFrame.NoFrame)
+            iscroll.setWidget(self.explore); self.inspector.addWidget(iscroll)
             # view
-            lay = self._tab("Movie"); self.movie_lay = lay
+            lay = lays[self.STEP_MOVIE]; self.movie_lay = lay
             self.view_group, vl = self._group("Main view", lay)
             pg = QtW.QGridLayout()
             for i, (name, (tilt, az)) in enumerate(VIEWS.items()):
@@ -273,10 +260,12 @@ def build_gui(args):
             self.rto_cb = QtW.QCheckBox("Return to the overview at the end"); self.rto_cb.toggled.connect(lambda v: self._spec_set("return_to_overview", v))
             ml.addWidget(self.rto_cb)
             # look
-            mk = lay  # the Make the movie box goes at the end of this tab
-            lay = self._tab("Look")
+            lay.addStretch(1)
+            mk = lays[self.STEP_MAKE]  # the Make the movie box
+            lay = lays[self.STEP_LOOK]
+            self._presets_lay = QtW.QVBoxLayout(); self._presets_lay.setContentsMargins(0, 0, 0, 0); lay.addLayout(self._presets_lay)
             self.tslice_group, tg = self._group("Tomogram slice", lay, "tomogram_slice", True,
-                                                "The default for the whole movie and the preview. Each part in the Movie tab can show, "
+                                                "The default for the whole movie and the preview. Each part in the Movie step can show, "
                                                 "fade or hide the tomogram on its own.")
             self.tshow_cb = QtW.QCheckBox("Show the tomogram slice"); self.tshow_cb.toggled.connect(lambda v: self._tomo_style("show", v))
             tg.addWidget(self.tshow_cb)
@@ -297,22 +286,22 @@ def build_gui(args):
             self.title_le = QtW.QLineEdit(); self.title_le.setPlaceholderText("optional text, bottom left")
             self.title_le.textChanged.connect(lambda t: self._style_set("title", t))
             self.allop_s = QtW.QSlider(QtC.Qt.Horizontal); self.allop_s.setRange(0, 100)
-            self.allop_s.setToolTip("Fades all structures together, for a 'ghost' look. Each structure's own opacity is in the Structures panel.")
+            self.allop_s.setToolTip("Fades all structures together, for a 'ghost' look. Each structure's own opacity is in the Structures step.")
             self.allop_s.valueChanged.connect(lambda v: self._style_set("structures_opacity", v / 100))
             form.addRow("Background", self.bg_cb); form.addRow("Contrast", self.contrast_s); form.addRow("All structures", self.allop_s)
             form.addRow("Title", self.title_le); ll.addLayout(form)
             from .gui_look import Look35Controls
             self.look35 = Look35Controls(self, lay)
-            lay.removeWidget(self.look35.group); lay.insertWidget(0, self.look35.group)  # the look first: it sets most of the rest
-            self.overlay_controls = OverlayControls(self, lay)
+            lay.removeWidget(self.look35.group); lay.insertWidget(1, self.look35.group)  # after the looks: it sets most of the rest
+            self.overlay_controls = OverlayControls(self, lays[self.STEP_LABELS])
             from .gui_annotations import AnnotationMouse, AnnotationPanel, preview_menu
-            self.ann_panel = AnnotationPanel(self, lay); self.ann_mouse = AnnotationMouse(self)
+            self.ann_panel = AnnotationPanel(self, lays[self.STEP_LABELS]); self.ann_mouse = AnnotationMouse(self)
+            lays[self.STEP_LABELS].addStretch(1)
             self.label_editor = None; self.preview_menu_extras = [preview_menu(self)]
             self.look_controls = LookControls(self, lay)
             self.legend_cb, self.slabel_cb = self.overlay_controls.cb["legend"], self.overlay_controls.cb["slice_label"]
             from .gui_presets import PresetsPanel
-            self.presets = PresetsPanel(self, self._tab("Presets")); self.pages[-1].layout().addStretch(1)
-            self.tabs.tabBar().moveTab(4, 2)  # choose a look before making the movie: Presets comes before Movie
+            self.presets = PresetsPanel(self, self._presets_lay)  # 3.7: the looks to choose from, at the top of Look
             wg, wl = self._group("Window", lay, "window", False, "Light or dark window. This does not change the movie: its "
                                  "background is set in the Look.")
             row = QtW.QHBoxLayout(); row.addWidget(QtW.QLabel("Theme")); self.theme_cb = QtW.QComboBox()
@@ -343,7 +332,7 @@ def build_gui(args):
             self.top_edit = None; self.prev_strip_layout = rl  # 3.6: editing a camera path from above (gui_topview)
             from .gui_topview import strip as _top_strip
             _top_strip(self)
-            self.timeline = Timeline(); rl.addWidget(self.timeline)
+            self.timeline = Timeline()  # (3.7: across the whole window, under the panes: build_frame)
             self.timeline.frame_changed.connect(self.on_scrub); self.timeline.released.connect(lambda: self.schedule(0))
             self.timeline.part_selected.connect(self.select_part); self.timeline.part_activated.connect(self.open_part)
             self.timeline.transition_changed.connect(self.set_transition)
@@ -390,15 +379,26 @@ def build_gui(args):
             self.progress = QtW.QProgressBar(); grid.addWidget(self.progress, 10, 0, 1, 5)
             self.status_lbl = QtW.QLabel(""); self.status_lbl.setStyleSheet(DIM); self.status_lbl.setWordWrap(True); grid.addWidget(self.status_lbl, 11, 0, 1, 5)
             mk.addWidget(g); mk.addStretch(1)
-            split.addWidget(left); split.addWidget(self.right); split.setStretchFactor(1, 1); split.setSizes([560, 920])
+            # the stage: Movie / Slices switch and the message line above the picture
+            stage = QtW.QWidget(); stage.setObjectName("stage"); sv = QtW.QVBoxLayout(stage); sv.setContentsMargins(4, 4, 4, 0)
+            bar = QtW.QHBoxLayout(); bar.setSpacing(2); self.stage_btns = {}
+            grp = QtW.QButtonGroup(self); grp.setExclusive(True)
+            for key, text, tip in (("movie", "Movie", "The 3D preview of the movie at the playhead"),
+                                   ("slices", "Slices", "Go through the tomogram slice by slice, with the segmentation over it")):
+                b = QtW.QPushButton(text); b.setCheckable(True); b.setToolTip(tip); grp.addButton(b); bar.addWidget(b)
+                b.clicked.connect(lambda _=False, key=key: self.show_slices(key == "slices")); self.stage_btns[key] = b
+            self.stage_btns["movie"].setChecked(True); bar.addWidget(self.msg_lbl, 1); sv.addLayout(bar)
+            sv.addWidget(self.right, 1)
+            build_frame(self, self.steps, stage, self.inspector, self.timeline)
+            self.steps.panel.setMinimumWidth(PANEL_W); self.inspector.setMinimumWidth(PANEL_W)
+            self.hsplit.setSizes([PANEL_W + 60, 900, PANEL_W])  # (phase 1: some pages are still laid out for about 400 px)
+            self.steps.blockSignals(True); self.steps.setCurrentIndex(self.STEP_DATA); self.steps.blockSignals(False)
             self.cancel_btn.hide(); self.progress.hide(); self.open_btn.setEnabled(False)
 
         # ---------- messages and state ----------
         def say(self, text, kind=None):
             self._msg = (text, kind); col = message_color(kind)
-            self.msg_lbl.setStyleSheet(f"color:{col}" if col else DIM); self.msg_lbl.setText(text or "")
-            if text:
-                self.statusBar().showMessage(text, 10000)
+            self.msg_lbl.setStyleSheet(f"color:{col}" if col else DIM); self.msg_lbl.setText(text or "")  # (3.7: one place, no status bar)
 
         @property
         def selected_part(self):
@@ -406,12 +406,15 @@ def build_gui(args):
 
         @selected_part.setter
         def selected_part(self, pid):
-            """The part selected on the timeline; the Structures panel's eyes follow it (3.6)."""
+            """The part selected on the timeline; the Structures step's eyes follow it (3.6)."""
             old = getattr(self, "_selected_part", None); self._selected_part = pid
             if pid != old and hasattr(self, "vis_scope"):
                 refresh_eyes(self)
 
-        TAB_DATA, TAB_EXPLORE, TAB_PRESETS, TAB_MOVIE, TAB_LOOK = 0, 1, 2, 3, 4  # (3.6: Structures is a panel on the right)
+        # 3.7: six steps (gui_shell.STEPS). TAB_* are the old tab names, kept for one release: Presets is part of Look,
+        # and Explore is the Slices view of the stage (show_slices), not a step.
+        STEP_DATA, STEP_STRUCTURES, STEP_MOVIE, STEP_LOOK, STEP_LABELS, STEP_MAKE = range(6)
+        TAB_DATA, TAB_MOVIE, TAB_LOOK, TAB_PRESETS = STEP_DATA, STEP_MOVIE, STEP_LOOK, STEP_LOOK
 
         # ---------- playback ----------
         def toggle_play(self):
@@ -538,33 +541,61 @@ def build_gui(args):
                 p.ensureWidgetVisible(w, 0, 20); p.horizontalScrollBar().setValue(0)
 
         def _tab_changed(self, i):
-            """The Explore tab shows its own slice view on the right; every other tab shows the movie preview."""
-            self.stop_play()
-            self.right.setCurrentIndex(1 if i == self.TAB_EXPLORE else 0)
-            if i == self.TAB_EXPLORE:
+            """Another step was opened (3.7: the rail)."""
+            self.stop_play(); self._sync_stage_bars(); self.schedule(0)
+            if i == self.STEP_LOOK:
+                QtC.QTimer.singleShot(300, self, self.presets.refresh)  # the pictures of the looks, after the preview
+
+        def _sync_stage_bars(self):
+            """What is on the picture and the Draw tools sit over the picture in the Labels step only (3.7)."""
+            on = self.spec is not None and self.steps.currentIndex() == self.STEP_LABELS
+            self.toolbar.setVisible(on); self.drawbar.setVisible(on)
+
+        def show_step(self, i):
+            """Open step i (STEP_DATA ... STEP_MAKE) when it is available."""
+            if self.steps.isTabVisible(i):
+                self.steps.setCurrentIndex(i)
+
+        def slices_shown(self):
+            return self.right.currentIndex() == 1
+
+        def show_slices(self, on):
+            """The stage shows the tomogram slice by slice (on; this was the Explore tab) or the movie preview. The
+            settings of the slices are in the inspector while they are shown."""
+            on = bool(on) and self.spec is not None
+            self.stage_btns["slices" if on else "movie"].setChecked(True)
+            if on == self.slices_shown():
+                return
+            self.stop_play(); self.right.setCurrentIndex(1 if on else 0)
+            sizes = self.hsplit.sizes(); self.inspector.setVisible(on)
+            if on:  # the inspector takes its width from the picture, never from the left panel
+                w = max(self.inspector.minimumWidth(), self.inspector.sizeHint().width())
+                self.hsplit.setSizes([sizes[0], max(200, sizes[1] - w), w])
+            else:
+                self.hsplit.setSizes([sizes[0], sizes[1] + sizes[2], 0])
+            if on:
                 self.explore.view.setFocus()
             self.schedule(0)
-            if i == self.TAB_PRESETS:
-                QtC.QTimer.singleShot(300, self, self.presets.refresh)  # after the preview
 
         def _set_z_range(self, zr):
             if self.spec:
                 self.spec["z_range"] = zr; self.schedule()
 
         def show_empty(self):
-            for i in (self.TAB_EXPLORE, self.TAB_MOVIE, self.TAB_LOOK, self.TAB_PRESETS):
-                self.tabs.setTabVisible(i, False)
-            self.struct_dock.setVisible(False)
-            self.tabs.setCurrentIndex(self.TAB_DATA)
-            self.timeline.setVisible(False); self.go_btn.setEnabled(False); self.toolbar.setVisible(False); self.drawbar.setVisible(False); self.voxel_row.setVisible(False)
+            for i in range(self.STEP_STRUCTURES, self.STEP_MAKE + 1):
+                self.steps.setTabVisible(i, False)
+            self.show_slices(False); self.stage_btns["slices"].setEnabled(False)
+            self.steps.setCurrentIndex(self.STEP_DATA)
+            self.timeline.setVisible(False); self.go_btn.setEnabled(False); self._sync_stage_bars(); self.voxel_row.setVisible(False)
             kept = hasattr(self, "project") and self.project.kept is not None
             self.prev.clear_image("Your movie is kept. Add data, or File ▸ New to start over." if kept else
                                   "Drop files to begin.\n\nA tomogram, a segmentation, or both: the preview appears here.")
 
         def set_busy(self, flag, msg=None):
-            """While files are read: the Data tab shows a progress line and the other tabs are disabled."""
+            """While files are read: the Data step shows a progress line and the other tabs are disabled."""
             self.busy = flag; self.go_btn.setEnabled(not flag and self.st.can_show)
-            for w in [p for i, p in enumerate(self.pages) if i != self.TAB_DATA] + [self.timeline, self.play_btn, self.explore.page]:
+            for w in [p for i, p in enumerate(self.pages) if i != self.STEP_DATA] + [self.timeline, self.play_btn, self.explore.page,
+                                                                                     self.explore, *self.steps.buttons[1:]]:
                 w.setEnabled(not flag)  # nothing may use Studio or the renderer while the worker replaces them
             self.data.set_busy(flag, msg or "")
             if flag:
@@ -635,7 +666,7 @@ def build_gui(args):
             return out
 
         def flip_volume(self, axes):
-            """Show the volume flipped (Data tab, 3.5). The settings change when the data have."""
+            """Show the volume flipped (Data step, 3.5). The settings change when the data have."""
             axes = tuple(a for a in "xyz" if a in axes)
             if self.busy or self.gen is not None or not self.spec or not self.info:
                 self.data.refresh(self.st.info()); return
@@ -678,7 +709,7 @@ def build_gui(args):
             return fix
 
         def bin_volume(self, b):
-            """Open smaller (Data tab, 3.6): show everything at full, half or quarter size. The settings' points, slice
+            """Open smaller (Data step, 3.6): show everything at full, half or quarter size. The settings' points, slice
             numbers and object sizes are scaled along; the objects in focus are found again by one of their voxels."""
             b = int(b)
             if self.busy or self.gen is not None or not self.spec or not self.info:
@@ -793,11 +824,11 @@ def build_gui(args):
                 merge_settings(self.spec, info["spec"], same_grid=prev.get("dims") == info.get("dims"))
             if not same or not self.name_le.text().strip():
                 self.name_le.setText(re.sub(r"\.[^.]+$", "", info.get("tomo_name") or "tomogram")[:60] + "_reveal")
-            for i in (self.TAB_EXPLORE, self.TAB_MOVIE, self.TAB_LOOK, self.TAB_PRESETS):
-                self.tabs.setTabVisible(i, True)
-            self.struct_dock.setVisible(True)
+            for i in range(self.STEP_STRUCTURES, self.STEP_MAKE + 1):
+                self.steps.setTabVisible(i, True)
+            self.stage_btns["slices"].setEnabled(True)
             self._sync_thresholds(); self.explore.set_data(info)
-            self.timeline.setVisible(True); self.go_btn.setEnabled(True); self.toolbar.setVisible(True); self.drawbar.setVisible(True)
+            self.timeline.setVisible(True); self.go_btn.setEnabled(True); self._sync_stage_bars()
             self.build_controls()
             if not keep_message:
                 self.say(note or "Loaded. Change anything on the left; the preview follows.", "ok")
@@ -901,7 +932,7 @@ def build_gui(args):
             self.schedule(0)
 
         def sync_surface_controls(self):
-            """The "Smoother surface" choice of each structure, after it was changed elsewhere (Look tab, undo)."""
+            """The "Smoother surface" choice of each structure, after it was changed elsewhere (Look step, undo)."""
             from .volumes import SURFACES
             for key, so in list(self._soften_cb.items()):
                 try:
@@ -975,7 +1006,7 @@ def build_gui(args):
                 self._sync_struct_row(c, row)
 
         def _sync_struct_row(self, c, row):
-            """Settings of one structure changed outside its row (undo, a preset, the Look tab): set the row's controls
+            """Settings of one structure changed outside its row (undo, a preset, the Look step): set the row's controls
             in place and remake only its settings panel (one panel, not the whole list)."""
             k = c["key"]; sc = self.spec["classes"][k]
             self._paint(row["colb"], sc["color"])
@@ -1311,7 +1342,7 @@ def build_gui(args):
         def do_preview(self, quick=False):
             if self.spec is None or self.busy or self.gen is not None or not self.st.can_show or self.st.ren is None or self.playing:
                 return
-            if self.tabs.currentIndex() == self.TAB_EXPLORE:
+            if self.slices_shown():
                 self.explore._range_text(); self.explore.refresh()
                 return
             spec = self.spec_for(); req = self.req or {"t": self.frame / max(1, self.total - 1)}; self.req = None
@@ -1414,7 +1445,7 @@ def build_gui(args):
             self._path_worker.start()
 
         def select_part(self, pid):
-            """A block clicked on the timeline: its line opens in the Movie tab."""
+            """A block clicked on the timeline: its line opens in the Movie step."""
             self.clicks.end_for(pid)  # clicks in the preview must never go on adding to a part that is not selected
             if self.path_point and self.path_point[0] != pid:
                 self.point_panel.close_panel()
@@ -1495,8 +1526,8 @@ def build_gui(args):
             self.say(f"The transition now {what} by {value:.1f} s.", "ok")
 
         def open_part(self, pid):
-            """Double-click on a block: show the part's settings in the Movie tab."""
-            self.tabs.setCurrentIndex(self.TAB_MOVIE); self.select_part(pid)
+            """Double-click on a block: show the part's settings in the Movie step."""
+            self.show_step(self.STEP_MOVIE); self.select_part(pid)
 
         def set_pick(self, on):
             """'+ Click a structure in the preview': a new close-up of what is clicked, where the playhead is."""
@@ -1566,7 +1597,7 @@ def build_gui(args):
                 return None
             if say:
                 n = self.spec["shots"].index(part) + 1
-                self.prev.set_note(f"Part {n} has a locked view. Untick 'Lock the view of this part' (Movie tab) to change it.")
+                self.prev.set_note(f"Part {n} has a locked view. Untick 'Lock the view of this part' (Movie step) to change it.")
             return part
 
         def set_part_view(self, part, quick=False, **kw):
@@ -1663,7 +1694,6 @@ def build_gui(args):
 
         def _rendering(self, on):
             # everything is locked while the movie is made, except Cancel (in the Make the movie box)
-            self.struct_dock.widget().setEnabled(not on)  # (3.6 moved the Structures list from a tab into this dock)
             for page in self.pages:  # (in the order they were made, which is not that of the tabs)
                 if not page.isAncestorOf(self.cancel_btn):
                     page.setEnabled(not on)

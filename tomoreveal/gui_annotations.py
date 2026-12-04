@@ -1,4 +1,4 @@
-"""Arrows and text boxes in the window (plan 3.5 phase 6): the "Arrows and text" list in the Look tab, adding them
+"""Arrows and text boxes in the window (plan 3.5 phase 6): the "Arrows and text" list in the Look step, adding them
 by clicking in the preview, dragging, right-click menus, several selected at once (align), and editing labels."""
 import math
 
@@ -707,7 +707,7 @@ def preview_menu(win):
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# the "Arrows and text" list (Look tab)
+# the "Arrows and text" list (Look step)
 # ---------------------------------------------------------------------------------------------------------------
 class AnnotationPanel(QtC.QObject):
     def __init__(self, win, layout):

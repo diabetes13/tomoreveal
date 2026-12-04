@@ -1,4 +1,4 @@
-"""3.6 (PLAN-3.6 phase 4, R18): the Structures panel docked on the right of the preview, with an eye per structure that
+"""3.6 (PLAN-3.6 phase 4, R18): the Structures step docked on the right of the preview, with an eye per structure that
 hides it in the whole movie or in the selected part only (`part["each"][key] = "hide"`, faded by `storyboard.part_visibility`)."""
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 

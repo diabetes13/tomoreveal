@@ -77,7 +77,7 @@ def test_continue_is_offered_after_a_flip_an_estimate_a_crash_and_reopening(wind
     from tomoreveal.encode import count_frames, read_partial
     app, win, errs = window; out = movie_file(win); monkeypatch.setattr(encode, "CHUNK_FRAMES", 2)
     win.flip_volume(("x",)); wait_for(app, win); assert win.st.flip == ("x",)
-    win.tabs.setCurrentIndex(win.TAB_MOVIE); win.export.start(); wait_for(app, win)
+    win.show_step(win.STEP_MAKE); win.export.start(); wait_for(app, win)
     heal = fails_from(monkeypatch, 5); make(app, win); heal()
     assert read_partial(out)["chunks_done"] == 2 and not os.path.exists(out)
     assert win.project.autosave_now(); auto = str(tmp_path / "crash.tomoreveal"); shutil.copy(win.project.autosave.path, auto)

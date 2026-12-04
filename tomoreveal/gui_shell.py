@@ -1,0 +1,164 @@
+"""The frame of the window (3.7): app bar, rail of six steps, left panel, stage, inspector, timeline along the bottom.
+
+Layout (PLAN-3.7 phase 1, design guide-1-window):
+
+    app bar:   project name ............ Undo Redo  theme  [Make movie]
+    rail | left panel (the step's page) | stage (picture) | inspector
+    timeline across the whole width
+
+`Steps` drives the rail and the left panel. It answers the calls the window made on its old QTabWidget (count,
+currentIndex, setCurrentIndex, tabText, isTabVisible, setTabVisible, indexOf, currentChanged), so code that opened a
+tab opens a step. A step that is not "visible" is shown greyed out on the rail, with the reason in its tooltip."""
+from PySide6 import QtCore as QtC
+from PySide6 import QtWidgets as QtW
+
+# (key, rail text, what the Next button and the tooltip say)
+STEPS = (("data", "Data", "Load a tomogram, a segmentation, or both"),
+         ("structures", "Structures", "Names, colours and surfaces of the structures"),
+         ("movie", "Movie", "The parts of the movie, in order"),
+         ("look", "Look", "Choose a look, then fine-tune it"),
+         ("labels", "Labels", "Legend, scale bar, title, captions, arrows and text"),
+         ("make", "Make movie", "Choose what the movie is for, then make it"))
+STEP_DATA, STEP_STRUCTURES, STEP_MOVIE, STEP_LOOK, STEP_LABELS, STEP_MAKE = range(6)
+RAIL_W = 96
+PANEL_W = 360   # left panel and inspector (Q2: 360 px each on the user's screen)
+LOAD_FIRST = "Load data first"
+
+
+class Steps(QtC.QObject):
+    """The six steps: rail buttons on the left, one scrollable page each in the left panel, Next at its foot."""
+    currentChanged = QtC.Signal(int)
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.rail = QtW.QWidget(); self.rail.setObjectName("rail"); self.rail.setFixedWidth(RAIL_W)
+        rl = QtW.QVBoxLayout(self.rail); rl.setContentsMargins(4, 8, 4, 8); rl.setSpacing(4)
+        self.group = QtW.QButtonGroup(self); self.group.setExclusive(True)
+        self.buttons, self.texts, self.tips, self._shown = [], [], [], []
+        self.panel = QtW.QWidget(); self.panel.setObjectName("left_panel")
+        pl = QtW.QVBoxLayout(self.panel); pl.setContentsMargins(0, 0, 0, 0); pl.setSpacing(4)
+        self.stack = QtW.QStackedWidget(); pl.addWidget(self.stack, 1)
+        self.next_btn = QtW.QPushButton(""); self.next_btn.setObjectName("next_step"); pl.addWidget(self.next_btn)
+        self.next_btn.clicked.connect(self._next)
+        for i, (key, text, tip) in enumerate(STEPS):
+            b = QtW.QToolButton(); b.setText(f"{i + 1}\n{text}"); b.setCheckable(True); b.setAutoRaise(True)
+            b.setToolButtonStyle(QtC.Qt.ToolButtonTextOnly); b.setMinimumHeight(56)
+            b.setSizePolicy(QtW.QSizePolicy.Expanding, QtW.QSizePolicy.Fixed); b.setAccessibleName(text)
+            self.group.addButton(b, i); rl.addWidget(b)
+            b.clicked.connect(lambda _=False, i=i: self.setCurrentIndex(i))
+            self.buttons.append(b); self.texts.append(text); self.tips.append(tip); self._shown.append(True)
+            b.setToolTip(tip)
+        rl.addStretch(1)
+        self._current = -1
+
+    # ---- pages ----
+    def add_pages(self):
+        """One scrollable page per step, in order; returns their (page widget, layout) pairs."""
+        out = []
+        for _ in STEPS:
+            scroll = QtW.QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(QtW.QFrame.NoFrame)
+            page = QtW.QWidget(); lay = QtW.QVBoxLayout(page); scroll.setWidget(page)
+            lay.setSizeConstraint(QtW.QLayout.SetMinimumSize)  # grow and scroll rather than squash rows together
+            self.stack.addWidget(scroll); out.append((page, lay))
+        return out
+
+    def widget(self, i):
+        return self.stack.widget(i)
+
+    def indexOf(self, w):
+        return self.stack.indexOf(w)
+
+    # ---- what a QTabWidget offered ----
+    def count(self):
+        return len(self.buttons)
+
+    def currentIndex(self):
+        return self._current
+
+    def tabText(self, i):
+        return self.texts[i] if 0 <= i < len(self.texts) else ""
+
+    def isTabVisible(self, i):
+        return self._shown[i]
+
+    def setTabVisible(self, i, on):
+        """A step that is not available yet stays on the rail, greyed out, and says why."""
+        self._shown[i] = bool(on); b = self.buttons[i]; b.setEnabled(bool(on))
+        b.setToolTip(self.tips[i] if on else f"{self.texts[i]}: {LOAD_FIRST}")
+        self._sync_next()
+
+    def setCurrentIndex(self, i):
+        if not 0 <= i < len(self.buttons):
+            return
+        self.buttons[i].setChecked(True)
+        if i == self._current:
+            return
+        self._current = i; self.stack.setCurrentIndex(i); self._sync_next()
+        self.currentChanged.emit(i)
+
+    def key(self, i=None):
+        return STEPS[self._current if i is None else i][0]
+
+    # ---- Next ----
+    def _following(self):
+        return next((j for j in range(self._current + 1, len(self.buttons)) if self._shown[j]), None)
+
+    def _sync_next(self):
+        j = self._following()
+        self.next_btn.setVisible(j is not None)
+        if j is not None:
+            self.next_btn.setText(f"Next: {self.texts[j]}")
+            self.next_btn.setToolTip(f"Go on to step {j + 1}: {self.tips[j].lower()}")
+
+    def _next(self):
+        j = self._following()
+        if j is not None:
+            self.setCurrentIndex(j)
+
+
+class AppBar(QtW.QWidget):
+    """Project name and saved state, Undo, Redo, the theme button and Make movie (which opens the last step)."""
+
+    def __init__(self, win):
+        super().__init__(); self.setObjectName("app_bar")
+        lay = QtW.QHBoxLayout(self); lay.setContentsMargins(8, 4, 8, 4); lay.setSpacing(6)
+        self.title = QtW.QLabel("TomoReveal"); self.title.setObjectName("app_title")
+        f = self.title.font(); f.setPointSizeF(f.pointSizeF() * 1.15); f.setBold(True); self.title.setFont(f)
+        self.title.setToolTip("The project. A * means it has changes that are not saved (File ▸ Save).")
+        lay.addWidget(self.title, 1)
+        self.undo = QtW.QPushButton("Undo"); self.undo.setToolTip("Undo the last change (Ctrl+Z)")
+        self.redo = QtW.QPushButton("Redo"); self.redo.setToolTip("Redo (Ctrl+Shift+Z)")
+        self.theme = QtW.QPushButton(""); self.theme.setToolTip("Switch the window between light and dark (the movie does not change)")
+        self.make = QtW.QPushButton("Make movie"); self.make.setObjectName("app_make")
+        self.make.setToolTip("Go to the last step: choose what the movie is for and make it")
+        for b in (self.undo, self.redo, self.theme, self.make):
+            b.setFocusPolicy(QtC.Qt.TabFocus); lay.addWidget(b)
+        self.undo.clicked.connect(lambda: win.editor.undo()); self.redo.clicked.connect(lambda: win.editor.redo())
+        self.theme.clicked.connect(lambda: win.set_theme("light" if is_dark() else "dark"))
+        self.make.clicked.connect(lambda: win.show_step(STEP_MAKE))
+        win.windowTitleChanged.connect(lambda t: self.title.setText(t.replace("TomoReveal – ", "") if "–" in t else t))
+        self.sync_theme()
+
+    def sync_theme(self):
+        self.theme.setText("Light window" if is_dark() else "Dark window")
+
+
+def is_dark():
+    app = QtW.QApplication.instance()
+    return app is not None and app.palette().window().color().lightness() < 128
+
+
+def build_frame(win, steps, stage, inspector, timeline):
+    """The central widget: app bar on top, then rail | left panel | stage | inspector, and the timeline across the
+    whole width (Q1). Splitters between the panes and above the timeline."""
+    central = QtW.QWidget(); v = QtW.QVBoxLayout(central); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(0)
+    win.app_bar = AppBar(win); v.addWidget(win.app_bar)
+    vsplit = QtW.QSplitter(QtC.Qt.Vertical); vsplit.setChildrenCollapsible(False); v.addWidget(vsplit, 1)
+    top = QtW.QWidget(); h = QtW.QHBoxLayout(top); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(0)
+    h.addWidget(steps.rail)
+    hsplit = QtW.QSplitter(QtC.Qt.Horizontal); hsplit.setChildrenCollapsible(False); h.addWidget(hsplit, 1)
+    hsplit.addWidget(steps.panel); hsplit.addWidget(stage); hsplit.addWidget(inspector)
+    hsplit.setStretchFactor(0, 0); hsplit.setStretchFactor(1, 1); hsplit.setStretchFactor(2, 0)
+    vsplit.addWidget(top); vsplit.addWidget(timeline); vsplit.setStretchFactor(0, 1); vsplit.setStretchFactor(1, 0)
+    win.setCentralWidget(central); win.hsplit, win.vsplit = hsplit, vsplit
+    return central

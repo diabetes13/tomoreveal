@@ -1,4 +1,4 @@
-"""Look tab: lighting (preset, direction, amounts), shadows, anti-aliasing; and the surface style of a structure."""
+"""Look step: lighting (preset, direction, amounts), shadows, anti-aliasing; and the surface style of a structure."""
 import math
 
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
@@ -66,7 +66,7 @@ def _setv(w, v):
 
 
 class LookControls(QtC.QObject):
-    """Groups 'Lighting' and 'Shadows' in the Look tab, and 'Smooth edges' for the preview."""
+    """Groups 'Lighting' and 'Shadows' in the Look step, and 'Smooth edges' for the preview."""
 
     def __init__(self, win, layout):
         super().__init__(win); self.win = win
@@ -229,7 +229,7 @@ class LookControls(QtC.QObject):
 
 
 def style_rows(win, form, key):
-    """Style settings of one structure in its settings in the Structures panel."""
+    """Style settings of one structure in its settings in the Structures step."""
     st = lk.style_of(win.spec, key)
     kind = QtW.QComboBox()
     for t, d in lk.STYLES:
@@ -297,7 +297,7 @@ class Look35Controls(QtC.QObject):
         for t, d in lk.LOOKS + (("Custom", "custom"),):
             self.preset.addItem(t, d)
         self.preset_tip = "Sets background, shadows, outlines, membranes and depth fade at once; each can then be changed. " + \
-            " ".join(f"{t}: {lk.LOOK_NOTES[d]}" for t, d in lk.LOOKS) + " The Presets tab shows them as pictures."
+            " ".join(f"{t}: {lk.LOOK_NOTES[d]}" for t, d in lk.LOOKS) + " The Look step shows them as pictures at its top."
         self.preset.setToolTip(self.preset_tip)
         self.preset.activated.connect(lambda j: self.choose(self.preset.itemData(j)))
         f.addRow("Look", self.preset)
@@ -309,7 +309,7 @@ class Look35Controls(QtC.QObject):
         self.membranes.setMinimumContentsLength(8)
         for t, d in lk.MEMBRANE_LOOKS:
             self.membranes.addItem(t, d)
-        self.membranes.setToolTip("Structures ticked 'Treat as membrane' (Structures panel): in their own colour, pale and see-through "
+        self.membranes.setToolTip("Structures ticked 'Treat as membrane' (Structures step): in their own colour, pale and see-through "
                                   "so what is behind or inside them shows, or solid cream like a ceramic model")
         self.membranes.activated.connect(lambda j: self.set_membranes(self.membranes.itemData(j)))
         self.glass_op = _slider(5, 100, lambda v: f"{v} %", lambda v: self.set(glass_opacity=v / 100))
@@ -323,7 +323,7 @@ class Look35Controls(QtC.QObject):
         f.addRow("See-through edges", self.glass_line)
         self.smooth_mem = QtW.QCheckBox("smoother membrane surfaces")
         self.smooth_mem.setToolTip("Takes away the bumps and ridges a segmentation leaves on membranes (every structure ticked "
-                                   "'Treat as membrane'). Each structure's own setting is 'Smoother surface' in the Structures panel")
+                                   "'Treat as membrane'). Each structure's own setting is 'Smoother surface' in the Structures step")
         self.smooth_mem.toggled.connect(self.set_smooth_membranes)
         f.addRow("", self.smooth_mem)
         more = Fold("More settings", "look_more", False, "Shadows, outlines, depth fade, surface and colours")
@@ -438,9 +438,9 @@ def _row(*ws):
 
 
 def membrane_row(win, form, key, name):
-    """'Treat as membrane' of one structure (Structures panel): see-through with the Glass looks."""
+    """'Treat as membrane' of one structure (Structures step): see-through with the Glass looks."""
     cb = QtW.QCheckBox("Treat as membrane"); cb.setChecked(lk.is_membrane(win.spec, key, name))
-    cb.setToolTip("With 'See-through membranes' (Look tab), this structure is drawn pale and see-through")
+    cb.setToolTip("With 'See-through membranes' (Look step), this structure is drawn pale and see-through")
 
     def put(on):
         win.spec["classes"].setdefault(key, {})["membrane"] = bool(on); win.schedule()

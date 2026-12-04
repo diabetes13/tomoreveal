@@ -391,7 +391,7 @@ class Navigator:
             if selp is not None:  # 3.6: hidden in the selected part only, faded at its edges
                 from .gui_visibility import set_hidden
                 act(f"Hide {name} in this part", lambda: set_hidden(w, selp["id"], key, True), True,
-                    "Hide it in the part selected on the timeline only (the eye in the Structures panel shows it again)")
+                    "Hide it in the part selected on the timeline only (the eye in the Structures step shows it again)")
             act(f"Show only {name}", lambda: self.show_only(key))
             tgt = {"class": key, "component": hit["component"]} if hit.get("component") is not None else {"class": key}
             act(f"Add a close-up of this {name}" if hit.get("component") is not None else f"Add a close-up of {name}",
@@ -432,7 +432,7 @@ class Navigator:
         if part is None:
             return
         if part.get("locked"):
-            w.say("The view of this part is locked. Untick 'Lock the view of this part' in the Movie tab first.", "err"); return
+            w.say("The view of this part is locked. Untick 'Lock the view of this part' in the Movie step first.", "err"); return
         v = self.view(); pos, foc, _, _, _ = w.st.ren.camera_frame()
         if part["type"] in ("overview", "slide", "hold"):
             part["view"] = dict(tilt=float(v["tilt"]), az=float(v["az"]), zoom=float(v["zoom"]),

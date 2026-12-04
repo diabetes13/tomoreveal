@@ -1,4 +1,4 @@
-"""The Data tab of the desktop window: which tomogram to show, and which segmentations."""
+"""The Data step of the desktop window: which tomogram to show, and which segmentations."""
 import os
 
 from PySide6 import QtCore as QtC, QtWidgets as QtW

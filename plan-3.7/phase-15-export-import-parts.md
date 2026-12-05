@@ -2,6 +2,8 @@
 
 *Part of [PLAN-3.7](../PLAN-3.7.md) · release 3.11.0 · read [rules.md](rules.md) first, and the notes on this phase's requests in [requests.md](requests.md) and [code-notes.md](code-notes.md).*
 
+**Mock-ups first (Stop):** the Export parts dialog and the matching step for structures, positions and look.
+
 1. **Export parts:** select parts on the timeline (Shift/Ctrl+click), then right-click ▸ **Export parts…** writes `name.trparts` (UTF-8 JSON):
 
    ```

@@ -39,7 +39,7 @@ It reads this file first in every new session, to see where things stand.
 | [18](phase-18-model-export.md) 3D model export | not started | | |
 | Release 3.12.0 | not started | | |
 
-The status is one of these: **not started**, **in progress**, **stopped at a Stop (waiting for the user)**, **waiting for the User check**, **done**, or **skipped** (with the reason).
+The status is one of these: **not started**, **in progress**, **waiting for mock-up approval**, **stopped at a Stop (waiting for the user)**, **waiting for the User check**, **done**, or **skipped** (with the reason).
 
 ## Log
 

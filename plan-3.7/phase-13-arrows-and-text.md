@@ -2,6 +2,8 @@
 
 *Part of [PLAN-3.7](../PLAN-3.7.md) · release 3.10.0 · read [rules.md](rules.md) first, and the notes on this phase's requests in [requests.md](requests.md) and [code-notes.md](code-notes.md).*
 
+**Mock-ups first (Stop):** the fill and arrowhead controls; a block arrow and a filled ellipse as stills; the font list, text options and the B / I / x² / x₂ toolbar; a legend row with an italic species name.
+
 ## 13.1 Fills (R12)
 
 1. Drawn ellipses and rectangles get **Fill**: none, or a colour (colour wheel) with its own opacity, plus the outline's colour and width separately.

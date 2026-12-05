@@ -2,6 +2,8 @@
 
 *Part of [PLAN-3.7](../PLAN-3.7.md) · release 3.11.0 · read [rules.md](rules.md) first, and the notes on this phase's requests in [requests.md](requests.md) and [code-notes.md](code-notes.md).*
 
+**Mock-ups first (Stop):** the open-model dialog, the placing steps (click, place on the surface, typed position), the model's settings, and a still of a model on a membrane.
+
 The core opens files you have; download by ID and particle lists are Stretch (question 10). Write a short design note first (`docs/dev/models.md`) and show it to the user (Stop): how a model fits into code that assumes a structure is a label class.
 
 1. **What can be opened:**

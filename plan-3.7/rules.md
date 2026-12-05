@@ -11,6 +11,10 @@
   2. pictures: before/after frames of the demo data as PNG contact sheets (and a short MP4 where motion matters) in `handoff/` in the repository folder, which Phase 0 adds to `.gitignore`, so it is never committed;
   3. the phase's **User check**, as exact steps;
   4. what to send back (numbers from `tomoreveal flat-bench` or `--diagnose`, a project file, a screen recording).
+- **Mock-ups first.** Before building anything the user will see or use (a control, a menu, a dialog, a panel, a timeline change, or a new look in the picture), show a mock-up and **Stop** until the user says yes or asks for changes. Each phase file lists its mock-ups under **Mock-ups first**.
+  - **Window controls:** a low-fidelity layout drawn as text or a simple diagram (the `ux-flow-wireframer` skill, if available), showing where the control sits in the existing window, its labels, and what happens on click. Show the steps a user goes through for anything with more than one step.
+  - **Pictures and movies:** a still (PNG) made from the demo data, faked if the feature doesn't exist yet (for example drawn over a real frame with Pillow), with before and after side by side, in `handoff/`.
+  - Keep mock-ups rough and quick (minutes, not hours): they are for spotting problems early, not for polish. Put the user's answer in [progress.md](progress.md). If the user changes something, update the phase file before building.
 - **Progress log:** read [progress.md](progress.md) at the start of every session. At the end of every phase and every Stop, update the phase's status row and add a short entry at the top of its log (5–10 lines, using the template there). Commit it with the phase's last commit.
 - **CLAUDE.md:** if the repository has one on this machine, update it yourself at the end of each phase (layout, conventions, pitfalls). Do not replace it wholesale.
 - **Version:** bump it (`tomoreveal/common.py`, README "This is version …", `CHANGELOG.md`) only at a release (the Release step in [release-step.md](release-step.md), after Phases 4, 8, 11, 13, 15 and 18).

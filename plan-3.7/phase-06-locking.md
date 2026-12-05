@@ -2,6 +2,8 @@
 
 *Part of [PLAN-3.7](../PLAN-3.7.md) · release 3.8.0 · read [rules.md](rules.md) first, and the notes on this phase's requests in [requests.md](requests.md) and [code-notes.md](code-notes.md).*
 
+**Mock-ups first (Stop):** the padlock on a timeline bar and in the Movie tab heading, a greyed-out locked part, the padlock on a locked item in the preview, and the "Part 3 is locked" message.
+
 1. **Lock a part:** a padlock on each part's bar on the timeline and in its Movie tab heading (`part["lock"] = True`, new key; the old `part["locked"]` stays "view locked" and a locked part implies a locked view). A locked part's settings are greyed out. On the timeline it can't be moved, trimmed, split or deleted, and its arrows and text can't be edited. Moving the playhead through it and playing it work as usual.
 2. **Lock an item:** arrows, text boxes, drawn shapes, the legend, the scale bar, captions and the title get **Lock** in their right-click menu (`a["lock"] = True` / `spec["overlays"][name]["lock"] = True`; check the overlay settings' shape first). A locked item can't be dragged or changed but can be selected (a small padlock shows on it in the preview, never in the movie).
 3. **Lock everything:** Edit ▸ **Lock all parts** / **Unlock all**.

@@ -2,6 +2,8 @@
 
 *Part of [PLAN-3.7](../PLAN-3.7.md) · release 3.12.0 · read [rules.md](rules.md) first, and the notes on this phase's requests in [requests.md](requests.md) and [code-notes.md](code-notes.md).*
 
+**Mock-ups first (Stop):** the command-line help text and an example run's output, before writing the code.
+
 ## 17.1 Command line
 
 1. Move what the window does before a movie into a module without the window: score thresholds (`gui.thresholds_wanted` / `set_thresholds`), surface settings including flat sheets (`gui._wanted_params`, `swap_surfaces`). The window then calls the new module.

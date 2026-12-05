@@ -2,6 +2,8 @@
 
 *Part of [PLAN-3.7](../PLAN-3.7.md) · release 3.9.0 · read [rules.md](rules.md) first, and the notes on this phase's requests in [requests.md](requests.md) and [code-notes.md](code-notes.md).*
 
+**Mock-ups first (Stop):** the Camera movement controls with **Axis** and **Centre** for close-ups; the points table; **+ Point from this view** and the other point buttons; the fly-through preset settings.
+
 ## 9.1 One way to describe a turn
 
 New module `tomoreveal/moves.py` with one function used by overviews **and** close-ups:

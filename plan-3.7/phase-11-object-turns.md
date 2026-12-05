@@ -2,6 +2,8 @@
 
 *Part of [PLAN-3.7](../PLAN-3.7.md) · release 3.9.0 · read [rules.md](rules.md) first, and the notes on this phase's requests in [requests.md](requests.md) and [code-notes.md](code-notes.md).*
 
+**Mock-ups first (Stop):** the **Move an object** settings; stills of an object turned in place and a cut piece; the *how it goes* choices (fade, shrink, sink, pop) with one still each.
+
 1. **Object turn** (a part setting in close-ups, overviews and holds: **Move an object**): one or more structures or objects (picked as for close-ups) turn while everything else stays still. Use the 9.1 move kinds and axes; the centre is the object's centre by default. Implement with the actor's user transform (`vtkActor.SetUserMatrix`) for the structure or the object's own actor (`_comp_actor`). The object is drawn without its place in the structure's surface (the "rest" mesh of `_fx_mesh`, fixed for flat sheets in 1.2), so it isn't seen twice.
    - Baked soft shadows assume still surfaces. While an object turns, draw it without baked shadows and keep the still scene's shadows as they are; show the user (Stop) before trying anything costlier.
 2. **Cut and turn (R2):** an object can be cut by a box or plane **attached to the object**, so the cut piece turns with its cut face showing. Use CPU clipping (`Renderer._clipped`), cached per (object, cut), made in the background (3.2), with the caps of 10.4.

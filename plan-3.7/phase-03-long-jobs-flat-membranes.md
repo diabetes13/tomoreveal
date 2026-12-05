@@ -2,6 +2,8 @@
 
 *Part of [PLAN-3.7](../PLAN-3.7.md) · release 3.7.0 · read [rules.md](rules.md) first, and the notes on this phase's requests in [requests.md](requests.md) and [code-notes.md](code-notes.md).*
 
+**Mock-ups first (Stop):** the flat-sheet progress and Cancel, the out-of-memory message, and the *Make it at half size / Make it anyway / Cancel* question.
+
 **May change golden frames** (only if the demo data has a flat sheet: 3.1.4 changes flat-sheet geometry slightly). Update `test_flat*` expectations in the same commit as the change, with the reason.
 
 ## 3.1 Flat membranes in their own process (R19)

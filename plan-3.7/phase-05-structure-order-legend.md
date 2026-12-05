@@ -2,6 +2,8 @@
 
 *Part of [PLAN-3.7](../PLAN-3.7.md) · release 3.8.0 · read [rules.md](rules.md) first, and the notes on this phase's requests in [requests.md](requests.md) and [code-notes.md](code-notes.md).*
 
+**Mock-ups first (Stop):** the Structures panel's right-click menu (Move up/down/top/bottom, Sort, Remove…, the **Removed (3)** row and Bring back); the legend's order list; **Changes apply to: this part / the whole movie**; the 9-anchor menu; the removal dialog listing what used the structure.
+
 ## 5.1 One order for the structures (R17)
 
 1. New `spec["order"]`: a list of structure keys. Missing: today's order (structure number). New keys go at the end. Wire into `merge_settings`.

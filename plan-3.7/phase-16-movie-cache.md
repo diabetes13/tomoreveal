@@ -2,6 +2,8 @@
 
 *Part of [PLAN-3.7](../PLAN-3.7.md) · release 3.12.0 · read [rules.md](rules.md) first, and the notes on this phase's requests in [requests.md](requests.md) and [code-notes.md](code-notes.md).*
 
+**Mock-ups first (Stop):** the new Preference, **Clear the movie cache**, and what the movie dialog says when it reuses pieces.
+
 Why: today any edit starts the movie again from frame 1, because `encode.py` fingerprints all settings at once (`settings_hash`). A stale piece in a published movie is worse than a slow render, so this is **opt-in at first** (Preferences ▸ **Reuse unchanged parts of a movie**).
 
 1. **It takes over "continue a stopped movie"** (`encode.read_partial`, `ask_resume`): a stopped movie is just a movie whose later pieces aren't made yet. The piece store is **always** used to continue a stopped movie with the same settings, as now, whatever the preference says; the preference only switches on reusing pieces **after edits**. So nobody loses the 3.6 ability to continue an interrupted movie. Update `tests/test_movie_continue.py`, and keep its current cases passing with the preference off.

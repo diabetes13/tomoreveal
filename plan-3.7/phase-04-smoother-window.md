@@ -2,6 +2,8 @@
 
 *Part of [PLAN-3.7](../PLAN-3.7.md) · release 3.7.0 · read [rules.md](rules.md) first, and the notes on this phase's requests in [requests.md](requests.md) and [code-notes.md](code-notes.md).*
 
+**Mock-ups first (Stop):** the two new Preferences settings (**While moving**, **Full picture after**, **Frames kept**); a draft frame next to a full frame of the demo data.
+
 The window feels slow mainly because every small action (dragging the camera, scrubbing the timeline, moving a slider) draws a full-quality frame. Draw a rough picture while the user is moving and the full picture once they stop. **Only the preview changes; movies and golden frames are untouched.**
 
 **First:** read what exists (`schedule()`, quick frames at 2/3 size during drags) and measure, on the demo data, the time of a preview frame in each look while dragging, scrubbing and moving a slider, and how far the picture trails behind the mouse. Build on the existing code rather than beside it.

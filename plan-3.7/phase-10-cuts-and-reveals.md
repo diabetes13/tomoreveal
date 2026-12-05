@@ -2,6 +2,8 @@
 
 *Part of [PLAN-3.7](../PLAN-3.7.md) · release 3.9.0 · read [rules.md](rules.md) first, and the notes on this phase's requests in [requests.md](requests.md) and [code-notes.md](code-notes.md).*
 
+**Mock-ups first (Stop):** the Cuts panel; the reveal along X as a still; a wedge cut-away and a box cut on one structure only (faked stills); the slice crop (hide, dim, blur); the **Slice thickness** control.
+
 ## 10.1 Cuts as objects (R22)
 
 1. New `spec["cuts"]`: a list of cuts, each `{"id", "name", "shape": "box" | "plane" | "slab" | "wedge", "box": {"x", "y", "z"}, "plane": {"point", "normal"}, "width", "angle", "applies_to": "all" | [structure keys], "keep": "inside" | "outside", "cap": "none" | "pale" | "solid", "show_frame": bool}`. A project with cuts saves with `SCHEMA = 3`. Wire cuts into `flip_spec`, `bin_spec` and `merge_settings`.

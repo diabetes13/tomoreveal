@@ -2,6 +2,8 @@
 
 *Part of [PLAN-3.7](../PLAN-3.7.md) · release 3.7.0 · read [rules.md](rules.md) first, and the notes on this phase's requests in [requests.md](requests.md) and [code-notes.md](code-notes.md).*
 
+**Mock-ups first (Stop):** the legend while a middle row closes its gap (three stills: before, during, after); the new legend setting **Empty rows** in its menu.
+
 Each fix: first a failing test that shows the bug, then the fix, then a passing test. If a bug can't be reproduced, stop and ask the user for a project that shows it (question 8). **May change golden frames** (1.2 and 1.4 change how some old movies look; that is the point of the fixes).
 
 ## 1.1 Shadows from one part spread over the movie (R24)

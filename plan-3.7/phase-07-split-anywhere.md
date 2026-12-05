@@ -2,6 +2,8 @@
 
 *Part of [PLAN-3.7](../PLAN-3.7.md) · release 3.8.0 · read [rules.md](rules.md) first, and the notes on this phase's requests in [requests.md](requests.md) and [code-notes.md](code-notes.md).*
 
+**Mock-ups first (Stop):** the design note (already a Stop), the split and join menu items, and the *Change both halves / Make this a part of its own* question.
+
 Start with a short design note, `docs/dev/split.md`, and show it to the user (Stop) before the code.
 
 1. **Model.** A split part plays a stretch of its original part's frames. Store `part["span"] = {"of": n, "from": i0, "to": i1}`: the original part's frame count and the frame range this half plays (frames are emitted with u = i/(n−1), inclusive at both ends, so fractions would repeat or drop the frame at the join). Missing means the whole part. A project with `span` saves with `SCHEMA = 3`.

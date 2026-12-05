@@ -2,6 +2,8 @@
 
 *Part of [PLAN-3.7](../PLAN-3.7.md) · release 3.10.0 · read [rules.md](rules.md) first, and the notes on this phase's requests in [requests.md](requests.md) and [code-notes.md](code-notes.md).*
 
+**Mock-ups first (Stop):** the Style menu in the Structures panel; stills of mesh, mesh over surface and square mesh; colour by distance and by size with the colour key.
+
 The user chose "no mesh" on 18 Nov 2026 and now asks for it, so add it. Per structure (Structures panel ▸ ⚙ ▸ Style) and per part:
 
 1. **Mesh:** the surface's triangle edges only (wireframe), line width and colour.

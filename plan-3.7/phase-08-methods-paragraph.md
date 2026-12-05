@@ -2,6 +2,8 @@
 
 *Part of [PLAN-3.7](../PLAN-3.7.md) · release 3.8.0 · read [rules.md](rules.md) first, and the notes on this phase's requests in [requests.md](requests.md) and [code-notes.md](code-notes.md).*
 
+**Mock-ups first (Stop):** a filled-in methods paragraph for the demo project (text only) before writing the template code.
+
 Moved before the new features so every later phase adds its own sentence.
 
 1. Next to `movie.mp4`, write `movie_settings.json`: the project's settings, the TomoReveal version, input file names and checksums.

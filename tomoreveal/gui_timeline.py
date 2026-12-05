@@ -6,7 +6,13 @@ from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 from .storyboard import part_name
 
 from .gui_theme import TYPE_COLOURS  # noqa: E402 (readable in both themes; also used by the Movie step)
-PLAYHEAD = "#ff9f1c"
+PLAYHEAD = "#ff9f1c"  # (before 3.7; the playhead now takes the design's token "playhead" of the theme)
+
+
+def playhead_colour():
+    from . import gui_tokens as tk
+    from .gui_theme import is_dark
+    return QtG.QColor(tk.colour("playhead", is_dark()))
 RULER_H, ROW_TOP, ROW_H, MARGIN = 18, 22, 36, 8
 COMPACT_H = 20      # row height with "Compact" on
 LANE_H = 20         # one lane of arrow / text bars under the parts
@@ -399,9 +405,9 @@ class TimelineCanvas(QtW.QWidget):
                 p.setPen(QtG.QColor("#111111"))
                 p.drawText(r.adjusted(7, 0, -6, 0), QtC.Qt.AlignVCenter | QtC.Qt.AlignLeft, fm2.elidedText(lab, QtC.Qt.ElideRight, int(r.width() - 13)))
         # playhead with a handle on the ruler; the handle carries a + (add a part here)
-        x = self._playhead_x()
-        p.setPen(QtG.QPen(QtG.QColor(PLAYHEAD), 2)); p.drawLine(QtC.QPointF(x, 2), QtC.QPointF(x, self.height()))
-        p.setBrush(QtG.QColor(PLAYHEAD)); p.setPen(QtC.Qt.NoPen)
+        x = self._playhead_x(); ph = playhead_colour()
+        p.setPen(QtG.QPen(ph, 2)); p.drawLine(QtC.QPointF(x, 2), QtC.QPointF(x, self.height()))
+        p.setBrush(ph); p.setPen(QtC.Qt.NoPen)
         p.drawRoundedRect(QtC.QRectF(x - 7, 0, 14, 11), 3, 3)
         p.setPen(QtG.QPen(QtG.QColor("#000000"), 1.6))
         p.drawLine(QtC.QPointF(x - 3.5, 5.5), QtC.QPointF(x + 3.5, 5.5)); p.drawLine(QtC.QPointF(x, 2), QtC.QPointF(x, 9))

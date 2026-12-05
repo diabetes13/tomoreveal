@@ -29,16 +29,19 @@ def test_dark_and_light_and_remembered(window):
     win.set_theme("dark")
     pal = app.palette()
     assert lightness(pal.color(QtGui.QPalette.Window)) < 0.3 and lightness(pal.color(QtGui.QPalette.WindowText)) > 0.7
-    assert app.style().name().lower() == "fusion"
+    assert app.property("tomoreveal_base_style") == "fusion" and app.styleSheet()  # Fusion under the design's style sheet (3.7)
     assert QtCore.QSettings().value("theme") == "dark"
     assert win.theme_acts["dark"].isChecked() and win.app_bar.theme.text() == "Light window"
     win.say("Something went wrong", "err")
-    assert QtGui.QColor(win.msg_lbl.styleSheet().split(":")[1]).lightnessF() > 0.5  # red that reads on dark
+    from tomoreveal import gui_tokens as tk  # 3.7: messages are on the snackbar, whose background is the inverse of the window's
+    text = QtGui.QColor(win.msg_lbl.styleSheet().split(":")[1]); back = QtGui.QColor(tk.colour("inverse-surface", True))
+    assert abs(text.lightnessF() - back.lightnessF()) > 0.35  # red that reads on the snackbar
     win.set_theme("light")
     pal = app.palette()
     assert lightness(pal.color(QtGui.QPalette.Window)) > 0.7 and lightness(pal.color(QtGui.QPalette.WindowText)) < 0.3
     assert QtCore.QSettings().value("theme") == "light"
-    assert QtGui.QColor(win.msg_lbl.styleSheet().split(":")[1]).lightnessF() < 0.5   # and the same message on light
+    text = QtGui.QColor(win.msg_lbl.styleSheet().split(":")[1]); back = QtGui.QColor(tk.colour("inverse-surface", False))
+    assert abs(text.lightnessF() - back.lightnessF()) > 0.35  # and the same message in the light window
 
 
 def test_custom_painted_widgets_in_both_themes(window):
@@ -73,10 +76,10 @@ def test_light_is_light_also_when_the_system_is_dark(monkeypatch):
     """N-25: Fusion's standard palette follows the system's colour scheme in Qt 6, so Light was dark grey on a dark Windows."""
     from tomoreveal import gui_theme
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    real = QtWidgets.QStyleFactory.create("Fusion").standardPalette()  # off-screen there is no dark mode: Fusion's light colours
-    roles = [r for r in QtGui.QPalette.ColorRole if r not in (QtGui.QPalette.NColorRoles, QtGui.QPalette.PlaceholderText)]
-    groups = (QtGui.QPalette.Active, QtGui.QPalette.Inactive, QtGui.QPalette.Disabled)
-    assert all(gui_theme.light_palette().color(g, r).rgba() == real.color(g, r).rgba() for g in groups for r in roles)  # the look is unchanged
+    from tomoreveal import gui_tokens as tk  # 3.7: the palette is the design's light theme, written out in full
+    pal = gui_theme.light_palette()
+    assert pal.color(QtGui.QPalette.Window).name() == tk.colour("surface-container") and \
+        pal.color(QtGui.QPalette.Highlight).name() == tk.colour("primary")
 
     class DarkFusion:  # what Fusion gives while Windows is in dark mode
         def standardPalette(self):

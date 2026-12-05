@@ -89,5 +89,5 @@ class Inspector(QtW.QStackedWidget):
         self.setCurrentIndex(self.PAGES.index(key))
         if was is None:
             self.setVisible(True)
-            want = max(self.minimumWidth(), min(self.sizeHint().width(), 520))
+            want = self.minimumWidth()  # the design's panel width (Q2: 360 px), not the page's wish (3.7 phase 5: wider controls)
             w.hsplit.setSizes([sizes[0], max(200, sizes[1] - want), want])

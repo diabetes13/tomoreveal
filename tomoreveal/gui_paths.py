@@ -1,6 +1,7 @@
 """Settings of a camera path part in the Movie step: what to follow or which points, and how the camera moves."""
 import numpy as np
 from PySide6 import QtCore as QtC, QtWidgets as QtW
+from .gui_icons import set_icon
 
 from . import storyboard as sb
 from .paths import PATH_CAMERA, point_values
@@ -207,9 +208,10 @@ def path_rows(panel, pid, p, form):
             def delete(i=i):
                 ws = part()["waypoints"]; del ws[i]; panel.set(pid, "waypoints", ws, rebuild=True)
             btns = []
-            for text, tip, fn in (("↑", "Move up", lambda _=False, m=move: m(-1)), ("↓", "Move down", lambda _=False, m=move: m(1)),
-                                  ("✕", "Delete this point", lambda _=False, d=delete: d())):
-                tb = QtW.QToolButton(); tb.setText(text); tb.setToolTip(tip); tb.clicked.connect(fn); btns.append(tb)
+            for text, tip, fn in (("arrow_upward", "Move up", lambda _=False, m=move: m(-1)), ("arrow_downward", "Move down", lambda _=False, m=move: m(1)),
+                                  ("delete", "Delete this point", lambda _=False, d=delete: d())):
+                tb = QtW.QToolButton(); set_icon(tb, text, 18); tb.setToolTip(tip); tb.setAccessibleName(tip); tb.setAutoRaise(True)
+                tb.clicked.connect(fn); btns.append(tb)
             hw = []
             q = w.get("point") if w.get("point") is not None else w.get("pos")
             if q is not None:

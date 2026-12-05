@@ -886,7 +886,9 @@ class AnnotationPanel(QtC.QObject):
         wheel = QtW.QToolButton(); wheel.setFixedSize(26, 22)
         shown = st.get("fill") if not arrow and st.get("box") == "fill" else (st.get("color") if st.get("color", "auto") != "auto" else None)
         wheel.setStyleSheet(f"background:{shown}; border:1px solid palette(mid); border-radius:3px" if shown else "")
-        wheel.setText("" if shown else "🎨")
+        if not shown:  # 3.7: an icon, no emoji
+            from .gui_icons import set_icon
+            set_icon(wheel, "palette", 16)
         if arrow:
             wheel.setToolTip("Choose the colour of the arrow from a colour wheel")
             wheel.clicked.connect(lambda: pick_colour(w, aid, "color", "Colour of the arrow"))

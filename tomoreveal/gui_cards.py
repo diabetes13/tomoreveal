@@ -3,6 +3,7 @@ import copy
 import os
 
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
+from .gui_icons import set_icon
 
 from . import storyboard as sb
 from .gui_theme import DIM
@@ -94,9 +95,10 @@ def card_rows(panel, pid, p, form):
             q = part()
             if q is not None:
                 del q["blocks"][i]; changed(True)
-        for text, tip, fn in (("↑", "Move up", lambda _=False, m=move: m(-1)), ("↓", "Move down", lambda _=False, m=move: m(1)),
-                              ("✕", "Delete this block", lambda _=False, d=delete: d())):
-            tb = QtW.QToolButton(); tb.setText(text); tb.setToolTip(tip); tb.clicked.connect(fn); head.addWidget(tb)
+        for text, tip, fn in (("arrow_upward", "Move up", lambda _=False, m=move: m(-1)), ("arrow_downward", "Move down", lambda _=False, m=move: m(1)),
+                              ("delete", "Delete this block", lambda _=False, d=delete: d())):
+            tb = QtW.QToolButton(); set_icon(tb, text, 18); tb.setToolTip(tip); tb.setAccessibleName(tip); tb.setAutoRaise(True)
+            tb.clicked.connect(fn); head.addWidget(tb)
         if b.get("kind") == "text":
             ed = QtW.QPlainTextEdit(b.get("text", "")); ed.setFixedHeight(54); ed.setPlaceholderText("text (line breaks are kept)")
             ed.setToolTip("The text of this block. The preview follows as you type.")

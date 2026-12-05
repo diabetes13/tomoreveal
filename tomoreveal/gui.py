@@ -51,7 +51,7 @@ def build_gui(args):
     from .gui_explore import ExplorePanel
     from .gui_timeline import Timeline
     from .gui_movie import MovieEditor, PartsPanel
-    from .gui_theme import CHOICES as THEMES, DIM, apply_theme, message_color
+    from .gui_theme import CHOICES as THEMES, DIM, apply_theme, message_color, variant
     from .gui_project import ProjectManager, log_exception, setup_crash_log, start_hang_watch
     from .encode import read_partial
     from .gui_overlays import OverlayControls, OverlayDrag, OverlayToolbar, VoxelRow
@@ -412,8 +412,7 @@ def build_gui(args):
                                                                               self.schedule()))
             df.addRow("Frames per second", self.fps_cb); df.addRow("", self.blur_cb)
             self.export.add_layers_row(df)  # 3.6: arrows and text in the movie, or as separate transparent movies
-            self.go_btn = QtW.QPushButton("Make movie"); self.go_btn.setObjectName("hero"); self.go_btn.setMinimumHeight(40)
-            self.go_btn.setStyleSheet("font-weight:600; padding:6px 18px"); self.go_btn.clicked.connect(self.make_movie)
+            self.go_btn = QtW.QPushButton("Make movie"); variant(self.go_btn, "filled", "l"); self.go_btn.clicked.connect(self.make_movie)
             self.cancel_btn = QtW.QPushButton("Cancel"); self.cancel_btn.clicked.connect(self.cancel_render)
             self.cancel_btn.setToolTip("Stop making the movie (the files made so far are deleted; an older movie stays)")
             mv.addSpacing(6); mv.addWidget(self.go_btn)
@@ -432,9 +431,9 @@ def build_gui(args):
             f.setBold(True); self.done_title.setFont(f); self.done_title.setAlignment(QtC.Qt.AlignCenter)
             self.done_file = QtW.QLabel(""); self.done_file.setAlignment(QtC.Qt.AlignCenter); self.done_file.setWordWrap(True)
             self.open_btn = QtW.QPushButton("Play movie"); self.open_btn.clicked.connect(lambda: self._open(self.last_movie))
-            self.open_btn.setObjectName("hero"); self.open_btn.setMinimumHeight(40); self.open_btn.setStyleSheet("font-weight:600; padding:6px 18px")
+            variant(self.open_btn, "filled", "l")
             self.open_btn.setToolTip("Open the movie in your video player")
-            self.dir_btn = QtW.QPushButton("Show folder"); self.dir_btn.setMinimumHeight(40)
+            self.dir_btn = QtW.QPushButton("Show folder"); variant(self.dir_btn, "tonal", "l")
             self.dir_btn.clicked.connect(lambda: self._open(os.path.dirname(self.last_movie or self.folder_le.text())))
             self.dir_btn.setToolTip("Open the folder the movie was saved in")
             self.back_btn = QtW.QPushButton("Back to the picture"); self.back_btn.setFlat(True)
@@ -470,7 +469,7 @@ def build_gui(args):
             self.snack.show_message(text or "", kind, action)
 
         def _style_message(self):
-            col = message_color(getattr(self, "_msg", ("", None))[1])
+            col = message_color(getattr(self, "_msg", ("", None))[1], on_snackbar=True)
             self.msg_lbl.setStyleSheet(f"color:{col}" if col else "")
 
         @property
@@ -1246,7 +1245,9 @@ def build_gui(args):
             self.movie_group = QtW.QWidget(); ml = QtW.QVBoxLayout(self.movie_group); ml.setContentsMargins(0, 0, 0, 0)
             lay.addWidget(self.movie_group)
             row = QtW.QHBoxLayout(); row.addWidget(QtW.QLabel("<b>Add a part</b>"), 1)
-            self.movie_more = QtW.QToolButton(); self.movie_more.setText("\u22ee"); self.movie_more.setAutoRaise(True)
+            self.movie_more = QtW.QToolButton(); self.movie_more.setAutoRaise(True); self.movie_more.setAccessibleName("More")
+            from .gui_icons import set_icon
+            set_icon(self.movie_more, "more_vert", 20)
             self.movie_more.setPopupMode(QtW.QToolButton.InstantPopup); self.movie_more.setStyleSheet("QToolButton::menu-indicator { image: none; }"); self.movie_more.setToolTip("More: start the movie again from the default parts")
             m = QtW.QMenu(self.movie_more); self.movie_more.setMenu(m); m.setToolTipsVisible(True)
             self.reset_parts_act = m.addAction("Reset to the default movie", lambda: self.editor.reset_default())

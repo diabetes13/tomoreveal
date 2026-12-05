@@ -130,18 +130,24 @@ class GalleryTile(QtW.QAbstractButton):
             self._pics[en] = kind_picture(self.kind, enabled=en)
         return self._pics[en]
 
+    def corner(self):
+        """corner-lg (16) at rest; corner-sm (8) while pressed (design: the pressed corner)."""
+        return 8 if self.isDown() else 16
+
     def _small(self):
         f = QtG.QFont(self.font()); f.setPointSizeF(max(7.0, f.pointSizeF() * 0.88)); return f
 
     def paintEvent(self, e):  # noqa: N802 (Qt name)
-        p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing); pal = self.palette()
-        r = QtC.QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        from . import gui_tokens as tk
+        from .gui_theme import is_dark
+        t = tk.theme(is_dark()); C = QtG.QColor  # (3.7 phase 5: the design's colours, read at paint time)
+        p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing)
+        r = QtC.QRectF(self.rect()).adjusted(1, 1, -1, -1)
         on = self.isChecked(); hover = self.underMouse() and self.isEnabled(); down = self.isDown()
-        bg = pal.color(QtG.QPalette.Highlight) if on else pal.color(QtG.QPalette.Midlight if hover else QtG.QPalette.AlternateBase)
-        if on:
-            bg.setAlpha(70)
-        p.setPen(QtG.QPen(pal.color(QtG.QPalette.Highlight), 2) if on or self.hasFocus() else QtG.QPen(pal.color(QtG.QPalette.Mid), 1))
-        p.setBrush(bg); p.drawRoundedRect(r, 4 if down else 8, 4 if down else 8)
+        bg = C(t["secondary-container"] if on else t["surface-container-high"] if hover else t["surface-container-low"])
+        p.setPen(QtG.QPen(C(t["primary"]), 2) if on or self.hasFocus() else QtG.QPen(C(t["outline-variant"]), 1))
+        rad = self.corner()
+        p.setBrush(bg); p.drawRoundedRect(r, rad, rad)
         en = self.isEnabled(); pic = self._picture(en)
         if self.kind is not None and self.icon().isNull():
             p.drawPixmap(int((self.width() - pic.width() / pic.devicePixelRatio()) / 2), 6, pic)
@@ -152,12 +158,12 @@ class GalleryTile(QtW.QAbstractButton):
             p.save(); p.setClipPath(clip); p.drawPixmap(box, pic, QtC.QRectF(pic.rect())); p.restore()
         y = 6 + self.pic_h + 4
         f = QtG.QFont(self.font()); f.setBold(True); p.setFont(f)
-        p.setPen(pal.color(QtG.QPalette.WindowText if en else QtG.QPalette.PlaceholderText))
+        p.setPen(C(t["on-secondary-container"] if on else t["on-surface"] if en else t["disabled-content"]))
         fm = QtG.QFontMetrics(f)
         p.drawText(QtC.QRectF(4, y, self.width() - 8, fm.height()), QtC.Qt.AlignHCenter | QtC.Qt.AlignTop,
                    fm.elidedText(self.name, QtC.Qt.ElideRight, self.width() - 8))
         y += fm.height()
-        p.setFont(self._small()); p.setPen(pal.color(QtG.QPalette.PlaceholderText))
+        p.setFont(self._small()); p.setPen(C(t["on-surface-variant"] if en else t["disabled-content"]))
         p.drawText(QtC.QRectF(4, y, self.width() - 8, self.height() - y - 2), QtC.Qt.AlignHCenter | QtC.Qt.AlignTop | QtC.Qt.TextWordWrap,
                    self.why or self.line)
         p.end()

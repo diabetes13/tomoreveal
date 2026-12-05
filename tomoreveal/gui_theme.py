@@ -1,4 +1,6 @@
-"""Light and dark window themes (the window only; the movie keeps its own background)."""
+"""Light and dark window themes (the window only; the movie keeps its own background). 3.7 phase 5: the palette and
+one application style sheet are built from the design's colour tokens (gui_tokens); buttons say what they are with
+the property "variant" (filled, tonal) and "hero" (the 56 px button of a screen)."""
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
 CHOICES = (("System", "system"), ("Light", "light"), ("Dark", "dark"))
@@ -21,37 +23,96 @@ _MESSAGE = {False: {"err": "#c62828", "ok": "#2e7d32"},   # readable on a light 
             True: {"err": "#ff7b72", "ok": "#56d364"}}    # readable on a dark window
 
 
-def light_palette():
-    """Fusion's light colours, written out: Fusion's own standard palette follows the system's colour scheme in Qt 6,
-    so on a Windows in dark mode it is dark grey."""
-    P, c = QtG.QPalette, QtG.QColor
+def _palette(dark):
+    """The window's palette from the design's colour tokens (guide-5-qt: one source for values). Written out in full:
+    Fusion's own palette follows the system's colour scheme in Qt 6, so on a Windows in dark mode it was dark grey."""
+    from . import gui_tokens as tk
+    t = tk.theme(dark); P, c = QtG.QPalette, QtG.QColor
     pal = QtG.QPalette()
-    for role, col in ((P.Window, "#efefef"), (P.WindowText, "#000000"), (P.Base, "#ffffff"), (P.AlternateBase, "#f7f7f7"),
-                      (P.Text, "#000000"), (P.Button, "#efefef"), (P.ButtonText, "#000000"), (P.BrightText, "#ffffff"),
-                      (P.Highlight, "#308cc6"), (P.HighlightedText, "#ffffff"), (P.ToolTipBase, "#ffffdc"),
-                      (P.ToolTipText, "#000000"), (P.PlaceholderText, "#6b7079"), (P.Link, "#0000ff"), (P.LinkVisited, "#ff00ff"),
-                      (P.Accent, "#308cc6"), (P.NoRole, "#000000"),
-                      (P.Light, "#ffffff"), (P.Midlight, "#cacaca"), (P.Mid, "#b8b8b8"), (P.Dark, "#9f9f9f"), (P.Shadow, "#767676")):
-        pal.setColor(role, c(col))
-    for role, col in ((P.WindowText, "#bebebe"), (P.Text, "#bebebe"), (P.ButtonText, "#bebebe"), (P.Dark, "#bebebe"),
-                      (P.Shadow, "#b1b1b1"), (P.Highlight, "#919191"), (P.Accent, "#919191"), (P.Base, "#efefef")):
-        pal.setColor(P.Disabled, role, c(col))
+    for role, key in ((P.Window, "surface-container"), (P.WindowText, "on-surface"), (P.Base, "surface"),
+                      (P.AlternateBase, "surface-container-low"), (P.Text, "on-surface"), (P.Button, "surface-container-highest"),
+                      (P.ButtonText, "on-surface"), (P.BrightText, "error"), (P.Highlight, "primary"), (P.HighlightedText, "on-primary"),
+                      (P.ToolTipBase, "inverse-surface"), (P.ToolTipText, "surface"), (P.PlaceholderText, "on-surface-variant"),
+                      (P.Link, "primary"), (P.LinkVisited, "tertiary"), (P.Accent, "primary"), (P.Light, "surface-container-lowest"),
+                      (P.Midlight, "surface-container-high"), (P.Mid, "outline-variant"), (P.Dark, "outline"), (P.Shadow, "scrim")):
+        pal.setColor(role, c(t[key]))
+    for role, key in ((P.WindowText, "disabled-content"), (P.Text, "disabled-content"), (P.ButtonText, "disabled-content"),
+                      (P.Button, "disabled-container"), (P.Highlight, "disabled-container"), (P.HighlightedText, "disabled-content"),
+                      (P.Accent, "disabled-content"), (P.Base, "surface-container-low")):
+        pal.setColor(P.Disabled, role, c(t[key]))
     return pal
+
+
+def light_palette():
+    return _palette(False)
 
 
 def dark_palette():
-    P, c = QtG.QPalette, QtG.QColor
-    pal = QtG.QPalette()
-    for role, col in ((P.Window, "#2b2d31"), (P.WindowText, "#e6e6e6"), (P.Base, "#1e1f22"), (P.AlternateBase, "#26282c"),
-                      (P.Text, "#e6e6e6"), (P.Button, "#35373c"), (P.ButtonText, "#e6e6e6"), (P.BrightText, "#ff6b6b"),
-                      (P.Highlight, "#3d7ccf"), (P.HighlightedText, "#ffffff"), (P.ToolTipBase, "#1e1f22"),
-                      (P.ToolTipText, "#e6e6e6"), (P.PlaceholderText, "#9399a2"), (P.Link, "#6ea8fe"),
-                      (P.Light, "#4a4d53"), (P.Midlight, "#3d4045"), (P.Mid, "#55585e"), (P.Dark, "#1a1b1e"), (P.Shadow, "#0d0d0f")):
-        pal.setColor(role, c(col))
-    for role, col in ((P.WindowText, "#6c6f75"), (P.Text, "#6c6f75"), (P.ButtonText, "#6c6f75"),
-                      (P.Highlight, "#3a3d42"), (P.HighlightedText, "#9a9da3"), (P.Base, "#252629"), (P.Button, "#2e3034")):
-        pal.setColor(P.Disabled, role, c(col))
-    return pal
+    return _palette(True)
+
+
+STYLE = """
+QWidget#app_bar, QWidget#rail { background: %(surface-container)s; }
+QWidget#stage { background: %(stage)s; }
+QToolTip { background: %(inverse-surface)s; color: %(surface)s; border: 0px; padding: 4px 8px; border-radius: 4px; }
+QPushButton { color: %(on-surface)s; background: %(surface-container-low)s; border: 1px solid %(outline-variant)s;
+              border-radius: 8px; padding: 4px 12px; min-height: 20px; }
+QPushButton:hover { background: %(surface-container-hover)s; }
+QPushButton:pressed { background: %(surface-pressed)s; border-radius: 6px; }
+QPushButton:checked { background: %(secondary-container)s; color: %(on-secondary-container)s; border-color: %(secondary-container)s; }
+QPushButton:disabled { color: %(disabled-content)s; background: %(disabled-container)s; border-color: %(disabled-container)s; }
+QPushButton:flat { background: transparent; border: 0px; color: %(primary)s; }
+QPushButton:flat:hover { background: %(surface-hover)s; }
+QPushButton:flat:pressed { background: %(surface-pressed)s; }
+QPushButton:flat:disabled { color: %(disabled-content)s; background: transparent; }
+QPushButton[variant="filled"] { background: %(primary)s; color: %(on-primary)s; border: 0px; border-radius: 18px;
+                                min-height: 28px; padding: 6px 20px; font-weight: 600; }
+QPushButton[variant="filled"]:hover { background: %(primary-hover)s; }
+QPushButton[variant="filled"]:pressed { background: %(primary-pressed)s; border-radius: 8px; }
+QPushButton[variant="filled"]:disabled { background: %(disabled-container)s; color: %(disabled-content)s; }
+QPushButton[variant="tonal"] { background: %(secondary-container)s; color: %(on-secondary-container)s; border: 0px;
+                               border-radius: 18px; min-height: 28px; padding: 6px 16px; }
+QPushButton[variant="tonal"]:hover { background: %(secondary-container-hover)s; }
+QPushButton[variant="tonal"]:pressed { background: %(secondary-container-pressed)s; border-radius: 8px; }
+QPushButton[variant="tonal"]:disabled { background: %(disabled-container)s; color: %(disabled-content)s; }
+QPushButton[hero="true"] { min-height: 44px; border-radius: 26px; padding: 6px 28px; }
+QPushButton[hero="true"]:pressed { border-radius: 12px; }
+QWidget#rail QToolButton { border: 0px; border-radius: 16px; padding: 4px 2px; color: %(on-surface-variant)s; background: transparent; }
+QWidget#rail QToolButton:hover { background: %(surface-container-hover)s; }
+QWidget#rail QToolButton:checked { background: %(secondary-container)s; color: %(on-surface)s; font-weight: 600; }
+QWidget#rail QToolButton:disabled { color: %(disabled-content)s; }
+QLineEdit { background: %(surface)s; border: 1px solid %(outline-variant)s; border-radius: 4px; padding: 3px 6px;
+            selection-background-color: %(primary)s; selection-color: %(on-primary)s; }
+QLineEdit:focus { border: 2px solid %(primary)s; padding: 2px 5px; }
+QLineEdit:disabled { color: %(disabled-content)s; background: %(surface-container-low)s; }
+QGroupBox { border: 0px; border-top: 1px solid %(outline-variant)s; margin-top: 14px; padding-top: 6px; }
+QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 0px; padding: 0px 4px 0px 0px;
+                   color: %(on-surface)s; font-weight: 600; }
+QMenu { background: %(surface-container)s; border: 1px solid %(outline-variant)s; padding: 4px 0px; }
+QMenu::item:selected { background: %(secondary-container)s; color: %(on-secondary-container)s; }
+QMenu::item:disabled { color: %(disabled-content)s; }
+QWidget[selected="true"] { background: %(secondary-container)s; border-radius: 12px; }
+QFrame#snackbar { background: %(inverse-surface)s; border-radius: 8px; }
+QFrame#snackbar QLabel { color: %(surface)s; }
+QFrame#snackbar QPushButton { background: transparent; border: 0px; color: %(inverse-primary)s; font-weight: 600; }
+QFrame#snackbar QToolButton, QFrame#pickbanner QToolButton, QFrame#coachcard QToolButton { background: transparent; border: 0px; }
+QFrame#pickbanner { background: %(tertiary-container)s; border-radius: 18px; }
+QFrame#pickbanner QLabel { color: %(on-tertiary-container)s; }
+QLabel#keycap { border: 1px solid %(on-tertiary-container)s; border-radius: 3px; padding: 0px 4px; }
+QFrame#coachcard[tone="tip"] { background: %(primary-container)s; border: 0px; border-radius: 12px; }
+QFrame#coachcard[tone="tip"] QLabel, QFrame#coachcard[tone="tip"] QPushButton { color: %(on-primary-container)s; }
+QFrame#coachcard[tone="caution"] { background: %(tertiary-container)s; border: 0px; border-radius: 12px; }
+QFrame#coachcard[tone="caution"] QLabel, QFrame#coachcard[tone="caution"] QPushButton { color: %(on-tertiary-container)s; }
+QFrame#coachcard[tone="error"] { background: %(error-container)s; border: 0px; border-radius: 12px; }
+QFrame#coachcard[tone="error"] QLabel, QFrame#coachcard[tone="error"] QPushButton { color: %(on-error-container)s; }
+QFrame#coachcard QPushButton { font-weight: 600; }
+"""
+
+
+def style_sheet(dark):
+    """The one application style sheet (design guide-5: level 1), from the colour tokens of the theme."""
+    from . import gui_tokens as tk
+    return STYLE % tk.theme(dark)
 
 
 def system_is_dark(app):
@@ -87,9 +148,13 @@ def apply_theme(app, choice):
     choice = choice if choice in ("system", "light", "dark") else "system"
     _tell_qt(app, choice)  # first: for System, the desktop's own scheme is read after this
     dark = resolve(choice, app)
-    app.setStyle("Fusion")
+    base = QtW.QStyleFactory.create("Fusion"); app.setStyle(base)
     app.setPalette(dark_palette() if dark else light_palette())
     app.setProperty("tomoreveal_dark", dark)
+    app.setProperty("tomoreveal_base_style", base.name().lower())  # (the style sheet wraps it in a style of its own)
+    app.setStyleSheet(style_sheet(dark))  # 3.7 phase 5: the design's colours, corners and variants
+    from .gui_icons import retint
+    retint()  # icons in the colours of the theme
     for w in app.allWidgets():  # style sheets that use palette(...) are resolved again
         if w.styleSheet():
             w.setStyleSheet(w.styleSheet())
@@ -102,5 +167,25 @@ def is_dark(app=None):
     return bool(app and app.property("tomoreveal_dark"))
 
 
-def message_color(kind):
-    return _MESSAGE[is_dark()].get(kind)
+def message_color(kind, on_snackbar=False):
+    """Colour of a message: on the window, or on the snackbar (3.7), whose background is the inverse of the window's."""
+    if not on_snackbar:
+        return _MESSAGE[is_dark()].get(kind)
+    from . import gui_tokens as tk
+    dark = is_dark()
+    return {"err": tk.colour("error", not dark), "ok": tk.colour("inverse-primary", dark)}.get(kind)
+
+
+def restyle(w):
+    """A property that the style sheet selects on changed (variant, selected, tone): draw the widget again."""
+    st = w.style(); st.unpolish(w); st.polish(w); w.update()
+
+
+def variant(w, kind, size=None):
+    """Mark a button as filled / tonal (design guide-5: variants as properties); size "l" makes it the 56 px hero of a
+    screen (property "hero": QWidget already has a property called "size")."""
+    w.setProperty("variant", kind)
+    if size == "l":
+        w.setProperty("hero", True)
+    restyle(w)
+    return w

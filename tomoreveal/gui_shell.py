@@ -13,6 +13,7 @@ from PySide6 import QtCore as QtC
 from PySide6 import QtWidgets as QtW
 
 # (key, rail text, what the Next button and the tooltip say)
+RAIL_ICONS = ("folder_open", "category", "movie_edit", "palette", "label", "movie")  # design: NavigationRail
 STEPS = (("data", "Data", "Load a tomogram, a segmentation, or both"),
          ("structures", "Structures", "Names, colours and surfaces of the structures"),
          ("movie", "Movie", "The parts of the movie, in order"),
@@ -65,10 +66,14 @@ class Steps(QtC.QObject):
         pl = QtW.QVBoxLayout(self.panel); pl.setContentsMargins(0, 0, 0, 0); pl.setSpacing(4)
         self.stack = QtW.QStackedWidget(); pl.addWidget(self.stack, 1)
         self.next_btn = QtW.QPushButton(""); self.next_btn.setObjectName("next_step"); pl.addWidget(self.next_btn)
+        from .gui_theme import variant
+        variant(self.next_btn, "tonal")  # the only tonal button of the panel (design guide-2)
         self.next_btn.clicked.connect(self._next)
         for i, (key, text, tip) in enumerate(STEPS):
-            b = RailButton(); b.setText(f"{i + 1}\n{text}"); b.setCheckable(True); b.setAutoRaise(True)
-            b.setToolButtonStyle(QtC.Qt.ToolButtonTextOnly); b.setMinimumHeight(56)
+            b = RailButton(); b.setText(text); b.setCheckable(True); b.setAutoRaise(True)
+            b.setToolButtonStyle(QtC.Qt.ToolButtonTextUnderIcon); b.setMinimumHeight(56)
+            from .gui_icons import set_icon
+            set_icon(b, RAIL_ICONS[i], 24)  # (the step in use shows the filled icon)
             b.setSizePolicy(QtW.QSizePolicy.Expanding, QtW.QSizePolicy.Fixed); b.setAccessibleName(text)
             self.group.addButton(b, i); rl.addWidget(b)
             b.clicked.connect(lambda _=False, i=i: self._clicked(i))
@@ -166,10 +171,15 @@ class AppBar(QtW.QWidget):
         f = self.title.font(); f.setPointSizeF(f.pointSizeF() * 1.15); f.setBold(True); self.title.setFont(f)
         self.title.setToolTip("The project. A * means it has changes that are not saved (File ▸ Save).")
         lay.addWidget(self.title, 1)
-        self.undo = QtW.QPushButton("Undo"); self.undo.setToolTip("Undo the last change (Ctrl+Z)")
-        self.redo = QtW.QPushButton("Redo"); self.redo.setToolTip("Redo (Ctrl+Shift+Z)")
+        from .gui_icons import set_icon
+        from .gui_theme import variant
+        self.undo = QtW.QPushButton(""); self.undo.setToolTip("Undo the last change (Ctrl+Z)"); self.undo.setAccessibleName("Undo")
+        self.redo = QtW.QPushButton(""); self.redo.setToolTip("Redo (Ctrl+Shift+Z)"); self.redo.setAccessibleName("Redo")
+        for b, name in ((self.undo, "undo"), (self.redo, "redo")):
+            b.setFlat(True); set_icon(b, name, 22); b.setFixedWidth(44)
         self.theme = QtW.QPushButton(""); self.theme.setToolTip("Switch the window between light and dark (the movie does not change)")
-        self.make = QtW.QPushButton("Make movie"); self.make.setObjectName("app_make")
+        self.theme.setFlat(True)
+        self.make = QtW.QPushButton("Make movie"); self.make.setObjectName("app_make"); variant(self.make, "filled")
         self.make.setToolTip("Go to the last step: choose what the movie is for and make it")
         for b in (self.undo, self.redo, self.theme, self.make):
             b.setFocusPolicy(QtC.Qt.TabFocus); lay.addWidget(b)
@@ -180,7 +190,9 @@ class AppBar(QtW.QWidget):
         self.sync_theme()
 
     def sync_theme(self):
-        self.theme.setText("Light window" if is_dark() else "Dark window")
+        from .gui_icons import icon
+        dark = is_dark(); self.theme.setText("Light window" if dark else "Dark window")
+        self.theme.setIcon(icon("light_mode" if dark else "dark_mode", 20, "primary")); self.theme.setIconSize(QtC.QSize(20, 20))
 
 
 def is_dark():

@@ -40,12 +40,16 @@ class FileRow(QtW.QWidget):
     clicked = QtC.Signal()
 
     def __init__(self, key):
-        super().__init__(); self.key = key
+        super().__init__(); self.key = key; self.setAttribute(QtC.Qt.WA_StyledBackground)  # (3.7: the selected row's colour)
         self.setAutoFillBackground(False); self.setCursor(QtC.Qt.PointingHandCursor)
         self.setToolTip("Click to see this file's settings on the right of the picture")
 
     def mark(self, on):
-        self.setAutoFillBackground(bool(on)); self.setBackgroundRole(QtG.QPalette.AlternateBase if on else QtG.QPalette.Window)
+        """Selected: the design's secondary-container, with round corners (style sheet: [selected="true"])."""
+        if bool(self.property("selected")) != bool(on):
+            from .gui_theme import restyle
+            self.setProperty("selected", bool(on)); restyle(self)
+        self.setAutoFillBackground(bool(on))
 
     def mouseReleaseEvent(self, e):
         if e.button() == QtC.Qt.LeftButton and self.rect().contains(e.position().toPoint()):
@@ -73,7 +77,9 @@ class DataPanel(QtW.QWidget):
         self.add_btn.setToolTip("Open tomograms and segmentations; TomoReveal sees which is which. You can also drop "
                                 "files anywhere on the window.")
         self.add_btn.clicked.connect(lambda _=False: self.add_files())
-        self.add_menu_btn = QtW.QPushButton("▾"); self.add_menu_btn.setFixedWidth(32)
+        self.add_menu_btn = QtW.QPushButton(""); self.add_menu_btn.setFixedWidth(36)
+        from .gui_icons import set_icon
+        set_icon(self.add_menu_btn, "expand_more", 18)
         self.add_menu_btn.setToolTip("More ways to add: a file used as the tomogram, a file used as a segmentation, "
                                      "or the demo data"); self.add_menu_btn.setAccessibleName("More ways to add files")
         self.add_menu = QtW.QMenu(self)

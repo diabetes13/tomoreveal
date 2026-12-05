@@ -148,6 +148,11 @@ class Preview(QtW.QLabel):
 
     def paintEvent(self, e):
         super().paintEvent(e)
+        if self.image_px():  # 3.7 (design): a 1 px outline-variant line round the picture
+            from . import gui_tokens as tk
+            from .gui_theme import is_dark
+            p = QtG.QPainter(self); p.setPen(QtG.QPen(QtG.QColor(tk.colour("outline-variant", is_dark())), 1))
+            a, b = self.to_widget(0, 0), self.to_widget(1, 1); p.drawRect(QtC.QRectF(a, b).adjusted(-0.5, -0.5, 0.5, 0.5)); p.end()
         if self.overlay is not None and self.image_px():
             p = QtG.QPainter(self); self.overlay.paint(p, self.to_widget); p.end()
         if self._box is not None and self.image_px():

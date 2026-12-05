@@ -18,7 +18,9 @@ from PySide6 import QtCore as QtC
 from PySide6 import QtGui as QtG
 from PySide6 import QtWidgets as QtW
 
-from .gui_theme import DIM, is_dark
+from . import gui_tokens as tk
+from .gui_icons import pixmap, set_icon
+from .gui_theme import is_dark, restyle, variant
 
 SNACK_MS, SNACK_ACTION_MS, SNACK_PROBLEM_MS = 4000, 10000, 8000
 
@@ -32,7 +34,7 @@ class _Floating(QtW.QFrame):
     where = "bottom"
 
     def __init__(self, parent):
-        super().__init__(parent); self.setFrameShape(QtW.QFrame.NoFrame); self.setAutoFillBackground(True)
+        super().__init__(parent); self.setFrameShape(QtW.QFrame.NoFrame); self.setAttribute(QtC.Qt.WA_StyledBackground)
         self.setObjectName(type(self).__name__.lower()); parent.installEventFilter(self); self.hide()
 
     def eventFilter(self, obj, e):  # noqa: N802 (Qt name)
@@ -61,13 +63,12 @@ class Snackbar(_Floating):
         self.label.setTextInteractionFlags(QtC.Qt.NoTextInteraction)
         self.action = QtW.QPushButton(""); self.action.setFlat(True); self.action.setFocusPolicy(QtC.Qt.NoFocus)
         self.action.setToolTip("Do this now"); self.action.hide()
-        self.close_btn = QtW.QToolButton(); self.close_btn.setText("✕"); self.close_btn.setAutoRaise(True)
+        self.close_btn = QtW.QToolButton(); self.close_btn.setAutoRaise(True); set_icon(self.close_btn, "close", 18, "surface")
         self.close_btn.setFocusPolicy(QtC.Qt.NoFocus); self.close_btn.setToolTip("Close this message")
-        self.close_btn.clicked.connect(self.hide)
+        self.close_btn.setAccessibleName("Close"); self.close_btn.clicked.connect(self.hide)
         h.addWidget(self.label, 1); h.addWidget(self.action); h.addWidget(self.close_btn)
         self.timer = QtC.QTimer(self); self.timer.setSingleShot(True); self.timer.timeout.connect(self._timeout)
         self._fn = None; self.action.clicked.connect(self._act)
-        self.setStyleSheet("#snackbar { border: 1px solid palette(mid); border-radius: 6px; }")
 
     def show_message(self, text, kind=None, action=None):
         """text (empty: hide), kind None / "ok" / "err", action (label, function) or None."""
@@ -101,14 +102,13 @@ class PickBanner(_Floating):
     def __init__(self, parent, on_close):
         super().__init__(parent)
         h = QtW.QHBoxLayout(self); h.setContentsMargins(14, 6, 6, 6); h.setSpacing(10)
-        icon = QtW.QLabel("◎"); _bold(icon, 1.2); self.label = QtW.QLabel(""); _bold(self.label)
-        esc = QtW.QLabel("Esc"); esc.setStyleSheet(DIM + "; border: 1px solid palette(mid); border-radius: 3px; padding: 0 4px")
-        self.close_btn = QtW.QToolButton(); self.close_btn.setText("✕"); self.close_btn.setAutoRaise(True)
+        self.icon = QtW.QLabel(""); self.label = QtW.QLabel(""); _bold(self.label)
+        esc = QtW.QLabel("Esc"); esc.setObjectName("keycap")
+        self.close_btn = QtW.QToolButton(); self.close_btn.setAutoRaise(True); set_icon(self.close_btn, "close", 18, "on-tertiary-container")
         self.close_btn.setToolTip("Stop: a click moves the view again"); self.close_btn.clicked.connect(on_close)
-        self.close_btn.setFocusPolicy(QtC.Qt.NoFocus)
-        for w in (icon, self.label, esc, self.close_btn):
+        self.close_btn.setFocusPolicy(QtC.Qt.NoFocus); self.close_btn.setAccessibleName("Stop")
+        for w in (self.icon, self.label, esc, self.close_btn):
             h.addWidget(w)
-        self.setStyleSheet("#pickbanner { border: 1px solid palette(mid); border-radius: 18px; }")
 
     def top_y(self):
         return 52
@@ -116,7 +116,8 @@ class PickBanner(_Floating):
     def show_text(self, text):
         if not text:
             self.hide(); return
-        self.label.setText(text); self.show(); self.place()
+        self.label.setText(text); self.icon.setPixmap(pixmap("ads_click", 20, tk.colour("on-tertiary-container", is_dark())))
+        self.show(); self.place()
         note = getattr(self.parentWidget().window(), "prev", None)
         if note is not None and note.note.isVisible():  # the hint on how to move around: the banner says what a click does now
             note.set_note("")
@@ -127,12 +128,12 @@ class CoachCard(QtW.QFrame):
 
     def __init__(self, on_close):
         super().__init__(); self.setObjectName("coachcard"); self.key = None; self._fns = []
-        self.setFrameShape(QtW.QFrame.StyledPanel); self.setAutoFillBackground(True)
+        self.setFrameShape(QtW.QFrame.NoFrame); self.setAttribute(QtC.Qt.WA_StyledBackground)
         g = QtW.QGridLayout(self); g.setContentsMargins(12, 8, 6, 8); g.setHorizontalSpacing(8)
-        self.icon = QtW.QLabel(""); _bold(self.icon, 1.2); self.icon.setAlignment(QtC.Qt.AlignTop)
+        self.icon = QtW.QLabel(""); self.icon.setAlignment(QtC.Qt.AlignTop)
         self.title = QtW.QLabel(""); _bold(self.title)
         self.text = QtW.QLabel(""); self.text.setWordWrap(True)
-        self.close_btn = QtW.QToolButton(); self.close_btn.setText("✕"); self.close_btn.setAutoRaise(True)
+        self.close_btn = QtW.QToolButton(); self.close_btn.setAutoRaise(True); self.close_btn.setAccessibleName("Close")
         self.close_btn.setToolTip("Close this card: it does not come back for this project")
         self.close_btn.clicked.connect(lambda: on_close(self.key))
         self.btns = [QtW.QPushButton(""), QtW.QPushButton("")]
@@ -149,8 +150,13 @@ class CoachCard(QtW.QFrame):
         if card is None:
             self.key = None; self.hide(); return
         self.key = card["key"]; tone = card.get("tone", "tip")
-        self.setProperty("tone", tone)
-        self.icon.setText("!" if tone == "caution" else "💡" if tone == "tip" else "✕")
+        self.setProperty("tone", tone); restyle(self)
+        for w in self.findChildren(QtW.QWidget):
+            restyle(w)
+        on = tk.colour({"tip": "on-primary-container", "caution": "on-tertiary-container"}.get(tone, "on-error-container"), is_dark())
+        self.icon.setPixmap(pixmap({"tip": "lightbulb", "caution": "warning"}.get(tone, "warning"), 20, on))
+        self.close_btn.setIcon(QtG.QIcon(pixmap("close", 18, on))); self.close_btn.setIconSize(QtC.QSize(18, 18))
+        self.close_btn.setVisible(tone != "error")  # an error card goes when its cause goes
         self.title.setText(card["title"]); self.text.setText(card["text"])
         self._fns = [fn for _t, fn in card.get("actions", [])][:2]
         for i, b in enumerate(self.btns):
@@ -158,8 +164,6 @@ class CoachCard(QtW.QFrame):
             b.setVisible(i < len(acts))
             if i < len(acts):
                 b.setText(acts[i][0]); b.setToolTip(acts[i][0])
-        bg = {"tip": ("#e8eefb", "#26324a"), "caution": ("#fbf0d9", "#4a3b1c")}.get(tone, ("#f9dedc", "#5c1f1b"))[is_dark()]
-        self.setStyleSheet(f"#coachcard {{ background: {bg}; border: none; border-radius: 12px; }}")
         self.show()
 
 
@@ -176,8 +180,7 @@ class EmptyState(QtW.QWidget):
         self.text = QtW.QLabel("A tomogram, a segmentation (Dragonfly session, labels or scores), or both. "
                                "Your files are only read, never changed.")
         self.text.setWordWrap(True); self.text.setAlignment(QtC.Qt.AlignCenter)
-        self.add_btn = QtW.QPushButton("Add files..."); self.add_btn.setObjectName("hero"); self.add_btn.setMinimumHeight(56)
-        self.add_btn.setStyleSheet("font-weight:600; padding:8px 28px"); self.add_btn.clicked.connect(on_add)
+        self.add_btn = QtW.QPushButton("Add files..."); variant(self.add_btn, "filled", "l"); self.add_btn.clicked.connect(on_add)
         self.add_btn.setToolTip("Open tomograms and segmentations; TomoReveal sees which is which")
         self.demo_btn = QtW.QPushButton("Try demo data"); self.demo_btn.setFlat(True); self.demo_btn.clicked.connect(on_demo)
         self.demo_btn.setToolTip("A small made-up tomogram with a segmentation, to look around first")

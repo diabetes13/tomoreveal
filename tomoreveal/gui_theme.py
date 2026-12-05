@@ -92,6 +92,14 @@ QMenu { background: %(surface-container)s; border: 1px solid %(outline-variant)s
 QMenu::item:selected { background: %(secondary-container)s; color: %(on-secondary-container)s; }
 QMenu::item:disabled { color: %(disabled-content)s; }
 QWidget[selected="true"] { background: %(secondary-container)s; border-radius: 12px; }
+QSlider:horizontal { min-height: 32px; }
+QSlider::groove:horizontal { height: 12px; border-radius: 6px; background: %(secondary-container)s; }
+QSlider::sub-page:horizontal { background: %(primary)s; border-radius: 6px; margin-right: 3px; }
+QSlider::add-page:horizontal { background: %(secondary-container)s; border-radius: 6px; margin-left: 3px; }
+QSlider::handle:horizontal { background: %(primary)s; width: 4px; margin: -10px 0px; border-radius: 2px; }
+QSlider::handle:horizontal:pressed { background: %(primary-pressed)s; }
+QSlider::sub-page:horizontal:disabled, QSlider::handle:horizontal:disabled { background: %(disabled-content)s; }
+QSlider::add-page:horizontal:disabled { background: %(disabled-container)s; }
 QFrame#snackbar { background: %(inverse-surface)s; border-radius: 8px; }
 QFrame#snackbar QLabel { color: %(surface)s; }
 QFrame#snackbar QPushButton { background: transparent; border: 0px; color: %(inverse-primary)s; font-weight: 600; }

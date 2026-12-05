@@ -144,6 +144,9 @@ class Navigator:
 
     # ---- smooth moves ----
     def glide(self, target, seconds=EASE):
+        from .gui_motion import less_motion
+        if less_motion():  # 3.7 (View > Less motion): the view jumps
+            seconds = 0
         who = self.target() if self._anim is None else self._anim["target"]  # the view it started on
         start = self.view(who) if self._anim is None else self._anim["now"]
         self._anim = dict(a=start, b=target, t0=time.monotonic(), T=max(1e-3, seconds), now=start, target=who)

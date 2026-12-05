@@ -162,6 +162,11 @@ def build_gui(args):
                               ("nav/invert_wheel", "Turn the mouse wheel the other way to zoom in")):
                 a = QtG.QAction(text, self, checkable=True); a.setChecked(self.settings.value(key, False, type=bool))
                 a.toggled.connect(lambda on, key=key: self.settings.setValue(key, bool(on))); nm.addAction(a)
+            from .gui_motion import KEY as MOTION_KEY
+            lm = QtG.QAction("Less motion", self, checkable=True); lm.setChecked(self.settings.value(MOTION_KEY, False, type=bool))
+            lm.setToolTip("Movements in the window are instant: switches, view glides, the progress wave and the loading shape "
+                          "stand still. The movie does not change."); lm.setStatusTip(lm.toolTip())
+            lm.toggled.connect(lambda on: self.settings.setValue(MOTION_KEY, bool(on))); view.addAction(lm); self.less_motion_act = lm
             a = QtG.QAction("Show rotation axis", self, checkable=True); a.setChecked(self.settings.value("nav/show_axis", False, type=bool))
             a.setToolTip("Draw the axis a spin or rock turns around in the preview (never in the movie)")
             a.toggled.connect(lambda on: (self.settings.setValue("nav/show_axis", bool(on)), self.prev.update())); view.addAction(a)
@@ -416,7 +421,8 @@ def build_gui(args):
             self.cancel_btn = QtW.QPushButton("Cancel"); self.cancel_btn.clicked.connect(self.cancel_render)
             self.cancel_btn.setToolTip("Stop making the movie (the files made so far are deleted; an older movie stays)")
             mv.addSpacing(6); mv.addWidget(self.go_btn)
-            row = QtW.QHBoxLayout(); self.progress = QtW.QProgressBar(); row.addWidget(self.progress, 1); row.addWidget(self.cancel_btn)
+            from .gui_motion import WavyProgress, press_corner
+            row = QtW.QHBoxLayout(); self.progress = WavyProgress(); row.addWidget(self.progress, 1); row.addWidget(self.cancel_btn)
             mv.addLayout(row)
             self.status_lbl = QtW.QLabel(""); self.status_lbl.setStyleSheet(DIM); self.status_lbl.setWordWrap(True); mv.addWidget(self.status_lbl)
             self.last_btn = QtW.QPushButton("The last movie..."); self.last_btn.setFlat(True); self.last_btn.setVisible(False)
@@ -452,9 +458,14 @@ def build_gui(args):
                 b.clicked.connect(lambda _=False, key=key: self.show_slices(key == "slices")); self.stage_btns[key] = b
             self.stage_btns["movie"].setChecked(True); bar.addStretch(1); sv.addLayout(bar)
             self.right.addWidget(self.done_page)  # index 2: the finished movie (3.7)
+            from .gui_motion import LoadingIndicator, press_corner
+            self.loading = LoadingIndicator(self.stage_w)  # 3.7 phase 6: while files are read
+            for b in (self.go_btn, self.open_btn, self.dir_btn, self.steps.next_btn):
+                press_corner(b)
             self.empty = EmptyState(lambda: self.data.add_files(), self.load_demo); self.right.addWidget(self.empty)  # index 3
             sv.addWidget(self.right, 1)
             build_frame(self, self.steps, stage, self.inspector, self.timeline)
+            press_corner(self.app_bar.make); press_corner(self.empty.add_btn)
             self.steps.panel.setMinimumWidth(PANEL_W); self.inspector.setMinimumWidth(PANEL_W)
             self.hsplit.setSizes([PANEL_W + 60, 900, PANEL_W])  # (phase 1: some pages are still laid out for about 400 px)
             self.steps.blockSignals(True); self.steps.setCurrentIndex(self.STEP_DATA); self.steps.blockSignals(False)
@@ -799,6 +810,7 @@ def build_gui(args):
                                                                                      self.explore, *self.steps.buttons[1:]]:
                 w.setEnabled(not flag)  # nothing may use Studio or the renderer while the worker replaces them
             self.data.set_busy(flag, msg or ""); self.sync_edit_menu()
+            self.loading.start(msg) if flag else self.loading.stop()
             if flag:
                 self.stop_play(); self.clicks.end(); self.export.stop()  # it starts again after a change
                 QtW.QApplication.setOverrideCursor(QtC.Qt.BusyCursor); self.say(msg)

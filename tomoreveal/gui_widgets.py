@@ -281,7 +281,7 @@ class RangeSlider(QtW.QWidget):
     changed = QtC.Signal(int, int)
 
     def __init__(self):
-        super().__init__(); self.setMinimumHeight(24); self.setSizePolicy(QtW.QSizePolicy.Expanding, QtW.QSizePolicy.Fixed)
+        super().__init__(); self.setMinimumHeight(32); self.setSizePolicy(QtW.QSizePolicy.Expanding, QtW.QSizePolicy.Fixed)
         self.mn, self.mx, self.lo, self.hi = 0, 1, 0, 1; self._grab = None
 
     def set_range(self, mn, mx, lo=None, hi=None):
@@ -295,13 +295,18 @@ class RangeSlider(QtW.QWidget):
         return int(round(self.mn + (self.mx - self.mn) * min(1.0, max(0.0, (x - 9) / max(1, self.width() - 18)))))
 
     def paintEvent(self, e):
-        p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing); h = self.height(); pal = self.palette()
-        p.setPen(QtC.Qt.NoPen); p.setBrush(pal.mid()); p.drawRoundedRect(QtC.QRectF(9, h / 2 - 2, self.width() - 18, 4), 2, 2)
-        p.setBrush(pal.highlight() if self.isEnabled() else pal.dark())
-        p.drawRoundedRect(QtC.QRectF(self._x(self.lo), h / 2 - 2, self._x(self.hi) - self._x(self.lo), 4), 2, 2)
-        p.setPen(QtG.QPen(pal.dark().color(), 1)); p.setBrush(pal.button())
-        for v in (self.lo, self.hi):
-            p.drawEllipse(QtC.QPointF(self._x(v), h / 2), 7, 7)
+        from . import gui_tokens as tk  # 3.7 (design Slider): track 12 high, two 4 x 32 handles, the kept part in primary
+        from .gui_theme import is_dark
+        t = tk.theme(is_dark()); C = QtG.QColor; en = self.isEnabled()
+        p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing); h = self.height(); cy = h / 2
+        p.setPen(QtC.Qt.NoPen); p.setBrush(C(t["secondary-container"] if en else t["disabled-container"]))
+        p.drawRoundedRect(QtC.QRectF(9, cy - 6, self.width() - 18, 12), 6, 6)
+        x0, x1 = self._x(self.lo), self._x(self.hi)
+        if x1 - x0 > 8:
+            p.setBrush(C(t["primary"] if en else t["disabled-content"])); p.drawRoundedRect(QtC.QRectF(x0 + 4, cy - 6, x1 - x0 - 8, 12), 2, 2)
+        p.setBrush(C(t["primary"] if en else t["disabled-content"]))
+        for x in (x0, x1):
+            p.drawRoundedRect(QtC.QRectF(x - 2, cy - 16, 4, 32), 2, 2)
 
     def mousePressEvent(self, e):
         x = e.position().x(); dl, dh = abs(x - self._x(self.lo)), abs(x - self._x(self.hi))

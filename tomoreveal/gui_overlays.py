@@ -62,7 +62,8 @@ class OverlayControls(QtC.QObject):
         for n in ov.NAMES:
             row = FileRow(n); row.setToolTip(f"{ROW_TIPS[n]}. Click to see its settings on the right of the picture.")
             h = QtW.QHBoxLayout(row); h.setContentsMargins(4, 3, 4, 3)
-            cb = QtW.QCheckBox(); cb.setToolTip(f"Show or hide the {LONG[n].lower()}"); cb.setAccessibleName(LONG[n])
+            from .gui_motion import Switch
+            cb = Switch(); cb.setToolTip(f"Show or hide the {LONG[n].lower()}"); cb.setAccessibleName(LONG[n])  # 3.7: a switch
             cb.toggled.connect(lambda val, n=n: self.set_show(n, val))
             name = QtW.QLabel(LONG[n]); note = QtW.QLabel(""); note.setStyleSheet(DIM)
             h.addWidget(cb); h.addWidget(name); h.addStretch(1); h.addWidget(note)

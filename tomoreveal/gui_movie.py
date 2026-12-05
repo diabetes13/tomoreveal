@@ -507,7 +507,8 @@ class PartsPanel(QtW.QWidget):
             head.setToolTip("Click to see the settings of this part on the right of the picture; right-click to duplicate, "
                             "move or delete it")
             head.setCursor(QtC.Qt.PointingHandCursor)
-            tick = QtW.QCheckBox(); tick.setToolTip("Untick to leave this part out of the movie without deleting it")
+            from .gui_motion import Switch
+            tick = Switch(); tick.setToolTip("Switch off to leave this part out of the movie without deleting it")
             num = QtW.QLabel(f"{i + 1}"); num.setFixedWidth(18)
             name = QtW.QLabel(""); dur = QtW.QLabel(""); dur.setStyleSheet(DIM)
             pid = p["id"]

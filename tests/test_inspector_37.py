@@ -22,7 +22,7 @@ def test_a_part_selected_anywhere_shows_its_settings_on_the_right(window):
     other = win.spec["shots"][0]["id"]
     panel.rows[other]["head"].clicked.emit(); pump(app)  # from the outline in the Movie step
     assert panel.open_id == other and "Part 1:" in win.inspector.pages["part"]["head"].text()
-    panel.rows[other]["arrow"].click(); pump(app)
+    panel.rows[other]["head"].clicked.emit(); pump(app)  # a second click puts it away
     assert panel.open_id is None and win.inspector.isHidden() and win.hsplit.sizes()[0] == left
     assert not errs, errs
 

@@ -60,7 +60,7 @@ def test_one_line_per_part_and_one_open_at_a_time(window):
     assert win.timeline.canvas.plan.frames[win.timeline.frame]["part"] == c  # the playhead moved into it
     win.timeline.part_selected.emit(a); pump(app)   # selecting on the timeline opens the line
     assert panel.open_id == a and "Part 1:" in win.inspector.pages["part"]["head"].text()
-    panel.rows[a]["arrow"].click(); pump(app)        # the arrow closes it again
+    panel.rows[a]["head"].clicked.emit(); pump(app)  # a second click closes it again (3.7: no arrow)
     assert panel.open_id is None and panel.rows[a]["details"].isHidden() and win.inspector.isHidden()
     assert not errors, errors
 

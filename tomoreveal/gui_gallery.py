@@ -1,0 +1,227 @@
+"""Gallery tiles (3.7 phase 3.3): a choice shown as a small picture, a name and one line (design: GalleryTile).
+
+The Movie step's gallery of kinds of part uses the "add" behaviour: a click adds that kind of part after the part
+under the playhead and selects it; no tile stays selected, except "Close-up of what I click" while the program waits
+for that click. A tile that can't be used now is greyed out and says why on its line ("Needs a segmentation").
+
+The pictures are drawn here with QPainter in the part's timeline colour on a dark stage, so they need no files and
+no rendering (phase 5 brings the icons of the design)."""
+import math
+
+from PySide6 import QtCore as QtC
+from PySide6 import QtGui as QtG
+from PySide6 import QtWidgets as QtW
+
+from .gui_theme import TYPE_COLOURS
+
+PIC_W, PIC_H = 72, 45   # 16:10
+DRAW_W, DRAW_H = 86, 54  # the pictures are drawn at this size and scaled
+STAGE = "#2f3237"
+
+
+def kind_picture(kind, w=PIC_W, h=PIC_H, enabled=True):
+    """A small picture of a kind of part, in its timeline colour."""
+    dpr = 2
+    pm = QtG.QPixmap(w * dpr, h * dpr); pm.setDevicePixelRatio(dpr); pm.fill(QtC.Qt.transparent)
+    p = QtG.QPainter(pm); p.setRenderHint(QtG.QPainter.Antialiasing)
+    p.scale(w / DRAW_W, h / DRAW_H); w, h = DRAW_W, DRAW_H
+    path = QtG.QPainterPath(); path.addRoundedRect(QtC.QRectF(0, 0, w, h), 6, 6); p.fillPath(path, QtG.QColor(STAGE))
+    colour = {"slide_up": "slide", "reveal": "slide", "slice_close": "slide", "overview": "overview", "view": "overview",
+              "closeup": "focus", "pick": "focus", "path": "path", "hold": "hold", "card": "card"}.get(kind, "hold")
+    c = QtG.QColor(TYPE_COLOURS[colour]); light = QtG.QColor("#d9dce1"); cx, cy = w / 2, h / 2
+    pen = QtG.QPen(c, 2); pen.setCapStyle(QtC.Qt.RoundCap); pen.setJoinStyle(QtC.Qt.RoundJoin)
+
+    def slab(x, y, sw, sh, fill):
+        poly = QtG.QPolygonF([QtC.QPointF(x + sh, y), QtC.QPointF(x + sw + sh, y), QtC.QPointF(x + sw, y + sh), QtC.QPointF(x, y + sh)])
+        p.setPen(QtG.QPen(light, 1)); p.setBrush(fill); p.drawPolygon(poly)
+
+    def blob(x, y, r, col):
+        p.setPen(QtC.Qt.NoPen); p.setBrush(QtG.QColor(col)); p.drawEllipse(QtC.QPointF(x, y), r, r)
+
+    def arrow(x0, y0, x1, y1):
+        p.setPen(pen); p.drawLine(QtC.QPointF(x0, y0), QtC.QPointF(x1, y1))
+        a = math.atan2(y1 - y0, x1 - x0)
+        for d in (2.5, -2.5):
+            p.drawLine(QtC.QPointF(x1, y1), QtC.QPointF(x1 - 6 * math.cos(a + d * 0.2), y1 - 6 * math.sin(a + d * 0.2)))
+    grey = QtG.QColor(120, 124, 130)
+    if kind == "slide_up":
+        for i, y in enumerate((36, 27, 18)):
+            slab(18, y, 40, 10, QtG.QColor(grey.red() + 25 * i, grey.green() + 25 * i, grey.blue() + 25 * i))
+        arrow(72, 42, 72, 12)
+    elif kind == "reveal":
+        slab(16, 32, 48, 12, grey)
+        for x, y, r, col in ((30, 24, 6, "#4fb3e8"), (46, 20, 5, "#d1495b"), (58, 26, 4, "#9bd770")):
+            blob(x, y, r, col)
+        arrow(76, 14, 76, 42)
+    elif kind == "slice_close":
+        slab(12, 14, 50, 26, grey)
+        p.setPen(pen); p.setBrush(QtC.Qt.NoBrush); p.drawRect(QtC.QRectF(30, 20, 18, 12))
+        arrow(48, 32, 66, 44)
+    elif kind == "overview":
+        slab(26, 26, 30, 10, grey); blob(40, 24, 6, "#4fb3e8")
+        p.setPen(pen); p.setBrush(QtC.Qt.NoBrush); p.drawArc(QtC.QRectF(12, 10, 62, 34), 200 * 16, 300 * 16)
+        arrow(16, 33, 14, 31)
+    elif kind == "view":
+        p.setPen(pen); p.setBrush(QtC.Qt.NoBrush)
+        p.drawRoundedRect(QtC.QRectF(cx - 18, cy - 10, 26, 20), 3, 3)
+        p.drawPolygon(QtG.QPolygonF([QtC.QPointF(cx + 8, cy - 4), QtC.QPointF(cx + 20, cy - 10),
+                                     QtC.QPointF(cx + 20, cy + 10), QtC.QPointF(cx + 8, cy + 4)]))
+    elif kind == "closeup":
+        blob(cx - 4, cy - 2, 9, "#4fb3e8")
+        p.setPen(QtG.QPen(c, 3)); p.setBrush(QtC.Qt.NoBrush); p.drawEllipse(QtC.QPointF(cx - 4, cy - 2), 15, 15)
+        p.drawLine(QtC.QPointF(cx + 7, cy + 9), QtC.QPointF(cx + 17, cy + 19))
+    elif kind == "pick":
+        blob(cx - 8, cy - 4, 11, "#4fb3e8")
+        pts = [(0, 0), (0, 16), (4, 12), (7, 19), (10, 18), (7, 11), (12, 11)]
+        poly = QtG.QPolygonF([QtC.QPointF(cx + 2 + x, cy - 4 + y) for x, y in pts])
+        p.setPen(QtG.QPen(QtG.QColor("#111"), 1)); p.setBrush(light); p.drawPolygon(poly)
+        p.setPen(QtG.QPen(c, 2)); p.setBrush(QtC.Qt.NoBrush); p.drawEllipse(QtC.QPointF(cx - 8, cy - 4), 15, 15)
+    elif kind == "path":
+        pp = QtG.QPainterPath(QtC.QPointF(10, 40)); pp.cubicTo(28, 6, 52, 50, 76, 14)
+        dash = QtG.QPen(c, 2, QtC.Qt.DashLine); p.setPen(dash); p.setBrush(QtC.Qt.NoBrush); p.drawPath(pp)
+        blob(76, 14, 4, TYPE_COLOURS["path"]); blob(10, 40, 3, "#d9dce1")
+    elif kind == "hold":
+        p.setPen(QtC.Qt.NoPen); p.setBrush(c)
+        p.drawRoundedRect(QtC.QRectF(cx - 11, cy - 13, 8, 26), 2, 2); p.drawRoundedRect(QtC.QRectF(cx + 3, cy - 13, 8, 26), 2, 2)
+    elif kind == "card":
+        p.setPen(QtC.Qt.NoPen); p.setBrush(c); p.drawRoundedRect(QtC.QRectF(14, 9, w - 28, h - 18), 3, 3)
+        p.setBrush(light); p.drawRoundedRect(QtC.QRectF(24, 19, w - 48, 6), 2, 2); p.drawRoundedRect(QtC.QRectF(30, 30, w - 60, 4), 2, 2)
+    p.end()
+    if not enabled:
+        faded = QtG.QPixmap(pm.size()); faded.setDevicePixelRatio(dpr); faded.fill(QtC.Qt.transparent)
+        q = QtG.QPainter(faded); q.setOpacity(0.35); q.drawPixmap(0, 0, pm); q.end()
+        return faded
+    return pm
+
+
+class GalleryTile(QtW.QAbstractButton):
+    """A picture, a name and one line, as one button. Checkable when it stands for a mode (a click in the preview)."""
+
+    def __init__(self, kind, name, line, parent=None):
+        super().__init__(parent); self.kind, self.name, self.line, self.why = kind, name, line, ""
+        self.setCursor(QtC.Qt.PointingHandCursor); self.setAttribute(QtC.Qt.WA_Hover)
+        self.setSizePolicy(QtW.QSizePolicy.Expanding, QtW.QSizePolicy.Fixed); self.setAccessibleName(name)
+        self._pics = {}
+
+    def set_why(self, why):
+        """Greyed out with the reason on its line ("Needs a segmentation"), or usable again (why="")."""
+        self.why = why; self.setEnabled(not why); self.update()
+
+    def sizeHint(self):  # noqa: N802 (Qt name)
+        fm = self.fontMetrics()
+        return QtC.QSize(PIC_W + 40, 6 + PIC_H + 4 + fm.height() + 2 * QtG.QFontMetrics(self._small()).height() + 8)
+
+    def minimumSizeHint(self):  # noqa: N802 (Qt name)
+        return QtC.QSize(PIC_W + 12, self.sizeHint().height())
+
+    def _small(self):
+        f = QtG.QFont(self.font()); f.setPointSizeF(max(7.0, f.pointSizeF() * 0.88)); return f
+
+    def paintEvent(self, e):  # noqa: N802 (Qt name)
+        p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing); pal = self.palette()
+        r = QtC.QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        on = self.isChecked(); hover = self.underMouse() and self.isEnabled(); down = self.isDown()
+        bg = pal.color(QtG.QPalette.Highlight) if on else pal.color(QtG.QPalette.Midlight if hover else QtG.QPalette.AlternateBase)
+        if on:
+            bg.setAlpha(70)
+        p.setPen(QtG.QPen(pal.color(QtG.QPalette.Highlight), 2) if on or self.hasFocus() else QtG.QPen(pal.color(QtG.QPalette.Mid), 1))
+        p.setBrush(bg); p.drawRoundedRect(r, 4 if down else 8, 4 if down else 8)
+        en = self.isEnabled()
+        if en not in self._pics:
+            self._pics[en] = kind_picture(self.kind, enabled=en)
+        p.drawPixmap(int((self.width() - PIC_W) / 2), 6, self._pics[en])
+        y = 6 + PIC_H + 4
+        f = QtG.QFont(self.font()); f.setBold(True); p.setFont(f)
+        p.setPen(pal.color(QtG.QPalette.WindowText if en else QtG.QPalette.PlaceholderText))
+        fm = QtG.QFontMetrics(f)
+        p.drawText(QtC.QRectF(4, y, self.width() - 8, fm.height()), QtC.Qt.AlignHCenter | QtC.Qt.AlignTop,
+                   fm.elidedText(self.name, QtC.Qt.ElideRight, self.width() - 8))
+        y += fm.height()
+        p.setFont(self._small()); p.setPen(pal.color(QtG.QPalette.PlaceholderText))
+        p.drawText(QtC.QRectF(4, y, self.width() - 8, self.height() - y - 2), QtC.Qt.AlignHCenter | QtC.Qt.AlignTop | QtC.Qt.TextWordWrap,
+                   self.why or self.line)
+        p.end()
+
+
+# (kind, name, line). "closeup", "path" and "card" open a short menu; "pick" waits for a click in the preview.
+PART_TILES = (("slide_up", "Slide up", "Through the slices"),
+              ("reveal", "Reveal", "Slide back, showing the segmentation"),
+              ("overview", "Overview", "The whole volume, turning"),
+              ("closeup", "Close-up", "Of one structure"),
+              ("pick", "Close-up of what I click", "Click a structure in the preview"),
+              ("view", "View from here", "A still view, as the camera is now"),
+              ("slice_close", "One slice", "Zoomed in, from the top"),
+              ("path", "Camera path", "Along a structure, or through points"),
+              ("hold", "Hold", "A pause"),
+              ("card", "Card", "Title, thank you, or your own text"))
+
+
+class PartGallery(QtW.QWidget):
+    """The Movie step's gallery of kinds of part: two columns, three when the panel is 440 px or wider."""
+
+    def __init__(self, win):
+        super().__init__(); self.win = win; self.tiles = {}; self._cols = 0
+        self.grid = QtW.QGridLayout(self); self.grid.setContentsMargins(0, 0, 0, 0); self.grid.setSpacing(6)
+        tips = {"slide_up": "The slice moves up through the tomogram",
+                "reveal": "The slice slides back down and the segmentation appears above it",
+                "overview": "The whole volume, turning (spin, rock, or still)",
+                "closeup": "The camera moves in to one structure: choose which",
+                "pick": "Then click a structure, or one object of it, in the preview. Esc cancels.",
+                "view": "A still view with its own camera position; drag in the preview to change it. Two in a row make "
+                        "the camera fly from one to the other.",
+                "slice_close": "The slice at the playhead on its own, seen from the top and zoomed in. Zoom and move to the "
+                               "area you want, lock the view, and add arrows and text.",
+                "path": "The camera glides along a structure, such as a membrane, or flies through points you set",
+                "hold": "Nothing moves for a moment",
+                "card": "A card with text: a title at the start, a thank you at the end, or one of your own"}
+        for kind, name, line in PART_TILES:
+            t = GalleryTile(kind, name, line); t.setToolTip(tips[kind] + ". It goes after the part under the playhead.")
+            if kind == "pick":
+                t.setCheckable(True)
+            else:
+                t.clicked.connect(lambda _=False, kind=kind, t=t: self._clicked(kind, t))
+            self.tiles[kind] = t
+        self._place(2)
+
+    def _place(self, cols):
+        if cols == self._cols:
+            return
+        self._cols = cols
+        for t in self.tiles.values():
+            self.grid.removeWidget(t)
+        for i, t in enumerate(self.tiles.values()):
+            self.grid.addWidget(t, i // cols, i % cols)
+        for c in range(3):
+            self.grid.setColumnStretch(c, 1 if c < cols else 0)
+
+    def resizeEvent(self, e):  # noqa: N802 (Qt name)
+        self._place(3 if e.size().width() >= 440 else 2); super().resizeEvent(e)
+
+    def sync(self):
+        """Grey out the tiles that can't be used now, with the reason."""
+        info = self.win.info or {}
+        has_t, has_s = bool(info.get("has_tomogram")), bool(info.get("has_segmentation"))
+        no_t, no_s = "Needs a tomogram", "Needs a segmentation"
+        need = {"slide_up": no_t if not has_t else "", "reveal": no_s if not has_s else "", "slice_close": no_t if not has_t else "",
+                "closeup": no_s if not has_s else "", "pick": no_s if not has_s else "", "path": "",
+                "overview": "", "view": "", "hold": "", "card": ""}
+        for kind, t in self.tiles.items():
+            t.set_why(need[kind] if self.win.spec is not None else "Load data first")
+
+    def _clicked(self, kind, tile):
+        ed = self.win.editor
+        if self.win.spec is None:
+            return
+        if kind in ("closeup", "path", "card"):
+            m = QtW.QMenu(self); m.setToolTipsVisible(True)
+            if kind == "closeup":
+                ed._fill_closeups(m, None)
+            elif kind == "path":
+                ed.fill_path_menu(m, None)
+            else:
+                from .gui_movie import CARD_ENTRIES
+                for text, k in CARD_ENTRIES:
+                    m.addAction(text, lambda k=k: ed.add(k))
+            m.exec(tile.mapToGlobal(QtC.QPoint(0, tile.height())))
+            return
+        ed.add(kind)

@@ -305,13 +305,7 @@ class MovieEditor(QtC.QObject):
             if kind == "overview":
                 sub = menu.addMenu("Close-up of"); sub.setEnabled(has_s); sub.setToolTip("" if has_s else "needs a segmentation")
                 self._fill_closeups(sub, after)
-        sub = menu.addMenu("Camera path along"); sub.setEnabled(has_s)
-        sub.setToolTip("The camera glides along a structure, such as a membrane" if has_s else "needs a segmentation")
-        for c in [c for c in info.get("structures", []) if c.get("mesh")]:
-            sub.addAction(self.win.parts_panel._name(c["key"]),
-                          lambda key=c["key"]: self.insert(sb.new_part("path", source=dict(kind="follow", items=[{"structure": key, "component": None}])), after))
-        a = menu.addAction("Camera path through points", lambda: self.insert(sb.new_part("path", source=dict(kind="points", items=[])), after))
-        a.setToolTip("The camera flies through points you set")
+        self.fill_path_menu(menu, after)
         menu.addSeparator()
         for text, kind in CARD_ENTRIES:
             a = menu.addAction(text, lambda kind=kind: self.add(kind, after))
@@ -319,6 +313,17 @@ class MovieEditor(QtC.QObject):
                           "end_card": "A 'Thank you' card at the end of the movie",
                           "card": "An empty card at the playhead, for any text or pictures"}[kind])
         menu.setToolTipsVisible(True)
+
+    def fill_path_menu(self, menu, after=None):
+        """'Camera path along' (a structure) and 'Camera path through points' (+ Add part and the Movie gallery)."""
+        info = self.win.info or {}; has_s = bool(info.get("has_segmentation"))
+        sub = menu.addMenu("Camera path along"); sub.setEnabled(has_s)
+        sub.setToolTip("The camera glides along a structure, such as a membrane" if has_s else "needs a segmentation")
+        for c in [c for c in info.get("structures", []) if c.get("mesh")]:
+            sub.addAction(self.win.parts_panel._name(c["key"]),
+                          lambda key=c["key"]: self.insert(sb.new_part("path", source=dict(kind="follow", items=[{"structure": key, "component": None}])), after))
+        a = menu.addAction("Camera path through points", lambda: self.insert(sb.new_part("path", source=dict(kind="points", items=[])), after))
+        a.setToolTip("The camera flies through points you set")
 
     def _fill_closeups(self, sub, after):
         structs = [c for c in (self.win.info or {}).get("structures", []) if c.get("mesh")]
@@ -497,31 +502,26 @@ class PartsPanel(QtW.QWidget):
             box = QtW.QFrame(); box.setFrameShape(QtW.QFrame.StyledPanel); box.setObjectName("part")
             v = QtW.QVBoxLayout(box); v.setContentsMargins(4, 2, 4, 2); v.setSpacing(2)
             head = ClickableHeader(); h = QtW.QHBoxLayout(head); h.setContentsMargins(0, 0, 0, 0)
-            arrow = QtW.QToolButton(); arrow.setArrowType(QtC.Qt.RightArrow); arrow.setAutoRaise(True)
-            arrow.setToolTip("Show or hide the settings of this part, on the right of the picture")
+            head.setToolTip("Click to see the settings of this part on the right of the picture; right-click to duplicate, "
+                            "move or delete it")
+            head.setCursor(QtC.Qt.PointingHandCursor)
             tick = QtW.QCheckBox(); tick.setToolTip("Untick to leave this part out of the movie without deleting it")
             num = QtW.QLabel(f"{i + 1}"); num.setFixedWidth(18)
             name = QtW.QLabel(""); dur = QtW.QLabel(""); dur.setStyleSheet(DIM)
-            more = QtW.QToolButton(); more.setText("\u22ee"); more.setToolTip("Duplicate, move or delete this part")
-            more.setPopupMode(QtW.QToolButton.InstantPopup); menu = QtW.QMenu(more); more.setMenu(menu)
             pid = p["id"]
-            menu.addAction("Duplicate", lambda pid=pid: self.win.editor.duplicate(pid))
-            menu.addAction("Move up", lambda pid=pid: self.win.editor.move_by(pid, -1)).setEnabled(i > 0)
-            menu.addAction("Move down", lambda pid=pid: self.win.editor.move_by(pid, 1)).setEnabled(i < len(self.win.spec["shots"]) - 1)
-            if p["type"] == "focus" and len(sb.target_items(p.get("target"))) > 1:
-                menu.addAction("Make a close-up for each", lambda pid=pid: self.win.editor.split_closeup(pid))
-            menu.addSeparator(); menu.addAction("Delete", lambda pid=pid: self.win.editor.delete(pid))
+            head.setContextMenuPolicy(QtC.Qt.CustomContextMenu)  # 3.7: the ⋮ menu is the right-click menu
+            head.customContextMenuRequested.connect(lambda pos, pid=pid, head=head: self.row_menu(pid).exec(head.mapToGlobal(pos)))
             stripe = QtW.QFrame(); stripe.setFixedWidth(5); stripe.setObjectName("stripe")  # 3.6: as on the timeline
             stripe.setStyleSheet(f"QFrame#stripe {{ background: {part_colour(p)}; border-radius: 2px }}")
             stripe.setToolTip(f"All {TYPE_NAMES.get(p['type'], 'parts of this kind')} have this colour, here and on the timeline")
-            for w, stretch in ((stripe, 0), (arrow, 0), (tick, 0), (num, 0), (name, 1), (dur, 0), (more, 0)):
+            for w, stretch in ((stripe, 0), (num, 0), (name, 1), (dur, 0), (tick, 0)):
                 h.addWidget(w, stretch)
-            arrow.clicked.connect(lambda _=False, pid=pid: self.toggle(pid)); head.clicked.connect(lambda pid=pid: self.toggle(pid))
+            head.clicked.connect(lambda pid=pid: self.toggle(pid))
             tick.toggled.connect(lambda on, pid=pid: self.set_on(pid, on))
-            note = QtW.QLabel(""); note.setStyleSheet(DIM); note.setWordWrap(True); note.setContentsMargins(46, 0, 0, 0)
+            note = QtW.QLabel(""); note.setStyleSheet(DIM); note.setWordWrap(True); note.setContentsMargins(28, 0, 0, 0)
             v.addWidget(head); v.addWidget(note)
             self.lay.addWidget(box)
-            self.rows[pid] = dict(box=box, head=head, stripe=stripe, arrow=arrow, on=tick, num=num, name=name, dur=dur, note=note,
+            self.rows[pid] = dict(box=box, head=head, stripe=stripe, on=tick, num=num, name=name, dur=dur, note=note,
                                   details=self.details, form=self.form)
             self.refresh_line(pid)
         if not self.win.spec["shots"]:
@@ -529,6 +529,18 @@ class PartsPanel(QtW.QWidget):
         if keep in self.rows:
             self.open(keep, select=False)
         self.win.apply_help()
+
+    def row_menu(self, pid):
+        """Duplicate, move or delete one part (the outline's right-click menu)."""
+        ids = [q["id"] for q in self.win.spec["shots"]]; i = ids.index(pid); p = self.part(pid)
+        menu = QtW.QMenu(self)
+        menu.addAction("Duplicate", lambda: self.win.editor.duplicate(pid))
+        menu.addAction("Move up", lambda: self.win.editor.move_by(pid, -1)).setEnabled(i > 0)
+        menu.addAction("Move down", lambda: self.win.editor.move_by(pid, 1)).setEnabled(i < len(ids) - 1)
+        if p["type"] == "focus" and len(sb.target_items(p.get("target"))) > 1:
+            menu.addAction("Make a close-up for each", lambda: self.win.editor.split_closeup(pid))
+        menu.addSeparator(); menu.addAction("Delete", lambda: self.win.editor.delete(pid))
+        return menu
 
     def refresh_lines(self):
         """Every line's name, length and note, without touching any box (also after each new plan)."""
@@ -565,7 +577,7 @@ class PartsPanel(QtW.QWidget):
         self._filled = None
         r = self.rows.get(self.open_id)
         if r:
-            clear_layout(r["form"]); r["details"].setVisible(False); r["arrow"].setArrowType(QtC.Qt.RightArrow)
+            clear_layout(r["form"]); r["details"].setVisible(False)
             r["box"].setStyleSheet("")
         self.open_id = None
         if sync:
@@ -577,7 +589,7 @@ class PartsPanel(QtW.QWidget):
             return
         self.win.clicks.end_for(pid)
         self.close_open(sync=False); self.open_id = pid; r = self.rows[pid]
-        self.fill_details(pid); r["details"].setVisible(True); r["arrow"].setArrowType(QtC.Qt.LeftArrow)
+        self.fill_details(pid); r["details"].setVisible(True)
         if getattr(self.win, "selected_structure", None) is not None:
             self.win.select_structure(None, sync=False)  # one thing in the inspector: the part chosen now
         self._title(pid); self.win._insp_last = "part"; self.win.inspector.sync()

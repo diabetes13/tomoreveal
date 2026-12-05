@@ -242,7 +242,10 @@ def build_gui(args):
             self.inspector.put("structure", sbox)
             # view
             lay = lays[self.STEP_MOVIE]; self.movie_lay = lay
-            self.view_group, vl = self._group("Main view", lay)
+            self._movie_page(lay)  # 3.7: the gallery of kinds of part, the outline; Main view folded under them
+            self.view_group, vl = self._group("Main view", lay, "main_view", False,
+                                              "The camera of the overview and of parts without a view of their own. "
+                                              "Drag in the preview to rotate, scroll to zoom.")
             pg = QtW.QGridLayout()
             for i, (name, (tilt, az)) in enumerate(VIEWS.items()):
                 b = QtW.QPushButton(name); b.clicked.connect(lambda _=False, t=tilt, a=az: self.set_view(tilt=t, az=a)); pg.addWidget(b, i // 4, i % 4)
@@ -250,7 +253,6 @@ def build_gui(args):
             self.tilt_s = self._slider(vl, "Tilt", 0, 85, lambda v: self.set_view(tilt=v), lambda v: f"{v}\u00b0")
             self.az_s = self._slider(vl, "Rotate", -180, 180, lambda v: self.set_view(az=v), lambda v: f"{v}\u00b0")
             self.zoom_s = self._slider(vl, "Zoom", 50, 300, lambda v: self.set_view(zoom=v / 100), lambda v: f"{v / 100:.2f}x")
-            self.view_group.setToolTip("Tip: drag in the preview to rotate, scroll to zoom.")
             # clip
             self.clip_group, cl = self._group("Keep only a part", dpl, "clip", True,
                                               "Like the clip box in Dragonfly: drag the two handles of a bar to keep only that range. "
@@ -270,22 +272,6 @@ def build_gui(args):
             self.zr_s.setToolTip("The first and last slice the slice sweep goes through (slide parts that go from the "
                                  "first to the last slice). The Slices view has buttons to set them at the slice shown.")
             self.zr_s.changed.connect(self._zr_changed); row.addWidget(self.zr_s, 1); row.addWidget(self.zr_lbl); cl.addLayout(row)
-            # movie
-            self.movie_group, ml = self._group("Movie", lay)
-            row = QtW.QHBoxLayout(); row.addWidget(QtW.QLabel("<b>Parts of the movie</b>"), 1)
-            self.reset_parts_btn = QtW.QPushButton("Reset to the default movie")
-            self.reset_parts_btn.setToolTip("Slide up, slide back revealing the segmentation, overview. Undo brings your parts back.")
-            self.reset_parts_btn.clicked.connect(lambda: self.editor.reset_default()); row.addWidget(self.reset_parts_btn); ml.addLayout(row)
-            self.parts_panel = PartsPanel(self); ml.addWidget(self.parts_panel)
-            from .gui_visibility import PartEyes
-            self.part_eyes = PartEyes(self); ml.addWidget(self.part_eyes)  # 3.7 (Q3): hide structures in the selected part
-            self.sweep_hint = self._note("A slide-up shows only the moving slice; with the tomogram hidden it shows nothing.", ml)
-            self.sweep_hint.setVisible(False)
-            self.movie_group.setToolTip("Add, remove, split and reorder parts on the timeline under the preview, or with its right-click menu.")
-            self.pick_btn = QtW.QPushButton("+ Click a structure in the preview"); self.pick_btn.setCheckable(True)
-            self.pick_btn.toggled.connect(self.set_pick); ml.addWidget(self.pick_btn)
-            self.rto_cb = QtW.QCheckBox("Return to the overview at the end"); self.rto_cb.toggled.connect(lambda v: self._spec_set("return_to_overview", v))
-            ml.addWidget(self.rto_cb)
             # look
             lay.addStretch(1)
             mk = lays[self.STEP_MAKE]  # the Make the movie box
@@ -1085,6 +1071,31 @@ def build_gui(args):
             if k == self.selected_structure:
                 self.select_structure(k)  # its name or colour in the inspector's heading
 
+        def _movie_page(self, lay):
+            """3.7 phase 3.3, the Movie step: Add a part (a gallery of tiles), then the outline of the parts with
+            "Return to the overview at the end" and the eyes of the selected part. Reset is in the ⋮ menu."""
+            from .gui_gallery import PartGallery
+            from .gui_visibility import PartEyes
+            self.movie_group = QtW.QWidget(); ml = QtW.QVBoxLayout(self.movie_group); ml.setContentsMargins(0, 0, 0, 0)
+            lay.addWidget(self.movie_group)
+            row = QtW.QHBoxLayout(); row.addWidget(QtW.QLabel("<b>Add a part</b>"), 1)
+            self.movie_more = QtW.QToolButton(); self.movie_more.setText("\u22ee"); self.movie_more.setAutoRaise(True)
+            self.movie_more.setPopupMode(QtW.QToolButton.InstantPopup); self.movie_more.setStyleSheet("QToolButton::menu-indicator { image: none; }"); self.movie_more.setToolTip("More: start the movie again from the default parts")
+            m = QtW.QMenu(self.movie_more); self.movie_more.setMenu(m); m.setToolTipsVisible(True)
+            self.reset_parts_act = m.addAction("Reset to the default movie", lambda: self.editor.reset_default())
+            self.reset_parts_act.setToolTip("Slide up, slide back revealing the segmentation, overview. Undo brings your parts back.")
+            row.addWidget(self.movie_more); ml.addLayout(row)
+            self.gallery = PartGallery(self); ml.addWidget(self.gallery)
+            self.pick_btn = self.gallery.tiles["pick"]; self.pick_btn.toggled.connect(self.set_pick)
+            ml.addSpacing(6); ml.addWidget(QtW.QLabel("<b>Parts of the movie</b>"))
+            self.parts_panel = PartsPanel(self); ml.addWidget(self.parts_panel)
+            self.rto_cb = QtW.QCheckBox("Return to the overview at the end"); self.rto_cb.toggled.connect(lambda v: self._spec_set("return_to_overview", v))
+            ml.addWidget(self.rto_cb)
+            self.part_eyes = PartEyes(self); ml.addWidget(self.part_eyes)  # 3.7 (Q3): hide structures in the selected part
+            self.sweep_hint = self._note("A slide-up shows only the moving slice; with the tomogram hidden it shows nothing.", ml)
+            self.sweep_hint.setVisible(False)
+            self.movie_group.setToolTip("Add, remove, split and reorder parts on the timeline under the preview, or with its right-click menu.")
+
         def _struct_head(self):
             """3.7: the top of a structure's page in the inspector: its name, colour and Add close-up."""
             w = QtW.QWidget(); f = QtW.QFormLayout(w); f.setContentsMargins(0, 0, 0, 4)
@@ -1129,7 +1140,7 @@ def build_gui(args):
             sp = self.spec; self._grid_rows = {}; self._grid_snap = {}
             clear_layout(self.struct_list); clear_layout(self.struct_settings)  # 3.7: their settings are in the inspector
             structs = self.info.get("structures", [])
-            self.struct_note.setVisible(not structs); self.pick_btn.setEnabled(bool(structs)); self.allop_row.setVisible(bool(structs))
+            self.struct_note.setVisible(not structs); self.gallery.sync(); self.allop_row.setVisible(bool(structs))
             several = len({c["source"] for c in structs}) > 1; src = None
             from .gui_data import FileRow
             for c in structs:
@@ -1194,7 +1205,7 @@ def build_gui(args):
             self._sync_clip()
             has_t, has_s = self.info.get("has_tomogram"), self.info.get("has_segmentation")
             pass  # (3.5: the help text is the group's tooltip)
-            self.parts_panel.sync()
+            self.parts_panel.sync(); self.gallery.sync()
             tst = sp["style"].get("tomogram") or {}
             self._setv(self.tshow_cb, tst.get("show", True)); self._setv(self.topac_s, 100 * float(tst.get("opacity", 1.0)))
             self.tslice_group.setEnabled(bool(has_t)); self.tslice_group.setToolTip("" if has_t else "needs a tomogram")

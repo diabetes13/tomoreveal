@@ -11,6 +11,7 @@
   2. pictures: before/after frames of the demo data as PNG contact sheets (and a short MP4 where motion matters) in `handoff/` in the repository folder, which Phase 0 adds to `.gitignore`, so it is never committed;
   3. the phase's **User check**, as exact steps;
   4. what to send back (numbers from `tomoreveal flat-bench` or `--diagnose`, a project file, a screen recording).
+- **Progress log:** read [progress.md](progress.md) at the start of every session. At the end of every phase and every Stop, update the phase's status row and add a short entry at the top of its log (5–10 lines, using the template there). Commit it with the phase's last commit.
 - **CLAUDE.md:** if the repository has one on this machine, update it yourself at the end of each phase (layout, conventions, pitfalls). Do not replace it wholesale.
 - **Version:** bump it (`tomoreveal/common.py`, README "This is version …", `CHANGELOG.md`) only at a release (the Release step in [release-step.md](release-step.md), after Phases 4, 8, 11, 13, 15 and 18).
 

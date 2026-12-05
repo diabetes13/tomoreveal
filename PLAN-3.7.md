@@ -45,7 +45,7 @@ Items marked **Stretch** are done only after the core of their phase is accepted
 - **Measure before speeding up.** Speed steps (2.2, 2.3, Phase 3, Phase 4, 17.3) start by timing the thing on the demo data, and use the user's numbers where they sent some. Put the numbers before and after in `docs/dev/performance.md`. If a speed step doesn't help, say so and leave it out. Features are not dropped by this rule.
 - **Hand-off at the end of every phase and every Stop**, in the chat and in `docs/dev/handoff.md` (newest at the top):
   1. what the tests and checks covered, and what they could not;
-  2. pictures: before/after frames of the demo data as PNG contact sheets (and a short MP4 where motion matters) in `handoff/` in the repository folder, which is listed in `.gitignore` and never committed;
+  2. pictures: before/after frames of the demo data as PNG contact sheets (and a short MP4 where motion matters) in `handoff/` in the repository folder, which Phase 0 adds to `.gitignore`, so it is never committed;
   3. the phase's **User check**, as exact steps;
   4. what to send back (numbers from `tomoreveal flat-bench` or `--diagnose`, a project file, a screen recording).
 - **CLAUDE.md:** if the repository has one on this machine, update it yourself at the end of each phase (layout, conventions, pitfalls). Do not replace it wholesale.
@@ -61,7 +61,7 @@ Items marked **Stretch** are done only after the core of their phase is accepted
 - **New keys, never reused ones.** Check every proposed key against the existing ones first. Known clashes are named in the steps (for example arrow `style.fill`, `style.outline`, `style.head` already exist; `part["overlays"][name]` is a word, not a dictionary; `part["locked"]` stays "view locked").
 - **Older versions must not play a newer project wrongly.** `project.py` refuses only a higher `SCHEMA` and ignores unknown keys, so 3.6.2 would silently play a 3.7 project wrong (split halves playing the whole motion, removed structures coming back, cuts gone). Save with `SCHEMA = 3` **only when the project uses a key that an older version would play wrong** (listed in each step that adds one); otherwise keep writing 2, so ordinary projects still open in 3.6.2.
 - **Tests:** opening an old project and saving it adds no keys; a project's settings stay under about 1 MB (undo keeps up to 100 whole copies, `edits.History`); models, particle lists and pictures are stored as file references, never as data.
-- **Positions follow flips and sizes.** Every new key that holds voxel positions, directions or structure keys (cuts, slice crop, turn centres and axes, path points, models, `order`, `removed`, legend places) must be handled in `parts.flip_spec`, `parts.bin_spec` and `parts.merge_settings`, with a test that flips and halves a project and checks the positions.
+- **Positions follow flips and sizes.** Every new key that holds voxel positions, directions, slice numbers or structure keys (cuts, slice crop, slide numbers along `slice_axis`, turn centres and axes, path points, models, `order`, `removed`, legend places) must be handled in `parts.flip_spec`, `parts.bin_spec` and `parts.merge_settings`, with a test that flips and halves a project and checks the positions.
 
 **Code**
 - **Undo:** every user action added here is exactly one undo step (`edits.History`, which stores whole snapshots), including drags (one step at mouse release).
@@ -162,7 +162,7 @@ Read from commit `e86c41d` and checked again in the review. These are **leads to
 - **R1 / R14.** Overviews can rock or spin around X, Y, Z or the screen's vertical (`part["spin_axis"]`, value `"screen"` for the screen; `storyboard.axis_turn_poses`, `_turn` with any vector). Z turns refit the distance per angle; `axis_turn_poses` uses one distance for all angles. Parts already have `ease_start`, `ease_end`, `angle`, `centre` and `steady_zoom`. Close-ups (`storyboard` focus branch, `animations.closeup_animation`) only orbit or rock around Z (azimuth).
 - **R22.** There is one clip box (`spec["clip"]`, `storyboard.clip_box`). Every actor already uses **all 6 clipping planes** OpenGL allows: the box's x−, x+, y−, y+ and z+ faces (`Renderer.cplanes`) and the reveal plane (`Renderer.plane`), into which the box's z− face is merged. Mapper planes keep only what is inside **all** of them, so "keep outside a box" and a wedge cut-away cannot be made with them. CPU clipping exists: `Renderer._clipped` (`vtkClipClosedSurface`, cached), used by close-up cross-sections.
 - **R12.** Arrows are already drawn as one filled shape (`annotations._solid_arrow`). Drawn shapes (`ellipse`, `rect`, `curve`, `freehand`, `line`) are strokes only, with no fill. Arrow `style` already has `fill` / `fill_opacity` (the label box colour), `outline` (on/off), `head` (head size) and `heads` (start, end or both).
-- **R13.** Fonts come from `render.get_font(px, bold)`: regular or bold only, searched in order DejaVu Sans, Arial, Helvetica, then Pillow's own font. There is no font family, italic, underline or mixed styles.
+- **R13.** Fonts come from `render.get_font(px, bold)`: regular or bold only, searched in order DejaVu Sans, Arial, Helvetica, matplotlib's own DejaVu Sans (if matplotlib is installed), then Pillow's own font. There is no font family, italic, underline or mixed styles.
 - **R17.** The Structures panel is a grid of widgets (`QGridLayout` in `gui.py`), not a list view, so Qt's drag-to-reorder does not apply. `classes[key]["show"]` already hides a structure everywhere.
 - **R33 / R11.** Slice drawing, the 2D view, segmentation fill and the scale bar all assume Z slices.
 - **Camera model:** `docs/dev/camera-and-transforms.md` (written for 3.6) lists every place that makes or projects a pose. `camera.pose_camera` is the one writer of the VTK camera. Keep it that way.
@@ -195,7 +195,7 @@ Numbers from the improvement plan came from a 2-core cloud computer using made-u
 2. Make `test_match_cropped_at_import` fit in memory (`match_template` pads the volume), so the suite runs on a 7 GB machine (R26, from the improvement plan's 0.4). This is a test change, not an app change.
 3. Record the versions that pass the tests: `conda list --explicit > docs/dev/env-3.6.2.txt` (and the pip list). Later phases compare against it when something changes for no reason.
 4. Add `tests/picture_compare.py` (see the rules).
-5. Record a short reference movie of the demo data (`tomoreveal demo`) into `handoff/`, so later phases can be compared by eye.
+5. Add `handoff/` to `.gitignore` (it isn't there yet), then record a short reference movie of the demo data (`tomoreveal demo`) into `handoff/`, so later phases can be compared by eye.
 6. Run `tomoreveal --diagnose`, and time one preview frame in each look (Classic, Soft, Glass) step by step with the code behind Help ▸ Performance (find the function in the survey).
 7. **Benchmarks (R35).** Add a few timed jobs with airspeed velocity (`asv`, a development tool only) in `benchmarks/`, set to use the existing environment (`environment_type: existing`): load the demo data, build surfaces, draw one preview frame in each look, a 60-frame movie, a flat sheet. Run them once now as the baseline.
 8. Check the licences of every new dependency named in this plan (psutil, gemmi, trame-vtk, trame-pyvista, nest_asyncio2, asv; for Stretch items: CuPy, an FFmpeg build with NVENC, a VTK build with EGL) and write them in the survey file.
@@ -256,9 +256,9 @@ Each fix: first a failing test that shows the bug, then the fix, then a passing 
 
 ### 1.2 Flat sheets only in some parts (R10)
 
-1. **Tests** (`tests/test_flat_parts_37.py`): a membrane set to flat sheet must be drawn flat (check `field_data["thickness"]` on the shown mesh) in (a) a part with its own "Smoother membranes" level, (b) a close-up of the whole structure, (c) a close-up of single objects of it, (d) a part after a part with its own smoothing, (e) a see-through close-up and a close-up cut (the "rest" and "outward" meshes of `_fx_mesh`), (f) a project saved and opened again without the window.
+1. **Tests** (`tests/test_flat_parts_37.py`): a membrane set to flat sheet must be drawn flat (check `field_data["thickness"]` on the shown mesh) in (a) a part with its own "Smoother membranes" level, (b) a close-up of the whole structure, (c) a close-up of single objects of it, (d) a part after a part with its own smoothing, (e) a see-through close-up and a close-up cut (the "rest" and "outward" meshes of `_fx_mesh`), (f) a project saved and opened again without the window, (g) a close-up cut of one flat-sheet object has a closed cap on its cut face.
 2. **Rule:** a structure set to flat sheet stays a flat sheet in every part. A part's own "Smoother membranes" applies only to membranes that are not flat. (A per-part choice "flat sheet" comes in 3.3, once flat sheets are safe to make.)
-3. **Objects in focus:** do not rebuild a flat sheet per object. Cut the object's part out of the structure's flat sheet: keep the triangles within (thickness + 2 voxels) of the object's voxels (distance transform of the object mask, sampled at the vertices). Cache the result per (structure surface version, object). It must never run on the main thread during drawing: if it isn't ready, draw the object's normal surface and swap when ready, as `_use_surfaces` does with `surfaces_pending`. The "rest" mesh (`_fx_mesh`) is the sheet minus those triangles, made the same way.
+3. **Objects in focus:** do not rebuild a flat sheet per object. Cut the object's part out of the structure's flat sheet: keep the triangles within (thickness + 2 voxels) of the object's voxels (distance transform of the object mask, sampled at the vertices). Cache the result per (structure surface version, object). It must never run on the main thread during drawing: if it isn't ready, draw the object's normal surface and swap when ready, as `_use_surfaces` does with `surfaces_pending`. The "rest" mesh (`_fx_mesh`) is the sheet minus those triangles, made the same way. Keeping triangles leaves an **open** patch with ragged edges, but the close-up cut effect clips with `vtkClipClosedSurface` (`Renderer._clipped`), which needs a closed surface to make its cap. So for the cut effects, close the cut-out piece (clip the sheet by the object's region and cap the edges), or keep a closed per-object surface for them.
 4. **Project files:** save and restore the structure's flat settings with the other surface settings in `project._load_into` (check first where they are stored).
 5. **Acceptance:** tests pass.
 
@@ -290,7 +290,7 @@ Small changes that make everything after them faster to test. Each one is its ow
 
 | # | Task | Files | Done when |
 |---|---|---|---|
-| 2.1 | Read MRC files without the extra copy: open normally (not memory-mapped, so the file is closed and not locked on Windows) and keep `m.data` instead of `np.array(m.data)` | `volumes.py` (`load_volume`) | Peak memory for loading a native-order float32 or int16 tomogram is about the file size (big-endian files and label cleaning still copy; say so in `performance.md`); nothing writes into the array afterwards (check: it is read-only) |
+| 2.1 | Read MRC files without the extra copy: open normally (not memory-mapped, so the file is closed and not locked on Windows) and keep `m.data` instead of `np.array(m.data)`. The file is opened with `permissive=True`, so `m.data` can be `None` for a truncated or damaged file: raise the same `UserError` ("expected a 3D volume") as now | `volumes.py` (`load_volume`) | Peak memory for loading a native-order float32 or int16 tomogram is about the file size (big-endian files and label cleaning still copy; say so in `performance.md`); nothing writes into the array afterwards (check: it is read-only); a test with a truncated file gets the clear message, not a crash |
 | 2.2 | Skip the consistent-normals pass when making ordinary surfaces; keep it for flat sheets (merged pieces and decimation can flip faces) | `volumes.py` (`surface`) | A mesh-level test: the face arrays and normals equal the old ones on the test meshes (or every face's winding agrees with its neighbours); bump `surface_cache.VERSION` if cached meshes change; golden frames unchanged |
 | 2.3 | Turn on VTK's threads (`VTK_SMP_BACKEND_IN_USE`, for example STDThread or TBB) at start-up, if the installed VTK runs on one core | app start-up | `--diagnose` and Help ▸ Performance show the backend in use and the number of threads |
 
@@ -432,8 +432,8 @@ Do the **Release step** (section 20). Release 3.7.0 = Phases 0–4.
 2. **Lock an item:** arrows, text boxes, drawn shapes, the legend, the scale bar, captions and the title get **Lock** in their right-click menu (`a["lock"] = True` / `spec["overlays"][name]["lock"] = True`; check the overlay settings' shape first). A locked item can't be dragged or changed but can be selected (a small padlock shows on it in the preview, never in the movie).
 3. **Lock everything:** Edit ▸ **Lock all parts** / **Unlock all**.
 4. **One guard, where edits are recorded.** Many window edits change `spec` directly, so a check inside `edits.py` alone would miss them. Add `edits.locked_changes(old_spec, new_spec)`, which lists locked parts and items that differ, and call it where every edit is recorded (`MovieEditor.record` / `commit` and the other places that push to `edits.History`; find them all in the survey). If anything locked changed, put it back and say: *"Part 3 is locked. Click its padlock to change it."* Also grey out the controls, so the user rarely meets the message. Add `edits.ensure_editable(spec, part_id=None, item_id=None)` for the functions in `edits.py`, raising `UserError` with the same text.
-5. **Undo:** `edits.History` stores whole snapshots, so an older edit can't be skipped on its own. On undo and redo, restore the snapshot but keep locked parts and items as they are now. Locking and unlocking are undo steps themselves.
-6. **Tests:** every function in `edits.py` refuses a locked part; a simulated edit of each kind through the window code (part setter, timeline drag, annotation drag, overlay drag) leaves a locked part unchanged; undo past a lock leaves the locked part unchanged.
+5. **Undo:** `edits.History` stores whole snapshots, so an older edit can't be skipped on its own. Locking and unlocking are undo steps themselves. On undo and redo, restore the snapshot, with one exception: a part or item that is locked **both now and in the snapshot** keeps its current contents. The lock flag itself always comes from the snapshot, so undoing a lock unlocks, and redoing an unlock unlocks again.
+6. **Tests:** every function in `edits.py` refuses a locked part; a simulated edit of each kind through the window code (part setter, timeline drag, annotation drag, overlay drag) leaves a locked part unchanged; undo past an older edit leaves a part that is still locked unchanged; undoing a lock unlocks the part.
 
 **User check:** lock a part and try to change it every way you can; the movie is unchanged. Lock a single arrow. Unlock both.
 
@@ -553,7 +553,7 @@ The overview, close-up and object turns (11.1) use the same Axis and Centre cont
 3. **Cut only some structures:** for example cut the outer membrane open and keep the proteins inside whole.
 4. **How cuts are drawn.** Each actor's mapper gets its own planes (not the shared `Renderer.cplanes`), built from the cuts that apply to it. Mapper planes keep what is inside all of them, and there are at most 6 per mapper.
    - **Box, plane and slab cuts that keep the inside** are merged with the clip box into one set of planes. Planes that cut nothing (a box face outside the shown volume) are dropped. The reveal plane is merged with the clip box face on its own axis, as the z− face is today.
-   - **A wedge cut-away** (everything except a wedge) is the union of two half-spaces. Draw the structure as **two actors**, each with a convex set of planes (keep side A; keep side B but not A). This works on the GPU, also while the wedge opens. Outlines and baked shadows must treat the two actors as one structure.
+   - **A wedge cut-away** (everything except a wedge) is the union of two half-spaces. Draw the structure as **two actors**, each with a convex set of planes (keep side A; keep side B but not A). The wedge adds 1 plane to the first actor and 2 to the second, on top of the clip box and the reveal plane. So it works on the GPU, also while the wedge opens, **only when the planes still fit in 6** (for example when the clip box is the whole volume and its planes are dropped, and there is no reveal). Otherwise use CPU clipping as below. Outlines and baked shadows must treat the two actors as one structure. Test: a wedge alone, a wedge with a clip box, and a wedge during a reveal each draw correctly.
    - **"Keep outside" a box, and anything needing more than 6 planes:** cut the surface on the CPU (`Renderer._clipped`, `vtkClipClosedSurface`), cached per cut position. For still cuts this is done once in the background; for a moving cut, positions are cached as they are first drawn, and the part settings say *"This cut is slow to preview while it moves."*
    - Silhouette and outline actors get the same planes (3.4 rule).
 5. **Cuts panel** (in the Look tab or the right-side panel): add, name, tick which structures each cut applies to, show its frame in the preview, typed numbers as the clip box has. **Stretch:** drag a cut's faces on the picture.
@@ -565,7 +565,7 @@ The overview, close-up and object turns (11.1) use the same Axis and Centre cont
 
 Refine with the user's example (question 1). Build these as part settings on slides and a new preset **+ Add part ▸ Reveal ▸ …**:
 
-1. **Reveal along X, Y or Z:** today's slide reveal works along Z. Add `part["slice_axis"] = "x" | "y" | "z"` (a new name, so it isn't confused with rotation axes): the grey slice is then an XZ or YZ section (take `ds.tomo[:, j, :]` / `[:, :, i]` as the texture), and the cut that keeps "what lies above" follows that axis. Slice numbers in the label follow the axis ("x 120/708").
+1. **Reveal along X, Y or Z:** today's slide reveal works along Z. Add `part["slice_axis"] = "x" | "y" | "z"` (a new name, so it isn't confused with rotation axes): the grey slice is then an XZ or YZ section (take `ds.tomo[:, j, :]` / `[:, :, i]` as the texture), and the cut that keeps "what lies above" follows that axis. Slice numbers in the label follow the axis ("x 120/708"). The slide's slice numbers (`from`, `to`) then count along that axis, so `parts.flip_spec` (which today flips them only when Z is flipped) and `parts.bin_spec` (which today clamps them to the Z range) must read `slice_axis`. Test: a slide along X, flipped in X and opened at half size, reveals the same region.
 2. **Moving cut walls:** any cut can move from a start to an end position over the part (box walls opening or closing, a plane sweeping, a slab moving), with easing.
 3. **Revealed behind the slice:** structures appear only on the far side of the moving slice (as now) **or** only up to it, so the segmentation builds up slice by slice behind the grey slice.
 4. **Other views:** slices along X and Y are shown **in the 3D movie and preview only**; the 2D view stays on Z and says so. A full 2D slicer is in section 19.
@@ -583,7 +583,7 @@ Refine with the user's example (question 1). Build these as part settings on sli
 
 ### 10.5 Zoomed-out slice, cropped (R11; refine with question 6)
 
-1. Per part: **Slice crop**: draw a rectangle (or type it). The slice is drawn only inside it; outside it is **hidden**, **dimmed** (set opacity) or **blurred**, with an optional outline in any colour. The camera stays where it is. Store `part["slice_crop"] = {"x": [a, b], "y": [a, b], "outside": "hide" | "dim" | "blur", "dim": 0.3, "outline": colour or None}`. Wire into `flip_spec` and `bin_spec`.
+1. Per part: **Slice crop**: draw a rectangle (or type it). The slice is drawn only inside it; outside it is **hidden**, **dimmed** (set opacity) or **blurred**, with an optional outline in any colour. The camera stays where it is. Store `part["slice_crop"] = {"x": [a, b], "y": [a, b], "outside": "hide" | "dim" | "blur", "dim": 0.3, "outline": colour or None}`. Wire into `flip_spec`, `bin_spec` and `merge_settings` (which resets positions tied to the grid when the grid changes).
 2. **Stretch:** an **inset**: a zoomed-in picture of the crop in a corner box with lines to the crop (a second render of every frame, composited like the layer movies).
 
 ### 10.6 Slice thickness (slice averaging, R30)
@@ -658,7 +658,7 @@ The user chose "no mesh" on 18 Nov 2026 and now asks for it, so add it. Per stru
    - macOS: `/System/Library/Fonts`, `/Library/Fonts`, `~/Library/Fonts`
    - Windows: `%WINDIR%\Fonts`, `%LOCALAPPDATA%\Microsoft\Windows\Fonts`
 
-   Read each font's family and style with Pillow (`ImageFont.truetype(...).getname()`), including every face of `.ttc` collections (by index). Group regular, bold, italic and bold italic files per family; a family without an italic file gets a slanted regular. Replace `render.get_font(px, bold)` with `fonts.get(family, px, bold, italic)`. If a project's font is missing on another computer, use the 3.6.2 search order (DejaVu Sans, Arial, Helvetica, Pillow's font) and say so once. Drawing stays with Pillow, so movies made without a window (Phase 17) look the same. **Do not bundle fonts** except ones under the SIL Open Font Licence, and only if the user asks.
+   Read each font's family and style with Pillow (`ImageFont.truetype(...).getname()`), including every face of `.ttc` collections (by index). Group regular, bold, italic and bold italic files per family; a family without an italic file gets a slanted regular. Replace `render.get_font(px, bold)` with `fonts.get(family, px, bold, italic)`. If a project's font is missing on another computer, use the 3.6.2 search order and say so once: copy `render.get_font`'s whole list (DejaVu Sans, Arial, Helvetica, then matplotlib's own DejaVu Sans when matplotlib is installed, then Pillow's font). Leaving out the matplotlib step would change text on computers without system fonts, and with it the golden frames. Drawing stays with Pillow, so movies made without a window (Phase 17) look the same. **Do not bundle fonts** except ones under the SIL Open Font Licence, and only if the user asks.
 2. **Options:**
    - family, size (points of the picture height, as today), bold, italic, underline, strike-through
    - colour, outline colour and width (text stroke), soft shadow
@@ -745,12 +745,12 @@ Do the **Release step** (section 20). Release 3.11.0 = Phases 14–15.
 
 Why: today any edit starts the movie again from frame 1, because `encode.py` fingerprints all settings at once (`settings_hash`). A stale piece in a published movie is worse than a slow render, so this is **opt-in at first** (Preferences ▸ **Reuse unchanged parts of a movie**).
 
-1. **It replaces "continue a stopped movie"** (`encode.read_partial`, `ask_resume`): a stopped movie is just a movie whose later pieces aren't made yet. Update `tests/test_movie_continue.py` to the new behaviour.
+1. **It takes over "continue a stopped movie"** (`encode.read_partial`, `ask_resume`): a stopped movie is just a movie whose later pieces aren't made yet. The piece store is **always** used to continue a stopped movie with the same settings, as now, whatever the preference says; the preference only switches on reusing pieces **after edits**. So nobody loses the 3.6 ability to continue an interrupted movie. Update `tests/test_movie_continue.py`, and keep its current cases passing with the preference off.
 2. Cut the movie into pieces **at part boundaries**, not every 300 frames (`CHUNK_FRAMES`), so a longer part doesn't shift and invalidate every later piece. Very long parts are cut again into pieces of at most 300 frames, counted from the part's start. A transition belongs to the piece of the part it leads into, so changing a part also re-makes the transitions next to it.
 3. **Key each piece** by a hash of, for every frame in it: `state_key`; the settings of every part the frame reads (including the part before it, in a transition); the next frame's key when motion blur is on. Plus, once per piece: the movie-wide settings (the spec without its parts), the output settings (size, fps, codec, layers, transparent frames), the data fingerprints, `encode.PICTURE_VERSION`, `surface_cache.VERSION`, the TomoReveal, VTK and FFmpeg versions, the encoder, and the renderer type (software or graphics card). No in-memory tokens and no `id()`.
 4. Keep finished pieces in a cache folder in TomoReveal's folder, reuse the ones whose key matches, render only the rest, then join them with the existing `encode.join` (stream copy, no re-encode). Every piece starts on a key frame with the same encoder settings. If a join fails, re-encode the joined movie and say so. The frames folder (`frames_dir`) and the poster picture are made for cached pieces too.
 5. Menu: **Clear the movie cache**, and a size limit in Preferences (oldest pieces removed first).
-6. **Splits and imports:** a split (Phase 7) must not change any frame's key; only the pieces around the split are made again. Imported parts (Phase 15) give the same keys as in their own project when their frames are the same.
+6. **Splits and imports:** the key leaves out a part's bookkeeping (its `id`, `split_from` and its place on the timeline) and reads only what changes the pictures. After a split, only the pieces of the split part are made again; the other parts' pieces keep their keys. Imported parts (Phase 15) get new ids, so leaving out the id lets them give the same keys as in their own project when their frames are the same.
 7. **Tests:**
    - The 4.4 walk-the-spec test, extended to piece keys: each setting changes the keys of the affected pieces, and only theirs.
    - Changing one part's look re-makes only that part and the transitions next to it.
@@ -770,10 +770,10 @@ Why: today any edit starts the movie again from frame 1, because `encode.py` fin
 
 ### 17.2 Split across processes, on Spartan
 
-1. `tomoreveal render project --prepare` builds every surface into the shared surface cache and prints the number of pieces. Run it once before the array, so the array's tasks don't all build surfaces at the same time.
-2. `--piece N` renders one piece (from the pieces of Phase 16). In a Slurm job array, `N` is `$SLURM_ARRAY_TASK_ID`, so no claim files are needed.
-3. `--join` joins the finished pieces into the movie.
-4. Write an example Slurm script (`docs/examples/spartan_render.slurm`): a prepare job, a job array that depends on it, and a join job that depends on the array. Set `LP_NUM_THREADS` (software rendering threads) to `$SLURM_CPUS_PER_TASK`. Each task needs memory for the whole tomogram: say so in the script, with the number from `--prepare`. Software rendering (OSMesa) by default.
+1. `tomoreveal render project --prepare` builds every surface into the shared surface cache and writes the number of pieces N to a file next to the output (and prints it). Run it once before the array, so the array's tasks don't all build surfaces at the same time.
+2. `--piece N` renders one piece (from the pieces of Phase 16). Pieces count **from 0**. In a Slurm job array submitted with `--array=0-(N−1)`, `N` is `$SLURM_ARRAY_TASK_ID`, so no claim files are needed. A piece number out of range stops with a clear message.
+3. `--join` joins the finished pieces into the movie, and says which pieces are missing if any are.
+4. Write an example Slurm script (`docs/examples/spartan_render.slurm`). The array's size must be fixed when it is submitted, but N is only known after `--prepare`, so the **prepare job itself submits** the job array (`sbatch --array=0-(N−1)`) and then the join job with a dependency on the array. Set `LP_NUM_THREADS` (software rendering threads) to `$SLURM_CPUS_PER_TASK`. Each task needs memory for the whole tomogram: say so in the script, with the number from `--prepare`. Software rendering (OSMesa) by default.
 5. **Done when:** a project rendered in 4 pieces by 4 processes on one machine matches a single render (raw frames). Running it on Spartan is the user's check.
 6. **Stretch:** a **render queue** (Movie ▸ **Add to render queue** writes to a queue file that `tomoreveal render --queue` works through, for example a talk version and a short version overnight).
 
@@ -958,3 +958,15 @@ The combined plan was checked three ways on 5 Dec 2026: against the code, agains
   - one picture-comparison helper;
   - locking checked where edits are recorded.
 - **Order:** the methods paragraph moved early, so later phases add their sentences; the per-part flat-sheet choice moved after Phase 3; the "how it goes" choices moved after cuts and object turns.
+
+A fourth check (a code review of the plan's changes) then fixed ten more points:
+- a damaged MRC file must still give a clear message (2.1);
+- flat-sheet pieces must be closed for cut caps (1.2);
+- undoing a lock must unlock (6.5);
+- slide numbers along X or Y must follow flips and sizes, and the slice crop must go through `merge_settings` (10.2, 10.5);
+- the wedge only fits on the GPU when the planes allow (10.1);
+- the full 3.6.2 font search order, including matplotlib's font (13.2);
+- `handoff/` must be added to `.gitignore` (Phase 0);
+- continuing a stopped movie keeps working with reuse switched off (16.1);
+- piece keys leave out part ids (16.6);
+- the prepare job submits the Slurm array, because the number of pieces is only known then (17.2).

@@ -1656,6 +1656,29 @@ def build_gui(args):
             box.exec()
             return box.clickedButton() is yes
 
+        def check_nvidia(self):
+            """3.7: the pictures are not drawn by an NVIDIA card. Ask nvidia-smi whether the computer has one that can't
+            be used until it restarts (Ubuntu updates the driver in the background) and say so once, in plain words.
+            nvidia-smi runs as a QProcess, so the window never waits for it (stopped after 5 s)."""
+            from . import diagnose
+            cmd = diagnose.nvidia_smi()
+            if not cmd:
+                return
+            p = QtC.QProcess(self); p.setProcessChannelMode(QtC.QProcess.ProcessChannelMode.MergedChannels)
+            stop = QtC.QTimer(p); stop.setSingleShot(True); stop.timeout.connect(p.kill)
+
+            def done(*_):
+                stop.stop(); msg = diagnose.nvidia_message(p.readAll().data().decode("utf-8", "replace")); p.deleteLater()
+                if msg:
+                    self.nvidia_note = msg; print(msg, flush=True)
+                    self.say(msg + " Until then, pictures are drawn more slowly.", "err")
+
+            def failed(err):
+                if err == QtC.QProcess.ProcessError.FailedToStart:  # (no finished signal follows)
+                    p.deleteLater()
+            p.finished.connect(done); p.errorOccurred.connect(failed)
+            p.start(cmd[0], cmd[1:] + ["-L"]); stop.start(5000)
+
         def spec_for(self):
             sp = json.loads(json.dumps(self.spec)); sp["output"]["size"] = list(self.quality_cb.currentData())
             return sp
@@ -1702,6 +1725,8 @@ def build_gui(args):
                 from .diagnose import in_plain_words, renderer_string
                 rs = renderer_string(self.st.ren.pl.ren_win); self._renderer_logged = True
                 print(f"Drawing with: {in_plain_words(rs, type(self.st.ren.pl.ren_win).__name__)} [{rs}]", flush=True)
+                if "nvidia" not in rs.lower():
+                    self.check_nvidia()  # 3.7: an NVIDIA card that can't be used until the computer restarts
             self._make_part_surfaces()
             self.frame, self.total, self.cur_shot, self.cur_type = i, len(frames), frames[i]["shot"], frames[i].get("type")
             self.prev.set_image(to_qimage(img))

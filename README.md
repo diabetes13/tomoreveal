@@ -529,6 +529,8 @@ python -m tomoreveal
 
 **Help ▸ Performance** shows whether your graphics card draws the pictures, the memory used, the graphics card's load, and where the time of one movie frame goes (`tomoreveal --diagnose` prints the same). For very large data, use **Size: half** in the Data step and **Detail: half** for large structures. If drawing with the graphics card fails, TomoReveal tries it once more, and asks before it switches to software drawing for the session.
 
+If TomoReveal says that your NVIDIA graphics card can't be used until you restart the computer, its driver was updated while the computer was running (Ubuntu installs such updates by itself). Restart the computer. Until then, the pictures are drawn by the graphics built into the processor, or by software rendering, which is slower.
+
 ### The preview is black, or the application reports a graphics problem
 
 On Linux, the application then changes to software rendering, which is slower but does not use the graphics driver. This needs the package from [Linux: add software rendering](#linux-add-software-rendering). To start with software rendering, run:

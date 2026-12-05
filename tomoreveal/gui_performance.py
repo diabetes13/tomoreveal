@@ -48,6 +48,9 @@ class PerformanceDialog(QtW.QDialog):
         why = getattr(w, "software_reason", None)
         if why:
             lines.append(f"<span style='color:#c0392b'>Switched to software rendering in this session: {why}</span>")
+        note = getattr(w, "nvidia_note", None)
+        if note:  # 3.7: the NVIDIA card can't be used until the computer restarts
+            lines.append(f"<span style='color:#c0392b'>{note}</span>")
         if self._gpu:
             a, b, c = self._gpu
             lines.append(f"<b>Graphics card:</b> {a:.0f} % busy, {b / 1024:.1f} of {c / 1024:.1f} GB memory used")

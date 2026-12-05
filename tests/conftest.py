@@ -77,6 +77,14 @@ def free_closed_windows():
 
 
 @pytest.fixture(scope="session", autouse=True)
+def no_nvidia_smi():
+    """3.7: the window asks nvidia-smi why an NVIDIA card does not draw (a driver updated without a restart). Never in
+    the tests, whatever this computer has: its message would replace others. Tests of it set diagnose.NVIDIA_SMI."""
+    from tomoreveal import diagnose
+    diagnose.NVIDIA_SMI = []
+
+
+@pytest.fixture(scope="session", autouse=True)
 def private_data_dir(tmp_path_factory):
     """Autosaves and logs go to a temporary folder, and the window never waits for an answer in a dialog."""
     os.environ["TOMOREVEAL_DATA_DIR"] = str(tmp_path_factory.mktemp("appdata"))

@@ -32,6 +32,11 @@ The window was redesigned by DcShepherd. Movies are unchanged: the same settings
 - Switches in the rows of labels and parts, sliders with a 12-pixel track and a slim handle, a wavy progress bar while a movie is made, and a turning shape on the picture while files are read. Main buttons round their corners again after a press.
 - **View ▸ Less motion** makes every movement instant. The theme button at the top right switches between light and dark; View ▸ Theme still has System.
 
+### The graphics card
+
+- When the NVIDIA graphics card can't be used because its driver was updated while the computer was running (Ubuntu installs such updates by itself), TomoReveal says to restart the computer: in a message, in **Help ▸ Performance** and in `tomoreveal --diagnose`.
+- Graphics built into the processor are called that ("the graphics built into your AMD Ryzen 9 9900X 12-Core Processor"), no longer "fast".
+
 ### Fixes
 
 - A message that wrapped to two lines moved the picture, also in the middle of a drag.

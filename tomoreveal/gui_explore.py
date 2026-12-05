@@ -130,10 +130,11 @@ class ExplorePanel(QtW.QWidget):
                                "The dashed box is the clip box; slices outside the movie's range are dimmed."))
 
         g = QtW.QGroupBox("Use in the movie"); gl = QtW.QVBoxLayout(g); lay.addWidget(g)
-        row = QtW.QHBoxLayout()
+        from .gui_widgets import FlowLayout
+        rw = QtW.QWidget(); row = FlowLayout(rw)  # (3.7: two lines when the inspector is narrow)
         self.start_btn = QtW.QPushButton("Start the slice sweep here"); self.start_btn.clicked.connect(lambda: self.set_range(start=True))
         self.end_btn = QtW.QPushButton("End the slice sweep here"); self.end_btn.clicked.connect(lambda: self.set_range(start=False))
-        row.addWidget(self.start_btn); row.addWidget(self.end_btn); gl.addLayout(row)
+        row.addWidget(self.start_btn); row.addWidget(self.end_btn); gl.addWidget(rw)
         self.range_lbl = self._dim(""); gl.addWidget(self.range_lbl)
         self.focus_btn = QtW.QPushButton("Add a close-up of the structure under the mouse")
         self.focus_btn.clicked.connect(self.add_focus); self.focus_btn.setEnabled(False); gl.addWidget(self.focus_btn)

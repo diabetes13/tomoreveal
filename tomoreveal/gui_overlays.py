@@ -267,7 +267,8 @@ class OverlayToolbar(QtW.QWidget):
 
 def part_overlay_row(win, pid, p):
     """'On the picture during this part': as default / show / hide for legend, slice number and scale bar."""
-    w = QtW.QWidget(); h = QtW.QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
+    from .gui_widgets import FlowLayout
+    w = QtW.QWidget(); h = FlowLayout(w)  # (3.7: goes on in a second line in the narrow inspector)
     cur = p.get("overlays") or {}
     for name, text in PART_ITEMS:
         cb = QtW.QComboBox(); cb.setToolTip(f"The {text} during this part"); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(8)
@@ -281,7 +282,6 @@ def part_overlay_row(win, pid, p):
                 o = dict(part.get("overlays") or {}); o[name] = cb.itemData(j)
                 win.parts_panel.set(pid, "overlays", {k: v for k, v in o.items() if v != "default"} or None)
         cb.activated.connect(chose); h.addWidget(cb)
-    h.addStretch(1)
     return w
 
 

@@ -391,11 +391,8 @@ TRANSITION_KINDS = (("camera flight", "flight"), ("cut", "cut"), ("cross-dissolv
 
 
 def _hrow(*ws):
-    w = QtW.QWidget(); h = QtW.QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
-    for x in ws:
-        h.addWidget(x)
-    h.addStretch(1)
-    return w
+    from .gui_widgets import flow_row
+    return flow_row(*ws)
 
 
 def speed_picture(tin, w=56, h=20):

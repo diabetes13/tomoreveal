@@ -1443,7 +1443,8 @@ def build_gui(args):
 
             def put(**kw):
                 sh["tomogram"] = dict(shot_tomogram(sh), **kw); sh.pop("slice", None); self.schedule()
-            w = QtW.QWidget(); row = QtW.QHBoxLayout(w); row.setContentsMargins(0, 0, 0, 0)
+            from .gui_widgets import FlowLayout
+            w = QtW.QWidget(); row = FlowLayout(w)  # (3.7: goes on in a second line in the narrow inspector)
             row.addWidget(QtW.QLabel("Tomogram"))
             cb = QtW.QComboBox()
             for text, mode in (("as default", "default"), ("shown", "shown"), ("faded", "faded"), ("hidden", "hidden")):
@@ -1467,7 +1468,7 @@ def build_gui(args):
             def whole_changed(on):
                 put(whole=bool(on)); fade.setEnabled(not on)
             whole.toggled.connect(whole_changed)
-            row.addWidget(cb); row.addWidget(op); row.addWidget(fade); row.addWidget(whole); row.addStretch(1)
+            row.addWidget(cb); row.addWidget(op); row.addWidget(fade); row.addWidget(whole)
             has_t = bool(self.info and self.info.get("has_tomogram"))
             w.setEnabled(has_t); w.setToolTip("" if has_t else "needs a tomogram")
             return w

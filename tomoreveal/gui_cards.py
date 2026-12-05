@@ -26,13 +26,9 @@ def _colour_button(hexc, on_pick, title="Colour"):
     return b
 
 
-def _row(*widgets, stretch=True):
-    w = QtW.QWidget(); h = QtW.QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
-    for x in widgets:
-        h.addWidget(x)
-    if stretch:
-        h.addStretch(1)
-    return w
+def _row(*widgets):
+    from .gui_widgets import flow_row
+    return flow_row(*widgets)
 
 
 def card_rows(panel, pid, p, form):
@@ -125,6 +121,7 @@ def card_rows(panel, pid, p, form):
             lab = QtW.QLabel(os.path.basename(b.get("path") or "") or "no picture"); lab.setToolTip(b.get("path") or "")
             if b.get("path") and not os.path.isfile(b["path"]):
                 lab.setText(f"{os.path.basename(b['path'])} (not found)")
+            lab.setText(lab.fontMetrics().elidedText(lab.text(), QtC.Qt.ElideMiddle, 170))  # (3.7: the narrow inspector)
             ch = QtW.QPushButton("Choose...")
 
             def choose(i=i):
@@ -154,7 +151,8 @@ def card_rows(panel, pid, p, form):
         changed(True)
     add_text.clicked.connect(lambda: add_block("text")); add_pic.clicked.connect(lambda: add_block("image"))
     tip = QtW.QLabel("Drag blocks in the preview to move them, or their corner to resize them."); tip.setStyleSheet(DIM)
-    form.addRow("" if blocks else "Blocks", _row(add_text, add_pic, tip))
+    tip.setWordWrap(True)
+    form.addRow("" if blocks else "Blocks", _row(add_text, add_pic)); form.addRow("", tip)  # (3.7: the tip wraps on its own line)
     fi = QtW.QDoubleSpinBox(); fi.setRange(0, 10); fi.setSingleStep(0.1); fi.setSuffix(" s"); fi.setValue(float(p.get("fade_in", 0.6)))
     fi.setPrefix("fade in "); fi.valueChanged.connect(lambda val: panel.set(pid, "fade_in", float(val)))
     fo = QtW.QDoubleSpinBox(); fo.setRange(0, 10); fo.setSingleStep(0.1); fo.setSuffix(" s"); fo.setValue(float(p.get("fade_out", 0.6)))

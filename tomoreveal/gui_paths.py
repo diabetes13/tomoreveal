@@ -24,11 +24,8 @@ def _combo(items, cur, fn):
 
 
 def _row(*ws):
-    w = QtW.QWidget(); h = QtW.QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
-    for x in ws:
-        h.addWidget(x)
-    h.addStretch(1)
-    return w
+    from .gui_widgets import flow_row
+    return flow_row(*ws)
 
 
 def _spin(lo, hi, v, fn, step=0.1, suffix="", decimals=2, prefix=""):
@@ -276,7 +273,9 @@ def path_rows(panel, pid, p, form):
     form.addRow("Camera", _row(dist, side, height))
     look = _combo(LOOKS, cam.get("look", "at_path"), lambda v: setcam(look=v))
     speed = _combo(SPEEDS, p.get("speed", "even"), lambda v: panel.set(pid, "speed", v))
-    form.addRow("Looks", _row(look, QtW.QLabel("speed"), speed))
+    sw = QtW.QWidget(); sh = QtW.QHBoxLayout(sw); sh.setContentsMargins(0, 0, 0, 0)  # "speed" stays with its choice
+    sh.addWidget(QtW.QLabel("speed")); sh.addWidget(speed)
+    form.addRow("Looks", _row(look, sw))
     oc, oo = sb.others_choice(p.get("others"))
     op = QtW.QSpinBox(); op.setRange(0, 100); op.setSuffix(" %"); op.setPrefix("opacity "); op.setValue(round(100 * oo)); op.setEnabled(oc != "hide")
 

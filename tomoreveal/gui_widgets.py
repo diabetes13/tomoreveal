@@ -45,6 +45,74 @@ def wheel_to_panel(obj, e):
     e.accept(); return True
 
 
+class FlowLayout(QtW.QLayout):
+    """Widgets side by side, going on in a second line when the panel is too narrow (3.7: the inspector is 360 px
+    wide). Its minimum width is that of the widest widget, so a row of settings never widens its page."""
+    def __init__(self, parent=None, spacing=6):
+        super().__init__(parent); self._items = []; self._gap = spacing; self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item):  # noqa: N802 (Qt names)
+        self._items.append(item)
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self, i):  # noqa: N802
+        return self._items[i] if 0 <= i < len(self._items) else None
+
+    def takeAt(self, i):  # noqa: N802
+        return self._items.pop(i) if 0 <= i < len(self._items) else None
+
+    def expandingDirections(self):  # noqa: N802
+        return QtC.Qt.Orientations(0)
+
+    def hasHeightForWidth(self):  # noqa: N802
+        return True
+
+    def heightForWidth(self, w):  # noqa: N802
+        return self._place(QtC.QRect(0, 0, w, 0), move=False)
+
+    def setGeometry(self, rect):  # noqa: N802
+        super().setGeometry(rect); self._place(rect, move=True)
+
+    def sizeHint(self):  # noqa: N802
+        shown = [it for it in self._items if not it.isEmpty()]
+        m = self.contentsMargins()
+        w = sum(it.sizeHint().width() for it in shown) + self._gap * max(0, len(shown) - 1)
+        h = max((it.sizeHint().height() for it in shown), default=0)
+        return QtC.QSize(w + m.left() + m.right(), h + m.top() + m.bottom())
+
+    def minimumSize(self):  # noqa: N802
+        size = QtC.QSize()
+        for it in self._items:
+            if not it.isEmpty():
+                size = size.expandedTo(it.minimumSize())
+        m = self.contentsMargins()
+        return size + QtC.QSize(m.left() + m.right(), m.top() + m.bottom())
+
+    def _place(self, rect, move):
+        m = self.contentsMargins(); r = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())
+        x, y, line = r.x(), r.y(), 0
+        for it in self._items:
+            if it.isEmpty():
+                continue
+            hint = it.sizeHint()
+            if x > r.x() and x + hint.width() > r.right() + 1:  # no room left on this line: start the next one
+                x = r.x(); y += line + self._gap; line = 0
+            if move:
+                it.setGeometry(QtC.QRect(QtC.QPoint(x, y), hint))
+            x += hint.width() + self._gap; line = max(line, hint.height())
+        return y + line - r.y() + m.top() + m.bottom()
+
+
+def flow_row(*widgets):
+    """A row of settings that goes on in a second line when there is no room (FlowLayout)."""
+    w = QtW.QWidget(); lay = FlowLayout(w)
+    for x in widgets:
+        lay.addWidget(x)
+    return w
+
+
 class Worker(QtC.QThread):
     """Runs file reading and surface building off the window's thread. error: the exception it ended with."""
     done = QtC.Signal(object); failed = QtC.Signal(str); log = QtC.Signal(str)

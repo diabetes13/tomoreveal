@@ -1,5 +1,41 @@
 # Change log
 
+## 3.7.0 (2026-12-05)
+
+### A new window, in six steps
+
+The window was redesigned by DcShepherd. Movies are unchanged: the same settings make the same frames, and projects from 3.6 open as they were.
+
+- **Six steps on a rail** replace the tabs: **Data**, **Structures**, **Movie**, **Look**, **Labels** and **Make movie**. Each has a page on the left with what it offers and **Next** at its foot. Every step can be opened at any time once data is loaded; a tick marks a step that is done, "!" one that needs attention, and a number the things that stop the movie.
+- **The settings of what you select are on the right of the picture**: a part (from the timeline or the outline), a structure, a file, a label or arrow, the look, or Make movie. When nothing is selected, the picture takes the room. One thing is selected at a time.
+- **The picture and the slices**: **Movie / Slices** above the picture; the Explore tab is now the Slices view, with its settings on the right.
+- **The timeline** runs along the whole width of the window. An app bar at the top has the project's name, Undo, Redo, the light / dark button and **Make movie**.
+
+### The steps
+
+- **Data**: **Add files...** (its ▾ has Add tomogram, Add segmentation and Try demo data); a click on a file shows its settings (rename, use as, **Remove**, which asks first). The settings of the data: **Scale** (voxel size), **Orientation** (flip), **Size**, and **Keep only a part** (the clip box and **Slices in the movie**). **Start over** is File ▸ New.
+- **Structures**: one row each (eye, colour, name, size) and **All structures** above them; a click shows the structure's settings in sections Appearance, Surface, Style and In the look, with its name, colour and **Add close-up**.
+- **Movie**: **Add a part** is a gallery of pictures (Slide up, Reveal, Overview, Close-up, Close-up of what I click, View from here, One slice, Camera path, Hold, Card); a tile that can't be used says why. The outline lists the parts (colour, number, name, length, switch); right-click for Duplicate, Move, Delete. **Reset to the default movie** is in the ⋮ menu; Main view is folded at the foot.
+- **Look**: one gallery of every look, drawn from your own data, then **My looks** with **Save this look...** (deleting one asks first), then the background as one row of swatches. The settings are on the right in sections Membranes, Shadows, Outlines, Lighting, Depth and colour, Vignette, Tomogram slice and Preview quality.
+- **Labels**: six rows with a switch each (legend, slice number, scale bar, title, captions, orientation marker); a click shows the item's size, position and options. **+ Add arrow**, **+ Add text** and one short row per arrow or text; its settings are on the right. Items clicked in the picture are selected the same way.
+- **Make movie**: say what the movie is for (**A talk**, **A paper**, **Over a slide**, **Video editing**, **A quick look**; more than one at once), then name and folder. On the right: a check list (parts, voxel size, surfaces and paths ready, the file can be saved), the estimated sizes, **Make movie**, and **Quality details**. When it is saved, the picture area shows **Your movie is saved** with **Play movie** and **Show folder**.
+
+### Guidance
+
+- Messages appear for a moment at the bottom of the picture, some with a button (Play); they no longer move the picture. While a click in the picture chooses something, a banner at its top says what for (Esc ends it). The first time a step is opened, a card says what it is for; closed cards stay closed for the project. A caution card warns about a voxel size that can't be right.
+- The empty window shows **Add files** and **Try demo data**, and where to drop files.
+- **One undo for everything**: **Edit ▸ Undo / Redo** (Ctrl+Z works wherever the focus is, except in a text field), also for view changes; **Split**, **Duplicate** and **Delete** are in the Edit menu too.
+
+### The look of the window
+
+- Colours, corners and sizes come from the design (light and dark). Buttons are filled, tonal, outlined or text; the main button of a screen is larger. Icons are drawn by TomoReveal itself (no icon files are downloaded).
+- Switches in the rows of labels and parts, sliders with a 12-pixel track and a slim handle, a wavy progress bar while a movie is made, and a turning shape on the picture while files are read. Main buttons round their corners again after a press.
+- **View ▸ Less motion** makes every movement instant. The theme button at the top right switches between light and dark; View ▸ Theme still has System.
+
+### Fixes
+
+- A message that wrapped to two lines moved the picture, also in the middle of a drag.
+
 ## 3.6.2 (2026-12-04)
 
 ### Fixes from a second code review

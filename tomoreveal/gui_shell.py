@@ -25,6 +25,31 @@ PANEL_W = 360   # left panel and inspector (Q2: 360 px each on the user's screen
 LOAD_FIRST = "Load data first"
 
 
+class RailButton(QtW.QToolButton):
+    """A step on the rail, with a small badge at its top right: a tick (done), "!" (needs attention) or a number
+    (things that stop the movie). Design: Badge; a hint only."""
+
+    def __init__(self):
+        super().__init__(); self.badge = None
+
+    def set_badge(self, badge):
+        if badge != self.badge:
+            self.badge = badge; self.update()
+
+    def paintEvent(self, e):  # noqa: N802 (Qt name)
+        super().paintEvent(e)
+        if self.badge is None:
+            return
+        from PySide6 import QtGui as QtG
+        p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing)
+        text = "✓" if self.badge == "done" else "!" if self.badge == "attention" else str(self.badge)
+        col = {"done": self.palette().highlight().color(), "attention": QtG.QColor("#b8860b")}.get(self.badge, QtG.QColor("#d0453a"))
+        f = QtG.QFont(self.font()); f.setPointSizeF(max(6.5, f.pointSizeF() * 0.75)); f.setBold(True); p.setFont(f)
+        w = max(16, QtG.QFontMetrics(f).horizontalAdvance(text) + 8); r = QtC.QRectF(self.width() - w - 6, 4, w, 16)
+        p.setPen(QtG.QPen(self.palette().window().color(), 2)); p.setBrush(col); p.drawRoundedRect(r, 8, 8)
+        p.setPen(QtG.QColor("#ffffff")); p.drawText(r, QtC.Qt.AlignCenter, text); p.end()
+
+
 class Steps(QtC.QObject):
     """The six steps: rail buttons on the left, one scrollable page each in the left panel, Next at its foot."""
     currentChanged = QtC.Signal(int)
@@ -42,7 +67,7 @@ class Steps(QtC.QObject):
         self.next_btn = QtW.QPushButton(""); self.next_btn.setObjectName("next_step"); pl.addWidget(self.next_btn)
         self.next_btn.clicked.connect(self._next)
         for i, (key, text, tip) in enumerate(STEPS):
-            b = QtW.QToolButton(); b.setText(f"{i + 1}\n{text}"); b.setCheckable(True); b.setAutoRaise(True)
+            b = RailButton(); b.setText(f"{i + 1}\n{text}"); b.setCheckable(True); b.setAutoRaise(True)
             b.setToolButtonStyle(QtC.Qt.ToolButtonTextOnly); b.setMinimumHeight(56)
             b.setSizePolicy(QtW.QSizePolicy.Expanding, QtW.QSizePolicy.Fixed); b.setAccessibleName(text)
             self.group.addButton(b, i); rl.addWidget(b)
@@ -81,6 +106,14 @@ class Steps(QtC.QObject):
 
     def isTabVisible(self, i):
         return self._shown[i]
+
+    def set_badge(self, i, badge):
+        """A tick, "!" or a number on step i's rail button (None: none); its meaning is also in the tooltip."""
+        b = self.buttons[i]; b.set_badge(badge)
+        if self._shown[i]:
+            extra = {"done": " (done)", "attention": " (needs attention)"}.get(badge, "") if not isinstance(badge, int) else \
+                f" ({badge} thing{'s' if badge > 1 else ''} stop{'s' if badge == 1 else ''} the movie)"
+            b.setToolTip(self.tips[i] + extra); b.setAccessibleDescription(f"{self.texts[i]}{extra}")
 
     def setTabVisible(self, i, on):
         """A step that is not available yet stays on the rail, greyed out, and says why."""

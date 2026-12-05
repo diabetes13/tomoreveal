@@ -423,18 +423,18 @@ def test_cancel_can_be_clicked_while_a_movie_is_made(window, monkeypatch):
 
 def test_no_undo_changes_the_settings_while_a_movie_is_made(window, monkeypatch):
     """N-18: View > Undo view change went on working while a movie was made (the parts' Undo, its keys and the
-    preview's keys are locked then). It changed the window's settings, not the movie."""
+    preview's keys are locked then). It changed the window's settings, not the movie. 3.7: one history, Edit > Undo."""
     import json
     from PySide6 import QtCore, QtTest, QtWidgets
     app, win, errs = window; slow_surfaces(monkeypatch, 0.6)
     pid = win.spec["shots"][0]["id"]; win.editor.resized(pid, 0.5)  # one undo step of the parts
     win.nav.push(force=True); win.set_view(az=win.spec["view"]["az"] + 40.0)  # and one of the view
     menu = {a.text(): a for m in win.menuBar().findChildren(QtWidgets.QMenu) for a in m.actions()}
-    nav_menu = next(m for m in win.menuBar().findChildren(QtWidgets.QMenu) if menu["Undo view change"] in m.actions())
+    nav_menu = next(m for m in win.menuBar().findChildren(QtWidgets.QMenu) if menu["Undo"] in m.actions())
 
     def greyed():
         nav_menu.aboutToShow.emit()
-        return not menu["Undo view change"].isEnabled() and not menu["Redo view change"].isEnabled()
+        return not menu["Undo"].isEnabled() and not menu["Redo"].isEnabled()
     assert not greyed()
     for wait in (False, True):
         if wait:
@@ -446,7 +446,8 @@ def test_no_undo_changes_the_settings_while_a_movie_is_made(window, monkeypatch)
                 for name, w in (("timeline", win.timeline.canvas), ("preview", win.prev))
                 for how, m in (("Ctrl+Z", QtCore.Qt.ControlModifier), ("Ctrl+Shift+Z", QtCore.Qt.ControlModifier | QtCore.Qt.ShiftModifier))}
         ways.update({"Undo button": win.editor.undo_btn.click, "Redo button": win.editor.redo_btn.click,
-                     "Undo view change": menu["Undo view change"].trigger, "Redo view change": menu["Redo view change"].trigger})
+                     "Edit > Undo": menu["Undo"].trigger, "Edit > Redo": menu["Redo"].trigger,
+                     "Ctrl+Z on the window": lambda: QtTest.QTest.keyClick(win, QtCore.Qt.Key_Z, QtCore.Qt.ControlModifier)})
         changed = []
         for name, do in ways.items():  # one at a time: an undo and a redo could cancel out
             do(); app.processEvents()

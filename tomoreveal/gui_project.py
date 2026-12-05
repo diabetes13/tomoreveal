@@ -209,7 +209,7 @@ class ProjectManager(QtC.QObject):
         w = self.win
         return dict(tab=w.steps.tabText(w.steps.currentIndex()), slices=w.slices_shown(), playhead_frame=int(w.timeline.frame), selected_part=w.selected_part,
                     quality=w.quality_cb.currentIndex(), movie_name=w.name_le.text(), movie_folder=w.folder_le.text(),
-                    timeline=w.timeline.canvas.view_state())
+                    timeline=w.timeline.canvas.view_state(), coach_closed=sorted(w.coach_closed), steps_seen=sorted(w.steps_seen))
 
     def current_core(self):
         return pj.core(self.data()) if self.loaded else None
@@ -461,6 +461,7 @@ class ProjectManager(QtC.QObject):
         if isinstance(ui.get("quality"), int) and 0 <= ui["quality"] < w.quality_cb.count():
             w.quality_cb.setCurrentIndex(ui["quality"])
         w.selected_part = ui.get("selected_part") if any(p["id"] == ui.get("selected_part") for p in w.spec["shots"]) else None
+        w.coach_closed = set(ui.get("coach_closed") or []); w.steps_seen = set(ui.get("steps_seen") or [])  # 3.7 (phase 4)
         w.editor.reset_history(); w.build_controls()
         self.restore_step(ui)
         if ui.get("playhead_frame") is not None:

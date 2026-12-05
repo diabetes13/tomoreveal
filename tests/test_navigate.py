@@ -140,7 +140,7 @@ def test_menu_entries(window, monkeypatch):
             f = (fx, 0.5); break
     assert f is not None
     win.nav.menu(f, QtCore.QPoint(0, 0))
-    for t in ("Centre here", "Fit everything", "Undo view change", "Use this view for the selected part", "above"):
+    for t in ("Centre here", "Fit everything", "Undo", "Use this view for the selected part", "above"):
         assert t in seen, seen
     assert any(t.startswith("Zoom to") for t in seen) and any(t.startswith("Show only") for t in seen)
     assert not errors, errors

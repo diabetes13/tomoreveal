@@ -136,6 +136,22 @@ def build_gui(args):
                 s._val.show_value(v) if hasattr(s._val, "show_value") else s._val.setText(s._fmt(int(round(v))))
 
         def _menus(self):
+            # 3.7 phase 4: one history for every change (movie, structures, look, labels, view): Edit > Undo / Redo, and
+            # Ctrl+Z wherever the focus is, except in a text field (which undoes its own typing)
+            em = self.menuBar().addMenu("Edit"); self.edit_menu = em
+            self.act_undo = em.addAction("Undo", lambda: self._edit("undo")); self.act_undo.setShortcut(QtG.QKeySequence.Undo)
+            self.act_redo = em.addAction("Redo", lambda: self._edit("redo"))
+            self.act_redo.setShortcuts([QtG.QKeySequence("Ctrl+Shift+Z"), QtG.QKeySequence("Ctrl+Y")])
+            em.addSeparator()
+            self.act_split = em.addAction("Split the part at the playhead", lambda: self._edit("split"))
+            self.act_dup = em.addAction("Duplicate the selected part", lambda: self._edit("duplicate"))
+            self.act_dup.setShortcut(QtG.QKeySequence("Ctrl+D"))
+            self.act_del = em.addAction("Delete the selected part", lambda: self._edit("delete"))
+            for a, tip in ((self.act_undo, "Undo the last change: a part, a structure, the look, a label or the view"),
+                           (self.act_redo, "Redo what was undone"), (self.act_split, "Cut the slide or hold under the playhead in two"),
+                           (self.act_dup, "Copy the selected part"), (self.act_del, "Remove the selected part (Undo brings it back)")):
+                a.setToolTip(tip); a.setStatusTip(tip)
+            em.setToolTipsVisible(True); em.aboutToShow.connect(self.sync_edit_menu)
             view = self.menuBar().addMenu("View"); tm = view.addMenu("Theme")
             self.theme_group = QtG.QActionGroup(self); self.theme_group.setExclusive(True); self.theme_acts = {}
             for t, d in THEMES:
@@ -146,8 +162,6 @@ def build_gui(args):
                               ("nav/invert_wheel", "Turn the mouse wheel the other way to zoom in")):
                 a = QtG.QAction(text, self, checkable=True); a.setChecked(self.settings.value(key, False, type=bool))
                 a.toggled.connect(lambda on, key=key: self.settings.setValue(key, bool(on))); nm.addAction(a)
-            nm.addSeparator(); u = nm.addAction("Undo view change", lambda: self.nav.undo()); r = nm.addAction("Redo view change", lambda: self.nav.redo())
-            nm.aboutToShow.connect(lambda: (u.setEnabled(self.nav.ready()), r.setEnabled(self.nav.ready())))  # greyed out during a movie
             a = QtG.QAction("Show rotation axis", self, checkable=True); a.setChecked(self.settings.value("nav/show_axis", False, type=bool))
             a.setToolTip("Draw the axis a spin or rock turns around in the preview (never in the movie)")
             a.toggled.connect(lambda on: (self.settings.setValue("nav/show_axis", bool(on)), self.prev.update())); view.addAction(a)
@@ -165,7 +179,7 @@ def build_gui(args):
             """Change the window theme now and remember it (QSettings key "theme")."""
             self.settings.setValue("theme", choice)
             apply_theme(QtW.QApplication.instance(), choice); self._sync_theme(); self.app_bar.sync_theme()
-            self.say(*getattr(self, "_msg", ("", None)))
+            self._style_message()  # (the message is not shown again)
             if self.spec is not None and self.info is not None:
                 self.build_controls()  # colour swatches and grey notes
             for w in (self.timeline.canvas, *self.clip_s.values()):
@@ -177,9 +191,15 @@ def build_gui(args):
             from .gui_shell import PANEL_W, Steps, build_frame
             self.steps = self.tabs = Steps(self)
             made = self.steps.add_pages(); self.pages = [p for p, _ in made]; lays = [lay for _, lay in made]
-            self.msg_lbl = QtW.QLabel(""); self.msg_lbl.setWordWrap(True); self.msg_lbl.setObjectName("message")
-            self.msg_lbl.setFixedHeight(2 * self.msg_lbl.fontMetrics().lineSpacing() + 4)  # 3.7: a message that wraps
-            self.msg_lbl.setAlignment(QtC.Qt.AlignLeft | QtC.Qt.AlignVCenter)  # must not move the picture (it did mid-drag)
+            # 3.7 phase 4: messages float at the bottom of the stage (Snackbar; msg_lbl is its text), a click mode shows
+            # the PickBanner at its top; both are opaque children of the stage and never move the picture
+            from .gui_guide import CoachCard, EmptyState, PickBanner, Snackbar
+            self.stage_w = QtW.QWidget(); self.stage_w.setObjectName("stage")
+            self.snack = Snackbar(self.stage_w); self.msg_lbl = self.snack.label
+            self.banner = PickBanner(self.stage_w, lambda: self.clicks.end())
+            self.banner.top_y = lambda: self.right.geometry().top() + 8 if hasattr(self, "right") else 52
+            self.coach = CoachCard(self.close_card); self.steps.panel.layout().insertWidget(0, self.coach)
+            self.coach_closed, self.steps_seen, self.saved_movie_spec = set(), set(), None
             # data
             lay = lays[self.STEP_DATA]
             win = self
@@ -424,15 +444,16 @@ def build_gui(args):
             row = QtW.QHBoxLayout(); row.addStretch(1); row.addWidget(self.open_btn); row.addWidget(self.dir_btn); row.addStretch(1)
             dv.addSpacing(12); dv.addLayout(row); dv.addWidget(self.back_btn, 0, QtC.Qt.AlignCenter); dv.addStretch(2)
             # the stage: Movie / Slices switch and the message line above the picture
-            stage = QtW.QWidget(); stage.setObjectName("stage"); sv = QtW.QVBoxLayout(stage); sv.setContentsMargins(4, 4, 4, 0)
+            stage = self.stage_w; sv = QtW.QVBoxLayout(stage); sv.setContentsMargins(4, 4, 4, 0)
             bar = QtW.QHBoxLayout(); bar.setSpacing(2); self.stage_btns = {}
             grp = QtW.QButtonGroup(self); grp.setExclusive(True)
             for key, text, tip in (("movie", "Movie", "The 3D preview of the movie at the playhead"),
                                    ("slices", "Slices", "Go through the tomogram slice by slice, with the segmentation over it")):
                 b = QtW.QPushButton(text); b.setCheckable(True); b.setToolTip(tip); grp.addButton(b); bar.addWidget(b)
                 b.clicked.connect(lambda _=False, key=key: self.show_slices(key == "slices")); self.stage_btns[key] = b
-            self.stage_btns["movie"].setChecked(True); bar.addWidget(self.msg_lbl, 1); sv.addLayout(bar)
+            self.stage_btns["movie"].setChecked(True); bar.addStretch(1); sv.addLayout(bar)
             self.right.addWidget(self.done_page)  # index 2: the finished movie (3.7)
+            self.empty = EmptyState(lambda: self.data.add_files(), self.load_demo); self.right.addWidget(self.empty)  # index 3
             sv.addWidget(self.right, 1)
             build_frame(self, self.steps, stage, self.inspector, self.timeline)
             self.steps.panel.setMinimumWidth(PANEL_W); self.inspector.setMinimumWidth(PANEL_W)
@@ -442,9 +463,15 @@ def build_gui(args):
             self.last_movie = None
 
         # ---------- messages and state ----------
-        def say(self, text, kind=None):
-            self._msg = (text, kind); col = message_color(kind)
-            self.msg_lbl.setStyleSheet(f"color:{col}" if col else DIM); self.msg_lbl.setText(text or "")  # (3.7: one place, no status bar)
+        def say(self, text, kind=None, action=None):
+            """A message at the bottom of the stage (3.7: the Snackbar; one place, no status bar). kind None, "ok" or
+            "err"; action: (label, function) for one natural next thing, such as Play."""
+            self._msg = (text, kind); self._style_message()
+            self.snack.show_message(text or "", kind, action)
+
+        def _style_message(self):
+            col = message_color(getattr(self, "_msg", ("", None))[1])
+            self.msg_lbl.setStyleSheet(f"color:{col}" if col else "")
 
         @property
         def selected_part(self):
@@ -471,6 +498,7 @@ def build_gui(args):
                 return
             if self.right.currentIndex() == 2:  # the finished movie was shown: back to the picture
                 self.right.setCurrentIndex(0)
+            self.steps_seen.add("movie")
             spec = self.spec_for(); plan = self.st.plan_frame(spec, {"frame": self.timeline.frame})[0]
             if len(plan.frames) < 2:
                 return
@@ -595,6 +623,9 @@ def build_gui(args):
                 self.purposes.sync(); self.preflight.refresh(); self.preflight.timer.start()
             else:
                 self.preflight.timer.stop()
+            if self.spec is not None and self.steps.key(i) in ("structures", "look", "labels"):
+                self.steps_seen.add(self.steps.key(i))  # done once opened (design guide-2: a hint, never a gate)
+            self.sync_guide()
             if i == self.STEP_DATA:  # opening Data shows the settings of the data (or of the file selected there)
                 self._insp_last = "file" if self.data.selected else "data"
             elif i == self.STEP_STRUCTURES and self.selected_structure is not None:  # the structure clicked there before
@@ -606,6 +637,54 @@ def build_gui(args):
             self.inspector.sync()
             if i == self.STEP_LOOK:
                 QtC.QTimer.singleShot(300, self, self.presets.refresh)  # the pictures of the looks, after the preview
+
+        # ---------- one history (3.7 phase 4) ----------
+        def _can_edit(self):
+            return getattr(self, "spec", None) is not None and getattr(self, "gen", None) is None and not getattr(self, "busy", False)
+
+        def _edit(self, what):
+            """Edit menu and its keys: never while a movie is made or files are read."""
+            if not self._can_edit():
+                return
+            ed = self.editor
+            {"undo": ed.undo, "redo": ed.redo, "split": ed.split, "duplicate": lambda: ed.duplicate(),
+             "delete": lambda: ed.delete()}[what]()
+
+        def sync_edit_menu(self):
+            ed = getattr(self, "editor", None)
+            if ed is None or not hasattr(self, "act_undo"):  # (while the window is built)
+                return
+            ok = self._can_edit(); sel = ed.target() if ok else None
+            self.act_undo.setEnabled(ok and ed.history.can_undo); self.act_redo.setEnabled(ok and ed.history.can_redo)
+            self.act_split.setEnabled(ok and ed.can_split()); self.act_dup.setEnabled(bool(sel)); self.act_del.setEnabled(bool(sel))
+
+        # ---------- guidance (3.7 phase 4) ----------
+        def spec_key(self):
+            """The settings as text: a movie saved with these settings is up to date (the Make movie step is done)."""
+            return json.dumps(self.spec, sort_keys=True, default=str) if self.spec is not None else None
+
+        def sync_guide(self):
+            """The coach card of the open step, and the badges on the rail."""
+            from .gui_guide import card_for, step_badges
+            if self.spec is None or self.busy:
+                self.coach.show_card(None)
+                for i in range(self.steps.count()):
+                    self.steps.set_badge(i, None)
+                return
+            self.coach.show_card(card_for(self, self.steps.key(), self.coach_closed))
+            for i, b in step_badges(self).items():
+                self.steps.set_badge(i, b)
+
+        def close_card(self, key):
+            """A closed card does not come back for this project (stored with it)."""
+            if key:
+                self.coach_closed.add(key)
+            self.sync_guide()
+
+        def goto_voxel(self):
+            """Set the voxel size: the Data step's settings of the data, Scale first."""
+            self.show_step(self.STEP_DATA); self.data.select(None); self._insp_last = "data"; self.inspector.sync()
+            self.voxel_row.setFocus()
 
         def select_label(self, sel):
             """Select one of the six things on the picture (("item", name)), an arrow or text (("ann", id)), or none:
@@ -712,6 +791,7 @@ def build_gui(args):
             kept = hasattr(self, "project") and self.project.kept is not None
             self.prev.clear_image("Your movie is kept. Add data, or File ▸ New to start over." if kept else
                                   "Drop files to begin.\n\nA tomogram, a segmentation, or both: the preview appears here.")
+            self.empty.set_kept(kept); self.right.setCurrentIndex(3); self.banner.show_text(""); self.sync_guide()
 
         def set_busy(self, flag, msg=None):
             """While files are read: the Data step shows a progress line and the other tabs are disabled."""
@@ -719,7 +799,7 @@ def build_gui(args):
             for w in [p for i, p in enumerate(self.pages) if i != self.STEP_DATA] + [self.timeline, self.play_btn, self.explore.page,
                                                                                      self.explore, *self.steps.buttons[1:]]:
                 w.setEnabled(not flag)  # nothing may use Studio or the renderer while the worker replaces them
-            self.data.set_busy(flag, msg or "")
+            self.data.set_busy(flag, msg or ""); self.sync_edit_menu()
             if flag:
                 self.stop_play(); self.clicks.end(); self.export.stop()  # it starts again after a change
                 QtW.QApplication.setOverrideCursor(QtC.Qt.BusyCursor); self.say(msg)
@@ -734,9 +814,13 @@ def build_gui(args):
         # ---------- loading ----------
         def dragEnterEvent(self, e):
             if e.mimeData().hasUrls():
-                e.acceptProposedAction()
+                e.acceptProposedAction(); self.empty.set_drop(True)
+
+        def dragLeaveEvent(self, e):
+            self.empty.set_drop(False)
 
         def dropEvent(self, e):
+            self.empty.set_drop(False)
             paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
             projects = [p for p in paths if p.lower().endswith(".tomoreveal")]
             if projects:
@@ -917,6 +1001,7 @@ def build_gui(args):
             for t in (self.thr_timer, self.param_timer, self.prev_timer, self.editor.hist_timer, self.nav.anim):
                 t.stop()
             self._thr_reset = 0; self._param_pending = {}; self.nav._anim = None
+            self.coach_closed, self.steps_seen, self.saved_movie_spec = set(), set(), None  # (3.7: they belong to the project)
             self.st.reset(); self.info = self.spec = None
             self.editor.reset_history(); self.data.refresh(self.st.info()); self.project.forget(); self.show_empty()
 
@@ -951,9 +1036,11 @@ def build_gui(args):
             self.stage_btns["slices"].setEnabled(True)
             self._sync_thresholds(); self.explore.set_data(info)
             self.timeline.setVisible(True); self.go_btn.setEnabled(True); self._sync_stage_bars()
+            if self.right.currentIndex() == 3:  # the empty stage: the picture comes
+                self.right.setCurrentIndex(0)
             self.build_controls()
             if not keep_message:
-                self.say(note or "Loaded. Change anything on the left; the preview follows.", "ok")
+                self.say(note or "Your movie is ready to play.", "ok", None if note else ("Play", self.start_play))
             if same and prev.get("dims") == info.get("dims") and prev.get("flip") == info.get("flip"):
                 self.editor.history.merge(info["spec"]); self.editor.refresh_buttons()
             else:  # older steps belong to another movie, another grid, or name objects whose numbers have changed
@@ -1296,6 +1383,7 @@ def build_gui(args):
             self.overlay_controls.sync(); self.toolbar.sync(); self.voxel_row.sync(); self.look_controls.sync(); self.export.sync()
             if self.steps.currentIndex() == self.STEP_MAKE:
                 self.preflight.refresh()
+            self.sync_guide()
             self.ann_panel.rebuild(); self.clicks.check()  # (a part or arrow of the click mode may be gone)
             self.aa_movie.setCurrentIndex(max(0, self.aa_movie.findData(aa_mode(look_settings(sp)["aa"]["movie"]))))
             self.fps_cb.setCurrentIndex(max(0, self.fps_cb.findData(int(sp.get("output", {}).get("fps", 30)))))
@@ -1938,7 +2026,7 @@ def build_gui(args):
                       self.export.size_cb, self.export.codec_cb, self.export.layers_cb, self.last_btn):
                 w.setEnabled(not on)
             self.go_btn.setVisible(not on); self.cancel_btn.setVisible(on); self.progress.setVisible(on)
-            self.preflight.setVisible(not on)
+            self.preflight.setVisible(not on); self.sync_edit_menu()
             if on:
                 self.progress.setValue(0); self.clicks.end()
             else:
@@ -1990,7 +2078,7 @@ def build_gui(args):
             self.status_lbl.setText(f"Finished in {fmt_time(el)} \u00b7 {secs:.1f} s movie \u00b7 {sizes} \u00b7 {where}")
             self.say(job.note or "Movie saved.", None if job.note else "ok"); self.schedule(0)
             self.done_file.setText(f"{os.path.basename(self.last_movie)} \u00b7 {secs:.1f} s \u00b7 {sizes}\n{os.path.dirname(self.last_movie)}")
-            self.show_done(True)
+            self.saved_movie_spec = self.spec_key(); self.sync_guide(); self.show_done(True)
 
         def _open(self, path):
             if path and os.path.exists(path):

@@ -13,7 +13,7 @@ from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 from . import storyboard as sb
 
 CLICK_PX = 4          # a right press that moves less than this is a click (menu), more is a drag (move the view)
-HISTORY = 20          # view changes kept for "Undo view change"
+HISTORY = 20          # view changes kept for nav.undo (3.7: the window's Undo is the one history of every change)
 GLIDE = 0.4           # seconds of the glide to a new rotation centre
 EASE = 0.15           # seconds over which wheel and key moves are applied
 MARKER_FADE = 0.5     # seconds the rotation-centre marker stays after a drag
@@ -405,7 +405,9 @@ class Navigator:
         for extra in getattr(w, "preview_menu_extras", []):  # arrows and text boxes (phase 6) add their entries here
             extra(m, f, P)
         m.addSeparator()
-        act("Undo view change", self.undo, bool(self.history)); act("Redo view change", self.redo, bool(self.future))
+        ed = w.editor  # 3.7: one history (the view's changes are in it): the same Undo and Redo as the Edit menu
+        act("Undo", lambda: w._edit("undo"), w._can_edit() and ed.history.can_undo, "Undo the last change (Ctrl+Z)")
+        act("Redo", lambda: w._edit("redo"), w._can_edit() and ed.history.can_redo, "Redo what was undone (Ctrl+Shift+Z)")
         exec_menu(m, global_pos)
 
     def set_shown(self, key, on):

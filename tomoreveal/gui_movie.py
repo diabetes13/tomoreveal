@@ -95,6 +95,8 @@ class MovieEditor(QtC.QObject):
         if bar is not None:  # 3.7: the same Undo and Redo in the app bar
             bar.undo.setEnabled(self.undo_btn.isEnabled()); bar.redo.setEnabled(self.redo_btn.isEnabled())
         self.split_btn.setEnabled(self.can_split())
+        if hasattr(self.win, "sync_edit_menu"):  # 3.7: the Edit menu and its keys follow
+            self.win.sync_edit_menu()
 
     def can_split(self):
         plan = self.plan

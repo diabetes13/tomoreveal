@@ -13,7 +13,7 @@ def test_six_steps_next_and_make_movie(window):
     while not st.next_btn.isHidden():  # Next leads through every step, then goes away at the last one
         assert st.next_btn.text() == f"Next: {st.tabText(seen[-1] + 1)}"
         st.next_btn.click(); pump(app); seen.append(st.currentIndex())
-    assert seen == list(range(6)) and st.widget(5).isAncestorOf(win.go_btn)
+    assert seen == list(range(6)) and win.inspector.isAncestorOf(win.go_btn)
     win.show_step(win.STEP_DATA); win.app_bar.make.click(); pump(app)
     assert st.currentIndex() == win.STEP_MAKE and st.buttons[win.STEP_MAKE].isChecked()
     assert win.TAB_PRESETS == win.STEP_LOOK and win.tabs is st  # the old names, for one release
@@ -30,7 +30,7 @@ def test_pages_hold_what_their_tab_held(window):
     assert look.isAncestorOf(win.presets.save_btn) and look.isAncestorOf(win.bg_row)
     assert win.inspector.isAncestorOf(win.look35.group) and win.inspector.isAncestorOf(win.look_controls.light_group)
     assert page(win.STEP_LABELS).isAncestorOf(win.overlay_controls.group)
-    assert page(win.STEP_MAKE).isAncestorOf(win.go_btn) and page(win.STEP_MAKE).isAncestorOf(win.cancel_btn)
+    assert page(win.STEP_MAKE).isAncestorOf(win.purposes) and win.inspector.pages["make"]["page"].isAncestorOf(win.cancel_btn)
     # the timeline runs under the panes, not inside the stage
     assert not win.right.isAncestorOf(win.timeline) and win.vsplit.indexOf(win.timeline) == 1
     for i in range(6):  # the picture's toolbars are over the picture in the Labels step only

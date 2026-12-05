@@ -32,36 +32,40 @@ LAYERS_NOTE = ("Separate: the movie has the 3D picture only; arrows and text, an
 
 
 class ExportControls(QtC.QObject):
-    def __init__(self, win, grid, row):
+    def __init__(self, win, form):
+        """3.7: rows of the folded "Quality details" of the Make movie page (a QFormLayout); the estimates (est_lbl)
+        are placed by the window, outside the fold."""
         super().__init__(win); self.win = win
         box = QtW.QWidget(); h = QtW.QGridLayout(box); h.setContentsMargins(0, 0, 0, 0); self.fmt = {}
-        for i, f in enumerate(encode.FORMATS):  # two rows of two, so the box fits the left side
+        for i, f in enumerate(encode.FORMATS):  # two rows of two
             cb = QtW.QCheckBox(FORMAT_NAMES[f]); cb.setToolTip(FORMAT_TIPS[f]); cb.toggled.connect(self.formats_changed)
             h.addWidget(cb, i // 2, i % 2); self.fmt[f] = cb
         h.setColumnStretch(2, 1)
-        grid.addWidget(QtW.QLabel("Save as"), row, 0); grid.addWidget(box, row, 1, 1, 4)
+        form.addRow("Save as", box)
         self.size_cb = QtW.QComboBox(); self.codec_cb = QtW.QComboBox()
+        for cb in (self.size_cb, self.codec_cb):
+            cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(14)
         for t, d in SIZES:
             self.size_cb.addItem(t, d)
         for t, d in CODECS:
             self.codec_cb.addItem(t, d)
         self.size_cb.setToolTip("Never lowers the resolution. Smaller: about a quarter smaller than Balanced at nearly the same quality.")
+        self.codec_cb.setToolTip(H265_NOTE)
         self.size_cb.activated.connect(lambda j: self.set_output(file_size=self.size_cb.itemData(j)))
         self.codec_cb.activated.connect(lambda j: self.set_output(codec=self.codec_cb.itemData(j)))
-        grid.addWidget(QtW.QLabel("File size"), row + 1, 0); grid.addWidget(self.size_cb, row + 1, 1)
-        grid.addWidget(QtW.QLabel("Codec"), row + 1, 2); grid.addWidget(self.codec_cb, row + 1, 3, 1, 2)
-        self.note = QtW.QLabel(""); self.note.setStyleSheet(DIM); self.note.setWordWrap(True); grid.addWidget(self.note, row + 2, 0, 1, 5)
+        form.addRow("File size", self.size_cb); form.addRow("Codec", self.codec_cb)
+        self.note = QtW.QLabel(""); self.note.setStyleSheet(DIM); self.note.setWordWrap(True); form.addRow(self.note)
         self.est_lbl = QtW.QLabel(""); self.est_lbl.setWordWrap(True); self.est_lbl.setTextFormat(QtC.Qt.RichText)
         self.est_lbl.setToolTip("Estimated from a few frames of this movie; real sizes differ a little")
-        grid.addWidget(self.est_lbl, row + 3, 0, 1, 5)
         self.cache = {}; self.est = None; self.est_gen = None; self.shown_key = None; self.last = None
         self.merge_job = None
         self.wait = QtC.QTimer(self); self.wait.setSingleShot(True); self.wait.setInterval(2000); self.wait.timeout.connect(self.start)
         self.tick = QtC.QTimer(self); self.tick.setInterval(0); self.tick.timeout.connect(self.step)
 
-    def add_layers_row(self, grid, row):
+    def add_layers_row(self, form):
         """3.6 (R12): 'Arrows and text: in the movie / as separate transparent movies' and Merge layers..."""
         self.layers_cb = QtW.QComboBox(); self.layers_cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.layers_cb.setMinimumContentsLength(14)
         for t, d in LAYER_CHOICES:
             self.layers_cb.addItem(t, d)
         self.layers_cb.setToolTip(LAYERS_NOTE)
@@ -70,8 +74,7 @@ class ExportControls(QtC.QObject):
         self.merge_btn.setToolTip("Lay separate layer movies (a _layers.json and its files) back over their 3D movie, into one MP4. "
                                   "Nothing is drawn again, so it is quick. Choose which layers to include.")
         self.merge_btn.clicked.connect(lambda: self.merge_dialog())
-        grid.addWidget(QtW.QLabel("Arrows and text"), row, 0); grid.addWidget(self.layers_cb, row, 1, 1, 2)
-        grid.addWidget(self.merge_btn, row, 3, 1, 2)
+        form.addRow("Arrows and text", self.layers_cb); form.addRow("", self.merge_btn)
 
     def merge_dialog(self, info=None):
         """Choose a _layers.json (the last layered movie by default) and the layers to include, then merge."""
@@ -166,6 +169,8 @@ class ExportControls(QtC.QObject):
         if o.get("layers") == "separate":
             notes.append(LAYERS_NOTE)
         self.note.setText("\n".join(notes)); self.note.setVisible(bool(notes))
+        if hasattr(w, "purposes"):  # the tiles of what the movie is for show these settings
+            w.purposes.sync()
 
     # ---- estimates ----
     def key(self):

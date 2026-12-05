@@ -405,14 +405,16 @@ def test_a_movie_of_which_nothing_can_be_drawn(window, monkeypatch, capfd):
 
 
 def test_cancel_can_be_clicked_while_a_movie_is_made(window, monkeypatch):
-    """The page with Cancel was the one that was locked (Presets had been moved before Movie), and Look was not (N-17)."""
-    app, win, errs = window; movie_page = win.pages[win.STEP_MAKE]  # (3.7: Cancel is in the Make movie step)
+    """The page with Cancel was the one that was locked (Presets had been moved before Movie), and Look was not (N-17).
+    3.7: Cancel is in the Make movie page of the inspector, which stays usable; every step's left side is locked."""
+    app, win, errs = window; make_page = win.inspector.pages["make"]["page"]
     slow_surfaces(monkeypatch, 0.6)
     for wait in (False, True):
         if wait:
             win._param_changed(win.st.ds.key_of(2), "smoothing", 3)
         win.make_movie(); assert (win.job is None) == wait
-        assert [p for p in win.pages if p.isEnabled()] == [movie_page] and not win.movie_group.isEnabled()
+        assert not any(p.isEnabled() for p in win.pages) and make_page.isEnabled() and not win.movie_group.isEnabled()
+        assert not any(pg["page"].isEnabled() for k, pg in win.inspector.pages.items() if k != "make")
         assert not win.fps_cb.isEnabled() and not win.blur_cb.isEnabled()
         assert win.cancel_btn.isEnabled(); win.cancel_btn.click()
         assert win.gen is None and all(p.isEnabled() for p in win.pages) and not os.path.exists(movie_file(win))

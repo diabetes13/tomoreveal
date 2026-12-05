@@ -245,3 +245,123 @@ class PartGallery(QtW.QWidget):
             m.exec(tile.mapToGlobal(QtC.QPoint(0, tile.height())))
             return
         ed.add(kind)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# what the movie is for (3.7 phase 3.6): the Make movie step's tiles ("choose" behaviour, more than one at once)
+# ---------------------------------------------------------------------------------------------------------------
+# (kind, name, line, quality index or None, format)
+PURPOSES = (("talk", "A talk", "MP4, HD", 1, "mp4"),
+            ("paper", "A paper", "MP4, 4K", 2, "mp4"),
+            ("slide", "Over a slide", "See-through MOV", None, "mov-transparent"),
+            ("editing", "Video editing", "ProRes MOV", None, "mov-prores"),
+            ("quick", "A quick look", "Draft, fast", 0, "mp4"))
+PURPOSE_TIPS = {"talk": "An MP4 in HD (1920 x 1080): plays everywhere, in PowerPoint, Keynote and on the web",
+                "paper": "An MP4 in 4K (3840 x 2160) for a journal's supplementary movie; slower to make",
+                "slide": "A .mov with a see-through background, to lay over a coloured slide (Keynote, PowerPoint on a Mac)",
+                "editing": "A large, high-quality .mov (ProRes) for video editing programs",
+                "quick": "A small, fast draft (960 x 540) to check the movie before making it properly"}
+
+
+def purpose_picture(kind, w=PIC_W, h=PIC_H):
+    """A small drawing of what the movie is for."""
+    dpr = 2
+    pm = QtG.QPixmap(w * dpr, h * dpr); pm.setDevicePixelRatio(dpr); pm.fill(QtC.Qt.transparent)
+    p = QtG.QPainter(pm); p.setRenderHint(QtG.QPainter.Antialiasing)
+    p.scale(w / DRAW_W, h / DRAW_H); w, h = DRAW_W, DRAW_H
+    path = QtG.QPainterPath(); path.addRoundedRect(QtC.QRectF(0, 0, w, h), 6, 6); p.fillPath(path, QtG.QColor(STAGE))
+    light = QtG.QColor("#d9dce1"); accent = QtG.QColor(TYPE_COLOURS["overview"]); blue = QtG.QColor(TYPE_COLOURS["slide"])
+    pen = QtG.QPen(light, 2); pen.setCapStyle(QtC.Qt.RoundCap); pen.setJoinStyle(QtC.Qt.RoundJoin)
+    if kind == "talk":  # a screen with a play button
+        p.setPen(pen); p.setBrush(QtC.Qt.NoBrush); p.drawRoundedRect(QtC.QRectF(16, 9, 54, 32), 3, 3)
+        p.drawLine(QtC.QPointF(43, 41), QtC.QPointF(43, 47)); p.drawLine(QtC.QPointF(33, 47), QtC.QPointF(53, 47))
+        p.setPen(QtC.Qt.NoPen); p.setBrush(accent)
+        p.drawPolygon(QtG.QPolygonF([QtC.QPointF(38, 17), QtC.QPointF(51, 25), QtC.QPointF(38, 33)]))
+    elif kind == "paper":  # a page with text and a figure
+        p.setPen(QtC.Qt.NoPen); p.setBrush(light); p.drawRect(QtC.QRectF(28, 6, 30, 42))
+        p.setBrush(blue); p.drawRect(QtC.QRectF(32, 11, 22, 13))
+        p.setPen(QtG.QPen(QtG.QColor("#8a8f98"), 1.5))
+        for y in (29, 33, 37, 41):
+            p.drawLine(QtC.QPointF(32, y), QtC.QPointF(54 if y != 41 else 45, y))
+    elif kind == "slide":  # a slide, see-through where the movie has no structures
+        p.setPen(QtC.Qt.NoPen); p.setBrush(QtG.QColor("#3a6ea5")); p.drawRoundedRect(QtC.QRectF(12, 8, 62, 38), 3, 3)
+        for i in range(5):
+            for j in range(3):
+                if (i + j) % 2 == 0:
+                    p.setBrush(QtG.QColor(255, 255, 255, 50)); p.drawRect(QtC.QRectF(32 + i * 6, 16 + j * 7, 6, 7))
+        p.setBrush(accent); p.drawEllipse(QtC.QPointF(47, 27), 9, 9)
+    elif kind == "editing":  # a film strip
+        p.setPen(QtC.Qt.NoPen); p.setBrush(light); p.drawRect(QtC.QRectF(10, 13, 66, 28))
+        p.setBrush(QtG.QColor(STAGE))
+        for x in range(13, 74, 8):
+            p.drawRect(QtC.QRectF(x, 15, 4, 3)); p.drawRect(QtC.QRectF(x, 36, 4, 3))
+        for i, c in enumerate((blue, accent, QtG.QColor(TYPE_COLOURS["focus"]))):
+            p.setBrush(c); p.drawRect(QtC.QRectF(14 + i * 21, 20, 18, 14))
+    else:  # a quick look: a stopwatch
+        p.setPen(pen); p.setBrush(QtC.Qt.NoBrush); p.drawEllipse(QtC.QPointF(43, 29), 15, 15)
+        p.drawLine(QtC.QPointF(43, 10), QtC.QPointF(43, 14)); p.drawLine(QtC.QPointF(39, 9), QtC.QPointF(47, 9))
+        p.setPen(QtG.QPen(accent, 2.5, QtC.Qt.SolidLine, QtC.Qt.RoundCap)); p.drawLine(QtC.QPointF(43, 29), QtC.QPointF(51, 22))
+    p.end()
+    return pm
+
+
+class PurposeGallery(QtW.QWidget):
+    """What the movie is for: A talk, A paper, A quick look (one size at a time: HD, 4K or Draft), Over a slide and
+    Video editing (files of their own); more than one can be chosen. The tiles show the output settings, and set them."""
+
+    def __init__(self, win):
+        super().__init__(); self.win = win; self.tiles = {}; self._cols = 0
+        self.grid = QtW.QGridLayout(self); self.grid.setContentsMargins(0, 0, 0, 0); self.grid.setSpacing(6)
+        for kind, name, line, _q, _f in PURPOSES:
+            t = GalleryTile("purpose", name, line); t.setCheckable(True); t.setIcon(QtG.QIcon(purpose_picture(kind)))
+            t.setToolTip(PURPOSE_TIPS[kind] + (". A talk, a paper and a quick look differ in size: one of them at a time."
+                                               if _q is not None else ". It can go with any of the others."))
+            t.clicked.connect(lambda _=False, kind=kind: self.toggle(kind)); self.tiles[kind] = t
+        self._place(2)
+
+    def _place(self, cols):
+        if cols == self._cols:
+            return
+        self._cols = cols
+        for t in self.tiles.values():
+            self.grid.removeWidget(t)
+        for i, t in enumerate(self.tiles.values()):
+            self.grid.addWidget(t, i // cols, i % cols)
+        for c in range(3):
+            self.grid.setColumnStretch(c, 1 if c < cols else 0)
+
+    def resizeEvent(self, e):  # noqa: N802 (Qt name)
+        self._place(3 if e.size().width() >= 440 else 2); super().resizeEvent(e)
+
+    def chosen(self):
+        """The purposes the output settings match now."""
+        w = self.win
+        if w.spec is None:
+            return set()
+        formats = w.spec["output"].get("formats") or ["mp4"]; q = w.quality_cb.currentIndex()
+        return {k for k, _n, _l, qi, f in PURPOSES if f in formats and (qi is None or qi == q)}
+
+    def toggle(self, kind):
+        w = self.win
+        if w.spec is None:
+            return self.sync()
+        _k, name, _l, qi, f = next(x for x in PURPOSES if x[0] == kind)
+        formats = list(w.spec["output"].get("formats") or ["mp4"]); on = kind in self.chosen()
+        if on:
+            rest = [x for x in formats if x != f]
+            if not rest:
+                w.say("A movie needs at least one kind of file: choose another one first.", "err"); return self.sync()
+            formats = rest
+        else:
+            if f not in formats:
+                formats.append(f)
+            if qi is not None:
+                w.quality_cb.setCurrentIndex(qi)
+        w.export.set_output(formats=[x for x in ("mp4", "mov", "mov-transparent", "mov-prores") if x in formats])
+        self.sync()
+
+    def sync(self):
+        on = self.chosen()
+        for k, t in self.tiles.items():
+            if t.isChecked() != (k in on):
+                t.setChecked(k in on)

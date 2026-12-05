@@ -1,0 +1,122 @@
+"""The check list before the movie (3.7 phase 3.6; design: PreflightList in guide-2 "The check list before the movie").
+
+It sits in the Make movie page of the inspector, above the Make movie button. Each row is a tick, an attention mark
+(the movie can still be made), a stop (Make movie is greyed out and says why) or a wait (something is still worked out
+and the row ticks by itself). When every row has a tick, the list folds to one line: "Ready. 21.2 s, about 41 MB."
+"""
+import os
+
+from PySide6 import QtCore as QtC
+from PySide6 import QtWidgets as QtW
+
+from .gui_theme import DIM
+
+MARKS = {"ok": ("✓", "#2e9d5b"), "warn": ("!", "#c88a12"), "stop": ("✕", "#d0453a"), "wait": ("…", None)}
+
+
+def human_mb(b):
+    return f"{b / 1e6:.0f} MB" if b >= 10e6 else f"{b / 1e6:.1f} MB"
+
+
+class Preflight(QtW.QWidget):
+    def __init__(self, win):
+        super().__init__(); self.win = win; self._shown = None; self.rows = []
+        self.lay = QtW.QVBoxLayout(self); self.lay.setContentsMargins(0, 0, 0, 0); self.lay.setSpacing(4)
+        self.ready = QtW.QLabel(""); self.ready.setWordWrap(True); self.lay.addWidget(self.ready)
+        self.box = QtW.QWidget(); self.box_lay = QtW.QVBoxLayout(self.box); self.box_lay.setContentsMargins(0, 0, 0, 0)
+        self.box_lay.setSpacing(4); self.lay.addWidget(self.box)
+        self.timer = QtC.QTimer(self); self.timer.setInterval(1000); self.timer.timeout.connect(self.refresh)
+
+    # ---- the checks ----
+    def checks(self):
+        """[(key, state, text, action label or None, action)]"""
+        w = self.win; sp = w.spec; out = []
+        if sp is None or w.st.ds is None:
+            return [("data", "stop", "Load a tomogram or a segmentation first.", "Go to Data", lambda: w.show_step(w.STEP_DATA))]
+        on = [p for p in sp.get("shots", []) if p.get("on", True)]
+        plan = w.timeline.canvas.plan; problems = dict(plan.problems) if plan is not None else {}
+        bad = [(i, p, problems[p["id"]]) for i, p in enumerate(sp.get("shots", []), 1) if p.get("id") in problems
+               and problems[p["id"]] != "working out the path ..."]
+        if not on:
+            out.append(("parts", "stop", "The movie has no parts.", "Go to Movie", lambda: w.show_step(w.STEP_MOVIE)))
+        elif bad:
+            i, p, why = bad[0]; more = f" (and {len(bad) - 1} more)" if len(bad) > 1 else ""
+            out.append(("parts", "warn", f"Part {i} can't be drawn and is left out: {why}{more}.", "Go to part",
+                        lambda pid=p["id"]: (w.show_step(w.STEP_MOVIE), w.select_part(pid))))
+        else:
+            out.append(("parts", "ok", "All parts can be drawn.", None, None))
+        from . import overlays as ov
+        if ov.voxel_size(sp, w.st.ds):
+            out.append(("voxel", "ok", "The voxel size is known (scale bar, depth).", None, None))
+        else:
+            out.append(("voxel", "warn", "The voxel size is not known: no scale bar and no depth in nm.", "Set the voxel size",
+                        self._voxel))
+        busy = []
+        sw, pw = getattr(w, "_surf_worker", None), getattr(w, "_path_worker", None)
+        if (sw is not None and sw.isRunning()) or (w.st.ren is not None and w.st.ren.surfaces_pending):
+            busy.append("smoothing surfaces")
+        if any(v == "working out the path ..." for v in problems.values()) or (pw is not None and pw.isRunning()):
+            busy.append("working out camera paths")
+        out.append(("ready", "wait", busy[0][:1].upper() + busy[0][1:] + (" and " + busy[1] if len(busy) > 1 else "") + " ...", None, None)
+                   if busy else ("ready", "ok", "Surfaces and camera paths are ready.", None, None))
+        folder = os.path.abspath(os.path.expanduser(w.folder_le.text().strip() or w.st.outdir))
+        name = w.movie_name()
+        probe = folder
+        while probe and not os.path.exists(probe):
+            parent = os.path.dirname(probe)
+            if parent == probe:
+                break
+            probe = parent
+        from .encode import output_paths
+        formats = sp["output"].get("formats") or ["mp4"]
+        there = [os.path.basename(x) for x in output_paths(os.path.join(folder, name), formats).values() if os.path.exists(x)]
+        if not os.access(probe or "/", os.W_OK):
+            out.append(("file", "stop", f"TomoReveal can't write in {folder}.", "Choose another folder", w.choose_folder))
+        elif there:
+            out.append(("file", "warn", f"{there[0]} is already in that folder: it will be replaced (you are asked first).",
+                        "Choose another name", lambda: (w.name_le.setFocus(), w.name_le.selectAll())))
+        else:
+            out.append(("file", "ok", f"The movie can be saved as {name}.", None, None))
+        return out
+
+    def _voxel(self):
+        w = self.win; w.show_step(w.STEP_DATA); w.data.select(None); w._insp_last = "data"; w.inspector.sync()
+
+    # ---- showing them ----
+    def refresh(self):
+        w = self.win; rows = self.checks(); self.rows = rows
+        stop = [r for r in rows if r[1] == "stop"]
+        if w.gen is None and not w.busy:
+            w.go_btn.setEnabled(not stop and w.st.can_show)
+            w.go_btn.setToolTip(stop[0][2] if stop else "Make the movie with these settings (one frame after another; the "
+                                "window stays usable)")
+        sig = tuple((k, s, t, a) for k, s, t, a, _f in rows)
+        all_ok = all(r[1] == "ok" for r in rows)
+        self.ready.setVisible(all_ok); self.box.setVisible(not all_ok)
+        if all_ok:
+            self.ready.setText(self._ready_text())
+        if sig == self._shown:
+            return
+        self._shown = sig
+        from .gui_data import clear_layout
+        clear_layout(self.box_lay)
+        for key, state, text, action, fn in rows:
+            r = QtW.QWidget(); h = QtW.QHBoxLayout(r); h.setContentsMargins(0, 0, 0, 0)
+            mark, col = MARKS[state]
+            m = QtW.QLabel(mark); m.setFixedWidth(16); m.setAlignment(QtC.Qt.AlignTop | QtC.Qt.AlignHCenter)
+            m.setStyleSheet(f"color:{col}; font-weight:bold" if col else DIM)
+            lab = QtW.QLabel(text); lab.setWordWrap(True); h.addWidget(m); h.addWidget(lab, 1)
+            if action:
+                b = QtW.QPushButton(action); b.setToolTip(text); b.clicked.connect(fn); h.addWidget(b, 0, QtC.Qt.AlignTop)
+            r.setObjectName(f"check_{key}"); r.setProperty("state", state); self.box_lay.addWidget(r)
+
+    def _ready_text(self):
+        w = self.win; plan = w.timeline.canvas.plan
+        secs = len(plan.frames) / plan.fps if plan is not None and plan.fps else 0
+        fmts = (w.spec["output"].get("formats") or ["mp4"]) if w.spec is not None else ["mp4"]
+        est = w.export.estimate_for(w.quality_cb.currentIndex(), fmts[0])
+        return f"<span style='color:{MARKS['ok'][1]}'>✓</span> Ready. {secs:.1f} s" + (f", about {human_mb(est)}." if est else ".")
+
+    def state(self):
+        """{key: state} of the rows (tests)."""
+        return {k: s for k, s, *_ in self.rows}

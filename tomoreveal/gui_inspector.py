@@ -7,6 +7,7 @@ Left adds, right adjusts (design guide-1-window). What it shows, in this order:
 - in the Data step: the selected file, or the settings of the data (3.7 phase 3.1);
 - in the Look step: the settings of the look (3.7 phase 3.4);
 - in the Labels step: the thing on the picture, the arrow or the text selected (3.7 phase 3.5);
+- in the Make movie step, always: the check list, the estimate and Make movie (3.7 phase 3.6);
 - nothing: the pane is hidden and the picture takes its room.
 Of the part, the structure, the file, the data and the look, the one chosen last is shown (opening the Data step
 chooses the data, opening the Look step the look).
@@ -25,7 +26,7 @@ def _scrolled(w):
 
 
 class Inspector(QtW.QStackedWidget):
-    PAGES = ("slices", "part", "structure", "data", "file", "look", "label")
+    PAGES = ("slices", "part", "structure", "data", "file", "look", "label", "make")
 
     def __init__(self, win):
         super().__init__(); self.win = win; self.setObjectName("inspector"); self.pages = {}
@@ -43,6 +44,8 @@ class Inspector(QtW.QStackedWidget):
         self.pages["look"]["head"].setText("The look")
         self.pages["look"]["sub"].setText("For the whole movie. A part can have a look of its own: select it, then "
                                           "Look and effects in this part.")
+        self.pages["make"]["head"].setText("Make movie")
+        self.pages["make"]["sub"].setText("Check the list, then press Make movie. The window stays usable while it is made.")
         self.pages["slices"]["head"].setText("Slices")
         self.pages["slices"]["sub"].setText("Go through the tomogram slice by slice. These settings never change the movie, "
                                             "except through the buttons under Use in the movie.")
@@ -67,6 +70,8 @@ class Inspector(QtW.QStackedWidget):
         w = self.win
         if w.spec is not None and w.slices_shown():
             key = "slices"
+        elif w.spec is not None and w.steps.currentIndex() == w.STEP_MAKE:  # the Make movie button is always there
+            key = "make"
         else:  # a part, a structure and a file may all be selected: the one chosen last
             data = w.steps.currentIndex() == w.STEP_DATA
             have = [k for k, on in (("file", data and getattr(w, "selected_file", None) is not None),

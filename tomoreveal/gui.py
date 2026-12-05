@@ -340,23 +340,45 @@ def build_gui(args):
             self.timeline.transition_changed.connect(self.set_transition)
             self.timeline.annotation_changed.connect(self.set_annotation_time)
             self.timeline.annotation_selected.connect(lambda aid: (setattr(self.ann_mouse, "selected", [aid]), self.prev.update()))
-            g = QtW.QGroupBox("Make the movie"); grid = QtW.QGridLayout(g); self.make_group = g
+            # 3.7 phase 3.6: left, what the movie is for and its name and folder; right (inspector), the check list,
+            # the estimate, Make movie, and the quality details (folded); the stage shows the finished movie
             self.quality_cb = QtW.QComboBox()
             for t, wh in QUALITY:
                 self.quality_cb.addItem(t, wh)
-            self.quality_cb.setCurrentIndex(1); self.quality_cb.currentIndexChanged.connect(lambda _: self.schedule())
+            self.quality_cb.setCurrentIndex(1); self.quality_cb.currentIndexChanged.connect(lambda _: (self.schedule(), self.purposes.sync()))
             self.quality_cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); self.quality_cb.setMinimumContentsLength(16)
-            self.folder_le = QtW.QLineEdit(self.st.outdir); self.folder_le.setMinimumWidth(120); fb = QtW.QPushButton("Choose..."); fb.clicked.connect(self.choose_folder)
-            self.name_le = QtW.QLineEdit("tomogram_reveal")
-            grid.addWidget(QtW.QLabel("Quality"), 0, 0); grid.addWidget(self.quality_cb, 0, 1); grid.addWidget(QtW.QLabel("Name"), 0, 2); grid.addWidget(self.name_le, 0, 3, 1, 2)
-            grid.addWidget(QtW.QLabel("Save in"), 1, 0); grid.addWidget(self.folder_le, 1, 1, 1, 3); grid.addWidget(fb, 1, 4)
+            self.quality_cb.setToolTip("The size of the movie in pixels. Draft is quick for checking; 4K is slow to make.")
+            from .gui_gallery import PurposeGallery
+            mk.addWidget(QtW.QLabel("<b>What is the movie for?</b>"))
+            self._note("Choose one or more. The settings they make are on the right, under Quality details.", mk)
+            self.purposes = PurposeGallery(self); mk.addWidget(self.purposes)
+            mk.addSpacing(8); mk.addWidget(QtW.QLabel("<b>Name and folder</b>"))
+            nf = QtW.QFormLayout(); mk.addLayout(nf)
+            self.name_le = QtW.QLineEdit("tomogram_reveal"); self.name_le.setToolTip("The name of the movie file (.mp4 or .mov is added)")
+            self.folder_le = QtW.QLineEdit(self.st.outdir); self.folder_le.setMinimumWidth(120)
+            self.folder_le.setToolTip("The folder the movie is saved in. Your data folders are never written to.")
+            fb = QtW.QPushButton("Choose..."); fb.setToolTip("Choose the folder to save the movie in"); fb.clicked.connect(self.choose_folder)
+            row = QtW.QHBoxLayout(); row.addWidget(self.folder_le, 1); row.addWidget(fb)
+            nf.addRow("Name", self.name_le); nf.addRow("Save in", row)
+            mk.addStretch(1)
+            from .gui_fold import Section
+            from .gui_preflight import Preflight
+            self.make_page = QtW.QWidget(); mv = QtW.QVBoxLayout(self.make_page); mv.setContentsMargins(0, 0, 0, 0); self.make_group = self.make_page
+            self.preflight = Preflight(self); mv.addWidget(self.preflight)
+            for w in (self.name_le, self.folder_le):
+                w.textChanged.connect(lambda _t: self.preflight.refresh())
+            det = Section("Quality details", "quality_details", False, "Size, kinds of file, file size and codec, smooth edges, "
+                          "frames per second, motion blur, and arrows and text as separate movies")
+            df = QtW.QFormLayout(det.body); df.setRowWrapPolicy(QtW.QFormLayout.WrapLongRows)
+            df.addRow("Quality", self.quality_cb)
+            self.export = ExportControls(self, df)  # save as, file size and codec, notes (the estimates go above the button)
+            mv.addWidget(QtW.QLabel("<b>Estimated file sizes</b>")); mv.addWidget(self.export.est_lbl)
             self.aa_movie = QtW.QComboBox()
             for t, d in AA_MOVIE:
                 self.aa_movie.addItem(t, d)
             self.aa_movie.setToolTip("Smooth edges in the movie. Best (the default) looks cleanest; Off is fastest.")
             self.aa_movie.activated.connect(lambda j: self.spec is not None and (ensure_look(self.spec)["aa"].__setitem__("movie", self.aa_movie.itemData(j)), self.schedule()))
-            self.export = ExportControls(self, grid, 2)  # rows 2-5: save as, file size and codec, notes, estimates
-            grid.addWidget(QtW.QLabel("Smooth edges"), 6, 0); grid.addWidget(self.aa_movie, 6, 1)
+            df.addRow("Smooth edges in the movie", self.aa_movie)
             self.fps_cb = QtW.QComboBox()  # 3.5: smoother motion
             for t, d in (("30 frames/s", 30), ("60 frames/s", 60)):
                 self.fps_cb.addItem(t, d)
@@ -368,19 +390,39 @@ def build_gui(args):
                                     "camera moves. Renders 4 pictures per frame (4 times slower); used for the movie only, not the preview.")
             self.blur_cb.toggled.connect(lambda on: self.spec is not None and (self.spec["output"].__setitem__("motion_blur", bool(on)),
                                                                               self.schedule()))
-            grid.addWidget(QtW.QLabel("Smoother"), 7, 0); grid.addWidget(self.fps_cb, 7, 1); grid.addWidget(self.blur_cb, 7, 2, 1, 3)
-            self.export.add_layers_row(grid, 8)  # 3.6: arrows and text in the movie, or as separate transparent movies
-            self.go_btn = QtW.QPushButton("Make movie"); self.go_btn.setStyleSheet("font-weight:600; padding:6px 18px"); self.go_btn.clicked.connect(self.make_movie)
+            df.addRow("Frames per second", self.fps_cb); df.addRow("", self.blur_cb)
+            self.export.add_layers_row(df)  # 3.6: arrows and text in the movie, or as separate transparent movies
+            self.go_btn = QtW.QPushButton("Make movie"); self.go_btn.setObjectName("hero"); self.go_btn.setMinimumHeight(40)
+            self.go_btn.setStyleSheet("font-weight:600; padding:6px 18px"); self.go_btn.clicked.connect(self.make_movie)
             self.cancel_btn = QtW.QPushButton("Cancel"); self.cancel_btn.clicked.connect(self.cancel_render)
+            self.cancel_btn.setToolTip("Stop making the movie (the files made so far are deleted; an older movie stays)")
+            mv.addSpacing(6); mv.addWidget(self.go_btn)
+            row = QtW.QHBoxLayout(); self.progress = QtW.QProgressBar(); row.addWidget(self.progress, 1); row.addWidget(self.cancel_btn)
+            mv.addLayout(row)
+            self.status_lbl = QtW.QLabel(""); self.status_lbl.setStyleSheet(DIM); self.status_lbl.setWordWrap(True); mv.addWidget(self.status_lbl)
+            self.last_btn = QtW.QPushButton("The last movie..."); self.last_btn.setFlat(True); self.last_btn.setVisible(False)
+            self.last_btn.setToolTip("Show the movie made last: play it, or open its folder")
+            self.last_btn.clicked.connect(lambda: self.show_done(True)); mv.addWidget(self.last_btn, 0, QtC.Qt.AlignLeft)
+            mv.addSpacing(6); mv.addWidget(det)
+            self.inspector.put("make", self.make_page)
+            # the finished movie, on the stage (design: the hero moment)
+            self.done_page = QtW.QWidget(); self.done_page.setObjectName("done_page"); dv = QtW.QVBoxLayout(self.done_page)
+            dv.addStretch(1)
+            self.done_title = QtW.QLabel("Your movie is saved"); f = self.done_title.font(); f.setPointSizeF(f.pointSizeF() * 1.8)
+            f.setBold(True); self.done_title.setFont(f); self.done_title.setAlignment(QtC.Qt.AlignCenter)
+            self.done_file = QtW.QLabel(""); self.done_file.setAlignment(QtC.Qt.AlignCenter); self.done_file.setWordWrap(True)
             self.open_btn = QtW.QPushButton("Play movie"); self.open_btn.clicked.connect(lambda: self._open(self.last_movie))
-            self.dir_btn = QtW.QPushButton("Show folder"); self.dir_btn.clicked.connect(lambda: self._open(os.path.dirname(self.last_movie or self.folder_le.text())))
-            row = QtW.QHBoxLayout()
-            for w in (self.go_btn, self.cancel_btn, self.open_btn, self.dir_btn):
-                row.addWidget(w)
-            row.addStretch(1); grid.addLayout(row, 9, 0, 1, 5)
-            self.progress = QtW.QProgressBar(); grid.addWidget(self.progress, 10, 0, 1, 5)
-            self.status_lbl = QtW.QLabel(""); self.status_lbl.setStyleSheet(DIM); self.status_lbl.setWordWrap(True); grid.addWidget(self.status_lbl, 11, 0, 1, 5)
-            mk.addWidget(g); mk.addStretch(1)
+            self.open_btn.setObjectName("hero"); self.open_btn.setMinimumHeight(40); self.open_btn.setStyleSheet("font-weight:600; padding:6px 18px")
+            self.open_btn.setToolTip("Open the movie in your video player")
+            self.dir_btn = QtW.QPushButton("Show folder"); self.dir_btn.setMinimumHeight(40)
+            self.dir_btn.clicked.connect(lambda: self._open(os.path.dirname(self.last_movie or self.folder_le.text())))
+            self.dir_btn.setToolTip("Open the folder the movie was saved in")
+            self.back_btn = QtW.QPushButton("Back to the picture"); self.back_btn.setFlat(True)
+            self.back_btn.setToolTip("Show the preview again"); self.back_btn.clicked.connect(lambda: self.show_done(False))
+            for w in (self.done_title, self.done_file):
+                dv.addWidget(w)
+            row = QtW.QHBoxLayout(); row.addStretch(1); row.addWidget(self.open_btn); row.addWidget(self.dir_btn); row.addStretch(1)
+            dv.addSpacing(12); dv.addLayout(row); dv.addWidget(self.back_btn, 0, QtC.Qt.AlignCenter); dv.addStretch(2)
             # the stage: Movie / Slices switch and the message line above the picture
             stage = QtW.QWidget(); stage.setObjectName("stage"); sv = QtW.QVBoxLayout(stage); sv.setContentsMargins(4, 4, 4, 0)
             bar = QtW.QHBoxLayout(); bar.setSpacing(2); self.stage_btns = {}
@@ -390,12 +432,14 @@ def build_gui(args):
                 b = QtW.QPushButton(text); b.setCheckable(True); b.setToolTip(tip); grp.addButton(b); bar.addWidget(b)
                 b.clicked.connect(lambda _=False, key=key: self.show_slices(key == "slices")); self.stage_btns[key] = b
             self.stage_btns["movie"].setChecked(True); bar.addWidget(self.msg_lbl, 1); sv.addLayout(bar)
+            self.right.addWidget(self.done_page)  # index 2: the finished movie (3.7)
             sv.addWidget(self.right, 1)
             build_frame(self, self.steps, stage, self.inspector, self.timeline)
             self.steps.panel.setMinimumWidth(PANEL_W); self.inspector.setMinimumWidth(PANEL_W)
             self.hsplit.setSizes([PANEL_W + 60, 900, PANEL_W])  # (phase 1: some pages are still laid out for about 400 px)
             self.steps.blockSignals(True); self.steps.setCurrentIndex(self.STEP_DATA); self.steps.blockSignals(False)
             self.cancel_btn.hide(); self.progress.hide(); self.open_btn.setEnabled(False)
+            self.last_movie = None
 
         # ---------- messages and state ----------
         def say(self, text, kind=None):
@@ -425,6 +469,8 @@ def build_gui(args):
         def start_play(self):
             if self.playing or self.spec is None or self.busy or self.gen is not None or self.st.ren is None or not self.st.can_show:
                 return
+            if self.right.currentIndex() == 2:  # the finished movie was shown: back to the picture
+                self.right.setCurrentIndex(0)
             spec = self.spec_for(); plan = self.st.plan_frame(spec, {"frame": self.timeline.frame})[0]
             if len(plan.frames) < 2:
                 return
@@ -544,7 +590,11 @@ def build_gui(args):
 
         def _tab_changed(self, i):
             """Another step was opened (3.7: the rail)."""
-            self.stop_play(); self._sync_stage_bars(); self.schedule(0)
+            self.show_done(False); self.stop_play(); self._sync_stage_bars(); self.schedule(0)
+            if i == self.STEP_MAKE:  # the check list follows what happens (surfaces, paths, files) once a second
+                self.purposes.sync(); self.preflight.refresh(); self.preflight.timer.start()
+            else:
+                self.preflight.timer.stop()
             if i == self.STEP_DATA:  # opening Data shows the settings of the data (or of the file selected there)
                 self._insp_last = "file" if self.data.selected else "data"
             elif i == self.STEP_STRUCTURES and self.selected_structure is not None:  # the structure clicked there before
@@ -1244,6 +1294,8 @@ def build_gui(args):
             st = sp["style"]
             self._setv(self.invert_cb, st.get("invert", False)); self._setv(self.allop_s, 100 * float(st.get("structures_opacity", 1.0)))
             self.overlay_controls.sync(); self.toolbar.sync(); self.voxel_row.sync(); self.look_controls.sync(); self.export.sync()
+            if self.steps.currentIndex() == self.STEP_MAKE:
+                self.preflight.refresh()
             self.ann_panel.rebuild(); self.clicks.check()  # (a part or arrow of the click mode may be gone)
             self.aa_movie.setCurrentIndex(max(0, self.aa_movie.findData(aa_mode(look_settings(sp)["aa"]["movie"]))))
             self.fps_cb.setCurrentIndex(max(0, self.fps_cb.findData(int(sp.get("output", {}).get("fps", 30)))))
@@ -1732,6 +1784,8 @@ def build_gui(args):
                 self.say(f"Point {at + 1} added.", "ok")
 
         def on_scrub(self, v):
+            if self.right.currentIndex() == 2:  # the finished movie was shown: back to the picture
+                self.right.setCurrentIndex(0)
             self.stop_play()  # any click or key on the timeline stops playback, first: then the frame it points at counts
             self.nav.finish()  # a glide ends at its end view, on the view it started on
             self.req = {"frame": int(v)}; self.schedule(40)
@@ -1802,6 +1856,18 @@ def build_gui(args):
                 self.set_part_view(part, zoom=z) if part else self.set_view(zoom=z)
 
         # ---------- making the movie ----------
+        def movie_name(self):
+            """The movie's file name from the Name box (.mp4; the other kinds of file take their own ending)."""
+            name = re.sub(r"[^\w\-. ]+", "_", self.name_le.text().strip()).strip() or "tomogram_reveal"
+            return re.sub(r"\.(mp4|mov)$", "", name, flags=re.I) + ".mp4"
+
+        def show_done(self, on):
+            """The finished state on the stage: Your movie is saved, Play movie, Show folder (3.7 phase 3.6)."""
+            if on and self.last_movie:
+                self.stop_play(); self.right.setCurrentIndex(2); self.stage_btns["movie"].setChecked(True); self.inspector.sync()
+            elif not on and self.right.currentIndex() == 2:
+                self.right.setCurrentIndex(0); self.schedule(0)
+
         def choose_folder(self):
             d = QtW.QFileDialog.getExistingDirectory(self, "Save movies in", self.folder_le.text() or os.path.expanduser("~"))
             if d:
@@ -1814,9 +1880,7 @@ def build_gui(args):
             if not any(p.get("on", True) for p in self.spec["shots"]):
                 self.say("The movie has no parts. Add one with + Add part under the timeline.", "err"); return
             folder = os.path.abspath(os.path.expanduser(self.folder_le.text().strip() or self.st.outdir))
-            name = re.sub(r"[^\w\-. ]+", "_", self.name_le.text().strip()).strip() or "tomogram_reveal"
-            name = re.sub(r"\.(mp4|mov)$", "", name, flags=re.I) + ".mp4"
-            path = os.path.join(folder, name)
+            path = os.path.join(folder, self.movie_name()); self.show_done(False)
             spec = self.spec_for(); resume = False; outs = output_paths(path, spec["output"].get("formats") or ["mp4"])
             if spec["output"].get("layers") == "separate":  # 3.6: the layer movies and their list are replaced too
                 from . import layers as _lay
@@ -1861,16 +1925,20 @@ def build_gui(args):
             return True if box.clickedButton() is b_c else False if box.clickedButton() is b_s else None
 
         def _rendering(self, on):
-            # everything is locked while the movie is made, except Cancel (in the Make the movie box)
-            for page in self.pages:  # (in the order they were made, which is not that of the tabs)
-                if not page.isAncestorOf(self.cancel_btn):
-                    page.setEnabled(not on)
-            for g in (self.view_group, self.clip_group, self.movie_group, self.inspector):
+            # everything is locked while the movie is made, except Cancel (3.7: in the Make movie page of the inspector)
+            for page in self.pages:  # every step's left side (they stay readable)
+                page.setEnabled(not on)
+            for g in (self.view_group, self.clip_group, self.movie_group):
                 g.setEnabled(not on)
+            for key, pg in self.inspector.pages.items():
+                if key != "make":
+                    pg["page"].setEnabled(not on)
             self.timeline.setEnabled(not on); self.play_btn.setEnabled(not on)
-            for w in (self.quality_cb, self.name_le, self.folder_le, self.aa_movie, self.fps_cb, self.blur_cb, *self.export.fmt.values(), self.export.size_cb, self.export.codec_cb):
+            for w in (self.quality_cb, self.name_le, self.folder_le, self.aa_movie, self.fps_cb, self.blur_cb, *self.export.fmt.values(),
+                      self.export.size_cb, self.export.codec_cb, self.export.layers_cb, self.last_btn):
                 w.setEnabled(not on)
             self.go_btn.setVisible(not on); self.cancel_btn.setVisible(on); self.progress.setVisible(on)
+            self.preflight.setVisible(not on)
             if on:
                 self.progress.setValue(0); self.clicks.end()
             else:
@@ -1915,12 +1983,14 @@ def build_gui(args):
                 return self.cancel_render()
             self.render_timer.stop(); self.gen = self.job = None; self._rendering(False)
             el = time.time() - self.t0; outs = job.paths
-            self.last_movie = next(iter(outs.values())); self.open_btn.setEnabled(True)
+            self.last_movie = next(iter(outs.values())); self.open_btn.setEnabled(True); self.last_btn.setVisible(True)
             n = len(job); secs = n / job.fps
             sizes = self.export.log_true_size(self.quality_cb.currentIndex(), outs)
             where = (f"saved as {os.path.basename(self.last_movie)} in " if job.note else "saved in ") + os.path.dirname(self.last_movie)
             self.status_lbl.setText(f"Finished in {fmt_time(el)} \u00b7 {secs:.1f} s movie \u00b7 {sizes} \u00b7 {where}")
             self.say(job.note or "Movie saved.", None if job.note else "ok"); self.schedule(0)
+            self.done_file.setText(f"{os.path.basename(self.last_movie)} \u00b7 {secs:.1f} s \u00b7 {sizes}\n{os.path.dirname(self.last_movie)}")
+            self.show_done(True)
 
         def _open(self, path):
             if path and os.path.exists(path):

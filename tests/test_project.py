@@ -913,7 +913,8 @@ def test_a_threshold_waits_while_a_movie_is_made(scored):
     win.gen = iter(())  # a movie is being made: its data must not change under it
     try:
         sc.set(0.95); pause(app, 900); assert win.st.ds.classes[k]["threshold"] == 0.5
-        win.editor.undo(); pause(app, 600); assert sc.now == 0.5
+        win.editor.undo(); pause(app, 600)  # 3.7: no Undo of any kind while a movie is made
+        assert sc.wanted == 0.95 and win.st.ds.classes[k]["threshold"] == 0.5
         sc.set(0.8); pause(app, 600)
     finally:
         win.gen = None

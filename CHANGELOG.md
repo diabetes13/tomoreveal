@@ -40,6 +40,7 @@ The window was redesigned by DcShepherd. Movies are unchanged: the same settings
 ### Fixes
 
 - A message that wrapped to two lines moved the picture, also in the middle of a drag.
+- **Undo and Redo at the top of the window** worked while a movie was being made (the Edit menu's did not). They changed the settings under the movie, and the Make movie step was then ticked as done for settings the movie was not made with. Every Undo is now greyed out until the movie is finished or cancelled.
 
 ## 3.6.2 (2026-12-04)
 

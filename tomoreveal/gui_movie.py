@@ -90,10 +90,12 @@ class MovieEditor(QtC.QObject):
         has = self.spec is not None
         sel = self.target() if has else None
         self.add_btn.setEnabled(has); self.dup_btn.setEnabled(bool(sel)); self.del_btn.setEnabled(bool(sel))
-        self.undo_btn.setEnabled(has and self.history.can_undo); self.redo_btn.setEnabled(has and self.history.can_redo)
+        free = has and self.free()
+        undo, redo = free and self.history.can_undo, free and self.history.can_redo
+        self.undo_btn.setEnabled(undo); self.redo_btn.setEnabled(redo)
         bar = getattr(self.win, "app_bar", None)
         if bar is not None:  # 3.7: the same Undo and Redo in the app bar
-            bar.undo.setEnabled(self.undo_btn.isEnabled()); bar.redo.setEnabled(self.redo_btn.isEnabled())
+            bar.undo.setEnabled(undo); bar.redo.setEnabled(redo)
         self.split_btn.setEnabled(self.can_split())
         if hasattr(self.win, "sync_edit_menu"):  # 3.7: the Edit menu and its keys follow
             self.win.sync_edit_menu()
@@ -245,12 +247,18 @@ class MovieEditor(QtC.QObject):
         self.spec["shots"] = sb.default_parts(rock=False); self.commit(select=None)
         self.win.say("The movie is back to the three default parts. Undo brings your parts back.", "ok")
 
+    def free(self):
+        """Undo and Redo may change the settings: never while a movie is made or files are read (3.7: every Undo
+        button, key and menu ends here, so none of them can change the settings of a movie being made)."""
+        can = getattr(self.win, "_can_edit", None)
+        return can() if can is not None else True
+
     def undo(self):
-        if self.spec is not None:  # (while nothing is shown, a kept movie keeps its history)
+        if self.spec is not None and self.free():  # (while nothing is shown, a kept movie keeps its history)
             self.record_pending(); self._restore(self.history.undo())
 
     def redo(self):
-        if self.spec is not None:
+        if self.spec is not None and self.free():
             self.record_pending(); self._restore(self.history.redo())
 
     def record_pending(self):

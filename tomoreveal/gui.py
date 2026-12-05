@@ -809,7 +809,7 @@ def build_gui(args):
             for w in [p for i, p in enumerate(self.pages) if i != self.STEP_DATA] + [self.timeline, self.play_btn, self.explore.page,
                                                                                      self.explore, *self.steps.buttons[1:]]:
                 w.setEnabled(not flag)  # nothing may use Studio or the renderer while the worker replaces them
-            self.data.set_busy(flag, msg or ""); self.sync_edit_menu()
+            self.data.set_busy(flag, msg or ""); self.editor.refresh_buttons()  # (Undo buttons and the Edit menu)
             self.loading.start(msg) if flag else self.loading.stop()
             if flag:
                 self.stop_play(); self.clicks.end(); self.export.stop()  # it starts again after a change
@@ -2064,7 +2064,7 @@ def build_gui(args):
                       self.export.size_cb, self.export.codec_cb, self.export.layers_cb, self.last_btn):
                 w.setEnabled(not on)
             self.go_btn.setVisible(not on); self.cancel_btn.setVisible(on); self.progress.setVisible(on)
-            self.preflight.setVisible(not on); self.sync_edit_menu()
+            self.preflight.setVisible(not on); self.editor.refresh_buttons()  # (Undo buttons and the Edit menu)
             if on:
                 self.progress.setValue(0); self.clicks.end()
             else:

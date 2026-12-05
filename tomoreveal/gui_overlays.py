@@ -6,7 +6,6 @@ from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 from .gui_numbers import NumberEdit
 from . import overlays as ov
 from .gui_clicks import PathPoints
-from .gui_fold import Section
 from .gui_theme import DIM
 
 SNAP = 0.015      # fraction of the frame within which an item snaps to an edge, a corner or a centre line
@@ -38,52 +37,79 @@ def _quiet(widget, fn):
         widget.blockSignals(False)
 
 
-class OverlayControls(QtC.QObject):
-    """The Look step group "On the picture" (each item: shown, size, reset position, and its own options)."""
+LONG = {"legend": "Legend", "slice_label": "Slice number", "scale_bar": "Scale bar", "title": "Title", "caption": "Captions",
+        "axes": "Orientation marker"}
+ROW_TIPS = {"legend": "The names and colours of the structures", "slice_label": "The number of the slice shown",
+            "scale_bar": "A bar of a known length in nm", "title": "A line of text, bottom left",
+            "caption": "Each part's caption (set in the Movie step)", "axes": "Arrows that show X, Y and Z"}
 
-    def __init__(self, win, layout):
+
+class OverlayControls(QtC.QObject):
+    """The Labels step's six things on the picture (3.7 phase 3.4: one row each on the left, with a switch; a click
+    on a row shows its settings in the inspector: size, position and its own options)."""
+
+    def __init__(self, win, layout, insp=None):
         super().__init__(win); self.win = win
-        g = Section("On the picture", "on_the_picture", False); self.group = g; layout.addWidget(g); grid = QtW.QGridLayout(g.body)
-        self.cb, self.size = {}, {}
-        for r, n in enumerate(ov.NAMES):
-            cb = QtW.QCheckBox(ov.LABELS[n]); cb.toggled.connect(lambda v, n=n: self.set_show(n, v))
-            sz = _slider(50, 300, 100, lambda v, n=n: self.set(n, size=v / 100), lambda v: f"{v / 100:.1f}x")
-            sz.setToolTip(f"Size of the {ov.LABELS[n].lower()} (also: drag its corner in the preview)")
+        from .gui_data import FileRow
+        self.group = QtW.QWidget(); layout.addWidget(self.group); v = QtW.QVBoxLayout(self.group); v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(2); v.addWidget(QtW.QLabel("<b>On the picture</b>"))
+        self.group.setToolTip("Drag an item in the preview to move it; drag its corner handle to change its size (hold Shift for "
+                              "steps of 0.1). Right-click an item for more.")
+        self.cb, self.size, self.rows, self.pages, self.notes = {}, {}, {}, {}, {}
+        self.pages_box = QtW.QStackedWidget(); self.pages_box.setSizePolicy(QtW.QSizePolicy.Preferred, QtW.QSizePolicy.Maximum)
+        if insp is not None:
+            insp.addWidget(self.pages_box)
+        for n in ov.NAMES:
+            row = FileRow(n); row.setToolTip(f"{ROW_TIPS[n]}. Click to see its settings on the right of the picture.")
+            h = QtW.QHBoxLayout(row); h.setContentsMargins(4, 3, 4, 3)
+            cb = QtW.QCheckBox(); cb.setToolTip(f"Show or hide the {LONG[n].lower()}"); cb.setAccessibleName(LONG[n])
+            cb.toggled.connect(lambda val, n=n: self.set_show(n, val))
+            name = QtW.QLabel(LONG[n]); note = QtW.QLabel(""); note.setStyleSheet(DIM)
+            h.addWidget(cb); h.addWidget(name); h.addStretch(1); h.addWidget(note)
+            row.clicked.connect(lambda n=n: win.select_label(None if win.selected_label == ("item", n) else ("item", n)))
+            v.addWidget(row); self.cb[n], self.rows[n], self.notes[n] = cb, row, note
+            # its page in the inspector: size and position first, then its own options
+            page = QtW.QWidget(); f = QtW.QFormLayout(page); f.setContentsMargins(0, 0, 0, 0)
+            sz = _slider(50, 300, 100, lambda val, n=n: self.set(n, size=val / 100), lambda val: f"{val / 100:.1f}x")
+            sz.setToolTip(f"Size of the {LONG[n].lower()} (also: drag its corner in the preview)")
             rb = QtW.QPushButton("Reset position"); rb.setToolTip("Put it back where it was at first")
             rb.clicked.connect(lambda _=False, n=n: self.reset(n))
-            grid.addWidget(cb, r, 0); grid.addWidget(sz, r, 1); grid.addWidget(rb, r, 2)
-            self.cb[n], self.size[n] = cb, sz
-        grid.setColumnStretch(1, 1); r = len(ov.NAMES)
+            f.addRow("Size", sz); f.addRow("", rb); self.size[n] = sz
+            self.pages_box.addWidget(page); self.pages[n] = f
         # legend options
-        lo = QtW.QHBoxLayout(); grid.addLayout(lo, r, 0, 1, 3); r += 1
-        self.leg_title = QtW.QLineEdit(); self.leg_title.setPlaceholderText("legend title (optional)")
+        f = self.pages["legend"]
+        self.leg_title = QtW.QLineEdit(); self.leg_title.setPlaceholderText("optional")
+        self.leg_title.setToolTip("A title over the names of the structures (optional)")
         self.leg_title.textChanged.connect(lambda t: self.set("legend", title=t))
         self.leg_cols = QtW.QComboBox(); self.leg_cols.addItem("one column", 1); self.leg_cols.addItem("two columns", 2)
         self.leg_cols.setToolTip("List the structures in one or two columns")
         self.leg_cols.activated.connect(lambda j: self.set("legend", columns=self.leg_cols.itemData(j)))
-        self.leg_box = QtW.QCheckBox("box"); self.leg_box.setToolTip("A see-through box behind the legend")
-        self.leg_box.toggled.connect(lambda v: self.set("legend", box=v))
-        self.leg_op = _slider(0, 100, 47, lambda v: self.set("legend", box_opacity=v / 100), lambda v: f"{v} %")
+        self.leg_box = QtW.QCheckBox("Box behind it"); self.leg_box.setToolTip("A see-through box behind the legend")
+        self.leg_box.toggled.connect(lambda val: self.set("legend", box=val))
+        self.leg_op = _slider(0, 100, 47, lambda val: self.set("legend", box_opacity=val / 100), lambda val: f"{val} %")
         self.leg_op.setToolTip("How dark (or light) the legend box is")
-        lo.addWidget(QtW.QLabel("Legend:")); lo.addWidget(self.leg_title, 1); lo.addWidget(self.leg_cols); lo.addWidget(self.leg_box)
-        lo.addWidget(self.leg_op)
+        f.addRow("Title", self.leg_title); f.addRow("Columns", self.leg_cols); f.addRow("", self.leg_box); f.addRow("Box", self.leg_op)
         # slice number
-        self.depth_cb = QtW.QCheckBox("Slice number: also show the depth in nm")
-        self.depth_cb.toggled.connect(lambda v: self.set("slice_label", show_depth=v)); grid.addWidget(self.depth_cb, r, 0, 1, 3); r += 1
+        self.depth_cb = QtW.QCheckBox("Also show the depth in nm")
+        self.depth_cb.setToolTip("Under the slice number, how deep the slice is in nm (needs the voxel size)")
+        self.depth_cb.toggled.connect(lambda val: self.set("slice_label", show_depth=val)); self.pages["slice_label"].addRow("", self.depth_cb)
         # scale bar
-        sb = QtW.QHBoxLayout(); grid.addLayout(sb, r, 0, 1, 3); r += 1
-        self.bar_auto = QtW.QCheckBox("automatic length"); self.bar_auto.toggled.connect(self._bar_length)
+        f = self.pages["scale_bar"]
+        self.bar_auto = QtW.QCheckBox("Automatic length"); self.bar_auto.toggled.connect(self._bar_length)
+        self.bar_auto.setToolTip("A round length that suits the picture (for example 100 nm)")
         self.bar_len = QtW.QDoubleSpinBox(); self.bar_len.setRange(0.1, 100000); self.bar_len.setDecimals(1); self.bar_len.setSuffix(" nm")
         self.bar_len.setValue(100); self.bar_len.valueChanged.connect(lambda _v: self._bar_length())
+        self.bar_len.setToolTip("The length of the bar, when it is not automatic")
         self.bar_mode = QtW.QComboBox(); self.bar_mode.addItem("flat on the picture", "screen"); self.bar_mode.addItem("lying on the slice", "slice")
         self.bar_mode.setToolTip("Flat on the picture: exact at the centre of view. Lying on the slice: exact in every view.")
         self.bar_mode.activated.connect(lambda j: self.set("scale_bar", mode=self.bar_mode.itemData(j)))
-        self.bar_label = QtW.QCheckBox("label"); self.bar_label.toggled.connect(lambda v: self.set("scale_bar", label=v))
-        sb.addWidget(QtW.QLabel("Scale bar:")); sb.addWidget(self.bar_auto); sb.addWidget(self.bar_len); sb.addWidget(self.bar_mode)
-        sb.addWidget(self.bar_label); sb.addStretch(1)
-        self.bar_note = QtW.QLabel(""); self.bar_note.setStyleSheet(DIM); self.bar_note.setWordWrap(True); grid.addWidget(self.bar_note, r, 0, 1, 3); r += 1
+        self.bar_label = QtW.QCheckBox("Show the length"); self.bar_label.toggled.connect(lambda val: self.set("scale_bar", label=val))
+        self.bar_label.setToolTip("The length in nm under the bar")
+        f.addRow("", self.bar_auto); f.addRow("Length", self.bar_len); f.addRow("Lies", self.bar_mode); f.addRow("", self.bar_label)
+        self.bar_note = QtW.QLabel(""); self.bar_note.setStyleSheet(DIM); self.bar_note.setWordWrap(True); f.addRow(self.bar_note)
+        # title: its text (win.title_le) is added by the window
         # captions (3.5): box, colour, bold, fade
-        cr = QtW.QHBoxLayout(); grid.addLayout(cr, r, 0, 1, 3); r += 1
+        f = self.pages["caption"]
 
         def cap_combo(items, key, tip):
             cb = QtW.QComboBox(); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(6)
@@ -93,31 +119,34 @@ class OverlayControls(QtC.QObject):
             return cb
         self.cap_box = cap_combo(ov.CAPTION_BOXES, "box", "Behind the caption: a see-through box, a light box, an outline, or no box")
         self.cap_col = cap_combo(ov.CAPTION_COLOURS, "color", "Colour of the caption text (automatic: white or black, whichever reads best)")
-        self.cap_bold = QtW.QCheckBox("bold"); self.cap_bold.setToolTip("Bold caption text")
-        self.cap_bold.toggled.connect(lambda v: self.set("caption", bold=bool(v)))
-        self.cap_fade = QtW.QCheckBox("fade in and out"); self.cap_fade.setToolTip("Each caption fades in at the start of its part and out at its end")
-        self.cap_fade.toggled.connect(lambda v: self.set("caption", fade=0.4 if v else 0.0))
+        self.cap_bold = QtW.QCheckBox("Bold"); self.cap_bold.setToolTip("Bold caption text")
+        self.cap_bold.toggled.connect(lambda val: self.set("caption", bold=bool(val)))
+        self.cap_fade = QtW.QCheckBox("Fade in and out"); self.cap_fade.setToolTip("Each caption fades in at the start of its part and out at its end")
+        self.cap_fade.toggled.connect(lambda val: self.set("caption", fade=0.4 if val else 0.0))
         self.cap_fill = QtW.QToolButton(); self.cap_fill.setFixedSize(26, 22)
         self.cap_fill.setToolTip("Colour of the caption's box, from a colour wheel (the text turns black or white, whichever reads)")
         self.cap_fill.clicked.connect(self.pick_caption_fill)
-        cr.addWidget(QtW.QLabel("Captions:")); cr.addWidget(self.cap_box); cr.addWidget(self.cap_fill); cr.addWidget(self.cap_col)
-        cr.addStretch(1)
-        cr2 = QtW.QHBoxLayout(); cr2.setContentsMargins(64, 0, 0, 0); grid.addLayout(cr2, r, 0, 1, 3); r += 1
-        cr2.addWidget(self.cap_bold); cr2.addWidget(self.cap_fade); cr2.addStretch(1)
+        box = QtW.QWidget(); h = QtW.QHBoxLayout(box); h.setContentsMargins(0, 0, 0, 0); h.addWidget(self.cap_box); h.addWidget(self.cap_fill)
+        h.addStretch(1)
+        f.addRow("Box", box); f.addRow("Text colour", self.cap_col); f.addRow("", self.cap_bold); f.addRow("", self.cap_fade)
+        note = QtW.QLabel("The text of each caption is set with its part (Movie step)."); note.setStyleSheet(DIM); note.setWordWrap(True)
+        f.addRow(note)
         # orientation marker (3.6)
-        ar = QtW.QHBoxLayout(); grid.addLayout(ar, r, 0, 1, 3); r += 1
-        self.ax_movie = QtW.QCheckBox("also in the movie")
+        f = self.pages["axes"]
+        self.ax_movie = QtW.QCheckBox("Also in the movie")
         self.ax_movie.setToolTip("The orientation arrows show in the preview only, unless this is ticked")
-        self.ax_movie.toggled.connect(lambda v: self.set("axes", in_movie=bool(v)))
+        self.ax_movie.toggled.connect(lambda val: self.set("axes", in_movie=bool(val))); f.addRow("", self.ax_movie)
         self.ax_labels = {}
-        ar.addWidget(QtW.QLabel("Orientation:")); ar.addWidget(self.ax_movie)
         for a in "xyz":
-            le = QtW.QLineEdit(); le.setPlaceholderText(a.upper()); le.setMaximumWidth(70)
+            le = QtW.QLineEdit(); le.setPlaceholderText(a.upper())
             le.setToolTip(f"Label of the {a.upper()} arrow, for example 'beam' or 'tilt axis' (empty: {a.upper()})")
-            le.textChanged.connect(lambda t, a=a: self.set_axis_label(a, t)); ar.addWidget(le); self.ax_labels[a] = le
-        ar.addStretch(1)
-        g.setToolTip("Drag an item in the preview to move it; drag its corner handle to change its size (hold Shift for steps "
-                     "of 0.1). Right-click an item for more.")
+            le.textChanged.connect(lambda t, a=a: self.set_axis_label(a, t)); f.addRow(f"{a.upper()} label", le); self.ax_labels[a] = le
+
+    def show_page(self, n):
+        """The inspector shows the settings of item n."""
+        self.pages_box.setCurrentIndex(list(ov.NAMES).index(n))
+        for k, r in self.rows.items():
+            r.mark(k == n)
 
     # ---- changes ----
     def _ok(self):
@@ -157,6 +186,21 @@ class OverlayControls(QtC.QObject):
         self.set("scale_bar", length_nm="auto" if auto else float(self.bar_len.value()))
 
     # ---- showing the settings ----
+    def _notes(self, items):
+        """A short note at the right of each row: what it shows now."""
+        sp = self.win.spec; b = items["scale_bar"]
+        n_struct = sum(1 for c in (self.win.info or {}).get("structures", []) if (sp["classes"].get(c["key"]) or {}).get("show", True))
+        title = (sp.get("style", {}).get("title") or "").strip()
+        n_cap = sum(1 for p in sp.get("shots", []) if (p.get("caption") or "").strip())
+        text = {"legend": f"{n_struct} structures" if n_struct != 1 else "1 structure",
+                "slice_label": "with depth" if items["slice_label"].get("show_depth") else "",
+                "scale_bar": "automatic" if b.get("length_nm", "auto") in ("auto", None) else f"{float(b['length_nm']):g} nm",
+                "title": (title[:18] + "…" if len(title) > 19 else title) if title else "no text yet",
+                "caption": f"{n_cap} of {len(sp.get('shots', []))} parts" if n_cap else "none written yet",
+                "axes": "also in the movie" if items["axes"].get("in_movie") else "preview only"}
+        for n, lab in self.notes.items():
+            lab.setText(text.get(n, ""))
+
     def sync(self):
         if not self._ok():
             return
@@ -181,6 +225,7 @@ class OverlayControls(QtC.QObject):
         _quiet(self.cap_bold, lambda: self.cap_bold.setChecked(bool(c.get("bold"))))
         _quiet(self.cap_fade, lambda: self.cap_fade.setChecked(float(c.get("fade") or 0) > 0))
         self.cap_fill.setStyleSheet(f"background:{c.get('fill') or '#3a6ea5'}; border:1px solid palette(mid); border-radius:3px")
+        self._notes(items)
         axi = items["axes"]
         _quiet(self.ax_movie, lambda: self.ax_movie.setChecked(bool(axi.get("in_movie"))))
         for a, le in self.ax_labels.items():
@@ -197,15 +242,15 @@ class OverlayControls(QtC.QObject):
 
 
 class OverlayToolbar(QtW.QWidget):
-    """A row of toggle buttons above the preview for quick switching, and "Layout boxes"."""
+    """Over the picture in the Labels step: "Layout boxes". (3.7: the switches of the items are the rows of the Labels
+    step; `btn` stays, hidden, for one release.)"""
 
     def __init__(self, win):
         super().__init__(); self.win = win; h = QtW.QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 2); h.setSpacing(3)
         self.btn = {}
-        lab = QtW.QLabel("On the picture:"); lab.setStyleSheet(DIM); h.addWidget(lab)
         for n in ov.NAMES:
-            b = QtW.QToolButton(); b.setText(SHORT[n]); b.setCheckable(True); b.setToolTip(f"Show or hide the {ov.LABELS[n].lower()}")
-            b.toggled.connect(lambda v, n=n: win.overlay_controls.set_show(n, v)); h.addWidget(b); self.btn[n] = b
+            b = QtW.QToolButton(self); b.setText(SHORT[n]); b.setCheckable(True); b.setToolTip(f"Show or hide the {ov.LABELS[n].lower()}")
+            b.toggled.connect(lambda v, n=n: win.overlay_controls.set_show(n, v)); b.setVisible(False); self.btn[n] = b
         h.addStretch(1)
         self.boxes = QtW.QToolButton(); self.boxes.setText("Layout boxes"); self.boxes.setCheckable(True)
         self.boxes.setToolTip("Draw dashed boxes around every item, also hidden ones (grey), so you can find and move them")
@@ -481,6 +526,8 @@ class OverlayDrag(QtC.QObject):
                 self.win.select_path_point(p["id"], i)  # a click (or a drag) selects the point
             return
         w = self.win; w.overlay_controls.sync(); w.editor.record(); w.schedule(0); w.prev.update()
+        if name in ov.NAMES and hasattr(w, "select_label"):  # 3.7: its settings in the inspector
+            w.select_label(("item", name))
         c = self.card() if name.startswith("block:") else None
         if c is not None and w.parts_panel.open_id == c["id"]:
             w.parts_panel.fill_details(c["id"])

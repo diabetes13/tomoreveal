@@ -25,7 +25,7 @@ def test_the_look_step_has_the_gallery_left_and_the_settings_right(window):
     assert win.look_controls.light_group.title_text() == "Lighting"
     assert win.look_controls.light_group.body.layout().labelForField(win.look_controls.preset).text() == "Lighting"
     assert page.minimumSizeHint().width() <= 360 and left.minimumSizeHint().width() <= 360
-    assert win.title_le.parentWidget() is not None and win.steps.widget(win.STEP_LABELS).isAncestorOf(win.title_le)
+    assert win.label_page.isAncestorOf(win.title_le)  # the title's text: the Title item of the Labels step (3.5)
     # a part chosen in the Look step shows its settings; the rail button again brings the look back
     pid = win.spec["shots"][0]["id"]; win.select_part(pid); pump(app)
     assert insp.current() == "part"

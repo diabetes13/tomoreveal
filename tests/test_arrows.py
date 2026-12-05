@@ -334,15 +334,15 @@ def test_typing_in_the_list_of_arrows_is_not_interrupted(window):
     else:
         pytest.skip("the window could not be made active here")
     win.prev_timer.stop(); win.do_preview(); app.processEvents()
-    row = win.ann_panel.rows.itemAt(0).widget()
-    to = [sp for sp in row.findChildren(QtWidgets.QDoubleSpinBox) if sp.prefix() == "to "][0]
-    label = row.findChildren(QtWidgets.QLineEdit)[0]; vis = row.findChildren(QtWidgets.QCheckBox)[0]
-    win.ann_panel.group.body.parentWidget().setVisible(True)
+    win.select_label(("ann", a["id"])); app.processEvents()  # 3.7: the list on the left, its settings on the right
+    row = win.ann_panel.rows.itemAt(0).widget(); det = win.ann_panel.details
+    to = [sp for sp in det.findChildren(QtWidgets.QDoubleSpinBox) if sp.prefix() == "to "][0]
+    label = det.findChildren(QtWidgets.QLineEdit)[0]; vis = row.vis
     to.setFocus(); to.selectAll(); QtTest.QTest.keyClicks(to, "12.5"); QtTest.QTest.keyClick(to, QtCore.Qt.Key_Return)
     for _ in range(5):
         app.processEvents()
     assert an.find(win.spec, a["id"])["show"]["end"] == pytest.approx(12.5)
-    assert win.ann_panel.rows.itemAt(0).widget() is row and to.hasFocus() and to.isVisibleTo(win)
+    assert win.ann_panel.rows.itemAt(0).widget() is row and win.ann_panel.details is det and to.hasFocus() and to.isVisibleTo(win)
     # type a label, then click "shown" with one click on the window: both happen
     label.setFocus(); label.selectAll(); QtTest.QTest.keyClicks(label, "here")
     win.ensurePolished(); vis.window().raise_()
@@ -352,7 +352,7 @@ def test_typing_in_the_list_of_arrows_is_not_interrupted(window):
         app.processEvents()
     b = an.find(win.spec, a["id"])
     assert b["label"]["text"] == "here" and b.get("visible", True) is False
-    assert win.ann_panel.rows.itemAt(0).widget() is row  # the same widgets, filled again
+    assert win.ann_panel.rows.itemAt(0).widget() is row and win.ann_panel.details is det  # the same widgets, filled again
     assert not errs, errs
 
 

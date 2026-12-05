@@ -178,6 +178,8 @@ def build_gui(args):
             self.steps = self.tabs = Steps(self)
             made = self.steps.add_pages(); self.pages = [p for p, _ in made]; lays = [lay for _, lay in made]
             self.msg_lbl = QtW.QLabel(""); self.msg_lbl.setWordWrap(True); self.msg_lbl.setObjectName("message")
+            self.msg_lbl.setFixedHeight(2 * self.msg_lbl.fontMetrics().lineSpacing() + 4)  # 3.7: a message that wraps
+            self.msg_lbl.setAlignment(QtC.Qt.AlignLeft | QtC.Qt.AlignVCenter)  # must not move the picture (it did mid-drag)
             # data
             lay = lays[self.STEP_DATA]
             win = self
@@ -293,14 +295,17 @@ def build_gui(args):
             self.invert_cb = QtW.QCheckBox("Invert contrast")
             self.invert_cb.toggled.connect(lambda v: self._style_set("invert", v)); tf.addRow(self.invert_cb)
             self.inspector.put("look", self.look_page)
-            self.overlay_controls = OverlayControls(self, lays[self.STEP_LABELS])
-            self.title_le = QtW.QLineEdit(); self.title_le.setPlaceholderText("optional text, bottom left")  # 3.7: from the Look step
-            self.title_le.setToolTip("The title on the picture (tick Title above to show it)")
-            self.title_le.textChanged.connect(lambda t: self._style_set("title", t))
-            grid = self.overlay_controls.group.body.layout(); row = QtW.QHBoxLayout()
-            row.addWidget(QtW.QLabel("Title:")); row.addWidget(self.title_le, 1); grid.addLayout(row, grid.rowCount(), 0, 1, 3)
+            # 3.7 phase 3.5: left, the six things on the picture and the arrows and text; right, the one selected
+            self.selected_label = None  # ("item", overlay name) or ("ann", arrow or text id)
+            self.label_page = QtW.QWidget(); lbl = QtW.QVBoxLayout(self.label_page); lbl.setContentsMargins(0, 0, 0, 0)
+            self.overlay_controls = OverlayControls(self, lays[self.STEP_LABELS], lbl)
+            self.title_le = QtW.QLineEdit(); self.title_le.setPlaceholderText("for example the name of the sample")
+            self.title_le.setToolTip("The text of the title, bottom left of the picture (switch Title on to show it)")
+            self.title_le.textChanged.connect(lambda t: (self._style_set("title", t), self.overlay_controls.sync()))
+            self.overlay_controls.pages["title"].insertRow(0, "Text", self.title_le)
             from .gui_annotations import AnnotationMouse, AnnotationPanel, preview_menu
-            self.ann_panel = AnnotationPanel(self, lays[self.STEP_LABELS]); self.ann_mouse = AnnotationMouse(self)
+            self.ann_panel = AnnotationPanel(self, lays[self.STEP_LABELS], lbl); self.ann_mouse = AnnotationMouse(self)
+            self.inspector.put("label", self.label_page)
             lays[self.STEP_LABELS].addStretch(1)
             self.label_editor = None; self.preview_menu_extras = [preview_menu(self)]
             self.legend_cb, self.slabel_cb = self.overlay_controls.cb["legend"], self.overlay_controls.cb["slice_label"]
@@ -546,9 +551,41 @@ def build_gui(args):
                 self._insp_last = "structure"
             elif i == self.STEP_LOOK:  # the settings of the look
                 self._insp_last = "look"
+            elif i == self.STEP_LABELS and self.selected_label is not None:  # the label clicked there before
+                self._insp_last = "label"
             self.inspector.sync()
             if i == self.STEP_LOOK:
                 QtC.QTimer.singleShot(300, self, self.presets.refresh)  # the pictures of the looks, after the preview
+
+        def select_label(self, sel):
+            """Select one of the six things on the picture (("item", name)), an arrow or text (("ann", id)), or none:
+            its settings show in the inspector (3.7 phase 3.5)."""
+            from .gui_overlays import LONG
+            from .gui_annotations import show_title
+            from . import annotations as an_
+            a = an_.find(self.spec, sel[1]) if (sel and sel[0] == "ann" and self.spec is not None) else None
+            if sel and sel[0] == "ann" and a is None:
+                sel = None
+            self.selected_label = sel
+            oc, ap = self.overlay_controls, self.ann_panel
+            item = sel[1] if sel and sel[0] == "item" else None
+            for k, r in oc.rows.items():
+                r.mark(k == item)
+            oc.pages_box.setVisible(item is not None); ap.det_box.setVisible(a is not None)
+            if item is not None:
+                oc.show_page(item)
+                self.inspector.title("label", LONG[item], "Drag it on the picture to move it, or its corner to change its size.")
+            if a is not None:
+                show_title(self, a)
+            ap.show_details(a["id"] if a is not None else None)
+            am = self.ann_mouse  # the arrows selected in the preview follow (one selection)
+            if a is not None and a["id"] not in am.selected:
+                am.selected = [a["id"]]; self.prev.update()
+            elif a is None and am.selected:
+                am.selected = []; self.prev.update()
+            if sel is not None:
+                self._insp_last = "label"
+            self.inspector.sync()
 
         def _step_reselected(self, i):
             """The open step's rail button clicked again: its own settings come back on the right."""
@@ -558,6 +595,8 @@ def build_gui(args):
                 self.select_structure(None)
             elif i == self.STEP_LOOK:
                 self._insp_last = "look"; self.inspector.sync()
+            elif i == self.STEP_LABELS:
+                self.select_label(None)
 
         def _sync_stage_bars(self):
             """What is on the picture and the Draw tools sit over the picture in the Labels step only (3.7)."""

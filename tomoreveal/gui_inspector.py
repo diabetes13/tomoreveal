@@ -6,6 +6,7 @@ Left adds, right adjusts (design guide-1-window). What it shows, in this order:
 - the selected structure (its row in the Structures step);
 - in the Data step: the selected file, or the settings of the data (3.7 phase 3.1);
 - in the Look step: the settings of the look (3.7 phase 3.4);
+- in the Labels step: the thing on the picture, the arrow or the text selected (3.7 phase 3.5);
 - nothing: the pane is hidden and the picture takes its room.
 Of the part, the structure, the file, the data and the look, the one chosen last is shown (opening the Data step
 chooses the data, opening the Look step the look).
@@ -24,7 +25,7 @@ def _scrolled(w):
 
 
 class Inspector(QtW.QStackedWidget):
-    PAGES = ("slices", "part", "structure", "data", "file", "look")
+    PAGES = ("slices", "part", "structure", "data", "file", "look", "label")
 
     def __init__(self, win):
         super().__init__(); self.win = win; self.setObjectName("inspector"); self.pages = {}
@@ -71,7 +72,8 @@ class Inspector(QtW.QStackedWidget):
             have = [k for k, on in (("file", data and getattr(w, "selected_file", None) is not None),
                                     ("part", w.parts_panel.open_id is not None),
                                     ("structure", getattr(w, "selected_structure", None) is not None),
-                                    ("data", data), ("look", w.steps.currentIndex() == w.STEP_LOOK)) if on and w.spec is not None]  # something selected before the step's page
+                                    ("data", data), ("look", w.steps.currentIndex() == w.STEP_LOOK),
+                                    ("label", w.steps.currentIndex() == w.STEP_LABELS and getattr(w, "selected_label", None) is not None)) if on and w.spec is not None]  # something selected before the step's page
             key = getattr(w, "_insp_last", "part") if getattr(w, "_insp_last", "part") in have else (have[0] if have else None)
         was = self.current()
         if key == was:

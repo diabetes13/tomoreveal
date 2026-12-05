@@ -1,4 +1,4 @@
-"""Arrows and text boxes in the window (plan 3.5 phase 6): the "Arrows and text" list in the Look step, adding them
+"""Arrows and text boxes in the window (plan 3.5 phase 6): the "Arrows and text" list in the Labels step, adding them
 by clicking in the preview, dragging, right-click menus, several selected at once (align), and editing labels."""
 import math
 
@@ -7,7 +7,6 @@ import numpy as np
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
 from . import annotations as an
-from .gui_fold import Section
 from .gui_theme import DIM
 
 COLOURS = (("automatic (white or black)", "auto"), ("white", "#ffffff"), ("black", "#000000"), ("yellow", "#ffd23f"),
@@ -18,6 +17,14 @@ KIND_GLYPHS = {"arrow": "→", "text": "T", "curve": "⤻", "freehand": "✎", "
 HEADS_SHORT = (("head: end", "end"), ("heads: both", "both"), ("head: start", "start"), ("no head", "none"))
 KIND_NAMES = {"arrow": "An arrow", "text": "A text box", "curve": "A curved arrow", "freehand": "A freehand arrow",
               "line": "A line", "ellipse": "An ellipse", "rect": "A rectangle"}
+
+
+def _hrow(*ws):
+    r = QtW.QWidget(); h = QtW.QHBoxLayout(r); h.setContentsMargins(0, 0, 0, 0)
+    for x in ws:
+        h.addWidget(x)
+    h.addStretch(1)
+    return r
 
 
 def exec_menu(menu, pos):
@@ -218,6 +225,9 @@ class AnnotationMouse:
             self.win.editor.commit(); self.win.schedule(0)
             if hasattr(self.win, "ann_panel"):
                 self.win.ann_panel.rebuild()
+        w = self.win
+        if d is not None and len(self.selected) == 1 and hasattr(w, "select_label") and an.find(w.spec, self.selected[0]):
+            w.select_label(("ann", self.selected[0]))  # 3.7: its settings in the inspector (after the drag: the picture may narrow)
         self.win.prev.update()
 
     def paint(self, p, prev):
@@ -652,6 +662,8 @@ def add_arrow_at(win, f):
     a = an.new_arrow(p, hit["class"] if found else None, hit.get("component") if found else None,
                      hit.get("name", "") if found else "", parts=[pid] if pid else "all")
     win.spec.setdefault("annotations", []).append(a); commit(win, select=pid)  # its part is selected: it is in the list
+    if hasattr(win, "select_label"):  # 3.7: its settings in the inspector
+        win.select_label(("ann", a["id"]))
     QtC.QTimer.singleShot(0, win, lambda: edit_label(win, a["id"]))
     win.say("Arrow added. Type its label, drag its tail to turn it, or right-click it for more.", "ok")
     return a
@@ -663,6 +675,8 @@ def add_text_at(win, f):
         return None
     a = an.new_text("Text", x=f[0] if f else 0.7, y=f[1] if f else 0.2, parts=[pid] if pid else "all")
     win.spec.setdefault("annotations", []).append(a); commit(win, select=pid)
+    if hasattr(win, "select_label"):  # 3.7: its settings in the inspector
+        win.select_label(("ann", a["id"]))
     QtC.QTimer.singleShot(0, win, lambda: edit_label(win, a["id"]))
     return a
 
@@ -707,26 +721,47 @@ def preview_menu(win):
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# the "Arrows and text" list (Look step)
+# the "Arrows and text" list (Labels step; 3.7 phase 3.5: short rows on the left, the settings of the selected one in
+# the inspector)
 # ---------------------------------------------------------------------------------------------------------------
+def item_name(a):
+    """What a row calls an item: its label or text, else its kind."""
+    t = ((a.get("label") or {}).get("text", "") if a["kind"] != "text" else a.get("text", "")).strip().replace("\n", " ")
+    return t or KIND_NAMES.get(a["kind"], "An arrow").split(" ", 1)[1].capitalize()
+
+
+def show_title(win, a):
+    """The inspector's title for arrow or text a."""
+    win.inspector.title("label", f"{KIND_NAMES.get(a['kind'], 'An arrow').split(' ', 1)[1].capitalize()}: {item_name(a)}",
+                        "Drag it on the picture to move it. Its timing is also its bar on the timeline.")
+
+
 class AnnotationPanel(QtC.QObject):
-    def __init__(self, win, layout):
+    def __init__(self, win, layout, insp=None):
         super().__init__(win); self.win = win
-        g = Section("Arrows and text", "arrows_text", True, "Arrows point at a spot on a structure and stay on it while the camera "
-                    "moves. Right-click one in the preview for its shape, colour and more.")
-        self.group = g; layout.addWidget(g)
-        v = QtW.QVBoxLayout(g.body)
+        self.group = QtW.QWidget(); layout.addWidget(self.group); v = QtW.QVBoxLayout(self.group); v.setContentsMargins(0, 8, 0, 0)
+        v.setSpacing(2); self.body = self.group
+        v.addWidget(QtW.QLabel("<b>Arrows and text</b>"))
+        self.group.setToolTip("Arrows point at a spot on a structure and stay on it while the camera moves. Click one in the "
+                              "list or the preview for its settings; right-click it for more.")
         h = QtW.QHBoxLayout(); v.addLayout(h)
         self.add_arrow = QtW.QPushButton("+ Add arrow"); self.add_arrow.setToolTip("Then click the spot in the preview the arrow should point to")
         self.add_arrow.clicked.connect(lambda: start_add_arrow(win))
         self.add_text = QtW.QPushButton("+ Add text"); self.add_text.setToolTip("A text box; drag it in the preview to place it")
         self.add_text.clicked.connect(lambda: add_text_at(win, None))
-        self.only_part = QtW.QCheckBox("only the selected part"); self.only_part.setChecked(True)
+        h.addWidget(self.add_arrow); h.addWidget(self.add_text); h.addStretch(1)
+        self.only_part = QtW.QCheckBox("Only those of the selected part"); self.only_part.setChecked(True)
         self.only_part.setToolTip("List only the arrows and text of the part selected on the timeline")
-        self.only_part.toggled.connect(lambda _: self.rebuild())
-        h.addWidget(self.add_arrow); h.addWidget(self.add_text); h.addWidget(self.only_part); h.addStretch(1)
-        self.rows = QtW.QVBoxLayout(); v.addLayout(self.rows)
-        self.note = QtW.QLabel(""); self.note.setVisible(False)  # (3.5: the help text is the group's tooltip)
+        self.only_part.toggled.connect(lambda _: self.rebuild()); v.addWidget(self.only_part)
+        self.rows = QtW.QVBoxLayout(); self.rows.setSpacing(2); v.addLayout(self.rows)
+        self.note = QtW.QLabel("None yet. Add one, or draw one with the Draw tools over the picture."); self.note.setStyleSheet(DIM)
+        self.note.setWordWrap(True); v.addWidget(self.note)
+        # the settings of the selected one (in the inspector)
+        self.det_box = QtW.QWidget(); self.det_lay = QtW.QVBoxLayout(self.det_box); self.det_lay.setContentsMargins(0, 0, 0, 0)
+        if insp is not None:
+            insp.addWidget(self.det_box)
+        self.details = None; self.det_id = None; self._det_snap = None
+        self._shown = None; self._row_w = {}
 
     @staticmethod
     def _snap(a):
@@ -734,44 +769,91 @@ class AnnotationPanel(QtC.QObject):
         return json.dumps(a, sort_keys=True, default=str)
 
     def mark(self, aid):
-        """Item aid was changed from its own row: that row already shows the change, so it is not made again."""
+        """Item aid was changed from its own settings: they already show the change, so they are not made again."""
         a = an.find(self.win.spec, aid) if self.win.spec is not None else None
-        if a is not None and aid in self._shown:
-            self._shown[aid] = self._snap(a)
+        if a is not None and aid == self.det_id:
+            self._det_snap = self._snap(a)
+
+    def selected(self):
+        sel = getattr(self.win, "selected_label", None)
+        return sel[1] if sel and sel[0] == "ann" else None
 
     def rebuild(self):
-        """3.6: the list is made again only when the items listed change; an item changed elsewhere (undo, a drag in
-        the preview, a menu) gets a new row of its own, and the other rows stay as they are (no flicker)."""
+        """The rows are made again only when the items listed change; otherwise each row is filled in place. The
+        settings on the right are made again only when their item changed elsewhere (undo, a drag in the preview, a
+        menu), never by a change made in them (3.6: no flicker, typing is not interrupted)."""
         from .gui_data import clear_layout
-        w = self.win; shown = getattr(self, "_shown", None)
+        w = self.win
         if w.spec is None:
-            clear_layout(self.rows); self._shown = {}; self._row_w = {}; return
+            clear_layout(self.rows); self._shown = {}; self._row_w = {}; self.show_details(None); return
         pid = w.selected_part
         want = [a for a in an.items(w.spec) if not (self.only_part.isChecked() and pid and not an.shown_in(a, pid))]
-        if shown is not None and [a["id"] for a in want] == list(shown) and getattr(self, "_spec_id", None) == id(w.spec):
-            for i, a in enumerate(want):
-                snap = self._snap(a)
-                if shown[a["id"]] != snap:
-                    old = self._row_w[a["id"]]; new = self._row(a); self.rows.insertWidget(i, new)
-                    old.setParent(None); old.deleteLater(); self._row_w[a["id"]] = new; shown[a["id"]] = snap
-            return
-        clear_layout(self.rows); self._shown = {}; self._row_w = {}; self._spec_id = id(w.spec)
-        for a in want:
-            r = self._row(a); self.rows.addWidget(r); self._row_w[a["id"]] = r; self._shown[a["id"]] = self._snap(a)
+        if self._shown is not None and [a["id"] for a in want] == list(self._shown) and getattr(self, "_spec_id", None) == id(w.spec):
+            for a in want:
+                self._fill_row(self._row_w[a["id"]], a)
+        else:
+            clear_layout(self.rows); self._shown = {}; self._row_w = {}; self._spec_id = id(w.spec)
+            for a in want:
+                r = self._row(a); self.rows.addWidget(r); self._row_w[a["id"]] = r; self._shown[a["id"]] = True
+        self.note.setVisible(not want)
+        aid = self.selected()
+        if aid is not None and an.find(w.spec, aid) is None:  # deleted, or gone with an undo
+            w.select_label(None); return
+        self.show_details(aid)
+        if aid is not None:
+            show_title(w, an.find(w.spec, aid))
 
     def _row(self, a):
-        """One item: [shown] [arrow / text] [label] [shape or box] [colour] [x], and under it when it shows and what it
-        points at (3.5: the common choices are in the row; the rest stays in the ⋯ menu)."""
+        """One item in the list: [shown] [kind] name. A click selects it, a right-click opens its menu."""
+        from .gui_data import FileRow
+        w = self.win; aid = a["id"]
+        row = FileRow(aid); row.setToolTip("Click to see its settings on the right of the picture; right-click for more")
+        h = QtW.QHBoxLayout(row); h.setContentsMargins(4, 2, 4, 2)
+        row.vis = QtW.QCheckBox(); row.vis.setToolTip("Show or hide this item")
+        row.vis.toggled.connect(lambda on: change_here(w, aid, lambda b: b.__setitem__("visible", bool(on))))
+        row.kind = QtW.QLabel(""); row.kind.setFixedWidth(16); row.name = QtW.QLabel(""); row.when = QtW.QLabel(""); row.when.setStyleSheet(DIM)
+        for x in (row.vis, row.kind, row.name):
+            h.addWidget(x)
+        h.addStretch(1); h.addWidget(row.when)
+        row.clicked.connect(lambda: w.select_label(None if self.selected() == aid else ("ann", aid)))
+        row.setContextMenuPolicy(QtC.Qt.CustomContextMenu)
+        row.customContextMenuRequested.connect(lambda pos: item_menu(w, aid, row.mapToGlobal(pos)))
+        self._fill_row(row, a)
+        return row
+
+    def _fill_row(self, row, a):
+        row.vis.blockSignals(True); row.vis.setChecked(a.get("visible", True)); row.vis.blockSignals(False)
+        row.kind.setText(KIND_GLYPHS.get(a["kind"], "→")); row.kind.setToolTip(KIND_NAMES.get(a["kind"], "An arrow"))
+        name = item_name(a); row.name.setText(name if len(name) <= 28 else name[:27] + "…")
+        sh = a.get("show") or {}
+        row.when.setText("" if sh.get("start") is None and sh.get("end") is None else
+                         f"{'start' if sh.get('start') is None else format(sh['start'], 'g') + ' s'}–"
+                         f"{'end' if sh.get('end') is None else format(sh['end'], 'g') + ' s'}")
+        row.mark(a["id"] == self.selected())
+
+    def show_details(self, aid):
+        """The settings of arrow or text aid in the inspector (made again only when needed)."""
+        w = self.win; a = an.find(w.spec, aid) if (aid is not None and w.spec is not None) else None
+        for k, r in self._row_w.items():
+            r.mark(k == aid)
+        if a is None:
+            if self.details is not None:
+                self.details.setParent(None); self.details.deleteLater(); self.details = None
+            self.det_id = self._det_snap = None; return
+        snap = self._snap(a)
+        if aid == self.det_id and snap == self._det_snap and self.details is not None:
+            return
+        old = self.details; self.details = self._details(a); self.det_lay.addWidget(self.details)
+        if old is not None:
+            old.setParent(None); old.deleteLater()
+        self.det_id, self._det_snap = aid, snap
+
+    def _details(self, a):
+        """The settings of one item: text, shape or box, colour, when it shows, more pointers, the menu, Delete."""
         w = self.win; aid = a["id"]; arrow = a["kind"] != "text"; drawn = an.is_drawn(a)
-        row = QtW.QFrame(); row.setFrameShape(QtW.QFrame.StyledPanel)
-        v = QtW.QVBoxLayout(row); v.setContentsMargins(4, 3, 4, 3); v.setSpacing(2)
-        h = QtW.QHBoxLayout(); h.setContentsMargins(0, 0, 0, 0); v.addLayout(h)
-        vis = QtW.QCheckBox(); vis.setChecked(a.get("visible", True)); vis.setToolTip("Show or hide this item")
-        vis.toggled.connect(lambda on: change_here(w, aid, lambda b: b.__setitem__("visible", bool(on))))
-        kind = QtW.QLabel(KIND_GLYPHS.get(a["kind"], "→")); kind.setToolTip(KIND_NAMES.get(a["kind"], "An arrow"))
+        box = QtW.QWidget(); f = QtW.QFormLayout(box); f.setContentsMargins(0, 0, 0, 0)
         txt = QtW.QLineEdit((a.get("label") or {}).get("text", "") if arrow else a.get("text", ""))
-        txt.setToolTip("The label of the arrow, or the text"); txt.setMinimumWidth(80)
-        txt.setPlaceholderText("label" if arrow else "text")
+        txt.setToolTip("The label of the arrow, or the text"); txt.setPlaceholderText("label" if arrow else "text")
 
         def set_text():
             def fn(b, t=txt.text()):
@@ -781,22 +863,24 @@ class AnnotationPanel(QtC.QObject):
                     b["text"] = t
             change_here(w, aid, fn)
         txt.editingFinished.connect(set_text)
+        f.addRow("Label" if arrow else "Text", txt)
         st = a.get("style") or {}
 
         def combo(items, cur, key, tip):
-            cb = QtW.QComboBox(); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(5)
+            cb = QtW.QComboBox(); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(8)
             for t, d in items:
                 cb.addItem(t, d)
             cb.setCurrentIndex(max(0, cb.findData(cur))); cb.setToolTip(tip)
             cb.activated.connect(lambda j: change_here(w, aid, lambda b: b.setdefault("style", {}).__setitem__(key, cb.itemData(j))))
             return cb
         if drawn:
-            look = combo(HEADS_SHORT, st.get("heads", "end"), "heads", "Arrowheads at the ends of the line") \
-                if a["kind"] in ("curve", "freehand", "line") else None
+            if a["kind"] in ("curve", "freehand", "line"):
+                f.addRow("Heads", combo(HEADS_SHORT, st.get("heads", "end"), "heads", "Arrowheads at the ends of the line"))
+        elif arrow:
+            f.addRow("Shape", combo(an.SHAPES, st.get("shape", "arrow"), "shape", "Shape of the arrow"))
         else:
-            look = combo(an.SHAPES, st.get("shape", "arrow"), "shape", "Shape of the arrow") if arrow else \
-                combo(an.BOXES, st.get("box", "dark"), "box", "Box behind the text")
-        col = combo(COLOURS, st.get("color", "auto"), "color", "Colour")
+            f.addRow("Box", combo(an.BOXES, st.get("box", "dark"), "box", "Box behind the text"))
+        col = combo(COLOURS, st.get("color", "auto"), "color", "Colour"); col.setMinimumContentsLength(16)
         if st.get("color", "auto") not in [v for _, v in COLOURS]:  # chosen from the colour wheel
             col.addItem("own colour", st["color"]); col.setCurrentIndex(col.count() - 1)
         wheel = QtW.QToolButton(); wheel.setFixedSize(26, 22)
@@ -809,12 +893,7 @@ class AnnotationPanel(QtC.QObject):
         else:
             wheel.setToolTip("Fill the box with a colour from a colour wheel (the text turns black or white, whichever reads)")
             wheel.clicked.connect(lambda: pick_colour(w, aid, "fill", "Colour of the box"))
-        dele = QtW.QToolButton(); dele.setText("✕"); dele.setToolTip("Delete this item"); dele.clicked.connect(lambda: delete(w, aid))
-        for x in (vis, kind, txt, look, col, wheel, dele):
-            if x is not None:
-                h.addWidget(x)
-        h.setStretch(2, 1)
-        h2 = QtW.QHBoxLayout(); h2.setContentsMargins(22, 0, 0, 0); v.addLayout(h2)
+        f.addRow("Colour", _hrow(col, wheel))
         sh = a.get("show") or {}
         stt = QtW.QDoubleSpinBox(); stt.setRange(-0.1, 600); stt.setDecimals(1); stt.setSingleStep(0.5); stt.setSpecialValueText("start")
         stt.setPrefix("from "); stt.setSuffix(" s"); stt.setValue(-0.1 if sh.get("start") is None else float(sh["start"]))
@@ -824,21 +903,23 @@ class AnnotationPanel(QtC.QObject):
         en.setToolTip("When it disappears ('end': at the end of the part)")
         stt.valueChanged.connect(lambda x: change_here(w, aid, lambda b: b["show"].__setitem__("start", None if x < 0 else float(x))))
         en.valueChanged.connect(lambda x: change_here(w, aid, lambda b: b["show"].__setitem__("end", None if x < 0 else float(x))))
-        here = QtW.QToolButton(); here.setText("⏵"); here.setToolTip("Start here: it appears at the playhead")
+        f.addRow("Shown", _hrow(stt, en))
+        here = QtW.QPushButton("Start here"); here.setToolTip("It appears at the playhead")
         here.clicked.connect(lambda: self.at_playhead(aid, "start"))
-        there = QtW.QToolButton(); there.setText("⏹"); there.setToolTip("End here: it disappears at the playhead")
+        there = QtW.QPushButton("End here"); there.setToolTip("It disappears at the playhead")
         there.clicked.connect(lambda: self.at_playhead(aid, "end"))
-        n = len(an.pointers(a))
-        more = QtW.QToolButton(); more.setText(f"+ point ({n + (1 if arrow else 0)})" if n else "+ point")
-        more.setToolTip("Point at more things with this one label: click each of them in the preview (one line to each, as in "
-                        "figure callouts). Right-click a pointer's end to remove it.")
-        more.clicked.connect(lambda: start_add_pointer(w, aid))
-        menu = QtW.QToolButton(); menu.setText("⋯"); menu.setToolTip("Edit, duplicate, copy to another part, align, same look for all ...")
+        f.addRow("", _hrow(here, there))
+        if not drawn:
+            n = len(an.pointers(a))
+            more = QtW.QPushButton(f"+ Point at more ({n + (1 if arrow else 0)})" if n else "+ Point at more")
+            more.setToolTip("Point at more things with this one label: click each of them in the preview (one line to each, as "
+                            "in figure callouts). Right-click a pointer's end to remove it.")
+            more.clicked.connect(lambda: start_add_pointer(w, aid)); f.addRow("", _hrow(more))
+        menu = QtW.QPushButton("More..."); menu.setToolTip("Edit, move the tip, duplicate, copy to another part, align, same look for all ...")
         menu.clicked.connect(lambda: item_menu(w, aid, menu.mapToGlobal(QtC.QPoint(0, menu.height()))))
-        for x in (stt, en, here, there) + (() if drawn else (more,)) + (menu,):
-            h2.addWidget(x)
-        h2.addStretch(1)
-        return row
+        dele = QtW.QPushButton("Delete"); dele.setToolTip("Delete this item (Undo brings it back)"); dele.clicked.connect(lambda: delete(w, aid))
+        f.addRow("", _hrow(menu, dele))
+        return box
 
     def delete_clicked(self):
         """Delete after a click on an arrow's or text's bar on the timeline: that one goes (one undo step), the parts stay."""

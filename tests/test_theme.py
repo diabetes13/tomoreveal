@@ -31,7 +31,7 @@ def test_dark_and_light_and_remembered(window):
     assert lightness(pal.color(QtGui.QPalette.Window)) < 0.3 and lightness(pal.color(QtGui.QPalette.WindowText)) > 0.7
     assert app.style().name().lower() == "fusion"
     assert QtCore.QSettings().value("theme") == "dark"
-    assert win.theme_acts["dark"].isChecked() and win.theme_cb.currentData() == "dark"
+    assert win.theme_acts["dark"].isChecked() and win.app_bar.theme.text() == "Light window"
     win.say("Something went wrong", "err")
     assert QtGui.QColor(win.msg_lbl.styleSheet().split(":")[1]).lightnessF() > 0.5  # red that reads on dark
     win.set_theme("light")

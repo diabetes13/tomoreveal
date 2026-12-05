@@ -97,8 +97,9 @@ def kind_picture(kind, w=PIC_W, h=PIC_H, enabled=True):
 class GalleryTile(QtW.QAbstractButton):
     """A picture, a name and one line, as one button. Checkable when it stands for a mode (a click in the preview)."""
 
-    def __init__(self, kind, name, line, parent=None):
+    def __init__(self, kind, name, line, parent=None, pic=(PIC_W, PIC_H)):
         super().__init__(parent); self.kind, self.name, self.line, self.why = kind, name, line, ""
+        self.pic_w, self.pic_h = pic  # a look's tile shows a picture of the user's data (setIcon); a kind's, a drawing
         self.setCursor(QtC.Qt.PointingHandCursor); self.setAttribute(QtC.Qt.WA_Hover)
         self.setSizePolicy(QtW.QSizePolicy.Expanding, QtW.QSizePolicy.Fixed); self.setAccessibleName(name)
         self._pics = {}
@@ -109,10 +110,25 @@ class GalleryTile(QtW.QAbstractButton):
 
     def sizeHint(self):  # noqa: N802 (Qt name)
         fm = self.fontMetrics()
-        return QtC.QSize(PIC_W + 40, 6 + PIC_H + 4 + fm.height() + 2 * QtG.QFontMetrics(self._small()).height() + 8)
+        return QtC.QSize(self.pic_w + 40, 6 + self.pic_h + 4 + fm.height() + 2 * QtG.QFontMetrics(self._small()).height() + 8)
 
     def minimumSizeHint(self):  # noqa: N802 (Qt name)
-        return QtC.QSize(PIC_W + 12, self.sizeHint().height())
+        return QtC.QSize(min(self.pic_w, PIC_W) + 12, self.sizeHint().height())
+
+    def _picture(self, en):
+        """The tile's picture: the icon given (a look drawn from the data), the stage colour while it is drawn, or the
+        drawing of a kind of part."""
+        if not self.icon().isNull():
+            pm = self.icon().pixmap(QtC.QSize(self.pic_w, self.pic_h), QtG.QIcon.Normal if en else QtG.QIcon.Disabled)
+            return pm
+        if self.kind is None:
+            pm = QtG.QPixmap(self.pic_w, self.pic_h); pm.fill(QtC.Qt.transparent); p = QtG.QPainter(pm)
+            p.setRenderHint(QtG.QPainter.Antialiasing); path = QtG.QPainterPath()
+            path.addRoundedRect(QtC.QRectF(0, 0, self.pic_w, self.pic_h), 6, 6); p.fillPath(path, QtG.QColor(STAGE)); p.end()
+            return pm
+        if en not in self._pics:
+            self._pics[en] = kind_picture(self.kind, enabled=en)
+        return self._pics[en]
 
     def _small(self):
         f = QtG.QFont(self.font()); f.setPointSizeF(max(7.0, f.pointSizeF() * 0.88)); return f
@@ -126,11 +142,15 @@ class GalleryTile(QtW.QAbstractButton):
             bg.setAlpha(70)
         p.setPen(QtG.QPen(pal.color(QtG.QPalette.Highlight), 2) if on or self.hasFocus() else QtG.QPen(pal.color(QtG.QPalette.Mid), 1))
         p.setBrush(bg); p.drawRoundedRect(r, 4 if down else 8, 4 if down else 8)
-        en = self.isEnabled()
-        if en not in self._pics:
-            self._pics[en] = kind_picture(self.kind, enabled=en)
-        p.drawPixmap(int((self.width() - PIC_W) / 2), 6, self._pics[en])
-        y = 6 + PIC_H + 4
+        en = self.isEnabled(); pic = self._picture(en)
+        if self.kind is not None and self.icon().isNull():
+            p.drawPixmap(int((self.width() - pic.width() / pic.devicePixelRatio()) / 2), 6, pic)
+        else:  # rounded corners on the picture, narrower when the tile is
+            pw = min(self.pic_w, self.width() - 12); ph = pw * self.pic_h / self.pic_w; x = (self.width() - pw) / 2
+            box = QtC.QRectF(x, 6 + (self.pic_h - ph) / 2, pw, ph)
+            clip = QtG.QPainterPath(); clip.addRoundedRect(box, 6, 6)
+            p.save(); p.setClipPath(clip); p.drawPixmap(box, pic, QtC.QRectF(pic.rect())); p.restore()
+        y = 6 + self.pic_h + 4
         f = QtG.QFont(self.font()); f.setBold(True); p.setFont(f)
         p.setPen(pal.color(QtG.QPalette.WindowText if en else QtG.QPalette.PlaceholderText))
         fm = QtG.QFontMetrics(f)

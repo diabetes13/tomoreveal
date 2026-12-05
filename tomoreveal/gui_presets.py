@@ -1,4 +1,6 @@
-"""The looks at the top of the Look step (3.5): every look as a small picture of the user's own data, and looks the user saved.
+"""The looks on the left of the Look step (3.5; 3.7 phase 3.4: one gallery): every look as a small picture of the
+user's own data, then **My looks** (saved ones) with **Save this look**, then the background as one row of swatches.
+The settings of the look are in the inspector, right of the picture.
 
 Built-in looks come from `look.LOOKS`; saved ones are kept in QSettings ("presets/looks", JSON {name: preset}), so they
 are offered in every project. A saved preset holds the whole Look (style, lighting, shadows, vignette and blur, but not
@@ -9,11 +11,21 @@ import json
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
 from . import look as lk
-from .gui_fold import Section
+from .gui_gallery import GalleryTile
 from .gui_theme import DIM
 
-THUMB = (224, 126)
+THUMB = (224, 140)  # drawn at this size (16:10), shown smaller
+PIC = (140, 88)
 KEY = "presets/looks"
+
+# short names and one line for the tiles (the whole note is the tooltip)
+TILE_NAMES = {"ceramic_glass": "Ceramic and glass"}
+TILE_LINES = {"classic": "Lit colours on black", "soft": "White, soft shadows", "dark": "Soft shadows on black",
+              "ceramic": "Matte, like porcelain", "ceramic_glass": "See-through membranes", "glass": "Pale see-through membranes",
+              "illustration": "Thick outlines, flat light", "tomogram": "Over the tomogram slice",
+              "xray": "See-through, glowing edges"}
+BACKGROUNDS = (("Black", "black"), ("White", "white"), ("Light grey", "lightgrey"), ("Dark grey", "darkgrey"),
+               ("Gradient (light grey to white)", "gradient"), ("The tomogram slice", "tomogram"))
 
 
 def saved_presets():
@@ -44,36 +56,117 @@ def apply_preset(spec, p):
     return spec
 
 
+def _same(a, b):
+    return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+
+
+def swatch(kind, size=22):
+    """A small square of a background."""
+    pm = QtG.QPixmap(size, size); pm.fill(QtC.Qt.transparent); p = QtG.QPainter(pm); p.setRenderHint(QtG.QPainter.Antialiasing)
+    r = QtC.QRectF(0.5, 0.5, size - 1, size - 1)
+    if kind == "gradient":
+        g = QtG.QLinearGradient(0, 0, 0, size); g.setColorAt(0, QtG.QColor(lk.GRADIENT_TOP)); g.setColorAt(1, QtG.QColor("#ffffff"))
+        brush = QtG.QBrush(g)
+    elif kind == "tomogram":  # grey speckles, like a slice
+        img = QtG.QImage(size, size, QtG.QImage.Format_RGB32)
+        for y in range(size):
+            for x in range(size):
+                v = 120 + ((x * 73 + y * 151 + (x * y) % 17 * 29) % 70)
+                img.setPixel(x, y, QtG.qRgb(v, v, v))
+        brush = QtG.QBrush(img)
+    else:
+        brush = QtG.QBrush(QtG.QColor(lk.BG_COLOURS[kind]))
+    p.setBrush(brush); p.setPen(QtG.QPen(QtG.QColor("#8a8f98"), 1)); p.drawRoundedRect(r, 4, 4); p.end()
+    return pm
+
+
+class BackgroundRow(QtW.QWidget):
+    """Behind the structures, with any look: one row of swatches and the name of the one chosen."""
+
+    def __init__(self, win):
+        super().__init__(); self.win = win; self.btns = {}
+        h = QtW.QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(4)
+        self.group = QtW.QButtonGroup(self); self.group.setExclusive(True)
+        for name, kind in BACKGROUNDS:
+            b = QtW.QToolButton(); b.setCheckable(True); b.setAutoRaise(True); b.setIcon(QtG.QIcon(swatch(kind)))
+            b.setIconSize(QtC.QSize(22, 22)); b.setFixedSize(30, 30); b.setCursor(QtC.Qt.PointingHandCursor)
+            b.setToolTip(f"Background: {name.lower()}" + (". White suits figures." if kind == "white" else
+                                                          ". The slice shows behind the structures." if kind == "tomogram" else ""))
+            b.setAccessibleName(name); b.clicked.connect(lambda _=False, kind=kind: self.choose(kind))
+            self.group.addButton(b); h.addWidget(b); self.btns[kind] = b
+        self.name = QtW.QLabel(""); self.name.setStyleSheet(DIM); h.addSpacing(6); h.addWidget(self.name, 1)
+
+    def current(self):
+        return next((k for k, b in self.btns.items() if b.isChecked()), None)
+
+    def show_kind(self, kind):
+        b = self.btns.get(kind)
+        if b is not None:
+            b.setChecked(True)
+        self.name.setText(dict((k, n) for n, k in BACKGROUNDS).get(kind, "").split(" (")[0])
+
+    def choose(self, kind):
+        w = self.win
+        if w.spec is None:
+            return
+        lk.set_look(w.spec, background=kind); self.show_kind(kind); w.look35.sync(); w.presets.sync(); w.schedule()
+
+
 class PresetsPanel(QtC.QObject):
+    """The gallery of looks (attribute names kept from the Presets tab: `cards`, `save_btn`, `redo`)."""
+
     def __init__(self, win, layout):
-        super().__init__(win); self.win = win; self.cards = {}; self._todo = []; self._key = None
-        g = Section("Looks", "presets_looks", True, "Click a picture to use that look. Each one can then be changed in the Look step.")
-        layout.addWidget(g); v = QtW.QVBoxLayout(g.body)
-        note = QtW.QLabel("Click a picture to use that look. The pictures show the frame in the preview."); note.setStyleSheet(DIM)
-        note.setWordWrap(True); v.addWidget(note)
-        self.grid = QtW.QGridLayout(); self.grid.setSpacing(6); v.addLayout(self.grid)
-        for i, (name, key) in enumerate(lk.LOOKS):
-            b = self._card(name, lk.LOOK_NOTES.get(key, ""), lambda _=False, key=key: self.use_builtin(key))
-            self.cards[("look", key)] = b; self.grid.addWidget(b, i // 2, i % 2)
-        self.redo = QtW.QPushButton("Make the pictures again"); self.redo.setToolTip("Draw the pictures again from the frame in the preview")
-        self.redo.clicked.connect(lambda: self.refresh(force=True)); v.addWidget(self.redo, 0, QtC.Qt.AlignLeft)
-        g = Section("My presets", "presets_mine", True, "Looks you saved. They are offered in every project.")
-        layout.addWidget(g); v = QtW.QVBoxLayout(g.body)
-        self.save_btn = QtW.QPushButton("Save the current look as a preset...")
+        super().__init__(win); self.win = win; self.cards = {}; self._todo = []; self._key = None; self._cols = 2
+        head = QtW.QLabel("<b>Choose a look</b>"); layout.addWidget(head)
+        self.now_lbl = QtW.QLabel(""); self.now_lbl.setStyleSheet(DIM); self.now_lbl.setWordWrap(True); layout.addWidget(self.now_lbl)
+        self.box = QtW.QWidget(); self.grid = QtW.QGridLayout(self.box); self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(6); layout.addWidget(self.box)
+        for name, key in lk.LOOKS:
+            t = self._card(TILE_NAMES.get(key, name), TILE_LINES.get(key, ""), f"{name}: {lk.LOOK_NOTES.get(key, '')}",
+                           lambda _=False, key=key: self.use_builtin(key))
+            self.cards[("look", key)] = t
+        row = QtW.QHBoxLayout(); row.addWidget(QtW.QLabel("<b>My looks</b>")); row.addStretch(1)
+        self.save_btn = QtW.QPushButton("Save this look...")
         self.save_btn.setToolTip("Keep the current look (style, lighting, shadows, vignette, blur and background) under a name, "
                                  "to use it again in any project")
-        self.save_btn.clicked.connect(self._ask_save); v.addWidget(self.save_btn, 0, QtC.Qt.AlignLeft)
-        self.mine = QtW.QGridLayout(); self.mine.setSpacing(6); v.addLayout(self.mine)
-        self.none_lbl = QtW.QLabel("None yet."); self.none_lbl.setStyleSheet(DIM); v.addWidget(self.none_lbl)
+        self.save_btn.clicked.connect(self._ask_save); row.addWidget(self.save_btn); layout.addSpacing(8); layout.addLayout(row)
+        self.mine_box = QtW.QWidget(); self.mine = QtW.QGridLayout(self.mine_box); self.mine.setContentsMargins(0, 0, 0, 0)
+        self.mine.setSpacing(6); layout.addWidget(self.mine_box)
+        self.none_lbl = QtW.QLabel("None yet. Change a look until you like it, then save it here: it is offered in every project.")
+        self.none_lbl.setStyleSheet(DIM); self.none_lbl.setWordWrap(True); layout.addWidget(self.none_lbl)
+        layout.addSpacing(8); layout.addWidget(QtW.QLabel("<b>Background</b>"))
+        win.bg_row = self.bg_row = BackgroundRow(win); layout.addWidget(self.bg_row)
+        self.redo = QtW.QPushButton("Make the pictures again"); self.redo.setFlat(True)
+        self.redo.setToolTip("Draw the pictures of the looks again from the frame in the preview")
+        self.redo.clicked.connect(lambda: self.refresh(force=True)); layout.addSpacing(8); layout.addWidget(self.redo, 0, QtC.Qt.AlignLeft)
         self.timer = QtC.QTimer(self); self.timer.setInterval(0); self.timer.timeout.connect(self._draw_next)
+        self.box.installEventFilter(self)
         self.rebuild_mine()
 
-    # ---------- cards ----------
-    def _card(self, name, tip, fn):
-        b = QtW.QToolButton(); b.setText(name); b.setToolTip(tip or name); b.setToolButtonStyle(QtC.Qt.ToolButtonTextUnderIcon)
-        b.setIconSize(QtC.QSize(*THUMB)); b.setAutoRaise(True); b.setSizePolicy(QtW.QSizePolicy.Expanding, QtW.QSizePolicy.Fixed)
-        b.setCursor(QtC.Qt.PointingHandCursor); b.clicked.connect(fn)
-        return b
+    # ---------- tiles ----------
+    def _card(self, name, line, tip, fn):
+        t = GalleryTile(None, name, line, pic=PIC); t.setCheckable(True); t.setToolTip(tip)
+        t.clicked.connect(fn)
+        return t
+
+    def _place(self, grid, tiles):
+        for t in tiles:
+            grid.removeWidget(t)
+        for i, t in enumerate(tiles):
+            grid.addWidget(t, i // self._cols, i % self._cols)
+        for c in range(3):
+            grid.setColumnStretch(c, 1 if c < self._cols else 0)
+
+    def _place_all(self):
+        self._place(self.grid, [t for k, t in self.cards.items() if k[0] == "look"])
+        self._place(self.mine, [t for k, t in self.cards.items() if k[0] == "mine"])
+
+    def eventFilter(self, obj, e):  # noqa: N802 (Qt name): two columns, three when the panel is 440 px or wider
+        if obj is self.box and e.type() == QtC.QEvent.Resize:
+            cols = 3 if e.size().width() >= 440 else 2
+            if cols != self._cols:
+                self._cols = cols; self._place_all()
+        return False
 
     def rebuild_mine(self):
         while self.mine.count():
@@ -83,31 +176,63 @@ class PresetsPanel(QtC.QObject):
         for k in [k for k in self.cards if k[0] == "mine"]:
             self.cards.pop(k)
         presets = saved_presets()
-        for i, name in enumerate(sorted(presets, key=str.lower)):
-            b = self._card(name, f"Your preset '{name}'. Right-click to delete it.", lambda _=False, n=name: self.use_saved(n))
-            b.setContextMenuPolicy(QtC.Qt.CustomContextMenu)
-            b.customContextMenuRequested.connect(lambda pos, n=name, b=b: self._menu(n, b.mapToGlobal(pos)))
-            self.cards[("mine", name)] = b; self.mine.addWidget(b, i // 2, i % 2)
-        self.none_lbl.setVisible(not presets)
-        self._key = None
+        for name in sorted(presets, key=str.lower):
+            t = self._card(name, "Your look", f"Your look '{name}'. Right-click to delete it.", lambda _=False, n=name: self.use_saved(n))
+            t.setContextMenuPolicy(QtC.Qt.CustomContextMenu)
+            t.customContextMenuRequested.connect(lambda pos, n=name, t=t: self._menu(n, t.mapToGlobal(pos)))
+            self.cards[("mine", name)] = t
+        self._place_all()
+        self.none_lbl.setVisible(not presets); self.mine_box.setVisible(bool(presets))
+        self._key = None; self.sync()
 
     def _menu(self, name, at):
-        m = QtW.QMenu(self.win); a = m.addAction(f"Delete '{name}'")
-        if m.exec(at) is a:
-            self.delete(name)
+        self.menu_for(name).exec(at)
+
+    def menu_for(self, name):
+        """The right-click menu of a saved look."""
+        m = QtW.QMenu(self.win); a = m.addAction(f"Delete '{name}'...")
+        a.triggered.connect(lambda: self.ask_delete(name) and self.delete(name))
+        return m
+
+    def ask_delete(self, name):
+        """Deleting a saved look asks first: it is gone from every project."""
+        return QtW.QMessageBox.question(self.win, "Delete the look", f"Delete your look '{name}'? It is gone from every project.",
+                                        QtW.QMessageBox.Yes | QtW.QMessageBox.Cancel, QtW.QMessageBox.Cancel) == QtW.QMessageBox.Yes
+
+    def sync(self):
+        """Mark the look in use (none when it was changed), and the background."""
+        w = self.win
+        if w.spec is None:
+            return
+        L = lk.style35(w.spec); cur = None
+        if L["preset"] in lk.LOOK_PRESETS:
+            cur = ("look", L["preset"])
+        else:
+            mine = preset_of(w.spec)
+            cur = next((("mine", n) for n, p in saved_presets().items() if _same(p, mine)), None)
+        for k, t in self.cards.items():
+            if t.isChecked() != (k == cur):
+                t.setChecked(k == cur)
+        self.now_lbl.setText("" if cur is not None else "You changed the look. Save it under My looks to use it again.")
+        self.now_lbl.setVisible(cur is None)
+        kind = L["background"]
+        if kind not in lk.BG_COLOURS:
+            bg = w.spec.get("style", {}).get("bg", "#000000").lower()
+            kind = next((k for k, c in lk.BG_COLOURS.items() if c == bg and k not in ("gradient", "tomogram")), "black")
+        self.bg_row.show_kind(kind)
 
     # ---------- actions ----------
     def use_builtin(self, key):
         w = self.win
         if w.spec is None:
             return
-        w.look35.choose(key); w.say(f"Look: {dict((d, t) for t, d in lk.LOOKS)[key]}.")
+        w.look35.choose(key); self.sync(); w.say(f"Look: {dict((d, t) for t, d in lk.LOOKS)[key]}.")
 
     def use_saved(self, name):
         w = self.win; p = saved_presets().get(name)
         if w.spec is None or p is None:
             return
-        apply_preset(w.spec, p); w.build_controls(); w.schedule(); w.say(f"Look: your preset '{name}'.")
+        apply_preset(w.spec, p); w.build_controls(); w.schedule(); self.sync(); w.say(f"Look: your look '{name}'.")
 
     def save(self, name):
         name = (name or "").strip()
@@ -123,10 +248,10 @@ class PresetsPanel(QtC.QObject):
             _store(presets); self.rebuild_mine()
 
     def _ask_save(self):
-        name, ok = QtW.QInputDialog.getText(self.win, "Save the look", "Name of the preset:")
+        name, ok = QtW.QInputDialog.getText(self.win, "Save this look", "Name of the look:")
         if ok and name.strip():
             if name.strip() in saved_presets() and QtW.QMessageBox.question(
-                    self.win, "Save the look", f"Replace your preset '{name.strip()}'?") != QtW.QMessageBox.Yes:
+                    self.win, "Save this look", f"Replace your look '{name.strip()}'?") != QtW.QMessageBox.Yes:
                 return
             self.save(name)
 
@@ -177,6 +302,6 @@ class PresetsPanel(QtC.QObject):
         import numpy as np
         a = np.ascontiguousarray(img[..., :3]); h, wd = a.shape[:2]
         q = QtG.QImage(a.tobytes(), wd, h, 3 * wd, QtG.QImage.Format_RGB888).copy()
-        b.setIcon(QtG.QIcon(QtG.QPixmap.fromImage(q)))
+        b.setIcon(QtG.QIcon(QtG.QPixmap.fromImage(q))); b.update()
         if not self._todo:
             self.timer.stop()

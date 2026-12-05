@@ -27,7 +27,8 @@ def test_pages_hold_what_their_tab_held(window):
     assert page(win.STEP_STRUCTURES).isAncestorOf(win.struct_box) and page(win.STEP_STRUCTURES).isAncestorOf(win.vis_scope)
     assert page(win.STEP_MOVIE).isAncestorOf(win.pick_btn) and page(win.STEP_MOVIE).isAncestorOf(win.movie_group)
     look = page(win.STEP_LOOK)
-    assert look.isAncestorOf(win.presets.save_btn) and look.isAncestorOf(win.look35.group) and look.isAncestorOf(win.bg_cb)
+    assert look.isAncestorOf(win.presets.save_btn) and look.isAncestorOf(win.bg_row)
+    assert win.inspector.isAncestorOf(win.look35.group) and win.inspector.isAncestorOf(win.look_controls.light_group)
     assert page(win.STEP_LABELS).isAncestorOf(win.overlay_controls.group)
     assert page(win.STEP_MAKE).isAncestorOf(win.go_btn) and page(win.STEP_MAKE).isAncestorOf(win.cancel_btn)
     # the timeline runs under the panes, not inside the stage
@@ -49,7 +50,9 @@ def test_slices_view_and_its_settings_in_the_inspector(window):
     win.show_step(win.STEP_LOOK); pump(app)
     assert win.slices_shown()  # a view of the stage, not a step: opening a step keeps it
     win.stage_btns["movie"].click(); pump(app)
-    assert not win.slices_shown() and win.inspector.isHidden()
+    assert not win.slices_shown() and win.inspector.current() == "look"  # 3.4: the Look step's own settings
+    win.show_step(win.STEP_MOVIE); pump(app)
+    assert win.inspector.isHidden()
     assert not errs, errs
 
 

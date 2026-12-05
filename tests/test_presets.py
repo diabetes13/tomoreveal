@@ -104,11 +104,12 @@ def test_presets_tab_pictures_and_saved_looks(window):
         app.processEvents()
     assert all(not b.icon().isNull() for b in win.presets.cards.values())
     win.presets.use_builtin("dark"); pump(app)
-    assert win.spec["style"]["bg"] == "#000000" and win.look35.preset.currentData() == "dark"
-    assert win.look35.bg.currentData() == "black" and win.bg_cb.currentData() == "black"
+    assert win.spec["style"]["bg"] == "#000000" and win.presets.cards[("look", "dark")].isChecked()
+    assert win.bg_row.current() == "black" and sum(t.isChecked() for t in win.presets.cards.values()) == 1
     lk.set_look(win.spec, outline="thick"); win.spec["look"].setdefault("vignette", {})["when"] = "always"
     assert win.presets.save("Mine")
     assert ("mine", "Mine") in win.presets.cards and "Mine" in gp.saved_presets()
+    assert win.presets.cards[("mine", "Mine")].isChecked() and not win.presets.cards[("look", "dark")].isChecked()
     win.presets.use_builtin("soft"); pump(app)
     win.presets.use_saved("Mine"); pump(app)
     assert lk.style35(win.spec)["outline"] == "thick" and win.spec["look"]["vignette"]["when"] == "always"

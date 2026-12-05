@@ -160,7 +160,6 @@ def build_gui(args):
 
         def _sync_theme(self):
             self.theme_acts[self.theme].setChecked(True)
-            self.theme_cb.setCurrentIndex(max(0, self.theme_cb.findData(self.theme)))
 
         def set_theme(self, choice):
             """Change the window theme now and remember it (QSettings key "theme")."""
@@ -276,49 +275,37 @@ def build_gui(args):
             lay.addStretch(1)
             mk = lays[self.STEP_MAKE]  # the Make the movie box
             lay = lays[self.STEP_LOOK]
-            self._presets_lay = QtW.QVBoxLayout(); self._presets_lay.setContentsMargins(0, 0, 0, 0); lay.addLayout(self._presets_lay)
-            self.tslice_group, tg = self._group("Tomogram slice", lay, "tomogram_slice", True,
-                                                "The default for the whole movie and the preview. Each part in the Movie step can show, "
-                                                "fade or hide the tomogram on its own.")
+            # 3.7 phase 3.4: left, the gallery of looks and the background; right (inspector), the look's settings
+            self._presets_lay = lay
+            from .gui_look import Look35Controls, look_sections
+            self.look_page = QtW.QWidget(); lpl = QtW.QVBoxLayout(self.look_page); lpl.setContentsMargins(0, 0, 0, 0)
+            self.look_secs = secs = look_sections(lpl)
+            self.look35 = Look35Controls(self, secs)
+            self.look_controls = LookControls(self, secs)
+            self.tslice_group, tf = secs["tomogram"]
             self.tshow_cb = QtW.QCheckBox("Show the tomogram slice"); self.tshow_cb.toggled.connect(lambda v: self._tomo_style("show", v))
-            tg.addWidget(self.tshow_cb)
-            self.topac_s = self._slider(tg, "Opacity", 0, 100, lambda v: self._tomo_style("opacity", v / 100), lambda v: f"{v} %")
-            self.look_group, ll = self._group("Background and contrast", lay, "background", False)
-            row = QtW.QHBoxLayout(); self.invert_cb = QtW.QCheckBox("Invert contrast")
-            self.invert_cb.toggled.connect(lambda v: self._style_set("invert", v)); row.addWidget(self.invert_cb); row.addStretch(1)
-            ll.addLayout(row)
-            form = QtW.QFormLayout(); self.bg_cb = QtW.QComboBox()
-            for t, c in (("black", "black"), ("white", "white"), ("light grey", "lightgrey"), ("dark grey", "darkgrey"),
-                         ("gradient (light grey to white)", "gradient"), ("the tomogram slice", "tomogram")):
-                self.bg_cb.addItem(t, c)
-            self.bg_cb.setToolTip("Behind the structures. White suits figures; 'the tomogram slice' shows the slice behind them.")
-            self.bg_cb.activated.connect(lambda j: self.spec is not None and (__import__("tomoreveal.look", fromlist=["set_look"]).set_look(
-                self.spec, background=self.bg_cb.itemData(j)), self.look35.sync(), self.schedule()))
-            self.contrast_s = QtW.QSlider(QtC.Qt.Horizontal); self.contrast_s.setRange(0, 20)
-            self.contrast_s.valueChanged.connect(lambda v: self._style_set("contrast", [v / 2, 100 - v / 2]))
-            self.title_le = QtW.QLineEdit(); self.title_le.setPlaceholderText("optional text, bottom left")
-            self.title_le.textChanged.connect(lambda t: self._style_set("title", t))
-            form.addRow("Background", self.bg_cb); form.addRow("Contrast", self.contrast_s)  # (3.7: All structures is in the Structures step)
-            form.addRow("Title", self.title_le); ll.addLayout(form)
-            from .gui_look import Look35Controls
-            self.look35 = Look35Controls(self, lay)
-            lay.removeWidget(self.look35.group); lay.insertWidget(1, self.look35.group)  # after the looks: it sets most of the rest
+            tf.addRow(self.tshow_cb)
+            tl = QtW.QVBoxLayout(); tf.addRow(tl)
+            self.topac_s = self._slider(tl, "Opacity", 0, 100, lambda v: self._tomo_style("opacity", v / 100), lambda v: f"{v} %")
+            self.contrast_s = self._slider(tl, "Contrast", 0, 20, lambda v: self._style_set("contrast", [v / 2, 100 - v / 2]),
+                                           lambda v: f"{v / 2:g} %")
+            self.contrast_s.setToolTip("Stretches the grey values: the darkest and lightest few per cent become black and white")
+            self.invert_cb = QtW.QCheckBox("Invert contrast")
+            self.invert_cb.toggled.connect(lambda v: self._style_set("invert", v)); tf.addRow(self.invert_cb)
+            self.inspector.put("look", self.look_page)
             self.overlay_controls = OverlayControls(self, lays[self.STEP_LABELS])
+            self.title_le = QtW.QLineEdit(); self.title_le.setPlaceholderText("optional text, bottom left")  # 3.7: from the Look step
+            self.title_le.setToolTip("The title on the picture (tick Title above to show it)")
+            self.title_le.textChanged.connect(lambda t: self._style_set("title", t))
+            grid = self.overlay_controls.group.body.layout(); row = QtW.QHBoxLayout()
+            row.addWidget(QtW.QLabel("Title:")); row.addWidget(self.title_le, 1); grid.addLayout(row, grid.rowCount(), 0, 1, 3)
             from .gui_annotations import AnnotationMouse, AnnotationPanel, preview_menu
             self.ann_panel = AnnotationPanel(self, lays[self.STEP_LABELS]); self.ann_mouse = AnnotationMouse(self)
             lays[self.STEP_LABELS].addStretch(1)
             self.label_editor = None; self.preview_menu_extras = [preview_menu(self)]
-            self.look_controls = LookControls(self, lay)
             self.legend_cb, self.slabel_cb = self.overlay_controls.cb["legend"], self.overlay_controls.cb["slice_label"]
             from .gui_presets import PresetsPanel
-            self.presets = PresetsPanel(self, self._presets_lay)  # 3.7: the looks to choose from, at the top of Look
-            wg, wl = self._group("Window", lay, "window", False, "Light or dark window. This does not change the movie: its "
-                                 "background is set in the Look.")
-            row = QtW.QHBoxLayout(); row.addWidget(QtW.QLabel("Theme")); self.theme_cb = QtW.QComboBox()
-            for t, d in THEMES:
-                self.theme_cb.addItem(t, d)
-            self.theme_cb.activated.connect(lambda j: self.set_theme(self.theme_cb.itemData(j))); row.addWidget(self.theme_cb); row.addStretch(1)
-            wl.addLayout(row)
+            self.presets = PresetsPanel(self, lay)  # 3.7: the looks to choose from (also sets win.bg_row)
             lay.addStretch(1)
             # preview side
             self.right = QtW.QStackedWidget()
@@ -557,6 +544,8 @@ def build_gui(args):
                 self._insp_last = "file" if self.data.selected else "data"
             elif i == self.STEP_STRUCTURES and self.selected_structure is not None:  # the structure clicked there before
                 self._insp_last = "structure"
+            elif i == self.STEP_LOOK:  # the settings of the look
+                self._insp_last = "look"
             self.inspector.sync()
             if i == self.STEP_LOOK:
                 QtC.QTimer.singleShot(300, self, self.presets.refresh)  # the pictures of the looks, after the preview
@@ -567,6 +556,8 @@ def build_gui(args):
                 self.data.select(None); self._insp_last = "data"; self.inspector.sync()
             elif i == self.STEP_STRUCTURES:
                 self.select_structure(None)
+            elif i == self.STEP_LOOK:
+                self._insp_last = "look"; self.inspector.sync()
 
         def _sync_stage_bars(self):
             """What is on the picture and the Draw tools sit over the picture in the Labels step only (3.7)."""
@@ -1223,7 +1214,7 @@ def build_gui(args):
             kind = style35(self.spec)["background"]
             if kind not in BG_COLOURS:
                 kind = next((k for k, c in BG_COLOURS.items() if c == st.get("bg", "#000000").lower() and k not in ("gradient", "tomogram")), "black")
-            self.bg_cb.setCurrentIndex(max(0, self.bg_cb.findData(kind))); self.look35.sync()
+            self.bg_row.show_kind(kind); self.look35.sync(); self.presets.sync()
             self._setv(self.contrast_s, st.get("contrast", [1, 99])[0] * 2)
             self.title_le.blockSignals(True); self.title_le.setText(st.get("title", "")); self.title_le.blockSignals(False)
 

@@ -5,9 +5,10 @@ Left adds, right adjusts (design guide-1-window). What it shows, in this order:
 - the selected part (from the timeline or the outline in the Movie step);
 - the selected structure (its row in the Structures step);
 - in the Data step: the selected file, or the settings of the data (3.7 phase 3.1);
+- in the Look step: the settings of the look (3.7 phase 3.4);
 - nothing: the pane is hidden and the picture takes its room.
-Of the part, the structure, the file and the data, the one chosen last is shown (opening the Data step chooses the
-data).
+Of the part, the structure, the file, the data and the look, the one chosen last is shown (opening the Data step
+chooses the data, opening the Look step the look).
 
 The pages are made once. A page's body is filled by its owner (PartsPanel fills the part form, the structures grid
 fills the structure box) and updated in place on a commit, as before (no rebuild on every edit)."""
@@ -23,7 +24,7 @@ def _scrolled(w):
 
 
 class Inspector(QtW.QStackedWidget):
-    PAGES = ("slices", "part", "structure", "data", "file")
+    PAGES = ("slices", "part", "structure", "data", "file", "look")
 
     def __init__(self, win):
         super().__init__(); self.win = win; self.setObjectName("inspector"); self.pages = {}
@@ -38,6 +39,9 @@ class Inspector(QtW.QStackedWidget):
             self.addWidget(_scrolled(page)); self.pages[key] = dict(page=page, head=head, sub=sub, body=body, lay=bl)
         self.pages["data"]["head"].setText("The data")
         self.pages["data"]["sub"].setText("For the tomogram and the segmentation together. Your files are never changed.")
+        self.pages["look"]["head"].setText("The look")
+        self.pages["look"]["sub"].setText("For the whole movie. A part can have a look of its own: select it, then "
+                                          "Look and effects in this part.")
         self.pages["slices"]["head"].setText("Slices")
         self.pages["slices"]["sub"].setText("Go through the tomogram slice by slice. These settings never change the movie, "
                                             "except through the buttons under Use in the movie.")
@@ -67,7 +71,7 @@ class Inspector(QtW.QStackedWidget):
             have = [k for k, on in (("file", data and getattr(w, "selected_file", None) is not None),
                                     ("part", w.parts_panel.open_id is not None),
                                     ("structure", getattr(w, "selected_structure", None) is not None),
-                                    ("data", data)) if on and w.spec is not None]  # something selected before the step's page
+                                    ("data", data), ("look", w.steps.currentIndex() == w.STEP_LOOK)) if on and w.spec is not None]  # something selected before the step's page
             key = getattr(w, "_insp_last", "part") if getattr(w, "_insp_last", "part") in have else (have[0] if have else None)
         was = self.current()
         if key == was:

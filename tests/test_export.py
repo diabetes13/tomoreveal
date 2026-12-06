@@ -112,6 +112,7 @@ def test_estimate_in_the_window_stops_when_settings_change(tmp_path, demo):
             app.processEvents()
         if win.st.ren is None:
             pytest.skip("3D rendering is not available here")
+        assert "worked out in a moment" in win.export.est_lbl.text()  # QA 3.7.0: never a heading with nothing under it
         win.show_step(win.STEP_MAKE); win.export.wait.stop(); win.export.start()
         assert win.export.est_gen is not None and "estimating" in win.export.est_lbl.text()
         for _ in range(5):
@@ -119,6 +120,7 @@ def test_estimate_in_the_window_stops_when_settings_change(tmp_path, demo):
         est = win.export.est
         win.export.fmt["mov-transparent"].setChecked(True)  # a setting changes while it runs
         assert win.export.est is None and est.cancelled and not win.export.tick.isActive()
+        assert "worked out in a moment" in win.export.est_lbl.text()  # not "estimating ..." while nothing is
         assert win.spec["output"]["formats"] == ["mp4", "mov-transparent"] and "Keynote" in win.export.note.text()
         assert not errs, errs
     finally:

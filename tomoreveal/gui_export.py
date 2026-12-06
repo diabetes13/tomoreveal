@@ -30,6 +30,9 @@ LAYERS_NOTE = ("Separate: the movie has the 3D picture only; arrows and text, an
                "Lay them over the movie in a video editor, or with File > Merge layer movies. The scale bar drawn on the "
                "slice stays in the 3D movie.")
 
+# what the estimate says before its first result (it starts 2 s after the Make movie step opens, never while a movie is made)
+PENDING = "<span style='color:palette(placeholder-text)'>worked out in a moment, from a few frames of this movie</span>"
+
 
 class ExportControls(QtC.QObject):
     def __init__(self, win, form):
@@ -55,7 +58,7 @@ class ExportControls(QtC.QObject):
         self.codec_cb.activated.connect(lambda j: self.set_output(codec=self.codec_cb.itemData(j)))
         form.addRow("File size", self.size_cb); form.addRow("Codec", self.codec_cb)
         self.note = QtW.QLabel(""); self.note.setStyleSheet(DIM); self.note.setWordWrap(True); form.addRow(self.note)
-        self.est_lbl = QtW.QLabel(""); self.est_lbl.setWordWrap(True); self.est_lbl.setTextFormat(QtC.Qt.RichText)
+        self.est_lbl = QtW.QLabel(PENDING); self.est_lbl.setWordWrap(True); self.est_lbl.setTextFormat(QtC.Qt.RichText)
         self.est_lbl.setToolTip("Estimated from a few frames of this movie; real sizes differ a little")
         self.cache = {}; self.est = None; self.est_gen = None; self.shown_key = None; self.last = None
         self.merge_job = None
@@ -187,6 +190,7 @@ class ExportControls(QtC.QObject):
         self.tick.stop()
         if self.est is not None:
             self.est.cancelled = True
+            self.est_lbl.setText(PENDING)  # not "estimating ..." while nothing is (QA 3.7.0: a heading with nothing under it)
         self.est = self.est_gen = None
 
     def visible(self):

@@ -17,9 +17,9 @@ It reads this file first in every new session, to see where things stand.
 | [1](phase-01-bug-fixes.md) Bug fixes | waiting for the User check | 6 Dec 2026 | 1.1–1.4 done; legend mock-up approved ("continue"); user check after a restart |
 | [2](phase-02-quick-speed-fixes.md) Quick speed fixes | waiting for the User check | 6 Dec 2026 | 2.1–2.3 done; largest session opens in 6.4 s (was 10.0 s) |
 | [3](phase-03-long-jobs-flat-membranes.md) Long jobs, flat membranes | waiting for the User check | 7 Dec 2026 | 3.1–3.3 done; flat sheets 1.7–2.1× faster, in a helper process; question 3.2.4 (three freezes left) asked |
-| [4](phase-04-smoother-window.md) Smoother window | in progress | 7 Dec 2026 | includes the three freezes left from Phase 3 (4.5b) |
+| [4](phase-04-smoother-window.md) Smoother window | waiting for mock-up approval | 7 Dec 2026 | measured; mock-ups in `handoff/phase4-mockups.md`; includes the three freezes left from Phase 3 (4.5b) |
 | Release 3.7.0 | not started | | |
-| [5](phase-05-structure-order-legend.md) Structure order, legend, remove | in progress (own session and worktree, alongside Phase 4) | 7 Dec 2026 | |
+| [5](phase-05-structure-order-legend.md) Structure order, legend, remove | not started (worktree `../TomoReveal-phase5`, branch `plan-3.7-phase5`, ready for its own session) | 7 Dec 2026 | |
 | [6](phase-06-locking.md) Locking | not started | | |
 | [7](phase-07-split-anywhere.md) Split anywhere | not started | | |
 | [8](phase-08-methods-paragraph.md) Methods paragraph | not started | | |
@@ -57,6 +57,12 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-07: Phase 4 Stop: measured, mock-ups
+- Done: `benchmarks/preview_moves.py` (frame times per look; drag, scrub and slider moves); mock-ups of the rough picture (three kinds) and the Preferences dialog.
+- Commits: this entry's commit.
+- Found: scrubbing and sliders draw no picture until they stop; dragging in Glass draws 5 pictures a second.
+- Next: the user's choice of rough picture and approval of the Preferences dialog, then 4.1–4.5b.
 
 ### 2026-12-07: Phase 3: long jobs and flat membranes
 - Done: 3.1 flat sheets in a helper process (progress, Cancel, memory question, plain out-of-memory message; 1.7–2.1× faster); 3.2 Cancel for loading and binning, newer requests replace older ones, no extra frame when surfaces swap in; 3.3 "flat sheet" per part (preview waits in the background, Make movie waits with progress).

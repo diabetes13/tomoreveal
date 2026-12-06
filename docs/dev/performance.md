@@ -192,3 +192,20 @@ frame (PyVista's `add_mesh` / `remove_actor` with `render=False`): `tests/test_l
 0.21 s). Three steps still freeze above 0.2 s at ×1 and are not moved yet (3.2.4: asked first, see the hand-off):
 opening (the renderer is made and the surfaces put in on the window's thread), Size: full again (the data is binned
 back and surfaces swapped), and slices in 3D (the slice planes are drawn on the window's thread).
+
+## PLAN-3.7 Phase 4 baseline (2026-12-07): the preview while moving
+
+`benchmarks/preview_moves.py` (demo, off-screen window 1500 × 950, preview 608 × 342, software rendering). A 16 ms timer
+plays the mouse for one second; "frames" = pictures drawn during the move, "worst gap" = longest time the window did not
+answer, "trail" = average age of the mouse position a picture shows, "settle" = time from letting go to the last picture.
+
+| Look | Frame (full) | Quick (2/3) | Draft (Classic, no AA, 2/3) | Drag: frames / worst gap / trail / settle | Scrub | Zoom slider |
+|---|---|---|---|---|---|---|
+| classic | 0.054 s | 0.052 s | 0.053 s | 18 / 0.09 / 0.05 / 0.09 s | 0 / 0.06 / nan / 0.05 s | 0 / 0.06 / nan / 0.16 s |
+| soft | 0.100 s | 0.091 s | 0.053 s | 11 / 0.14 / 0.09 / 0.14 s | 0 / 0.11 / nan / 0.09 s | 0 / 0.10 / nan / 0.21 s |
+| glass | 0.238 s | 0.201 s | 0.053 s | 5 / 0.34 / 0.20 / 0.29 s | 0 / 0.19 / nan / 0.17 s | 0 / 0.17 / nan / 0.27 s |
+| ceramic | 0.058 s | 0.057 s | 0.052 s | 17 / 0.10 / 0.06 / 0.10 s | 0 / 0.06 / nan / 0.05 s | 0 / 0.06 / nan / 0.16 s |
+| xray | 0.162 s | 0.142 s | 0.053 s | 7 / 0.25 / 0.15 / 0.25 s | 0 / 0.17 / nan / 0.16 s | 0 / 0.17 / nan / 0.27 s |
+
+Scrubbing and the zoom slider draw nothing while they move (the preview timer is restarted at every step), then one
+picture when they stop. Dragging draws the full look at 2/3 size: the slower looks fall to 5–7 pictures a second.

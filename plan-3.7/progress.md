@@ -13,7 +13,7 @@ It reads this file first in every new session, to see where things stand.
 | Phase | Status | Last change | Notes |
 |---|---|---|---|
 | Plan | done | 6 Dec 2026 | Combined, reviewed five times, split into files, mock-ups and progress log added |
-| [0](phase-00-survey-baseline-questions.md) Survey, baseline, questions | stopped at a Stop (waiting for the user) | 6 Dec 2026 | Survey, baseline and benchmarks done; waiting for the answers to the 19 questions; CI waits for question 15 |
+| [0](phase-00-survey-baseline-questions.md) Survey, baseline, questions | waiting for the User check | 6 Dec 2026 | Answers in `docs/dev/plan-3.7-answers.md`; main (3.7.1) merged in; no CI (question 15); NVIDIA numbers after a restart |
 | [1](phase-01-bug-fixes.md) Bug fixes | not started | | |
 | [2](phase-02-quick-speed-fixes.md) Quick speed fixes | not started | | |
 | [3](phase-03-long-jobs-flat-membranes.md) Long jobs, flat membranes | not started | | |
@@ -57,6 +57,15 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-06: Phase 0: answers written, 3.7.1 merged in
+- Done: branch brought to the user's computer as `plan-3.7-work`; `main` (3.7.1) merged in with no conflicts; shortcut table gained the 3.7 Edit menu keys; answers to 18 of 19 questions in `docs/dev/plan-3.7-answers.md` (19 to be asked again before Phase 18); `docs/dev/env-3.7.1-conda.txt`.
+- Commits: `ca9674b` (merge) to this entry's commit.
+- Tests: 838 passed, 7 skipped in one run (14 min) on the user's computer; the three tests that failed in the cloud pass here.
+- Changed for old projects: none.
+- Plan changes from the answers: reveal = clip box walls (X, Y, Z; any angle advanced); paths drawn on a slice, then lifted; R25 = a finished clip into another session; object turns get a chosen axis; no Spartan; no GitHub CI, Claude Code also tries the real window.
+- Not done: graphics numbers (`--diagnose`, `window_stalls.py`) wait for a restart: the NVIDIA driver was updated in the background.
+- Next: after the restart, the graphics numbers; then Phase 1 on the user's go-ahead.
 
 ### 2026-12-06: Phase 0 Stop: survey and baseline done, questions asked
 - Done: survey (`docs/dev/plan-3.7-survey.md`), shortcut table + test, picture helper, asv benchmarks, window-freeze and frame-step scripts, package versions, baseline in `docs/dev/performance.md`, reference movie in `handoff/`.

@@ -25,8 +25,33 @@ def _damaged(path):
     except Exception as exc:
         if not isinstance(exc, _PARSE_ERRORS) and type(exc).__module__.split(".")[0] != "zstandard":
             raise
-        raise UserError(f"{os.path.basename(path)} looks damaged and cannot be read ({type(exc).__name__}: {exc}). "
+        print(f"  note: {os.path.basename(path)}: {type(exc).__name__}: {exc}")  # the details, for a bug report
+        raise UserError(f"{os.path.basename(path)} looks damaged and cannot be read. "
                         "Save it again in Dragonfly, or export the ROI as a TIFF stack and use that instead.") from exc
+
+
+# A damaged file can claim any size or label number; these limits turn that into a message instead of a full memory.
+MAX_LABELS = 65535  # above this, a class table lists only the labels that are there, not every number up to the largest
+ZSTD_MAX_RATIO = 32768  # one zstd block of 128 KiB can shrink to 4 bytes at most
+
+
+def free_memory():
+    """Bytes of memory free for a new array (Linux: MemAvailable), or None where that cannot be found out."""
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+    except OSError:
+        pass
+    try:
+        return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    except (ValueError, OSError, AttributeError):
+        return None
+
+
+def _gb(n):
+    return f"{n / 1e9:.1f} GB"
 
 
 def _checked(method):
@@ -74,6 +99,8 @@ class OrsSession:
         The index (n bytes from byte 20, padded with zeros) gives every offset as 2**64 - 1; the records follow it one after
         another, in the order their offset fields appear in the index. The record walk must end exactly at the end of the
         file and give one record per offset field, or the file is refused."""
+        if n > size - 20:  # checked before reading: f.read(n) would first make a buffer that large
+            raise ValueError("the index runs past the end of the file")
         f.seek(20); raw = f.read(n)
         if len(raw) != n:
             raise ValueError("the index runs past the end of the file")
@@ -128,9 +155,15 @@ class OrsSession:
             return self._chunks(f, off, total)
 
     def _chunks(self, f, off, total):
+        here = f.tell(); size = f.seek(0, 2); f.seek(here)
+        if total > max(0, size - here) * ZSTD_MAX_RATIO + 1024:
+            raise ValueError(f"the record at byte {off} says it holds {total} bytes, more than the rest of the file can")
+        self._fits(total, f"the record at byte {off}")
         p, out, got, dob, left, carry = off + 8, bytearray(total), 0, None, 0, b""  # one buffer of the size the header gives
         while got < total:
             cs = struct.unpack("<Q", f.read(8))[0]
+            if cs > size - f.tell():  # checked before reading: f.read(cs) would first make a buffer that large
+                raise ValueError(f"the record at byte {p} runs past the end of the file")
             blob = f.read(cs)
             if len(blob) != cs:
                 raise ValueError(f"the record at byte {p} runs past the end of the file")
@@ -155,6 +188,13 @@ class OrsSession:
                 if done:
                     blob = getattr(dob, "unused_data", b""); dob = None
         return out
+
+    def _fits(self, nbytes, what):
+        """A plain error when an array of nbytes would not fit in the free memory (a damaged size, or a session too big)."""
+        free = free_memory()
+        if free is not None and nbytes > free:
+            raise UserError(f"{os.path.basename(self.path)}: {what} needs {_gb(nbytes)} of memory, but only {_gb(free)} is free. "
+                            "If the session is damaged, save it again in Dragonfly; otherwise close other programs and try again.")
 
     def _array(self, off, count=None):
         raw = self._read(off)
@@ -273,17 +313,21 @@ class OrsSession:
     def read_multiroi(self, obj):
         el = obj["el"]; nx, ny, nz = obj["dims"]; n = nx * ny * nz
         b, e, l = self._runs(obj)
-        dt = label_dtype(int(l.max()) if len(l) else 0)
+        nlab = int(l.max()) if len(l) else 0
+        if nlab > np.iinfo(np.int32).max:
+            raise ValueError(f"label numbers up to {nlab}")
+        dt = label_dtype(nlab)
+        self._fits((n + 1) * np.dtype(dt).itemsize * 2, f"'{obj['title']}'")
         delta = np.zeros(n + 1, dt)
         delta[b] += l.astype(dt); delta[e + 1] -= l.astype(dt)
         lab = np.cumsum(delta[:n], dtype=dt).reshape(nz, ny, nx)
-        return lab, self._multiroi_classes(el, int(l.max()) if len(l) else 0)
+        return lab, self._multiroi_classes(el, nlab, np.unique(l))
 
-    def _multiroi_classes(self, el, nlab):
-        return self.class_table(el, nlab)[0]
+    def _multiroi_classes(self, el, nlab, present=None):
+        return self.class_table(el, nlab, present)[0]
 
     @_checked
-    def class_table(self, el, nlab):
+    def class_table(self, el, nlab, present=None):
         """Names, colours and Dragonfly's visible flag of labels 1..nlab -> ({label: dict(name, color, visible, named)}, rules).
 
         Slots are identified by their type in DataTypesScalarValues (9 text, 8 on/off, 4 whole number, 5 decimal), numbered
@@ -318,6 +362,12 @@ class OrsSession:
                 rules["names"] = f"text slot ScalarValues_{num}" + ("" if typed else " (guessed: first text slot)"); break
         if not names:
             rules["names"] = "no names found in the session"
+        if nlab <= MAX_LABELS:
+            wanted = range(1, nlab + 1)
+        elif present is not None:  # a damaged file can give any number; never make an entry for each one up to it
+            wanted = [int(k) for k in present if k > 0]
+        else:
+            raise ValueError(f"label numbers up to {nlab}")
         colors = {}
 
         def as_colours(vals):
@@ -350,7 +400,7 @@ class OrsSession:
         if not visible:
             rules["visible"] = "no visible flags found"
         out = {}
-        for k in range(1, nlab + 1):
+        for k in wanted:
             nm = (names.get(k) or "").strip()
             if not nm and names:
                 print(f"  note: label {k} has no name in the session")
@@ -372,18 +422,21 @@ class OrsSession:
                 except Exception:
                     names = {}
                 break
-        nlab = max(names, default=0)
+        nlab, present = max(names, default=0), None
+        if nlab > MAX_LABELS:  # perhaps a damaged name list: the runs say which labels there are
+            nlab = 0
         if not nlab:
             try:
-                _, _, l = self._runs(obj); nlab = int(l.max()) if len(l) else 0
+                _, _, l = self._runs(obj); nlab = int(l.max()) if len(l) else 0; present = np.unique(l)
             except UserError:
                 nlab = 0
-        return self._multiroi_classes(obj["el"], nlab)
+        return self._multiroi_classes(obj["el"], nlab, present)
 
     @_checked
     def read_roi(self, obj):
         """Plain ROI: uint32 pairs (first voxel, last voxel) of each run."""
         el = obj["el"]; nx, ny, nz = obj["dims"]; n = nx * ny * nz
+        self._fits((n + 1) * 2, f"'{obj['title']}'")
         v = self._array(int(el.findtext("RecordOffset"))).astype(np.int64)
         if len(v) % 2 or (len(v) > 1 and not np.all(np.diff(v) >= 0)) or (len(v) and v.max() >= n):
             raise UserError(f"ROI '{obj['title']}': unexpected layout; export it from Dragonfly as a TIFF stack instead.")
@@ -547,7 +600,7 @@ def describe_session(path):
             b, e, l = ses._runs(o)
             nlab = int(l.max()) if len(l) else 0
             counts = np.bincount(l, weights=(e - b + 1), minlength=nlab + 1).astype(np.int64)
-            classes, d["rules"] = ses.class_table(o["el"], nlab)
+            classes, d["rules"] = ses.class_table(o["el"], nlab, np.unique(l))
             d["table"] = [dict(label=k, voxels=int(counts[k]), name=c["name"], colour=c["color"],
                                visible=(None if c["visible"] is None else int(c["visible"])))
                           for k, c in classes.items()]

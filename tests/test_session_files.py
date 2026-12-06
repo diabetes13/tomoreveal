@@ -90,7 +90,7 @@ def test_damaged_session_gives_a_clear_error(tmp_path, case):
             "</RecordOffset><size>4</size></BeginInt>", "</Other><size>4</size></BeginInt>"))
     with pytest.raises(UserError) as err:
         _read_all(p)
-    assert "s.ORSSession" in str(err.value)
+    assert "s.ORSSession" in str(err.value) and "Error" not in str(err.value)  # no "(ParseError: ...)" in the message
     st = tr.Studio(headless=True)
     with pytest.raises(UserError):
         st.add_files([p], log=lambda *a: None, make_renderer=False)
@@ -160,3 +160,53 @@ def test_a_record_is_read_with_one_copy_in_memory(tmp_path):
     peak = tracemalloc.get_traced_memory()[1]; tracemalloc.stop()
     assert bytes(out) == data
     assert peak < 1.5 * len(data), peak / len(data)
+
+
+# ---- QA 3.7.0: a damaged size or label number must give a message, never fill the memory ----
+
+def _patch(p, at, value):
+    import struct
+    raw = bytearray(open(p, "rb").read()); struct.pack_into("<Q", raw, at, value); open(p, "wb").write(bytes(raw))
+
+
+def _labels_offset(p):
+    import re
+    xml = open(p, "rb").read().decode("latin-1")
+    return int(re.search(r"<Labels><RecordOffset>(\d+)<", xml).group(1))
+
+
+@pytest.mark.parametrize("where", ["record size", "chunk size"])
+def test_an_impossible_size_in_a_record_is_refused_at_once(tmp_path, where):
+    """A record header or chunk claiming 4 EB was allocated before it was checked (MemoryError, or a real 30 GB)."""
+    p = str(tmp_path / "s.ORSSession"); write_session(p)
+    _patch(p, _labels_offset(p) + (0 if where == "record size" else 8), 1 << 62)
+    with pytest.raises(UserError, match="looks damaged") as err:
+        _read_all(p)
+    assert "Error" not in str(err.value)
+
+
+def test_a_huge_label_number_in_the_names_is_not_looped_over(tmp_path):
+    """A damaged name list said label 4 000 000 000; the class table made an entry for every number up to it (27 GB in 16 s)."""
+    p = str(tmp_path / "s.ORSSession"); write_session(p, name_labels=(1, 2, 4_000_000_000))
+    ses = OrsSession(p); (o,) = ses.objects()
+    classes = ses.preview_classes(o)
+    assert sorted(classes) == [1, 2, 3]  # from the runs; the damaged name list is not used
+    st = tr.Studio(headless=True)
+    st.add_files([p], log=lambda *a: None, make_renderer=False)
+
+
+def test_a_huge_label_number_in_the_runs_lists_only_the_labels_there(tmp_path):
+    p = str(tmp_path / "s.ORSSession"); write_session(p, runs=((0, 9, 1), (20, 29, 3_000_000)), names=(), colors=(), visible=())
+    ses = OrsSession(p); (o,) = ses.objects()
+    lab, classes = ses.read_selection([o])
+    assert sorted(classes) == [1, 3_000_000] and sorted(ses.preview_classes(o)) == [1, 3_000_000]
+    assert int((lab == 3_000_000).sum()) == 10
+
+
+def test_a_grid_too_big_for_the_memory_gets_a_plain_message(tmp_path, monkeypatch):
+    from tomoreveal import dragonfly
+    p = str(tmp_path / "s.ORSSession"); write_session(p)
+    monkeypatch.setattr(dragonfly, "free_memory", lambda: 100)
+    ses = OrsSession(p); (o,) = ses.objects()
+    with pytest.raises(UserError, match="needs .* of memory, but only .* is free"):
+        ses.read_selection([o])

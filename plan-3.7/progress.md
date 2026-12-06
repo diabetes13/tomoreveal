@@ -15,7 +15,7 @@ It reads this file first in every new session, to see where things stand.
 | Plan | done | 6 Dec 2026 | Combined, reviewed five times, split into files, mock-ups and progress log added |
 | [0](phase-00-survey-baseline-questions.md) Survey, baseline, questions | done (User check: graphics numbers after a restart) | 6 Dec 2026 | Answers in `docs/dev/plan-3.7-answers.md`; main (3.7.1) merged in; no CI (question 15); NVIDIA numbers after a restart |
 | [1](phase-01-bug-fixes.md) Bug fixes | waiting for the User check | 6 Dec 2026 | 1.1–1.4 done; legend mock-up approved ("continue"); user check after a restart |
-| [2](phase-02-quick-speed-fixes.md) Quick speed fixes | not started | | |
+| [2](phase-02-quick-speed-fixes.md) Quick speed fixes | waiting for the User check | 6 Dec 2026 | 2.1–2.3 done; largest session opens in 6.4 s (was 10.0 s) |
 | [3](phase-03-long-jobs-flat-membranes.md) Long jobs, flat membranes | not started | | |
 | [4](phase-04-smoother-window.md) Smoother window | not started | | |
 | Release 3.7.0 | not started | | |
@@ -57,6 +57,15 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-06: Phase 2: quick speed fixes
+- Done: 2.1 MRC read once, read-only (peak = file size); 2.2 no consistent-normals pass for ordinary surfaces (same faces); 2.3 VTK threads (STDThread, 24) where VTK is first used, shown in `--diagnose` and Help ▸ Performance.
+- Commits: `0c68ddb`, `4b833ed`, `7031195`, and this entry's commit.
+- Tests: 867 passed, 7 skipped (full run, 14 min, peak 17.9 GB in one process).
+- Numbers: `docs/dev/performance.md` (largest session 10.0 s → 6.4 s; 0.52 GB MRC 1.05 → 0.55 GB).
+- Changed for old projects: none (identical surfaces; golden files pass).
+- User check: waiting (open the largest session in the window: time and memory).
+- Next: Phase 3 (long jobs without freezing; flat membranes crash-free) on the user's go-ahead.
 
 ### 2026-12-06: Phase 1 done: legend closes its gap
 - Done: 1.3: hidden rows give up their place over the fade (`overlays` legend `empty_rows` "close" / "keep"; new window projects "close"); the leaving row fades faster than its place closes. Legend page: "Empty rows".

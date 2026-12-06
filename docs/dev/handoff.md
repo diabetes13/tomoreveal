@@ -2,6 +2,23 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 2: quick speed fixes (2026-12-06)
+
+**What was done.** 2.1 MRC files are read once and kept read-only (no copy); 2.2 ordinary surfaces skip the
+consistent-normals pass (faces and normals identical); 2.3 VTK's filters use all cores (STDThread), switched on where
+VTK is first used. Numbers before and after: `docs/dev/performance.md`.
+
+**1. Checks.** 867 passed, 7 skipped (full suite). New: `tests/test_speed_37.py` (peak memory of a read, read-only,
+big-endian, a cut-off file's message, identical surfaces on four shapes and the demo, the thread backend). Measured on
+the user's computer without drawing. Not measured: drawing on the graphics card (needs the restart).
+
+**2. Pictures:** none (nothing looks different).
+
+**3. User check:** open your largest session in the window and note the time and the memory (System Monitor), as in
+question 14. Help ▸ Performance now shows "VTK threads".
+
+**4. What to send back:** those two numbers.
+
 ## Phase 1 done: the legend closes its gap (2026-12-06)
 
 **What was done.** 1.3 (R16, first half): when a structure is hidden in a part, its legend row fades and its place

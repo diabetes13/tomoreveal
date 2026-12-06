@@ -28,3 +28,9 @@ dist/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Pictures and movies for the user to look at (PLAN-3.7 hand-offs); never committed
+handoff/
+
+# Benchmark results (asv)
+.asv/

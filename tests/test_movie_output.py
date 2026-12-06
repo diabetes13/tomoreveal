@@ -694,3 +694,47 @@ def test_motion_blur_stops_at_a_hard_cut(studio, tmp_path):
     plain = lambda i: studio.ren.draw(fr[i], spec, job.size, aa=job.aa, transparent=False)
     assert all((imgs[i] == plain(i)).all() for i in cut)
     assert not (imgs[flight[0]] == plain(flight[0])).all()
+
+
+# ---- QA 3.7.0: no permission, a full disk or no FFmpeg give a plain message, in the window and on the command line ----
+
+@pytest.mark.skipif(sys.platform == "win32" or (hasattr(os, "geteuid") and os.geteuid() == 0), reason="needs POSIX permissions")
+def test_a_folder_that_cannot_be_written_gets_a_plain_message(studio, tmp_path):
+    ro = tmp_path / "ro"; ro.mkdir(); os.chmod(ro, 0o555)
+    try:
+        with pytest.raises(UserError, match="not allowed to write into") as err:
+            tr.render_movie(studio.ren, short_spec(studio), str(ro / "m.mp4"))
+        assert "Errno" not in str(err.value) and ".partial" not in str(err.value)
+    finally:
+        os.chmod(ro, 0o755)
+
+
+def test_no_ffmpeg_gets_a_plain_message(studio, tmp_path, monkeypatch):
+    from tomoreveal import encode
+    monkeypatch.setattr(encode, "ffmpeg_exe", lambda: str(tmp_path / "no-such-ffmpeg"))
+    with pytest.raises(UserError, match="FFmpeg, the program that writes the video files, was not found"):
+        tr.render_movie(studio.ren, short_spec(studio), str(tmp_path / "m.mp4"))
+    assert not [x for x in os.listdir(tmp_path) if "partial" in x]
+
+
+@pytest.mark.parametrize("exc", ["ENOSPC", "SIGXFSZ", "ffmpeg says"])
+def test_a_full_disk_gets_a_plain_message(tmp_path, exc):
+    import errno
+    import signal
+    from tomoreveal import encode
+    out = str(tmp_path / "m.mp4")
+    e = (OSError(errno.ENOSPC, "No space left on device") if exc == "ENOSPC" else
+         encode.EncoderError("the video encoder failed: ", -signal.SIGXFSZ) if exc == "SIGXFSZ" else
+         encode.EncoderError("the video encoder failed: av_interleaved_write_frame(): No space left on device", 1))
+    if exc == "SIGXFSZ" and not hasattr(signal, "SIGXFSZ"):
+        pytest.skip("no SIGXFSZ here")
+    p = encode.plain_problem(e, out)
+    assert isinstance(p, UserError) and str(p).startswith("The disk is full") and str(tmp_path) in str(p)
+
+
+def test_other_encoder_problems_are_named_and_graphics_errors_pass_unchanged(tmp_path):
+    from tomoreveal import encode
+    out = str(tmp_path / "m.mp4")
+    assert "without saying why" in str(encode.plain_problem(encode.EncoderError("the video encoder failed: ", 1), out))
+    assert "Unknown encoder" in str(encode.plain_problem(encode.EncoderError("the video encoder failed: Unknown encoder", 1), out))
+    assert encode.plain_problem(RuntimeError("graphics problem"), out) is None

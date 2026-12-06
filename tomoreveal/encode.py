@@ -5,14 +5,17 @@ name.partial.json records the settings and the chunks that are complete. At the 
 re-encoding (FFmpeg concat demuxer, stream copy) and the result is renamed to the final name. Every chunk starts with
 a key frame, so the join is exact.
 """
+import errno
 import hashlib
 import json
 import os
+import shutil
+import signal
 import subprocess
 
 import numpy as np
 
-from .common import __version__
+from .common import UserError, __version__
 
 CHUNK_FRAMES = 300
 PICTURE_VERSION = 2  # raised when the same settings and data give other pictures (the app's version may stay the same)
@@ -22,9 +25,65 @@ SIZES = {"larger": 18, "balanced": 20, "smaller": 23}
 H265_CRF = {"larger": 21, "balanced": 24, "smaller": 27}
 
 
+NO_FFMPEG = ("FFmpeg, the program that writes the video files, was not found. Update TomoReveal's conda environment "
+             "(it installs FFmpeg with the package imageio-ffmpeg), then try again.")
+
+
+class EncoderError(RuntimeError):
+    """FFmpeg failed while writing or joining a movie. returncode: FFmpeg's exit status (negative: the signal that stopped it)."""
+
+    def __init__(self, text, returncode=None):
+        super().__init__(text); self.returncode = returncode
+
+
 def ffmpeg_exe():
     import imageio_ffmpeg
-    return imageio_ffmpeg.get_ffmpeg_exe()
+    try:
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except RuntimeError as exc:
+        raise UserError(NO_FFMPEG) from exc
+
+
+def start_ffmpeg(cmd, run=False, **kw):
+    """subprocess.Popen (or .run) of an FFmpeg command; a plain UserError when FFmpeg cannot be started."""
+    try:
+        return (subprocess.run if run else subprocess.Popen)(cmd, **kw)
+    except OSError as exc:
+        raise UserError(NO_FFMPEG if isinstance(exc, FileNotFoundError) else f"FFmpeg could not be started: {exc.strerror or exc}") from exc
+
+
+_CANNOT_WRITE = {errno.EACCES, errno.EPERM, errno.EROFS}
+_FULL = {errno.ENOSPC, errno.EFBIG} | ({errno.EDQUOT} if hasattr(errno, "EDQUOT") else set())
+
+
+def plain_problem(exc, out):
+    """A UserError in plain words when a movie could not be written into out's folder (no permission, a full disk, FFmpeg
+    stopping); None for any other problem, which is passed on as it is."""
+    folder = os.path.dirname(os.path.abspath(out))
+    if isinstance(exc, OSError) and getattr(exc, "filename", None):
+        folder = os.path.dirname(os.path.abspath(str(exc.filename))) or folder
+    try:
+        free = shutil.disk_usage(folder).free
+    except OSError:
+        free = None
+    full = (f"The disk is full: there is no room for the movie in {folder}. Free some space or choose another folder, "
+            "then make the movie again.")
+    if isinstance(exc, OSError) and exc.errno in _CANNOT_WRITE:
+        return UserError(f"TomoReveal is not allowed to write into {folder}. Choose another folder for the movie.")
+    if isinstance(exc, OSError) and exc.errno in _FULL:
+        return UserError(full)
+    if isinstance(exc, EncoderError):
+        why = str(exc).split(":", 1)[-1].strip()
+        xfsz = getattr(signal, "SIGXFSZ", None)
+        if "No space left" in why or "Disk quota" in why or (free is not None and free < 50 << 20) \
+                or (xfsz is not None and exc.returncode == -xfsz):
+            return UserError(full)
+        if "Permission denied" in why or "Read-only file system" in why:
+            return UserError(f"TomoReveal is not allowed to write into {folder}. Choose another folder for the movie.")
+        return UserError("FFmpeg, the program that writes the video files, stopped " +
+                         (f"with this message: {why}" if why else "without saying why. The disk may be full, or the folder "
+                          "may have been removed while the movie was made."))
+    return None
 
 
 # Encoded and tagged as BT.709, as HD players expect (the -color_* options alone leave primaries and transfer unknown)
@@ -134,14 +193,14 @@ class Pipe:
         cmd = [ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba" if alpha else "rgb24",
                "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", "-an", *args, path]
         self.path, self.alpha = path, alpha
-        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        self.proc = start_ffmpeg(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
     def write(self, img):
         a = img if self.alpha else img[..., :3]
         try:
             self.proc.stdin.write(np.ascontiguousarray(a, dtype=np.uint8).tobytes())
         except (BrokenPipeError, OSError):
-            self.close(); raise RuntimeError(f"the video encoder stopped: {self.error()}")
+            self.close(); raise EncoderError(f"the video encoder stopped: {self.error()}", self.proc.returncode)
 
     def error(self):
         try:
@@ -157,7 +216,7 @@ class Pipe:
                 pass
         rc = self.proc.wait()
         if rc != 0:
-            raise RuntimeError(f"the video encoder failed: {self.error()}")
+            raise EncoderError(f"the video encoder failed: {self.error()}", rc)
 
     def kill(self):
         try:
@@ -186,10 +245,10 @@ def join(chunks, path):
         for c in chunks:
             f.write("file '" + os.path.abspath(c).replace("'", "'\\''") + "'\n")
     try:
-        r = subprocess.run([ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy",
-                            "-movflags", "+faststart", path], capture_output=True)
+        r = start_ffmpeg([ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy",
+                          "-movflags", "+faststart", path], run=True, capture_output=True)
         if r.returncode != 0:
-            raise RuntimeError("joining the movie parts failed: " + r.stderr.decode(errors="replace").strip()[-400:])
+            raise EncoderError("joining the movie parts failed: " + r.stderr.decode(errors="replace").strip()[-400:], r.returncode)
     finally:
         try:
             os.remove(lst)

@@ -215,7 +215,9 @@ def surface(mask, off_zyx, smooth, step, soften=0, full_shape=None, flat=None):
     smooth = int(smooth) + SOFTEN_STEPS.get(int(soften or 0), 0)
     if smooth > 0:
         pd = pd.smooth_taubin(n_iter=int(smooth), pass_band=0.1)  # removes voxel steps without shrinking thin features
-    return pd.compute_normals(auto_orient_normals=False, consistent_normals=True, split_vertices=False)
+    # marching cubes already winds every face the same way, so the slow consistent-normals pass is left out (3.7 2.2,
+    # R26: 1.4 s -> 0.2 s on a large membrane, same faces); flat sheets keep it (flat_membrane.py)
+    return pd.compute_normals(auto_orient_normals=False, consistent_normals=False, split_vertices=False)
 
 
 def binned_shape(shape, b):

@@ -41,3 +41,26 @@ def test_truncated_mrc_gets_a_clear_message(tmp_path):
         load_volume(p)
 
 
+def _old_surface(mask):
+    pd = surface(mask, (0, 0, 0), 10, 1)
+    return pd, pd.compute_normals(auto_orient_normals=False, consistent_normals=True, split_vertices=False)
+
+
+@pytest.mark.parametrize("kind", ["sphere", "shell", "sheet", "rods"])
+def test_surfaces_without_the_normals_pass_are_the_same(kind):
+    z, y, x = np.mgrid[0:40, 0:60, 0:60]
+    r = np.sqrt((z - 20) ** 2 + (y - 30) ** 2 + (x - 30) ** 2)
+    mask = {"sphere": r < 12, "shell": (r < 14) & (r > 10), "sheet": np.abs(z - 20 - 4 * np.sin(x / 9)) < 2,
+            "rods": ((y % 15) < 3) & ((x % 15) < 3) & (z > 5) & (z < 35)}[kind]
+    new, old = _old_surface(mask)
+    assert np.array_equal(np.asarray(new.faces), np.asarray(old.faces))
+    assert np.allclose(np.asarray(new.point_data["Normals"]), np.asarray(old.point_data["Normals"]), atol=1e-6)
+
+
+def test_the_demo_surfaces_are_the_same(studio):
+    ds = studio.ds
+    for k in ds.meshes:
+        sl = ds.bbox[k]; m = ds.kept_mask(k, sl)
+        pd = surface(m, [s.start for s in sl], ds.param(k, "smoothing"), ds.step, 0, ds.shape)
+        old = pd.compute_normals(auto_orient_normals=False, consistent_normals=True, split_vertices=False)
+        assert np.array_equal(np.asarray(pd.faces), np.asarray(old.faces)), ds.classes[k]["name"]

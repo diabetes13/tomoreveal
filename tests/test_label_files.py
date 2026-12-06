@@ -104,3 +104,18 @@ def test_sidecar_json_is_read_as_utf8(tmp_path, demo, encoding):
     (tmp_path / "named.json").write_text(json.dumps(NAMES, ensure_ascii=False), encoding=encoding)
     assert {k: v["name"] for k, v in sidecar_classes(p).items()} == {1: "Größe", 2: "微管"}
 
+
+
+@pytest.mark.parametrize("name,content", [("empty.mrc", b""), ("text.mrc", b"not a volume\n"), ("short.mrc", b"\0" * 2000),
+                                          ("empty.tif", b""), ("text.tif", b"hello")])
+def test_an_unreadable_volume_file_gets_a_plain_message(tmp_path, name, content):
+    """QA 3.7.0: an empty or text .mrc gave "ValueError: Couldn't read enough bytes for MRC header"."""
+    import tomoreveal as tr
+    from tomoreveal.common import UserError
+    p = tmp_path / name; p.write_bytes(content)
+    with pytest.raises(UserError, match="cannot be read|expected a 3D volume") as err:
+        load_volume(str(p))
+    assert "Error" not in str(err.value)
+    st = tr.Studio(headless=True)
+    with pytest.raises(UserError):
+        st.add_files([str(p)], log=lambda *a: None, make_renderer=False)

@@ -62,6 +62,9 @@ class PerformanceDialog(QtW.QDialog):
                 big = sorted(((m.n_cells, st.ds.classes[k]["name"]) for k, m in st.ds.meshes.items() if m is not None), reverse=True)[:3]
                 lines.append("Many triangles make drawing slower. For the largest structures (" + ", ".join(nm for _, nm in big)
                              + ") choose Structures step ▸ ⚙ ▸ Detail ▸ half (about 4 times fewer), or Data step ▸ Size ▸ half.")
+        backend, n = diagnose.use_threads()
+        if backend:
+            lines.append(f"<b>VTK threads:</b> {n} ({backend})")
         lines.append("<b>Video encoder:</b> processor (x264); encoding takes about 5 ms per HD frame")
         self.text.setText("<br>".join(lines))
 

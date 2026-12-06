@@ -72,6 +72,8 @@ class Renderer(PreviewPicking, PictureLooks):
         else:
             os.environ["VTK_DEFAULT_OPENGL_WINDOW"] = _WINDOW_ENV
         import pyvista as pv, vtk
+        from .diagnose import use_threads
+        use_threads()  # 3.7 2.3: VTK's filters on all cores
         self.pv, self.vtk, self.ds = pv, vtk, ds
         self.size, self.aa, self.bg, self.shown, self.peeling = (960, 540), "off", None, False, False
         self._light_key, self._ssao, self._real_shadows, self.real_shadows_ok = ("default",), False, False, False

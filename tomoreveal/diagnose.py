@@ -148,13 +148,39 @@ def frame_steps(ren, state, spec, size, aa=None):
     return total, steps
 
 
+_THREADS = None
+
+
+def use_threads():
+    """VTK's filters on all cores (3.7 2.3, R26): the VTK builds from pip and conda-forge start "Sequential". STDThread
+    needs no extra library. Returns (backend, threads). Called where VTK is first used (a surface, a renderer), so
+    importing TomoReveal does not load VTK; cheap after the first call."""
+    global _THREADS
+    if _THREADS is not None:
+        return _THREADS
+    try:
+        import vtk
+    except ImportError:
+        return None, 0
+    s = vtk.vtkSMPTools()
+    if s.GetBackend() == "Sequential" and not os.environ.get("VTK_SMP_BACKEND_IN_USE"):  # the user's own choice wins
+        s.SetBackend("STDThread")
+    _THREADS = (s.GetBackend(), int(s.GetEstimatedNumberOfThreads()))
+    return _THREADS
+
+
+def threads_line():
+    backend, n = use_threads()
+    return f"VTK threads: {n} ({backend})" if backend else ""
+
+
 def report(st=None):
     """Plain-text report for `tomoreveal --diagnose` (and the window's log)."""
     from .common import __version__
     lines = [f"TomoReveal {__version__}, Python {sys.version.split()[0]}, {sys.platform}"]
     try:
         import vtk
-        lines.append(f"VTK {vtk.vtkVersion.GetVTKVersion()}")
+        lines.append(f"VTK {vtk.vtkVersion.GetVTKVersion()}"); lines.append(threads_line())
     except ImportError:
         lines.append("VTK is not installed")
     win_class, rs = "", ""

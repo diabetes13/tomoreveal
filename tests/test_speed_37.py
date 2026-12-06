@@ -7,6 +7,7 @@ import sys
 import numpy as np
 import pytest
 
+from tomoreveal import diagnose
 from tomoreveal.common import UserError
 from tomoreveal.volumes import load_volume, surface, write_mrc
 
@@ -64,3 +65,10 @@ def test_the_demo_surfaces_are_the_same(studio):
         pd = surface(m, [s.start for s in sl], ds.param(k, "smoothing"), ds.step, 0, ds.shape)
         old = pd.compute_normals(auto_orient_normals=False, consistent_normals=True, split_vertices=False)
         assert np.array_equal(np.asarray(pd.faces), np.asarray(old.faces)), ds.classes[k]["name"]
+
+
+def test_vtk_threads():
+    backend, n = diagnose.use_threads()
+    if not os.environ.get("VTK_SMP_BACKEND_IN_USE"):
+        assert backend in ("STDThread", "TBB", "OpenMP") and n >= 1
+    assert "VTK threads:" in diagnose.threads_line()

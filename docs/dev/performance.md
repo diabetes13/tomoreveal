@@ -87,3 +87,40 @@ counted in "everything else". Soft and Glass spend most of their extra time in t
 (near test 733 of 782). In two halves: 15 min and 8.7 GB peak, then 9 min and 6.1 GB peak. `test_match_cropped_at_import`
 alone needed 6.5 GB and 45 s before Phase 0, 2.0 GB and 8 s after (a smaller piece of the demo; test change only).
 The growth over the whole suite is still to find (sessions kept by session-wide fixtures are the first lead).
+
+## PLAN-3.7 Phase 2: quick speed fixes (2026-12-06, on 3.7.1 + Phase 1)
+
+The user's computer: AMD Ryzen 9 9900X (12 cores, 24 threads), 60 GB, Linux, conda-forge VTK 9.6.2. Each number is one
+run in a fresh process with an empty surface cache (`TOMOREVEAL_DATA_DIR` set to a new folder).
+
+**2.1 Reading MRC without the copy** (`volumes._read_volume`: `m.data` kept, read-only, instead of `np.array(m.data)`)
+
+| File | Before: peak memory | After |
+|---|---|---|
+| 250 × 720 × 720 float32 (0.52 GB) | 1.05 GB | 0.55 GB |
+| 250 × 720 × 720 int16 (0.26 GB) | 0.55 GB | 0.29 GB |
+
+Big-endian files still make one copy (into the computer's byte order), and so does label cleaning (`clean_labels`).
+
+**2.2 + 2.3 Surfaces: no consistent-normals pass, VTK on all cores** (the 7 surfaces of `sele7_segmentation`, 9.6 M
+triangles, `volumes.surface` alone)
+
+| VTK backend | With the normals pass | Without |
+|---|---|---|
+| Sequential (as installed) | 7.73 s | 5.75 s |
+| STDThread (24 threads) | 5.89 s | 4.23 s |
+| TBB | 5.92 s | 4.20 s |
+
+The faces and normals are identical without the pass (tests on four shapes and the demo), so cached surfaces stay
+valid and `surface_cache.VERSION` is unchanged. Marching cubes (scikit-image, one core) is most of what is left.
+
+**Opening a session** (read + surfaces, no drawing; question 14's numbers before)
+
+| Session | Before | After |
+|---|---|---|
+| sele7_segmentation (1.8 GB) | 10.0 s, 2.54 GB | 6.4 s, 2.23 GB |
+| fili_5_seg (1.6 GB) | 8.7 s, 2.05 GB | 5.6 s, 2.05 GB |
+| montage_tomo (1.0 GB) | 4.5 s, 1.14 GB | 3.4 s, 1.26 GB |
+
+The threads are switched on where VTK is first used (`diagnose.use_threads`, from `volumes.surface` and `Renderer`),
+not at `import tomoreveal`: switching at import loaded VTK at once (+0.19 GB before any file was read).

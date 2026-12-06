@@ -187,6 +187,8 @@ def surface(mask, off_zyx, smooth, step, soften=0, full_shape=None, flat=None):
     (the whole grid): where the structure is cut by the edge of the grid, the blur does not pull it back from there."""
     import pyvista as pv
     from skimage.measure import marching_cubes
+    from .diagnose import use_threads
+    use_threads()  # 3.7 2.3: VTK's filters (smoothing, normals) on all cores
     if int(soften or 0) == FLAT:  # 3.6: a smooth sheet of even thickness, gaps filled (flat_membrane.py)
         from .flat_membrane import flat_surface
         return flat_surface(mask, off_zyx, full_shape, flat, smooth, step)

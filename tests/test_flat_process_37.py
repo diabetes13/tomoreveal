@@ -1,0 +1,90 @@
+"""PLAN-3.7 3.1 (R19): flat sheets are made in a helper process. Its death (killed, out of memory) never takes the
+caller down, gives a plain message, and the next job works; a job can be cancelled; half size needs less."""
+import os
+import signal
+import sys
+import threading
+import time
+
+import numpy as np
+import pytest
+
+from tomoreveal import flat_membrane as fm
+from tomoreveal import flat_process as fp
+
+
+def sheet(shape=(40, 120, 120)):
+    z, y, x = np.mgrid[0:shape[0], 0:shape[1], 0:shape[2]]
+    return (np.abs(z - 20 - 6 * np.sin(x / 25.0)) < 1.5) & (y > 8) & (y < 112) & (x > 8) & (x < 112)
+
+
+@pytest.fixture
+def helper(tmp_path, monkeypatch):
+    monkeypatch.setenv("TOMOREVEAL_DATA_DIR", str(tmp_path))
+    h = fp.FlatHelper()
+    yield h
+    h.stop()
+
+
+def test_same_sheet_as_in_this_process(helper):
+    m = sheet(); here = fm.flat_surface(m, (0, 0, 0), m.shape, dict(gaps=3))
+    there = helper.make(m, (0, 0, 0), m.shape, dict(gaps=3), 20, 1)
+    assert there.n_cells == here.n_cells and np.allclose(there.points, here.points)
+    assert float(there.field_data["thickness"][0]) == pytest.approx(float(here.field_data["thickness"][0]))
+    assert not os.listdir(os.path.join(os.environ["TOMOREVEAL_DATA_DIR"], "tmp"))  # the mask file is gone
+
+
+def test_a_killed_helper_leaves_the_caller_working(helper):
+    m = sheet(); got = {}
+
+    def run():
+        try:
+            helper.make(m, (0, 0, 0), m.shape, None, 20, 1, sleep=30)
+        except fp.FlatFailed as exc:
+            got["msg"] = str(exc)
+    with fp.watch(name="membrane"):
+        t = threading.Thread(target=run); t.start()
+        for _ in range(100):
+            if helper.proc is not None and helper.proc.is_alive():
+                break
+            time.sleep(0.1)
+        time.sleep(1.0); os.kill(helper.proc.pid, signal.SIGKILL); t.join(30)
+    assert "ran out of memory" in got.get("msg", "") or "stopped unexpectedly" in got.get("msg", "")
+    first = helper.started
+    assert helper.make(m, (0, 0, 0), m.shape, None, 20, 1) is not None and helper.started == first + 1  # a new helper
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="memory limits of a process: Linux only")
+def test_a_small_memory_limit_fails_with_the_message(helper):
+    m = sheet((60, 300, 300))
+    with fp.watch(name="membrane"), pytest.raises(fp.FlatFailed, match="ran out of memory"):
+        helper.make(m, (0, 0, 0), m.shape, None, 20, 1, limit=1_500_000_000)
+    assert helper.make(sheet(), (0, 0, 0), (40, 120, 120), None, 20, 1) is not None
+
+
+def test_cancel_ends_it_at_once(helper):
+    m = sheet(); t0 = time.time(); flag = {"stop": False}
+    threading.Timer(1.5, lambda: flag.update(stop=True)).start()
+    with fp.watch(cancelled=lambda: flag["stop"], name="membrane"), pytest.raises(fp.Cancelled):
+        helper.make(m, (0, 0, 0), m.shape, None, 20, 1, sleep=60)
+    assert time.time() - t0 < 10 and helper.proc is None
+
+
+def test_progress_and_half_size(helper):
+    m = sheet(); seen = []
+    with fp.watch(progress=seen.append):
+        full = helper.make(m, (0, 0, 0), m.shape, None, 20, 1)
+        half = helper.make(m, (0, 0, 0), m.shape, None, 20, 1, half=True)
+    assert any("piece 1 of" in s for s in seen)
+    assert half.n_cells < full.n_cells
+    lo, hi = np.asarray(half.points).min(0), np.asarray(half.points).max(0)
+    flo, fhi = np.asarray(full.points).min(0), np.asarray(full.points).max(0)
+    assert np.allclose(lo, flo, atol=2.5) and np.allclose(hi, fhi, atol=2.5)  # drawn at full size
+    assert fm.key(dict(half=True))[-1] == "half" and fm.key(None) == (3, 3.0, None)
+
+
+def test_estimate_and_free_memory():
+    assert fp.free_memory() is None or fp.free_memory() > 0
+    assert fp.estimate((100, 100, 100), half=True) < fp.estimate((100, 100, 100))
+    assert fp.too_big((10, 10, 10)) is None
+    assert fp.too_big((4000, 4000, 4000)) is not None or fp.free_memory() is None

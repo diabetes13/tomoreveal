@@ -454,13 +454,19 @@ class Dataset:
         mask belongs to (a frozen() dataset's, for work in a worker thread); the current one when left out."""
         from . import surface_cache
         step = int(self.step if step is None else step); shape = self.shape if shape is None else tuple(shape)
-        sett = (int(smooth), step, int(soften or 0)) + ((tuple(flat),) if int(soften or 0) == FLAT else ())
+        # flat sheets: "flat-2" since 3.7 3.1.4 (points merged in NumPy), so only they are made again, not every surface
+        sett = (int(smooth), step, int(soften or 0)) + ((tuple(flat), "flat-2") if int(soften or 0) == FLAT else ())
         fp = surface_cache.fingerprint(mask, off, shape, sett)
         m = surface_cache.load(fp)
         if m is not None:
             self.disk_hits = getattr(self, "disk_hits", 0) + 1
             return m or None
-        m = surface(mask, off, smooth, step, soften, shape, flat)
+        if int(soften or 0) == FLAT:  # 3.7 3.1 (R19): in the helper process, so a crash can't take the window down
+            from . import flat_process
+            from .flat_membrane import settings
+            m = flat_process.make(mask, off, shape, flat, smooth, step, half=settings(flat)["half"])
+        else:
+            m = surface(mask, off, smooth, step, soften, shape, flat)
         self.built = getattr(self, "built", 0) + 1
         surface_cache.save(fp, m)
         return m
@@ -591,7 +597,7 @@ class Dataset:
         (drawn meanwhile in the window, until the piece is ready)."""
         so = self.param(k, "soften") if soften is None else int(soften)
         if so == FLAT and not plain:
-            m = self.flat_piece(k, (int(cid),))
+            m = self.flat_piece(k, (int(cid),), soften=so)
             if m is not None:
                 return m
         lbl, objs, _ = self.components(k); o = objs[cid - 1]; sl = self._comp_slices(k, cid)
@@ -599,22 +605,22 @@ class Dataset:
 
     PIECE_CACHE = 64
 
-    def _piece_key(self, k, cids, kind):
-        return (self._cache_key(k), tuple(sorted(int(c) for c in cids)), kind)
+    def _piece_key(self, k, cids, kind, soften=None):
+        return (self._cache_key(k, soften), tuple(sorted(int(c) for c in cids)), kind)
 
-    def piece_ready(self, k, cids, kind="item"):
-        return self._piece_key(k, cids, kind) in self._piece_cache
+    def piece_ready(self, k, cids, kind="item", soften=None):
+        return self._piece_key(k, cids, kind, soften) in self._piece_cache
 
-    def flat_piece(self, k, cids, kind="item"):
+    def flat_piece(self, k, cids, kind="item", soften=None):
         """Objects cids of a structure drawn as a flat sheet, cut out of that sheet (3.7 1.2, R10): the sheet's triangles
         within (thickness + 2) voxels of the objects' voxels (kind "item"), or all the others (kind "rest": the sheet
         without them). The cut edges are closed, so the close-up cut can cap the piece. Cached per sheet and objects;
         may run in a worker thread (the window) and never rebuilds the sheet itself per object. None: nothing of the
-        sheet is near the objects."""
+        sheet is near the objects. soften: FLAT for a part that draws this structure as a flat sheet (3.7 3.3)."""
         import pyvista as pv
         from scipy import ndimage
-        ds = self.frozen(); ck = ds._piece_key(k, cids, kind)
-        sheet = ds.make_surface(k)
+        ds = self.frozen(); ck = ds._piece_key(k, cids, kind, soften)
+        sheet = ds.make_surface(k, soften)
         with self._mesh_lock:
             hit = self._piece_cache.get(ck)
         if hit is not None and hit[0] is sheet:

@@ -177,13 +177,18 @@ class LoadingIndicator(QtW.QFrame):
         self.label = QtW.QLabel(""); self.label.setWordWrap(True); self.label.setAlignment(QtC.Qt.AlignCenter)
         self.label.setMaximumWidth(360)
         v.addWidget(self.shape, 0, QtC.Qt.AlignHCenter); v.addWidget(self.label)
+        self.cancel_btn = QtW.QPushButton("Cancel"); self.cancel_btn.hide()  # 3.7 3.2.2: stop reading; nothing changes
+        self.cancel_btn.setToolTip("Stop reading the files: everything stays as it was before")
+        self.cancel_btn.clicked.connect(lambda: self._cancel() if self._cancel else None); self._cancel = None
+        v.addWidget(self.cancel_btn, 0, QtC.Qt.AlignHCenter)
         self._t = 0.0; self.timer = QtC.QTimer(self); self.timer.setInterval(33); self.timer.timeout.connect(self._tick)
         self.delay = QtC.QTimer(self); self.delay.setSingleShot(True); self.delay.setInterval(300); self.delay.timeout.connect(self._appear)
         self.hide()
 
-    def start(self, text):
-        """Show after 300 ms (a shorter wait shows nothing)."""
-        self.label.setText(text or "Reading the files ...")
+    def start(self, text, cancel=None):
+        """Show after 300 ms (a shorter wait shows nothing). cancel: called by its Cancel button (none: no button)."""
+        self.label.setText(text or "Reading the files ..."); self._cancel = cancel
+        self.cancel_btn.setVisible(cancel is not None); self.cancel_btn.setEnabled(True)
         if not self.isVisible():
             self.delay.start()
 

@@ -24,15 +24,69 @@ def nm(win, vox):
     return f" ({vox * a / 10.0:.1f} nm)" if a else ""
 
 
+class FlatProgress(QtW.QFrame):
+    """3.7 3.1.5: "Making the flat sheet: piece 37 of 140", a bar, the time, and Cancel (mock-up A)."""
+
+    def __init__(self, cancel):
+        super().__init__(); self.setObjectName("flatProgress"); self.t0 = None
+        from PySide6 import QtCore as QtC
+        v = QtW.QVBoxLayout(self); v.setContentsMargins(6, 4, 6, 4); v.setSpacing(3)
+        self.text = QtW.QLabel(""); self.text.setWordWrap(True); v.addWidget(self.text)
+        h = QtW.QHBoxLayout(); h.setContentsMargins(0, 0, 0, 0)
+        self.bar = QtW.QProgressBar(); self.bar.setTextVisible(False); self.bar.setMaximumHeight(8)
+        self.bar.setToolTip("How far the flat sheet is")
+        self.clock = QtW.QLabel(""); self.clock.setStyleSheet(DIM)
+        self.cancel = QtW.QPushButton("Cancel"); self.cancel.setToolTip("Stop making the flat sheet; Surface goes back to what it was")
+        self.cancel.clicked.connect(cancel)
+        h.addWidget(self.bar, 1); h.addWidget(self.clock); h.addWidget(self.cancel); v.addLayout(h)
+        self.hint = QtW.QLabel("You can keep working: the old surface shows until the flat sheet is ready.")
+        self.hint.setWordWrap(True); self.hint.setStyleSheet(DIM); v.addWidget(self.hint)
+        self.timer = QtC.QTimer(self); self.timer.setInterval(1000); self.timer.timeout.connect(self._tick)
+
+    def _tick(self):
+        import time
+        if self.t0 is not None:
+            s = int(time.monotonic() - self.t0); self.clock.setText(f"{s // 60}:{s % 60:02d}")
+
+    def show_text(self, text):
+        """text None: finished (hidden)."""
+        import re
+        import time
+        if text is None:
+            self.t0 = None; self.timer.stop(); self.text.setText(""); return
+        if self.t0 is None:
+            self.t0 = time.monotonic(); self.timer.start(); self._tick()
+        self.text.setText(text)
+        m = re.search(r"piece (\d+) of (\d+)", text)
+        if m:
+            self.bar.setRange(0, int(m.group(2))); self.bar.setValue(int(m.group(1)) - 1)
+        elif "piece" not in text:
+            self.bar.setRange(0, 0)  # busy
+
+    @property
+    def active(self):
+        return self.t0 is not None
+
+
 class FlatRows:
     """The rows added to a structure's settings form; shown only while "flat sheet" is chosen."""
 
-    def __init__(self, form, widgets, refresh):
-        self.form, self.widgets, self.refresh = form, widgets, refresh
+    def __init__(self, form, widgets, refresh, progress=None):
+        self.form, self.widgets, self.refresh, self.progress = form, widgets, refresh, progress
+        self.on = False
 
     def setVisible(self, on):
+        self.on = bool(on)
         for w in self.widgets:
             self.form.setRowVisible(w, bool(on))
+        if self.progress is not None:
+            self.form.setRowVisible(self.progress, bool(on) and self.progress.active)
+
+    def show_progress(self, text):
+        if self.progress is None:
+            return
+        self.progress.show_text(text)
+        self.form.setRowVisible(self.progress, self.on and self.progress.active)
 
     def isHidden(self):
         return all(w.isHidden() for w in self.widgets)
@@ -75,8 +129,13 @@ def flat_rows(win, key, sc, f):
         """The note under the settings: the measured thickness of the surface shown now."""
         cur = fm.settings((win.spec["classes"].get(key) or {}).get("flat")) if win.spec is not None else st
         used, me = measured(win, key)
+        half = " Made at half size (from every second voxel)." if cur.get("half") else ""
         note.setText(("Measured thickness: " + f"{me:.2f} voxels" + nm(win, me) + ". " if me else "")
                      + f"A smooth model of the membrane with even thickness; gaps up to {cur['gaps']} voxels are filled. "
-                     "Use the other levels to show the segmentation as it is.")
+                     "Use the other levels to show the segmentation as it is." + half)
+    prog = FlatProgress(lambda: win.cancel_flat())
+    f.addRow(prog)
     refresh()
-    return FlatRows(f, [gaps, fl, th, note], refresh)
+    rows = FlatRows(f, [gaps, fl, th, note], refresh, prog)
+    rows.setVisible(False)
+    return rows

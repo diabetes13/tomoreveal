@@ -2,6 +2,49 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 3: long jobs and flat membranes (2026-12-07)
+
+**What was done.** 3.1 flat sheets are made in a helper process (a crash or running out of memory can't close the
+window; the message says what to try), with progress, a clock and Cancel in the structure's settings, and the question
+"half size / anyway / cancel" when a sheet may need more than 60 % of the free memory; flat sheets are 1.7–2.1× faster
+(field in threads, KD-tree on every core, points merged in NumPy). 3.2 loading and binning show progress with Cancel
+(nothing changes when cancelled); a newer surface request replaces a running flat sheet; swapping new surfaces into the
+picture no longer draws an extra frame. 3.3 a part may draw its membranes as flat sheets (Movie step ▸ a part ▸ Look
+and effects in this part ▸ Smoother membranes: **flat sheet**); the preview shows the usual surface until they are
+ready, and Make movie waits for them with progress (its check list says so first).
+
+**1. Checks.** 889 passed, 7 skipped (full suite), then the files changed since: 27 passed. New tests:
+`test_flat_process_37.py` (helper, memory limit, Cancel, a crash), `test_flat_window_37.py` (progress, Cancel, failure,
+half size), `test_long_jobs_37.py` (Cancel loading, newer request, the window answers while surfaces are made),
+`test_part_flat_37.py` (per part: preview, close-ups, command line, Make movie waits, Cancel while it waits, progress).
+Tried in the window off-screen (software rendering): pictures below. Numbers: `docs/dev/performance.md`.
+
+**Differences from the plan.** No psutil (free memory read from the system directly). Flat sheets got a new cache tag
+instead of a new cache version, so ordinary surfaces kept on disk stay valid. Decimation is unchanged (quadric was
+slower; VTK keeps Python's lock), which is why only the largest membrane reaches 2×. A part's flat sheet uses the
+structure's own flat settings and does not ask the memory question (a sheet too big ends with the out-of-memory
+message; the usual surface stays).
+
+**For the 3.7.0 change log:** projects that use "flat sheet" in a part keep it as an ordinary setting; 3.6.2 opens
+them and draws the part's membranes as before (Phase 5 adds `"part_flat_sheet"` to `requires`).
+
+**Question (3.2.4).** Three steps still freeze the window above 0.2 s on the demo (×1 / ×2 the size):
+- opening data: 0.33 / 1.80 s (the 3D view is set up on the window's thread); about half a day to put the surfaces in
+  over several moments;
+- Size: full again: 0.31 / 1.97 s; a few hours (bin in the background like loading, edits blocked);
+- slices shown in 3D: 0.44 / 2.32 s; a few hours (slice pictures prepared in the background).
+Move them now, in Phase 4, or leave them?
+
+**2. Pictures:** `handoff/phase3-part-flat-sheet.png` (left: the part's sheets being made, usual surface shown, Cancel;
+right: ready), `-making.png`, `-ready.png`; freezes `handoff/window-freezes-demo-after.txt`, `-x2-after.txt`.
+
+**3. User check:** on your largest session, Structures step ▸ a membrane ▸ Surface: flat sheet. Watch the progress,
+keep turning the view meanwhile, try Cancel once, then let it finish. Then a part ▸ Smoother membranes: flat sheet,
+and Make movie.
+
+**4. What to send back:** the time it said ("Flat sheet for … ready (N s)"), whether the window stayed usable, and
+your answer to the question above.
+
 ## Phase 2: quick speed fixes (2026-12-06)
 
 **What was done.** 2.1 MRC files are read once and kept read-only (no copy); 2.2 ordinary surfaces skip the

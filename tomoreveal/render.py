@@ -82,7 +82,8 @@ class Renderer(PreviewPicking, PictureLooks):
         self._markers, self._path_actors, self.preview_part, self._path3d, self.path_view = [], [], None, None, None
         self._slice_grey, self._shadow_key = None, None
         self.surface_async, self.surfaces_pending, self._soften_now = False, set(), {}  # smoother membranes per part (3.5)
-        self.pieces_pending = set()  # 3.7 1.2: (structure, objects, kind) of flat sheets, made by the window in a worker
+        self.pieces_pending = set()  # 3.7 1.2: (structure, objects, kind, level) of flat sheets, made by the window in a worker
+        self.surfaces_failed = set()  # 3.7 3.3: (structure, level) the window could not make: the usual surface is drawn
         self.text_ref_h = None  # the window's preview: text sized for a picture this high, also in smaller quick frames (3.6)
         self.hide_overlay = None; self.last_layer = None; self._preview_draw = False; self._split = None  # 3.6: an overlay item being dragged (drawn by the window meanwhile)
         self.pl = pv.Plotter(off_screen=True, window_size=list(self.size))
@@ -113,7 +114,8 @@ class Renderer(PreviewPicking, PictureLooks):
             self.actors[k] = self._add(m); self._shown[k] = m
 
     def _add(self, mesh, front=False):
-        a = self.pl.add_mesh(mesh, color="white", smooth_shading=True, specular=0.2, specular_power=15, ambient=0.25, diffuse=0.8)
+        a = self.pl.add_mesh(mesh, color="white", smooth_shading=True, specular=0.2, specular_power=15, ambient=0.25, diffuse=0.8,
+                             render=False)  # 3.7 3.2: no whole redraw per added surface (the next frame draws it)
         a.mapper.AddClippingPlane(self.plane)
         for p in self.cplanes:
             a.mapper.AddClippingPlane(p)
@@ -138,7 +140,7 @@ class Renderer(PreviewPicking, PictureLooks):
             act._ao_key = act._ao_mesh = act._ao_f = act._ao_rgb = None
         for a in self.comp_actors.values():
             if a is not None:
-                self.pl.remove_actor(a)
+                self.pl.remove_actor(a, render=False)
         self.comp_actors = {}
         self._set_peeling(False)
 
@@ -153,7 +155,9 @@ class Renderer(PreviewPicking, PictureLooks):
                     and ds.param(kk, "soften") != FLAT:  # a flat sheet stays a flat sheet in every part (3.7 1.2, R10)
                 lvl = int(level)
                 if self.surface_async and not ds.surface_ready(kk, lvl):
-                    self.surfaces_pending.add((kk, lvl)); lvl = None
+                    if (kk, lvl) not in self.surfaces_failed:
+                        self.surfaces_pending.add((kk, lvl))
+                    lvl = None
             if lvl is not None:
                 now[kk] = lvl
             own = ds.make_surface(kk, lvl) if lvl is not None else None
@@ -164,7 +168,7 @@ class Renderer(PreviewPicking, PictureLooks):
             for key in [key for key in self.comp_actors if key[0] == kk]:  # objects in focus: made again with this level
                 c = self.comp_actors.pop(key)
                 if c is not None:
-                    self.pl.remove_actor(c)
+                    self.pl.remove_actor(c, render=False)
         self._soften_now = now
 
     def mesh_of(self, k):
@@ -174,16 +178,20 @@ class Renderer(PreviewPicking, PictureLooks):
     def _flat_pending(self, k, cids, kind="item"):
         """True (and the piece asked for) when an object of a flat sheet is drawn for the screen and its piece is not made
         yet: the window makes it in a worker thread (pieces_pending) and its ordinary surface is drawn meanwhile."""
-        ds = self.ds
-        if ds.param(k, "soften") != FLAT or k in self._soften_now or not self.surface_async or ds.piece_ready(k, cids, kind):
+        lvl = self._soften_now.get(k)
+        if self.level_of(k) != FLAT or not self.surface_async or self.ds.piece_ready(k, cids, kind, lvl):
             return False
-        self.pieces_pending.add((k, tuple(sorted(int(c) for c in cids)), kind))
+        self.pieces_pending.add((k, tuple(sorted(int(c) for c in cids)), kind, lvl))
         return True
+
+    def level_of(self, k):
+        """The soften level structure k is drawn with now: a part's own (3.5; FLAT since 3.7 3.3) or the structure's."""
+        return self._soften_now.get(k, self.ds.param(k, "soften"))
 
     def _comp_actor(self, k, cid):
         key = (k, cid); old = self.comp_actors.get(key)
         if old is not None and getattr(old, "_plain", False) and not self._flat_pending(k, (cid,)):
-            self.pl.remove_actor(old); del self.comp_actors[key]  # the flat piece is ready now
+            self.pl.remove_actor(old, render=False); del self.comp_actors[key]  # the flat piece is ready now
         if key not in self.comp_actors:
             plain = self._flat_pending(k, (cid,))
             m = self.ds.comp_mesh(k, cid, self._soften_now.get(k), plain=plain)
@@ -505,10 +513,10 @@ class Renderer(PreviewPicking, PictureLooks):
         if key not in self._fx_meshes or self._fx_meshes[key][0] is not src:
             ds = self.ds
             cids = [int(c) for c in (cid if isinstance(cid, tuple) else (cid,))] if cid is not None else []
-            if kind == "rest" and ds.param(k, "soften") == FLAT and k not in self._soften_now:  # 3.7 1.2: the sheet without them
+            if kind == "rest" and self.level_of(k) == FLAT:  # 3.7 1.2: the sheet without them
                 if self._flat_pending(k, cids, "rest"):
                     return src  # the whole sheet meanwhile (not kept: asked again next frame)
-                m = ds.flat_piece(k, cids, "rest")
+                m = ds.flat_piece(k, cids, "rest", self._soften_now.get(k))
             elif kind == "rest":
                 from .volumes import surface
                 lbl, _, _ = ds.components(k); sl = ds.bbox[k]
@@ -922,7 +930,7 @@ class Renderer(PreviewPicking, PictureLooks):
         col = (1, 1, 1) if item.get("color", "auto") == "auto" and sum(hex2rgb(spec.get("style", {}).get("bg", "#000000"))) < 1.5 else \
             (0, 0, 0) if item.get("color", "auto") == "auto" else hex2rgb(item["color"])
         if self.bar_actor is None:
-            self.bar_actor = self.pl.add_mesh(box, color=col, lighting=False, pickable=False)
+            self.bar_actor = self.pl.add_mesh(box, color=col, lighting=False, pickable=False, render=False)
         else:
             self.bar_actor.mapper.SetInputData(box); self.bar_actor.GetProperty().SetColor(*col)
         self.bar_actor.SetVisibility(True)
@@ -932,11 +940,11 @@ class Renderer(PreviewPicking, PictureLooks):
         """Swap in the new surface of one structure (after a threshold change)."""
         a = self.actors.pop(k, None); self._shown.pop(k, None)
         if a is not None:
-            self.pl.remove_actor(a)
+            self.pl.remove_actor(a, render=False)
         for key in [key for key in self.comp_actors if key[0] == k]:
             c = self.comp_actors.pop(key)
             if c is not None:
-                self.pl.remove_actor(c)
+                self.pl.remove_actor(c, render=False)
         sil = self.sil_actors.pop(k, None)
         if sil is not None:
             self.pl.renderer.RemoveActor(sil)

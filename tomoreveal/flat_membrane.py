@@ -13,7 +13,7 @@ from scipy import ndimage
 
 GAPS = (("small (1 voxel)", 1), ("medium (3 voxels)", 3), ("large (6 voxels)", 6))
 FLATNESS = (("less", 2.0), ("medium", 3.0), ("more", 4.0))
-DEFAULT = dict(gaps=3, flatness=3.0, thickness=None)
+DEFAULT = dict(gaps=3, flatness=3.0, thickness=None, half=False)  # half (3.7 3.1.3): made from every 2nd voxel
 MIN_PIECE = 500        # voxels: smaller pieces keep the normal surface
 TILE = 128             # coarse voxels per tile side for the fine grid (255 fine voxels): bounded memory
 RIDGE_KEEP = 0.4       # keep voxels whose ridge strength is at least 40 % of the median on the membrane
@@ -26,9 +26,9 @@ def settings(flat):
     out = dict(DEFAULT)
     if isinstance(flat, dict):
         out.update({k: v for k, v in flat.items() if k in DEFAULT})
-    elif isinstance(flat, (tuple, list)) and len(flat) == 3:
-        out.update(gaps=flat[0], flatness=flat[1], thickness=flat[2])
-    out["gaps"] = int(out["gaps"]); out["flatness"] = float(out["flatness"])
+    elif isinstance(flat, (tuple, list)) and len(flat) in (3, 4):
+        out.update(gaps=flat[0], flatness=flat[1], thickness=flat[2], half=len(flat) == 4 and flat[3] == "half")
+    out["gaps"] = int(out["gaps"]); out["flatness"] = float(out["flatness"]); out["half"] = bool(out.get("half"))
     out["thickness"] = None if out["thickness"] in (None, "", 0) else float(out["thickness"])
     return out
 
@@ -36,7 +36,7 @@ def settings(flat):
 def key(flat):
     """A hashable form of the settings (cache keys)."""
     s = settings(flat)
-    return (s["gaps"], s["flatness"], s["thickness"])
+    return (s["gaps"], s["flatness"], s["thickness"]) + (("half",) if s["half"] else ())  # (3 values as before 3.7)
 
 
 def pieces(mask, gaps):
@@ -55,21 +55,23 @@ def offsets(m, sigma, region, flip=None):
     """For a float mask m: the vector from each voxel of `region` to the sheet's middle (3 arrays, zeros elsewhere),
     whether it is valid there (a ridge: most negative Hessian eigenvalue < 0), and that eigenvalue (lambda1).
     flip: voxels whose n is turned round on purpose (tests: the result must not change)."""
-    orders1 = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
-    g = [ndimage.gaussian_filter(m, sigma, order=o) for o in orders1]
+    from concurrent.futures import ThreadPoolExecutor
     idx = np.nonzero(region); N = len(idx[0])
+    pairs = [(i, j) for i in range(3) for j in range(i, 3)]
+    orders = [tuple(int(a == i) for a in range(3)) for i in range(3)] + \
+             [tuple(int(a == i) + int(a == j) for a in range(3)) for i, j in pairs]
+    # 3.7 3.1.4: the nine Gaussian derivatives in threads (SciPy lets go of Python's lock: about 3 times faster, the
+    # same numbers); each keeps only the values in the region, so at most 3 whole arrays exist at once, as before
+    with ThreadPoolExecutor(3) as ex:
+        vals = list(ex.map(lambda o: ndimage.gaussian_filter(m, sigma, order=o)[idx], orders))
     H = np.empty((N, 3, 3), np.float64)
-    for i in range(3):
-        for j in range(i, 3):
-            o = [0, 0, 0]; o[i] += 1; o[j] += 1
-            h = ndimage.gaussian_filter(m, sigma, order=o)[idx]
-            H[:, i, j] = h; H[:, j, i] = h
-    del h
+    for (i, j), h in zip(pairs, vals[3:]):
+        H[:, i, j] = h; H[:, j, i] = h
     w, v = np.linalg.eigh(H); del H
     l1 = w[:, 0]; n = v[:, :, 0]
     if flip is not None:
         n[flip[idx]] *= -1
-    gv = np.stack([gi[idx] for gi in g], 1)
+    gv = np.stack(vals[:3], 1); del vals
     ok = l1 < -1e-6
     s = np.where(ok, (gv * n).sum(1) / np.where(ok, l1, -1.0), 0.0)
     d = [np.zeros(m.shape, np.float32) for _ in range(3)]
@@ -184,7 +186,7 @@ def piece_middle(mask_c, closed_c, sigma, flip=None, thickness=None):
     r = raw[idx]; scale = np.where(r > 1e-6, true_distance(r, k) / np.maximum(r, 1e-6), 1.0)
     off = np.stack([d[c][idx] * scale for c in range(3)], 1)
     P = np.stack(idx, 1).astype(np.float64) - off  # x = m + s.n  ->  m = x - s.n
-    tree = cKDTree(P); dd, ii = tree.query(P, k=24, distance_upper_bound=MID_SMOOTH)
+    tree = cKDTree(P); dd, ii = tree.query(P, k=24, distance_upper_bound=MID_SMOOTH, workers=-1)
     ok = np.isfinite(dd); ii = np.where(ok, ii, 0)
     w = ok.astype(np.float64)
     P = (P[ii] * w[..., None]).sum(1) / w.sum(1)[:, None]
@@ -194,6 +196,16 @@ def piece_middle(mask_c, closed_c, sigma, flip=None, thickness=None):
 def piece_field(mask_c, closed_c, sigma, flip=None, thickness=None):
     """(middle points, region, measured thickness) of one piece; see piece_middle."""
     return piece_middle(mask_c, closed_c, sigma, flip, thickness)
+
+
+def _merge_points(v, f):
+    """Points closer than 1/4096 voxel become one (the tiles of _field_tiles share their borders); faces that lose a
+    corner by it are left out. Replaces VTK's clean(tolerance=1e-6), which did the same at about 4e-4 voxel."""
+    key = np.ascontiguousarray(np.round(v.astype(np.float64) * 4096).astype(np.int64)).view(np.dtype((np.void, 24))).ravel()
+    _, first, inv = np.unique(key, return_index=True, return_inverse=True)
+    f2 = inv.ravel()[f]
+    good = (f2[:, 0] != f2[:, 1]) & (f2[:, 1] != f2[:, 2]) & (f2[:, 0] != f2[:, 2])
+    return v[first], f2[good]
 
 
 def _field_tiles(P, region, T, off_zyx):
@@ -212,7 +224,7 @@ def _field_tiles(P, region, T, off_zyx):
                 F = np.full(rf.shape, -1.0, np.float32)
                 idx = np.nonzero(rf)
                 q = np.stack(idx, 1) / 2.0 + np.array([z0, y0, x0], np.float64)
-                dist, _ = tree.query(q, distance_upper_bound=T)
+                dist, _ = tree.query(q, distance_upper_bound=T, workers=-1)  # all cores (3.7 3.1.4), same result
                 F[idx] = np.where(np.isfinite(dist), T / 2.0 - dist, -1.0).astype(np.float32)
                 if F.max() <= 0:
                     continue
@@ -226,7 +238,7 @@ def _field_tiles(P, region, T, off_zyx):
     return np.concatenate(vs), np.concatenate(fs)
 
 
-def _no_mark(name):
+def _no_mark(name, i=None, n=None):
     pass
 
 
@@ -250,7 +262,8 @@ def flat_surface(mask, off_zyx, full_shape=None, flat=None, smooth=20, step=1, i
         (big if int((lab[sl] == i).sum()) >= MIN_PIECE else small).append((i, sl))
     mids, ts, ws = [], [], []
     mark("field")
-    for i, sl in big:
+    for j, (i, sl) in enumerate(big, start=1):
+        mark("field", j, len(big) + len(small))
         crop = tuple(slice(s.start, s.stop) for s in sl)
         pc = np.pad(lab[crop] == i, pad); mc = np.pad(mask[crop] & (lab[crop] == i), pad)
         fl = None if flip is None else np.pad(flip[crop], pad)
@@ -262,12 +275,13 @@ def flat_surface(mask, off_zyx, full_shape=None, flat=None, smooth=20, step=1, i
     measured = float(np.average(ts, weights=ws)) if ts else None
     T = max(1.0, st["thickness"] or measured or 2.0)
     parts = []
-    for P, region, off in mids:
-        mark("surface")
+    for j, (P, region, off) in enumerate(mids, start=1):
+        mark("surface", len(big) - len(mids) + j, len(big) + len(small))
         v, f = _field_tiles(P, region, T, np.asarray(off_zyx) + np.asarray(off))
         if v is None:
             continue
-        pd = pv.PolyData(v[:, ::-1].astype(np.float32), np.hstack([np.full((len(f), 1), 3), f[:, ::-1]]).ravel()).clean(tolerance=1e-6)
+        v, f = _merge_points(v, f)  # 3.7 3.1.4: the tiles' shared points merged in NumPy (VTK's clean took 5.7 s on IM)
+        pd = pv.PolyData(v[:, ::-1].astype(np.float32), np.hstack([np.full((len(f), 1), 3), f[:, ::-1]]).ravel())
         if pd.n_cells == 0:
             continue
         pd = _triangles_only(_keep_main_parts(pd))

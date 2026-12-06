@@ -51,6 +51,12 @@ class Preflight(QtW.QWidget):
         else:
             out.append(("voxel", "warn", "The voxel size is not known: no scale bar and no depth in nm.", "Set the voxel size",
                         self._voxel))
+        if plan is not None and w.st.ren is not None:  # 3.7 3.3: a part that draws membranes as flat sheets
+            from .gui_render import part_flats_wanted
+            n = len(part_flats_wanted(w.st.ren, sp, plan))
+            if n:
+                out.append(("flat", "warn", f"The movie first makes {n} flat sheet{'s' if n > 1 else ''} for its parts "
+                            "(on large data, a minute or more each).", None, None))
         busy = []
         sw, pw = getattr(w, "_surf_worker", None), getattr(w, "_path_worker", None)
         if (sw is not None and sw.isRunning()) or (w.st.ren is not None and (w.st.ren.surfaces_pending or w.st.ren.pieces_pending)):

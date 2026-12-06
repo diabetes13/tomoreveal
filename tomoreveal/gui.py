@@ -810,7 +810,7 @@ def build_gui(args):
                                                                                      self.explore, *self.steps.buttons[1:]]:
                 w.setEnabled(not flag)  # nothing may use Studio or the renderer while the worker replaces them
             self.data.set_busy(flag, msg or ""); self.editor.refresh_buttons()  # (Undo buttons and the Edit menu)
-            self.loading.start(msg) if flag else self.loading.stop()
+            self.loading.start(msg, self.cancel_job) if flag else self.loading.stop()
             if flag:
                 self.stop_play(); self.clicks.end(); self.export.stop()  # it starts again after a change
                 QtW.QApplication.setOverrideCursor(QtC.Qt.BusyCursor); self.say(msg)
@@ -844,9 +844,18 @@ def build_gui(args):
             then: what has to change together with the data, done here first, only if the job succeeds; returns a problem or ""."""
             if self.busy or self.gen is not None:
                 return
-            self.editor.record_pending(); self.project.hold(); self.set_busy(True, msg)
-            self.worker = Worker(fn); self._then = then
-            self.worker.log.connect(while_alive(self, lambda m: (self.say(m), self.data.log(m))))
+            self.editor.record_pending(); self.project.hold(); self._job_cancel = False; self.set_busy(True, msg)
+            st = self.st
+
+            def job(log):  # 3.7 3.2.2: Cancel stops at the next step and puts everything back as it was
+                def checked(m):
+                    if self._job_cancel:
+                        raise UserError("Cancelled: nothing was changed.")
+                    log(m)
+                with st._rollback():
+                    return fn(checked)
+            self.worker = Worker(job); self._then = then
+            self.worker.log.connect(while_alive(self, lambda m: (self.say(m), self.data.log(m), self.loading.label.setText(m))))
             self.worker.done.connect(self._loaded); self.worker.failed.connect(self._load_failed)
             self.worker.start()
 
@@ -983,14 +992,20 @@ def build_gui(args):
             if problem:
                 self.say(problem, "err")
 
+        def cancel_job(self):
+            """Cancel reading files or changing the size (3.7 3.2.2): the job stops at its next step and puts back what it
+            changed."""
+            self._job_cancel = True; self.loading.cancel_btn.setEnabled(False); self.loading.label.setText("Cancelling ...")
+
         def _load_failed(self, msg):
-            self._then = None; self.set_busy(False); msg = self.project.load_failed() + msg
+            cancelled = getattr(self, "_job_cancel", False); self._job_cancel = False
+            self._then = None; self.set_busy(False); msg = ("" if cancelled else self.project.load_failed()) + msg
             try:
                 self.st.ensure_renderer()
                 self.apply_info(self.st.info(), keep_message=True)
             except Exception:
                 traceback.print_exc()
-            self.say(msg, "err")
+            self.say(msg, None if cancelled else "err")
 
         def start_over(self):
             """Unload everything: a new, empty project (File > New)."""
@@ -1108,6 +1123,8 @@ def build_gui(args):
             if not hasattr(self, "_flat_box"):
                 self._flat_box = {}
             self._flat_box[k] = flat_box
+            if getattr(self, "_flat_busy", {}).get(k):  # rebuilt while its flat sheet is being made (3.7 3.1.5)
+                flat_box.show_progress(self._flat_busy[k])
             sp = QtW.QSpinBox(); sp.setRange(0, 10_000_000); sp.setSingleStep(10); sp.setSuffix(" voxels"); sp.setSpecialValueText("keep all")
             sp.setValue(int(sc.get("min_object_voxels", 0) or 0))
             sp.setToolTip("Leave out separate bits smaller than this. Helps with noisy segmentations.")
@@ -1126,6 +1143,24 @@ def build_gui(args):
             membrane_row(self, section("In the look", "struct_look"), k, self.spec["classes"].get(k, {}).get("name", c.get("name", "")), label="")
             return w
 
+        def flat_progress(self, key, text):
+            """A flat sheet's progress in its structure's settings (3.7 3.1.5); None: finished."""
+            fb = getattr(self, "_flat_box", {}).get(key)
+            if fb is not None:
+                try:
+                    fb.show_progress(text)
+                except RuntimeError:  # rebuilt meanwhile
+                    pass
+            self._flat_busy = dict(getattr(self, "_flat_busy", {}))
+            if text:
+                self._flat_busy[key] = text
+            else:
+                self._flat_busy.pop(key, None)
+
+        def cancel_flat(self):
+            """Cancel: the helper is ended at once; Surface goes back to what it was (3.7 3.1.5)."""
+            self._flat_cancel = True
+
         def _param_changed(self, key, name, v):
             self.spec["classes"][key][name] = v; self._param_pending[key] = True; self.param_timer.start(); self.schedule()
 
@@ -1139,6 +1174,11 @@ def build_gui(args):
             """Rebuild the surfaces whose speck size or smoothing changed (after the controls settle). New surfaces are
             made in a worker thread, so the window keeps answering; they are swapped in when they are ready."""
             if self.busy or self.gen is not None or (self._surf_worker is not None and self._surf_worker.isRunning()):
+                running = getattr(self, "_surf_todo", None) or []
+                if self.spec and any(want.get("flat") and self._wanted_params(c, self.spec) != want  # 3.7 3.2.3: a newer
+                                     for key, want, _ in running for c in (self.info or {}).get("structures", [])  # request
+                                     if c["key"] == key):  # replaces an older flat sheet still being made
+                    self._flat_cancel = True; self._flat_superseded = True
                 self.param_timer.start(); return
             if not self.spec or not self.info:
                 return
@@ -1760,24 +1800,53 @@ def build_gui(args):
             ren = self.st.ren
             if ren is None or not (ren.surfaces_pending or ren.pieces_pending) or (self._surf_worker is not None and self._surf_worker.isRunning()):
                 return
-            ds = self.st.ds; todo = [(ds.key_of(k), lvl) for k, lvl in sorted(ren.surfaces_pending) if k in ds.classes]
-            pieces = [(k, cids, kind) for k, cids, kind in sorted(ren.pieces_pending) if k in ds.classes]  # 3.7 1.2
+            from . import flat_process as fp
+            from .volumes import FLAT
+            ds = self.st.ds; todo = [(k, ds.key_of(k), lvl) for k, lvl in sorted(ren.surfaces_pending) if k in ds.classes]
+            pieces = [p for p in sorted(ren.pieces_pending, key=str) if p[0] in ds.classes]  # 3.7 1.2
             ren.surfaces_pending = set(); ren.pieces_pending = set()
+            flats = [k for k, _, lvl in todo if lvl == FLAT]; self._flat_cancel = False
 
-            def work(log):
-                for key, lvl in todo:
-                    ds.make_surface(key, lvl)
-                for k, cids, kind in pieces:  # objects of a flat sheet, cut out of it
-                    ds.flat_piece(k, cids, kind)
-                return True
-            self.prev.set_note("Making smoother membranes for this part ..." if todo else "Cutting the objects out of the flat sheet ...")
+            def work(log):  # 3.7 3.3: a part's flat sheets are made in the helper process, with progress and Cancel
+                failed, made = [], []
+                for k, key, lvl in todo:
+                    t0 = time.monotonic()
+                    try:
+                        name = ds.classes[k]["name"]
+                        with fp.watch(progress=(lambda t, name=name: log(f"Flat sheet for {name}: "
+                                                                          + t.replace("Making the flat sheet: ", "")))
+                                      if lvl == FLAT else None, cancelled=lambda: self._flat_cancel, name=name):
+                            ds.make_surface(key, lvl)
+                        if lvl == FLAT:
+                            made.append((name, time.monotonic() - t0))
+                    except (fp.Cancelled, fp.FlatFailed) as exc:  # the usual surface stays until the part's look changes
+                        failed.append(((k, lvl), str(exc)))
+                for k, cids, kind, lvl in pieces:  # objects of a flat sheet, cut out of it
+                    ds.flat_piece(k, cids, kind, lvl)
+                return failed, made
+
+            def done(res):
+                failed, made = res; self._clear_surface_note()
+                for item, _ in failed:
+                    ren.surfaces_failed.add(item)
+                if failed:
+                    self.say(failed[0][1], "err")
+                elif made:
+                    self.say("; ".join(f"Flat sheet for {n} ready ({t:.0f} s)" for n, t in made), "ok")
+                self.schedule(0)
+            self.prev.set_note("Making the flat sheets for this part ..." if flats else "Making smoother membranes for this part ..."
+                               if todo else "Cutting the objects out of the flat sheet ...")
+            if flats:
+                self.say("Making the flat sheets for this part. You can keep working.", None, ("Cancel", self.cancel_flat))
             self._surf_worker = Worker(work)
-            self._surf_worker.done.connect(while_alive(self, lambda _r: (self._clear_surface_note(), self.schedule(0))))
+            self._surf_worker.log.connect(while_alive(self, self.prev.set_note))
+            self._surf_worker.done.connect(while_alive(self, done))
             self._surf_worker.failed.connect(while_alive(self, lambda msg: (self._clear_surface_note(), self.say(msg, "err"))))
             self._surf_worker.start()
 
         def _clear_surface_note(self):
-            if self.prev.note.text().startswith(("Making smoother membranes", "Cutting the objects out")):
+            if self.prev.note.text().startswith(("Making smoother membranes", "Cutting the objects out", "Making the flat sheets",
+                                                 "Flat sheet for ")):
                 self.prev.set_note("")
 
         def _compute_paths(self, spec):

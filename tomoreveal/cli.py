@@ -460,7 +460,7 @@ def cmd_flat_bench(args):
     rows, cur = [], {}
     tracemalloc.start()
 
-    def mark(name):
+    def mark(name, i=None, n=None):
         now = time.perf_counter()
         if cur:
             peak = tracemalloc.get_traced_memory()[1]

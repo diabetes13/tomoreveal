@@ -152,3 +152,43 @@ view instead of the Explore tab). A preview draw alone is about 0.11 s at ×1 an
 | Size: half | 0.13 s / 0.96 s | 0.51 s / 6.22 s |
 | Size: full again | 0.30 s / 0.43 s | 1.95 s / 2.18 s |
 | Slices: 5 slices on in 3D | 0.44 s / 1.45 s | 2.35 s / 7.41 s |
+
+## PLAN-3.7 Phase 3 done (2026-12-07): flat sheets in a helper process, long jobs in the background
+
+`tomoreveal flat-bench` again, same computer, empty surface cache (the bench runs in one process; the window makes the
+sheet in the helper process, whose time is the same plus about 1 s to start it the first time).
+
+| Session / structure | Before | After | Field | Surface | Decimation | Peak (process) |
+|---|---|---|---|---|---|---|
+| fili_5_seg / Slayer | 152 s | **72 s** (2.1×) | 26.5 → 12.4 s | 89.9 → 23.8 s | 31.4 → 31.4 s | 6.2 → 6.3 GB |
+| fili_5_seg / IM | 36.5 s | **21.6 s** (1.7×) | 12.2 → 5.5 s | 14.9 → 6.5 s | 6.2 → 6.2 s | 3.6 → 3.7 GB |
+| montage_tomo / actual membrane | 16.7 s | **9.5 s** (1.8×) | 7.1 → 3.2 s | 6.0 → 3.3 s | 1.9 → 2.0 s | 2.2 → 2.3 GB |
+| demo / membrane | 3.6 s | **2.1 s** | 0.8 → 0.5 s | 1.7 → 0.6 s | 0.9 → 0.9 s | 0.5 GB |
+
+What made it faster: the Hessian field of the pieces in 3 threads (SciPy's filters let go of Python's lock), KD-tree
+queries on every core (`workers=-1`), and merging the fine-grid points in NumPy instead of VTK's `clean`.
+
+**Why the target (2× on every membrane) is met only on the largest one:** decimation is now the largest step and did
+not change. It is VTK's `decimate_pro`, which keeps Python's lock, so threads give nothing; VTK's quadric decimation
+was tried and was slower; running the pieces in several processes would multiply the memory (each needs its piece's
+field). On smaller membranes decimation is a third of the time, so they reach 1.7–1.8×. Memory is unchanged: the
+peak is the field of the largest piece, which is needed whole.
+
+Window freezes after Phase 3 (`benchmarks/window_stalls.py`, software rendering; files in `handoff/`):
+
+| Step | ×1 before → after (longest freeze) | ×2 before → after |
+|---|---|---|
+| Open the tomogram and labels | 0.32 → 0.33 s | 1.73 → 1.80 s |
+| Smoother surface: vesicles to 'more' | 0.12 → 0.12 s | 0.56 → 0.56 s |
+| Detail: membrane to half | 0.11 → 0.11 s | 0.52 → 0.50 s |
+| **Flat sheet: membrane** | **0.46 → 0.16 s** | **2.18 → 0.80 s** |
+| Size: half | 0.13 → 0.13 s | 0.51 → 0.45 s |
+| Size: full again | 0.30 → 0.31 s | 1.95 → 1.97 s |
+| Slices: 5 slices on in 3D | 0.44 → 0.44 s | 2.35 → 2.32 s |
+
+The freezes left in the surface steps are one preview draw (0.11 s at ×1, 0.5 s at ×2 in software rendering), which
+Phase 4 (rough picture while moving) addresses. The swap of new surfaces into the picture no longer draws an extra
+frame (PyVista's `add_mesh` / `remove_actor` with `render=False`): `tests/test_long_jobs_37.py` measures 0.05 s (was
+0.21 s). Three steps still freeze above 0.2 s at ×1 and are not moved yet (3.2.4: asked first, see the hand-off):
+opening (the renderer is made and the surfaces put in on the window's thread), Size: full again (the data is binned
+back and surfaces swapped), and slices in 3D (the slice planes are drawn on the window's thread).

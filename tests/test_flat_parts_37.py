@@ -98,9 +98,9 @@ def test_window_draws_the_plain_object_until_the_piece_is_ready(flat):
     f = sb.focus_shot({"class": key, "component": 2}, "the other membrane"); spec = dict(spec0, shots=[f])
     fr = frame_of(spec, ds, f, 0.9)
     ren.show(fr, spec, SIZE)  # for the screen: nothing slow on the main thread
-    assert ren.comp_actors[(k, 2)]._plain and (k, (2,), "item") in ren.pieces_pending
-    for kk, cids, kind in sorted(ren.pieces_pending):  # what the window's worker does
-        ds.flat_piece(kk, cids, kind)
+    assert ren.comp_actors[(k, 2)]._plain and (k, (2,), "item", None) in ren.pieces_pending
+    for kk, cids, kind, lvl in sorted(ren.pieces_pending, key=str):  # what the window's worker does
+        ds.flat_piece(kk, cids, kind, lvl)
     ren.pieces_pending = set()
     ren.show(fr, spec, SIZE)
     assert not ren.comp_actors[(k, 2)]._plain and is_flat(ren.comp_actors[(k, 2)]._shown_mesh)

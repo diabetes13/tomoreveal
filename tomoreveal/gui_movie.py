@@ -728,6 +728,8 @@ class PartsPanel(QtW.QWidget):
                     ch = sb.PART_LOOK[k]
                     combos[k].setCurrentIndex(next((i for i, (_, d) in enumerate(ch) if d == val and (val is not None or i == 0)), 0))
             self.set(pid, "look", cur or None)
+            if name == "soften" and self.win.st.ren is not None:  # a cancelled flat sheet may be asked for again (3.7 3.3)
+                self.win.st.ren.surfaces_failed.clear()
             m = len(cur); fd._text = f"Look and effects in this part ({m} changed)" if m else "Look and effects in this part"
             fd.button.setText(fd._text)
         for label, name in self.EFFECT_ROWS:
@@ -741,7 +743,9 @@ class PartsPanel(QtW.QWidget):
             cb.setToolTip("A whole look for this part only (the background stays the movie's); the rows below can still "
                           "change single effects" if name == "style" else
                           "Smoother surfaces of the membranes (structures ticked 'Treat as membrane') in this part only. "
-                          "Thin parts are kept. The first time, the smoother surfaces take a few seconds to make" if name == "soften" else
+                          "Thin parts are kept. The first time, the smoother surfaces take a few seconds to make. 'Flat sheet' "
+                          "draws each membrane as a sheet of even thickness (its own flat settings in the Structures step); "
+                          "on large data this can take a minute or more, and the movie waits for it" if name == "soften" else
                           f"{label} in this part: as in the Look step (the whole movie), or its own choice")
             fd.form.addRow(label, cb)
             if name == "outline":

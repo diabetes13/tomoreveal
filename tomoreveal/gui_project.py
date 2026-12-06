@@ -318,6 +318,19 @@ class ProjectManager(QtC.QObject):
         box.addButton("Decide later", QtW.QMessageBox.RejectRole); box.exec()
         return "restore" if box.clickedButton() is b_r else "discard" if box.clickedButton() is b_d else "later"
 
+    def ask_flat_size(self, name, need, free, half):
+        """Before a flat sheet that may not fit in memory (3.7 3.1.3): "half", "anyway" or "cancel"."""
+        from .flat_process import gb
+        box = QtW.QMessageBox(self.win); box.setWindowTitle("TomoReveal"); box.setIcon(QtW.QMessageBox.Question)
+        box.setText(f"Make the flat sheet for \"{name}\"?")
+        box.setInformativeText(f"It needs about {gb(need)} of memory; {gb(free)} is free now.\n\nAt half size it needs about "
+                               f"{gb(half)}: it is made from every second voxel and drawn at full size, so it looks a little coarser.")
+        b_half = box.addButton("Make it at half size", QtW.QMessageBox.AcceptRole)
+        b_any = box.addButton("Make it anyway", QtW.QMessageBox.DestructiveRole)
+        b_no = box.addButton("Cancel", QtW.QMessageBox.RejectRole)
+        box.setDefaultButton(b_half); box.setEscapeButton(b_no); box.exec()
+        return "half" if box.clickedButton() is b_half else "anyway" if box.clickedButton() is b_any else "cancel"
+
     def ask_smoother_paths(self, n):
         """True: use the calmer camera path method for the n older path parts (asked once per project)."""
         box = QtW.QMessageBox(self.win); box.setWindowTitle("TomoReveal"); box.setIcon(QtW.QMessageBox.Question)

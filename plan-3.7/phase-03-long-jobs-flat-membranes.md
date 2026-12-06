@@ -37,7 +37,7 @@
 
 ## 3.3 Flat sheets per part (R10, second half)
 
-Add **"flat sheet"** to the per-part choices (`PART_LOOK["soften"]`), so a part can ask for flat sheets on all its membranes (each structure's own flat settings, or the defaults). The sheets are made through 3.1, never while a movie frame is drawn: a movie waits for them before it starts, with progress.
+Add **"flat sheet"** to the per-part choices (`PART_LOOK["soften"]`), so a part can ask for flat sheets on all its membranes (each structure's own flat settings, or the defaults). The sheets are made through 3.1, never while a movie frame is drawn: a movie waits for them before it starts, with progress. 3.6.2 doesn't know this per-part value: a project that uses it lists `"part_flat_sheet"` in `requires` once Phase 5 adds the list (until then, 3.7.0 saves it as an ordinary key; note this in the 3.7.0 change log).
 
 **Acceptance:** on the demo data, no step of the survey list freezes the window for more than 0.2 s; the tests of 3.1.7 pass; flat-bench shows each step's time and memory.
 

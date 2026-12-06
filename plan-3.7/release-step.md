@@ -2,14 +2,27 @@
 
 *Part of [PLAN-3.7](../PLAN-3.7.md), the index.*
 
+**Prepared by Claude Code**
+
 1. README: a section per new feature with one picture each, made from the demo data (as `docs/images` are now), not from user data or downloaded movies. For 3.7.0, a short "Faster window" section with the before and after numbers.
 2. `help_texts.py`: tooltips for every new control.
-3. `CHANGELOG.md`, in the existing style, starting with **What older projects notice**. This includes every change that alters old movies (Phase 1's fixes do), so the user knows.
+3. A **draft** of the `CHANGELOG.md` entry, in the existing style, starting with **What older projects notice**. This includes every change that alters old movies (Phase 1's fixes do), so the user knows.
 4. Update `docs/dev/camera-and-transforms.md` (moves, object transforms, models, cuts, slices along other axes) and `docs/dev/performance.md` where the release touched them.
-5. **Benchmarks:** the user runs them on their own computer, the previous release and this one back to back (`asv continuous`). Timing noise is 10–30 %, so only a job more than 25 % slower needs a look; reasons go into `performance.md`.
-6. Version in `common.py`, README and change log.
-7. Run the full test suite, the installer on Linux, and `tomoreveal --diagnose`.
-8. **Hand-off to the user:** try the release on Windows (and macOS if available), re-record `tests/golden_frames_win.npz` on Windows if the golden frames changed, and go through the release's manual checklist below.
+5. Run the full test suite, the installer on Linux, and `tomoreveal --diagnose`.
+6. **Stop.** Hand-off to the user, with the exact steps for 7–9.
+
+**Checked by the user**
+
+7. **Benchmarks:** run them on your own computer, the previous release and this one back to back (`asv continuous`). Timing noise is 10–30 %, so only a job more than 25 % slower needs a look; reasons go into `performance.md`.
+8. Try the release on Windows (and macOS if available); re-record `tests/golden_frames_win.npz` on Windows if the golden frames changed.
+9. Go through the release's manual checklist below.
+
+If something fails, it goes back to the phase it belongs to (the progress log says which), and steps 5–9 are repeated.
+
+**After the user says yes**
+
+10. Version in `common.py`, README and change log (the draft becomes the entry).
+11. A tag (`v3.x.0`) and the merge of the work branch into `main`, only when the user asks for it. Mark the release **done** in [progress.md](progress.md).
 
 ## Manual checklists for the user
 

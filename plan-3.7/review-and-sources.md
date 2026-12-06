@@ -21,7 +21,7 @@ The combined plan was checked three ways on 5 Dec 2026: against the code, agains
   - the existing preview timer.
 - **Name clashes avoided:** arrow style names, the per-part legend place, the slice axis key, and shortcuts (`S`, `Delete`, `Ctrl+Shift+S`).
 - **New rules:**
-  - safe saving for older versions (`SCHEMA = 3` only when needed);
+  - safe saving for older versions (a `requires` list of new features, refused by versions that don't know them);
   - wiring new positions into flip and size changes;
   - one picture-comparison helper;
   - locking checked where edits are recorded.

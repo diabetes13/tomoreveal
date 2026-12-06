@@ -6,7 +6,7 @@
 
 ## 10.1 Cuts as objects (R22)
 
-1. New `spec["cuts"]`: a list of cuts, each `{"id", "name", "shape": "box" | "plane" | "slab" | "wedge", "box": {"x", "y", "z"}, "plane": {"point", "normal"}, "width", "angle", "applies_to": "all" | [structure keys], "keep": "inside" | "outside", "cap": "none" | "pale" | "solid", "show_frame": bool}`. A project with cuts saves with `SCHEMA = 3`. Wire cuts into `flip_spec`, `bin_spec` and `merge_settings`.
+1. New `spec["cuts"]`: a list of cuts, each `{"id", "name", "shape": "box" | "plane" | "slab" | "wedge", "box": {"x", "y", "z"}, "plane": {"point", "normal"}, "width", "angle", "applies_to": "all" | [structure keys], "keep": "inside" | "outside", "cap": "none" | "pale" | "solid", "show_frame": bool}`. A project that uses it lists `"cuts"` in `requires` (see the rules). Wire cuts into `flip_spec`, `bin_spec` and `merge_settings`.
 2. The existing clip box becomes the implicit first cut ("the whole tomogram", applies to everything including the slice), so old projects are unchanged.
 3. **Cut only some structures:** for example cut the outer membrane open and keep the proteins inside whole.
 4. **How cuts are drawn.** Each actor's mapper gets its own planes (not the shared `Renderer.cplanes`), built from the cuts that apply to it. Mapper planes keep what is inside all of them, and there are at most 6 per mapper.

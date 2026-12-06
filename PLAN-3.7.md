@@ -33,8 +33,8 @@ Items marked **Stretch** are done only after the core of their phase is accepted
 2. Give Claude Code this file and say: *"Read PLAN-3.7.md. Do Phase 0 only, ask me the questions in 0.3, then stop."* For each phase, Claude Code reads this index, [rules.md](plan-3.7/rules.md), the phase's own file, and the notes on that phase's requests in [requests.md](plan-3.7/requests.md) and [code-notes.md](plan-3.7/code-notes.md).
 3. After that, ask for **one phase at a time** ("Do Phase 1 of PLAN-3.7.md"). Some phases have **Stop** points inside them; Claude Code stops there too.
 4. Each phase ends with a **hand-off** (see [rules.md](plan-3.7/rules.md)): what Claude Code checked itself, pictures for you to look at, and a short **User check** to do in the window. Claude Code can't see the window, your data, Windows, macOS, a graphics card or Spartan, so these checks are yours. Do them before asking for the next phase.
-6. To see where things stand at any time, open [progress.md](plan-3.7/progress.md): one status row per phase, and a short entry for each finished phase.
 5. The order: bug fixes first, then speed and a smoother window, then new features, then faster and cluster rendering. This differs from the improvement plan (which put the render cache right after the quick fixes) on purpose: the bugs and the window affect every session, the render cache only long movies. Question 18 lets you change it.
+6. To see where things stand at any time, open [progress.md](plan-3.7/progress.md): one status row per phase, and a short entry for each finished phase.
 
 ---
 

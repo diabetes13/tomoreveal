@@ -12,7 +12,7 @@ It reads this file first in every new session, to see where things stand.
 
 | Phase | Status | Last change | Notes |
 |---|---|---|---|
-| Plan | done | 5 Dec 2026 | Combined, reviewed four times, split into files |
+| Plan | done | 6 Dec 2026 | Combined, reviewed five times, split into files, mock-ups and progress log added |
 | [0](phase-00-survey-baseline-questions.md) Survey, baseline, questions | not started | | |
 | [1](phase-01-bug-fixes.md) Bug fixes | not started | | |
 | [2](phase-02-quick-speed-fixes.md) Quick speed fixes | not started | | |
@@ -62,6 +62,7 @@ Template:
 - Done: three documents merged into one plan, R1–R43.
 - Reviews: three reviewer agents (against the code, against the sources, for hidden assumptions) and a code review of the plan. Their findings were checked and the plan fixed.
 - Split into an index (`PLAN-3.7.md`) and one file per phase in `plan-3.7/`.
-- Commits: `246b3b5`..`bd758ba` on `claude/keen-ptolemy-5hps50`.
+- Then: `progress.md` added, mock-ups before anything visible, and a fifth check (falsifier) fixed the old-version guard (a `requires` list), the lock's scope, the release approval point, the rule on older projects, and a wrong reference.
+- Commits: `246b3b5` to the latest plan commit on `claude/keen-ptolemy-5hps50`.
 - No app code changed.
 - Next: Phase 0 (survey, baseline, the 19 questions).

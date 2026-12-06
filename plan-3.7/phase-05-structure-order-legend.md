@@ -2,6 +2,8 @@
 
 *Part of [PLAN-3.7](../PLAN-3.7.md) · release 3.8.0 · read [rules.md](rules.md) first, and the notes on this phase's requests in [requests.md](requests.md) and [code-notes.md](code-notes.md).*
 
+**First (no mock-up needed):** add the `requires` list and the refusal message described in [rules.md](rules.md) (Older versions must not play a newer project wrongly), with its test.
+
 **Mock-ups first (Stop):** the Structures panel's right-click menu (Move up/down/top/bottom, Sort, Remove…, the **Removed (3)** row and Bring back); the legend's order list; **Changes apply to: this part / the whole movie**; the 9-anchor menu; the removal dialog listing what used the structure.
 
 ## 5.1 One order for the structures (R17)
@@ -22,7 +24,7 @@
 ## 5.3 Remove a structure completely (R21)
 
 1. Structures panel ▸ right-click ▸ **Remove from this project…** (also several selected). Unlike hiding (`classes[key]["show"]`), a removed structure goes from the panel, the legend, the menus and every part, no surface is made for it, and it does not count for shadows or framing.
-2. Stored as `spec["removed"] = [keys]`; the files are never changed. A **Removed (3)** row at the bottom of the panel lists them, with **Bring back**. A project with removed structures saves with `SCHEMA = 3`. Wire into `merge_settings`.
+2. Stored as `spec["removed"] = [keys]`; the files are never changed. A **Removed (3)** row at the bottom of the panel lists them, with **Bring back**. A project that uses it lists `"removed"` in `requires` (see the rules). Wire into `merge_settings`.
 3. What used it:
    - Close-ups whose only target was removed stay in the timeline, marked "nothing to show", and are skipped, as for unloaded structures today.
    - Arrows pinned to it become pinned to their 3D spot.

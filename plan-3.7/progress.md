@@ -17,7 +17,7 @@ It reads this file first in every new session, to see where things stand.
 | [1](phase-01-bug-fixes.md) Bug fixes | waiting for the User check | 6 Dec 2026 | 1.1–1.4 done; legend mock-up approved ("continue"); user check after a restart |
 | [2](phase-02-quick-speed-fixes.md) Quick speed fixes | waiting for the User check | 6 Dec 2026 | 2.1–2.3 done; largest session opens in 6.4 s (was 10.0 s) |
 | [3](phase-03-long-jobs-flat-membranes.md) Long jobs, flat membranes | waiting for the User check | 7 Dec 2026 | 3.1–3.3 done; flat sheets 1.7–2.1× faster, in a helper process; question 3.2.4 (three freezes left) asked |
-| [4](phase-04-smoother-window.md) Smoother window | waiting for the User check | 7 Dec 2026 | 4.1, 4.2, 4.4, 4.5b done; 4.3 and 4.5 measured and left out; question 16 asked |
+| [4](phase-04-smoother-window.md) Smoother window | waiting for the User check | 7 Dec 2026 | 4.1, 4.2, 4.4, 4.5b done; 4.3 and 4.5 measured and left out; question 16: plan in `docs/dev/plan-gpu-live-3d.md` (after the restart) |
 | Release 3.7.0 | not started | | |
 | [5](phase-05-structure-order-legend.md) Structure order, legend, remove | not started (worktree `../TomoReveal-phase5`, branch `plan-3.7-phase5`, ready for its own session) | 7 Dec 2026 | |
 | [6](phase-06-locking.md) Locking | not started | | |

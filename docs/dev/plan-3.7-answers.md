@@ -57,7 +57,7 @@ Where an answer changes the plan, the phase it touches is named.
 15. **Automatic tests on GitHub.** That is a GitHub Action: **no**. Claude Code runs every test on the user's computer,
     and also **tries the app through its real window** (clicking through the steps), because a code-only check can only
     go so far. No CI in Phase 0. Windows and macOS: none to try.
-16. **(R40, R42) NVIDIA speed-up and live 3D view.** Decide after Phase 4 (default).
+16. **(R40, R42) NVIDIA speed-up and live 3D view.** Decide after Phase 4 (default). **2026-12-07: "Yes, plan them"** → `docs/dev/plan-gpu-live-3d.md` (measure on the card after the restart first; a gate for each part).
 17. **(R28) Spartan.** Not needed: the user does not want movies made on Spartan. Phase 17 keeps the command line work
     but drops the cluster part unless the user asks again.
 18. **Releases.** Six releases, in the order given (default).

@@ -66,8 +66,11 @@ def main():
         return sorted(ts)[len(ts) // 2]
 
     def move(step, seconds=1.0, end=None):
-        """step(i) once per 16 ms timer tick (the mouse); returns frames, worst gap, trail, settle."""
+        """step(i) once per 16 ms timer tick (the mouse, its button held); returns frames, worst gap, trail, settle."""
         pump(); drawn.clear(); asked = []; state = {"i": 0, "last": time.perf_counter(), "worst": 0.0}
+        held = hasattr(win, "moving")
+        if held:  # off-screen there is no real mouse: the window is told a button is held
+            win.moving = lambda: True
 
         def tick():
             now = time.perf_counter(); state["worst"] = max(state["worst"], now - state["last"]); state["last"] = now
@@ -76,6 +79,8 @@ def main():
         t = QtCore.QTimer(); t.setInterval(16); t.timeout.connect(tick); t0 = time.perf_counter(); t.start()
         while time.perf_counter() - t0 < seconds:
             app.processEvents()
+        if held:
+            del win.moving
         if end is not None:
             end()
         let_go = time.perf_counter()

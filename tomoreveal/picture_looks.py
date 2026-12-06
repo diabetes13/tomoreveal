@@ -42,6 +42,16 @@ class PictureLooks:
             sets.append(sorted(set(sets[-1]) | set(groups[w])))
         weights = sorted(groups, reverse=True)
         dark = SHADOW_DARKEST[L35["shadow"]]
+        if getattr(self, "shadows_async", False):  # 3.7 4.5b: the window works them out in a worker; none meanwhile
+            need = [mesh for kk, act, mesh in acts if act.GetVisibility() and mesh is not None and
+                    getattr(act, "_shown_mesh", mesh) is mesh and not class_spec(spec, self.ds, kk).get("no_shadow")]
+            todo = sets if weights else [shown]
+            if not self._ao.ready(self.ds, todo, L35["reach"], need, dark):
+                self.shadows_wanted = (self.ds, todo, L35["reach"], need, dark)
+                for _, act, _ in acts:
+                    if act.mapper.GetScalarVisibility():
+                        act.mapper.ScalarVisibilityOff()
+                return
 
         def factor(mesh):
             self._ao.prepare(self.ds, sets[0], L35["reach"])  # hidden structures cast no shadows

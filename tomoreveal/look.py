@@ -212,6 +212,19 @@ def part_style35(spec, own):
     return L35
 
 
+ROUGH = (("rough picture, same look", "same"), ("rough picture, Classic look (fastest)", "classic"),
+         ("full picture", "full"))  # 3.7 4.1 (R36): the preview while something moves (Preferences ▸ While moving)
+
+
+def rough_style35(L35, kind):
+    """The look of a rough preview picture, drawn while the user moves something (3.7 4.1): "same" keeps the colours,
+    see-through membranes and baked soft shadows and leaves out the work done after drawing (outlines, depth fade);
+    "classic" is the Classic look with the same background. Never used for movies."""
+    if kind == "classic":
+        return {**STYLE35_DEFAULTS, **LOOK_PRESETS["classic"], "background": L35["background"], "preset": "classic"}
+    return dict(L35, outline="off", depth_fade="off")
+
+
 def solid_colour(spec):
     """The colour chosen for solid membranes ("solid colour"; cream unless another was chosen from the colour wheel)."""
     return ((spec.get("look") or {}).get("style35") or {}).get("solid_colour") or CREAM
@@ -359,6 +372,8 @@ class BakedShadows:
     RADII = (2.0, 5.0, 10.0); WEIGHTS = (0.5, 0.3, 0.2); Q = 2  # fields at half resolution
 
     def __init__(self):
+        import threading
+        self.lock = threading.RLock()  # 3.7 4.5b: the window works them out in a worker thread
         self.key = None; self.fields = None; self.occ = None; self._factor = {}
         self._coarse = {}  # structure -> its occupancy at half resolution (the slow part), kept while its surface stays
         self._sets = []    # the last few sets of shown structures with their blurred fields (close-ups hide and show some)
@@ -392,7 +407,14 @@ class BakedShadows:
     def prepare(self, ds, ks, reach):
         """Blurred occupancy fields for the structures ks (cached until they or the reach change). The last few sets are
         kept, so a close-up that hides a structure and shows it again afterwards does not work them out again."""
-        key = (tuple(sorted(ks)), reach, id(ds), tuple(self._occ_key(ds, k) for k in sorted(ks)))
+        with self.lock:
+            return self._prepare(ds, ks, reach)
+
+    def _set_key(self, ds, ks, reach):
+        return (tuple(sorted(ks)), reach, id(ds), tuple(self._occ_key(ds, k) for k in sorted(ks)))
+
+    def _prepare(self, ds, ks, reach):
+        key = self._set_key(ds, ks, reach)
         if key == self.key:
             return
         for i, (k0, val) in enumerate(self._sets):
@@ -417,8 +439,38 @@ class BakedShadows:
         kept = {k0 for k0, _ in self._sets}  # vertex shadows of sets no longer kept are dropped
         self._factor = {fk: v for fk, v in self._factor.items() if fk[2] in kept}
 
+    def ready(self, ds, sets, reach, meshes, darkest):
+        """True when the fields of every set and the vertex shadows of every mesh are worked out (3.7 4.5b). Never
+        waits: while a worker holds the lock, they are not ready."""
+        if not self.lock.acquire(blocking=False):
+            return False
+        try:
+            for ks in sets:
+                key = self._set_key(ds, ks, reach)
+                if key != self.key and not any(k0 == key for k0, _ in self._sets):
+                    return False
+                for m in meshes:
+                    hit = self._factor.get((id(m), round(darkest, 3), key))
+                    if hit is None or hit[0] is not m:
+                        return False
+            return True
+        finally:
+            self.lock.release()
+
+    def warm(self, ds, sets, reach, meshes, darkest):
+        """Work out what ready() asks for (in the window's worker thread; SciPy lets go of Python's lock)."""
+        for ks in sets:
+            with self.lock:
+                self._prepare(ds, ks, reach)
+                for m in meshes:
+                    self._factor_of(m, darkest)
+
     def factor(self, mesh, darkest):
         """Brightness 0..1 of each vertex of a mesh (1: open, `darkest`: deep in a crease)."""
+        with self.lock:
+            return self._factor_of(mesh, darkest)
+
+    def _factor_of(self, mesh, darkest):
         key = (id(mesh), round(darkest, 3), self.key)
         hit = self._factor.get(key)
         if hit is not None and hit[0] is mesh:  # the same surface (an id can be reused once a surface is let go)

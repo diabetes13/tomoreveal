@@ -142,7 +142,7 @@ def test_preview_error_does_not_switch_to_software_rendering_where_it_cannot_sta
 
     def broken(*a, **k):
         raise RuntimeError("graphics driver problem")
-    monkeypatch.setattr(win.st.ren, "draw", broken)
+    monkeypatch.setattr(win.st.ren, "draw", broken); win.frame_store.limit_mb(0)  # (a kept frame needs no drawing, 3.7 4.4)
     ren = win.st.ren
     monkeypatch.setattr(win.st, "ensure_renderer", lambda: ren)  # 3.6: the graphics card is tried once more first
     win._gpu_retried = False; win.do_preview()

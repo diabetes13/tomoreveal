@@ -89,7 +89,7 @@ def test_a_drawing_error_retries_the_graphics_card_and_asks_before_software(wind
             calls["fail"] -= 1
             raise RuntimeError("test: the graphics card failed")
         return real_draw(*a, **k)
-    monkeypatch.setattr(ren, "draw", flaky)
+    monkeypatch.setattr(ren, "draw", flaky); win.frame_store.limit_mb(0)  # (a kept frame needs no drawing, 3.7 4.4)
     monkeypatch.setattr(st, "headless", False)
     monkeypatch.setattr(st, "ensure_renderer", lambda: calls.__setitem__("ensure", calls["ensure"] + 1) or ren)
     monkeypatch.setattr(win, "ask_software", lambda exc: calls.__setitem__("ask", calls["ask"] + 1) or False)

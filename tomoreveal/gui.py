@@ -43,6 +43,7 @@ def cmd_icon(args):
 
 
 SKIP_NOTE = "The preview skips frames; the movie will be smooth"
+PLAY_BLUR = 0.25  # playback shows the background blur at the light level (3.6)
 
 
 def build_gui(args):
@@ -80,12 +81,17 @@ def build_gui(args):
             self._thr_reset = 0; self.vox_lbl = {}; self.last_movie = None
             self.selected_structure = None  # 3.7: the structure whose settings the inspector shows (its ⚙ in the Structures step)
             self._insp_last = "part"; self.selected_file = None  # what was selected last: the inspector shows it ("part" or "structure")
-            self._param_pending = {}; self._soften_cb = {}; self._surf_worker = None; self._shadow_worker = None
+            self._param_pending = {}; self._soften_cb = {}; self._surf_worker = None; self._shadow_worker = None; self._shade_worker = None
             self._surf_failed = {}  # structure key -> (the settings (a cache key) whose surface could not be made, why)
             self.setWindowTitle("TomoReveal"); self.setAcceptDrops(True)
             free = QtW.QApplication.primaryScreen().availableGeometry()  # never larger than the screen's free area
             self.resize(min(1480, free.width()), min(940, free.height()))
             self.prev_timer = QtC.QTimer(self); self.prev_timer.setSingleShot(True); self.prev_timer.timeout.connect(self.do_preview)
+            # 3.7 4.1 / 4.2: while something moves, one quick picture per turn of the event loop (only the newest request)
+            self.move_timer = QtC.QTimer(self); self.move_timer.setSingleShot(True); self.move_timer.timeout.connect(self._move_tick)
+            self._move_rough = False
+            from .gui_framestore import FrameStore
+            self.frame_store = FrameStore(self.preview_prefs()[2])  # 3.7 4.4: frames already drawn
             self.thr_timer = QtC.QTimer(self); self.thr_timer.setSingleShot(True); self.thr_timer.setInterval(400)
             self.thr_timer.timeout.connect(self._thr_settled)
             self.param_timer = QtC.QTimer(self); self.param_timer.setSingleShot(True); self.param_timer.setInterval(500)
@@ -147,7 +153,10 @@ def build_gui(args):
             self.act_dup = em.addAction("Duplicate the selected part", lambda: self._edit("duplicate"))
             self.act_dup.setShortcut(QtG.QKeySequence("Ctrl+D"))
             self.act_del = em.addAction("Delete the selected part", lambda: self._edit("delete"))
-            for a, tip in ((self.act_undo, "Undo the last change: a part, a structure, the look, a label or the view"),
+            em.addSeparator()
+            from .gui_prefs import open_preferences
+            self.act_prefs = em.addAction("Preferences…", lambda: open_preferences(self))
+            for a, tip in ((self.act_prefs, "Settings of this computer: the picture while you move things"), (self.act_undo, "Undo the last change: a part, a structure, the look, a label or the view"),
                            (self.act_redo, "Redo what was undone"), (self.act_split, "Cut the slide or hold under the playhead in two"),
                            (self.act_dup, "Copy the selected part"), (self.act_del, "Remove the selected part (Undo brings it back)")):
                 a.setToolTip(tip); a.setStatusTip(tip)
@@ -555,13 +564,22 @@ def build_gui(args):
             f = min(base + (f - base) // step * step, last) if not end else last
             if f != p["last"]:
                 t0 = time.monotonic(); self.st.ren.text_ref_h = self.st._psize(p["spec"])[1]
-                self.st.ren.blur_cap = 0.25  # 3.6: playback shows the background blur at the light level
+                self.st.ren.blur_cap = PLAY_BLUR  # 3.6: playback shows the background blur at the light level
                 try:
-                    img = self.st.ren.show(p["frames"][f], p["spec"], p["size"], aa=look_settings(p["spec"])["aa"]["preview"])
+                    from .gui_framestore import adopt, frame_key, shown_state
+                    ren = self.st.ren; aa = look_settings(p["spec"])["aa"]["preview"]
+                    key = frame_key(p["spec"], p["frames"][f], p["size"], aa, False, None, ren, PLAY_BLUR)
+                    hit = self.frame_store.get(key, ren) if self.frame_store.limit > 0 else None
+                    if hit is not None:  # 3.7 4.4: played before
+                        img = hit["img"]; adopt(ren, hit["shown"])
+                    else:
+                        ren.shadows_async = True
+                        img = ren.show(p["frames"][f], p["spec"], p["size"], aa=aa)
+                        self.frame_store.put(key, img, ren, shown_state(ren))
                 except Exception as exc:
                     traceback.print_exc(); self.stop_play(); self.say(f"Playback stopped: {exc}", "err"); return
                 finally:
-                    self.st.ren.text_ref_h = None; self.st.ren.blur_cap = None
+                    self.st.ren.text_ref_h = None; self.st.ren.blur_cap = None; self.st.ren.shadows_async = False
                 self._make_part_surfaces()
                 dt = time.monotonic() - t0
                 p["avg"] = dt if p.get("avg") is None else 0.7 * p["avg"] + 0.3 * dt
@@ -1676,10 +1694,41 @@ def build_gui(args):
             if quick:
                 self.do_preview(quick=True)
             else:
-                self.schedule()
+                self.schedule(rough=True)  # the camera's sliders: a rough picture while they move
 
-        def schedule(self, delay=120):
+        def preview_prefs(self):
+            """Preferences ▸ the picture while you move things (3.7 4.1): (while moving: "same" / "classic" / "full",
+            full picture after (ms), frames kept (MB))."""
+            s = self.settings
+
+            def num(name, default, lo, hi):
+                try:
+                    return max(lo, min(hi, int(float(s.value(name, default)))))
+                except (TypeError, ValueError):
+                    return default
+            mode = str(s.value("preview/while_moving", "same"))
+            return (mode if mode in ("same", "classic", "full") else "same", num("preview/full_after_ms", 150, 0, 5000),
+                    num("preview/frames_mb", 500, 0, 64000))
+
+        def moving(self):
+            """True while a mouse button is held (a drag on the picture, the timeline or a slider)."""
+            from .gui_movie import _mouse_held
+            return QtW.QApplication.mouseButtons() != QtC.Qt.NoButton or _mouse_held(self)
+
+        def _move_tick(self):
+            """The quick picture of the newest request while something moves; the full one follows after a pause."""
+            r = self.req; self.do_preview(quick=True, rough=self._move_rough); self._move_rough = False
+            if r is not None and self.req is None and self.prev_timer.isActive():
+                self.req = r  # the full picture is of the same frame
+
+        def schedule(self, delay=120, rough=False):
+            """The full picture after `delay` ms (a newer request restarts the wait). While something moves (3.7 4.1):
+            a quick picture at once as well, rough (rough=True: the camera, the playhead) or in the full look (a setting
+            of the look being dragged), and the full picture after the Preferences' pause."""
             self.prev_timer.start(delay)
+            if self.moving():  # (also a picture asked for at once, such as new soft shadows: not in the middle of a drag)
+                self._move_rough = self._move_rough or bool(rough)
+                self.prev_timer.start(max(delay, self.preview_prefs()[1])); self.move_timer.start(0)
             if hasattr(self, "export") and not (self.export.est_gen is not None and delay == 0 and self.export.tick.isActive()):
                 self.export.changed()
             if hasattr(self, "project"):
@@ -1724,7 +1773,10 @@ def build_gui(args):
             sp = json.loads(json.dumps(self.spec)); sp["output"]["size"] = list(self.quality_cb.currentData())
             return sp
 
-        def do_preview(self, quick=False):
+        def do_preview(self, quick=False, rough=None):
+            """Draw the picture at the playhead (or self.req). quick: 2/3 size while something moves, and with rough
+            (None = True for quick pictures) the rough look of Preferences ▸ While moving (3.7 4.1); the full picture
+            follows after the Preferences' pause."""
             if self.spec is None or self.busy or self.gen is not None or not self.st.can_show or self.st.ren is None or self.playing:
                 return
             if self.slices_shown():
@@ -1741,9 +1793,25 @@ def build_gui(args):
                     gui_topview.stop(self)
                 else:
                     state, dspec = gui_topview.draw_state(self, spec, frames, i, size)
+            mode, after, _ = self.preview_prefs()
+            look = mode if quick and (rough is None or rough) and mode != "full" else None
+            from .gui_framestore import adopt, frame_key, shown_state
+            ren = self.st.ren; aa_full = look_settings(spec)["aa"]["preview"]; store = self.frame_store; full_key = None
             try:
-                self.st.ren.text_ref_h = h  # quick (2/3) frames: text as in the full one
-                img = self.st.ren.show(state, dspec, size, aa=look_settings(spec)["aa"]["preview"], preview=True)
+                ren.text_ref_h = h  # quick (2/3) frames: text as in the full one
+                hit = None
+                if self.top_edit is None and store.limit > 0:  # 3.7 4.4: a frame drawn before is shown at once
+                    full_key = frame_key(dspec, state, (w, h), aa_full, True, None, ren)
+                    hit = store.get(full_key, ren)
+                    if hit is None and quick:  # while something moves, a frame seen in playback will do too
+                        hit = store.get(frame_key(dspec, state, (w, h), aa_full, False, None, ren, PLAY_BLUR), ren)
+                if hit is not None:
+                    img = hit["img"]; adopt(ren, hit["shown"])
+                else:
+                    ren.rough = look; ren.shadows_async = True
+                    img = ren.show(state, dspec, size, aa="off" if look else aa_full, preview=True)
+                    if full_key is not None and not quick:
+                        store.put(full_key, img, ren, shown_state(ren))
             except Exception as exc:
                 traceback.print_exc(); soft = software_rendering_available()  # OSMesa hard-crashes where it is missing
                 log_exception(type(exc), exc, exc.__traceback__)
@@ -1760,7 +1828,7 @@ def build_gui(args):
                 self.say(f"Preview failed: {exc}" + ("" if soft else " (software rendering is not available on this computer)"), "err"); return
             finally:
                 if self.st.ren is not None:
-                    self.st.ren.text_ref_h = None
+                    self.st.ren.text_ref_h = None; self.st.ren.rough = None; self.st.ren.shadows_async = False
             self._gpu_retried = False  # drawn: a later error gets its own retry
             if not getattr(self, "_renderer_logged", False):  # 3.6: what draws the pictures, once, in the log
                 from .diagnose import in_plain_words, renderer_string
@@ -1769,6 +1837,8 @@ def build_gui(args):
                 if "nvidia" not in rs.lower():
                     self.check_nvidia()  # 3.7: an NVIDIA card that can't be used until the computer restarts
             self._make_part_surfaces()
+            if quick:
+                self.prev_timer.start(after)  # the full picture once the mouse pauses (3.7 4.1)
             self.frame, self.total, self.cur_shot, self.cur_type = i, len(frames), frames[i]["shot"], frames[i].get("type")
             self.prev.set_image(to_qimage(img))
             if self.selected_part not in {p["id"] for p in self.spec["shots"]}:
@@ -1798,6 +1868,8 @@ def build_gui(args):
             """Smoother membranes of a part (its own level) are made in a worker thread the first time; the preview
             shows the usual surfaces meanwhile and is drawn again when they are ready."""
             ren = self.st.ren
+            if ren is not None and ren.shadows_wanted is not None and not (self._shade_worker is not None and self._shade_worker.isRunning()):
+                self._warm_shadows(ren)
             if ren is None or not (ren.surfaces_pending or ren.pieces_pending) or (self._surf_worker is not None and self._surf_worker.isRunning()):
                 return
             from . import flat_process as fp
@@ -1833,9 +1905,9 @@ def build_gui(args):
                     self.say(failed[0][1], "err")
                 elif made:
                     self.say("; ".join(f"Flat sheet for {n} ready ({t:.0f} s)" for n, t in made), "ok")
-                self.schedule(0)
+                self.schedule(0, rough=True)
             self.prev.set_note("Making the flat sheets for this part ..." if flats else "Making smoother membranes for this part ..."
-                               if todo else "Cutting the objects out of the flat sheet ...")
+                               if todo else "Cutting the objects out of the flat sheet ..." if pieces else "")
             if flats:
                 self.say("Making the flat sheets for this part. You can keep working.", None, ("Cancel", self.cancel_flat))
             self._surf_worker = Worker(work)
@@ -1843,6 +1915,21 @@ def build_gui(args):
             self._surf_worker.done.connect(while_alive(self, done))
             self._surf_worker.failed.connect(while_alive(self, lambda msg: (self._clear_surface_note(), self.say(msg, "err"))))
             self._surf_worker.start()
+
+        def _warm_shadows(self, ren):
+            """Soft shadows of the picture on screen, worked out in a worker of their own (3.7 4.5b); the picture is
+            drawn again with them when they are ready."""
+            sh, ren.shadows_wanted = ren.shadows_wanted, None
+            ds = self.st.ds
+
+            def work(log):
+                if sh[0] is ds and hasattr(ren, "_ao"):
+                    ren._ao.warm(*sh)
+                return True
+            self._shade_worker = Worker(work)
+            self._shade_worker.done.connect(while_alive(self, lambda _r: self.schedule(0, rough=True)))  # (rough mid-drag)
+            self._shade_worker.failed.connect(while_alive(self, lambda msg: self.say(msg, "err")))
+            self._shade_worker.start()
 
         def _clear_surface_note(self):
             if self.prev.note.text().startswith(("Making smoother membranes", "Cutting the objects out", "Making the flat sheets",
@@ -1987,7 +2074,7 @@ def build_gui(args):
                 self.right.setCurrentIndex(0)
             self.stop_play()  # any click or key on the timeline stops playback, first: then the frame it points at counts
             self.nav.finish()  # a glide ends at its end view, on the view it started on
-            self.req = {"frame": int(v)}; self.schedule(40)
+            self.req = {"frame": int(v)}; self.schedule(40, rough=True)
 
         def view_source(self):
             """The part whose camera the preview shows at the playhead (a transition counts to the part it leads into; a
@@ -2028,7 +2115,7 @@ def build_gui(args):
             if quick:
                 self.req = {"frame": self.frame}; self.do_preview(quick=True)
             else:
-                self.schedule()
+                self.schedule(rough=True)
 
         def on_drag(self, dx, dy):
             if isinstance(self.clicks.mode, (NewCloseup, CloseupObject)) or not self.spec or self.gen is not None or self.busy or self.locked_part():
@@ -2212,7 +2299,7 @@ def build_gui(args):
                 self.worker.let_go(); self.hide(); self.worker.wait()
             self.param_timer.stop()
             # surfaces and camera paths being worked out, and the shadow test of the first seconds: let them end
-            for wk in (self._surf_worker, self._path_worker, self._shadow_worker):
+            for wk in (self._surf_worker, self._path_worker, self._shadow_worker, self._shade_worker):
                 if wk is not None and wk.isRunning():
                     wk.let_go(); self.hide(); wk.wait()
             self.project.clean_exit(); self.st._drop_renderer(); e.accept()

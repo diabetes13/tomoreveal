@@ -17,7 +17,7 @@ It reads this file first in every new session, to see where things stand.
 | [1](phase-01-bug-fixes.md) Bug fixes | waiting for the User check | 6 Dec 2026 | 1.1–1.4 done; legend mock-up approved ("continue"); user check after a restart |
 | [2](phase-02-quick-speed-fixes.md) Quick speed fixes | waiting for the User check | 6 Dec 2026 | 2.1–2.3 done; largest session opens in 6.4 s (was 10.0 s) |
 | [3](phase-03-long-jobs-flat-membranes.md) Long jobs, flat membranes | waiting for the User check | 7 Dec 2026 | 3.1–3.3 done; flat sheets 1.7–2.1× faster, in a helper process; question 3.2.4 (three freezes left) asked |
-| [4](phase-04-smoother-window.md) Smoother window | waiting for mock-up approval | 7 Dec 2026 | measured; mock-ups in `handoff/phase4-mockups.md`; includes the three freezes left from Phase 3 (4.5b) |
+| [4](phase-04-smoother-window.md) Smoother window | waiting for the User check | 7 Dec 2026 | 4.1, 4.2, 4.4, 4.5b done; 4.3 and 4.5 measured and left out; question 16 asked |
 | Release 3.7.0 | not started | | |
 | [5](phase-05-structure-order-legend.md) Structure order, legend, remove | not started (worktree `../TomoReveal-phase5`, branch `plan-3.7-phase5`, ready for its own session) | 7 Dec 2026 | |
 | [6](phase-06-locking.md) Locking | not started | | |
@@ -57,6 +57,15 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-07: Phase 4: a smoother window
+- Done: rough picture while moving ("same look"), newest request only, Edit ▸ Preferences…, kept frames (scrubbing back is instant), soft shadows in the background, Slices 3D rough while stepping.
+- Commits: this entry's commit.
+- Tests: 906 passed, 7 skipped (full); new `test_preview_moves_37.py`, `test_frame_store_37.py`.
+- Changed for old projects: none (preview only; movies and golden frames unchanged).
+- Not done / moved: 4.3 (triangles are not the slow part on the demo), 4.5 (26–36 ms per preview picture, drawn only after a pause); 4.7 waits for question 16.
+- User check: waiting (see `docs/dev/handoff.md`).
+- Next: question 16 and the user check, then the 3.7.0 release step.
 
 ### 2026-12-07: Phase 4 Stop: measured, mock-ups
 - Done: `benchmarks/preview_moves.py` (frame times per look; drag, scrub and slider moves); mock-ups of the rough picture (three kinds) and the Preferences dialog.

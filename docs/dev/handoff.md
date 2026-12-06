@@ -2,6 +2,42 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 4: a smoother window (2026-12-07)
+
+**What was done.** 4.1 while you drag the view, scrub the timeline or move the camera sliders, the picture is a quick
+rough one in your look (same colours and see-through membranes; no outlines, depth fade, screen shadows or smoothing,
+2/3 size), and the full picture comes 150 ms after the mouse stops (the option the user chose: "same look" by default).
+A look setting being dragged keeps its full look at 2/3 size. 4.2 only the newest request is drawn (one quick picture
+per turn of the event loop). New **Edit ▸ Preferences…**: While moving (same look / Classic look / full picture), Full
+picture after (150 ms), Frames kept (500 MB). 4.4 frames already drawn are kept: scrubbing back, or playing a part
+again, shows them at once; a click on a kept frame is answered for that frame. 4.5b soft shadows are worked out in the
+background (the first picture shows the structures without them for a moment), and the Slices view in 3D draws rough
+pictures while stepping, works out the movie's frames once, and uses the preview's smoothing.
+
+**1. Checks.** 906 passed, 7 skipped (full suite). New: `tests/test_preview_moves_37.py` (rough picture, unchanged full
+picture after it, movies never rough, scrubbing, only the newest of 30 requests, look settings keep their look, a drag
+that pauses, shadows in the background, Slices 3D), `tests/test_frame_store_37.py` (walk the spec: every setting changes
+the key of the frames that read it and only those; size, smoothing and helpers in the key; other data or surfaces never
+shown; memory limit; a frame drawn while something was still being made is not kept; scrubbing back draws nothing and
+shows exactly the same pixels; clicks after a kept frame). Two older tests make drawing fail on purpose and now turn
+kept frames off first. Tried in the window off-screen: pictures below. Numbers: `docs/dev/performance.md`.
+
+**Differences from the plan.** 4.1's draft is "same look" by default (the user's choice), not the Classic look.
+4.3 (simpler surfaces while moving) not done: on the demo the time is not in triangles but in see-through layers and
+the work after drawing. 4.5 (picture effects in a thread) measured and left out: 26–36 ms of a preview picture, drawn
+only once the mouse stops (see `performance.md`). 4.5b: the slice pictures were not the slow part of Slices in 3D; the
+fixes are the ones above. Opening still freezes 0.26 s on the demo (making the 3D view must stay on the window's thread).
+
+**2. Pictures:** `handoff/phase4-rough-and-full.png` (Glass: rough picture while scrubbing, left; full picture after
+stopping, right), `handoff/phase4-preferences.png`; numbers in `handoff/preview-moves-demo-after.txt`,
+`handoff/window-freezes-demo-x1-phase4.txt`, `-x2-phase4.txt`.
+
+**3. User check:** turn the view in the Soft and Glass looks on your largest session; scrub back and forth over a part
+you just watched; drag the zoom slider; step through slices in 3D. Try Edit ▸ Preferences ▸ While moving: Classic look.
+
+**4. What to send back:** whether the picture keeps up with the mouse, and question 16: after the restart, do you want
+the NVIDIA-only speed-up for picture effects and a live 3D view while dragging (4.7, a separate plan first)?
+
 ## Phase 3: long jobs and flat membranes (2026-12-07)
 
 **What was done.** 3.1 flat sheets are made in a helper process (a crash or running out of memory can't close the

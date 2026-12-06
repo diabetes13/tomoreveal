@@ -209,3 +209,47 @@ answer, "trail" = average age of the mouse position a picture shows, "settle" = 
 
 Scrubbing and the zoom slider draw nothing while they move (the preview timer is restarted at every step), then one
 picture when they stop. Dragging draws the full look at 2/3 size: the slower looks fall to 5–7 pictures a second.
+
+## PLAN-3.7 Phase 4 done (2026-12-07): rough pictures while moving, kept frames, the three freezes
+
+`benchmarks/preview_moves.py` after (same set-up as the baseline). "Frame (full)" and "Quick" now mostly show frames
+kept from earlier draws (4.4: 0.008 s); "Draft" is the Classic rough picture drawn each time.
+
+| Look | Frame (full) | Quick (2/3) | Draft (Classic, no AA, 2/3) | Drag: frames / worst gap / trail / settle | Scrub | Zoom slider |
+|---|---|---|---|---|---|---|
+| classic | 0.008 s | 0.008 s | 0.052 s | 19 / 0.09 / 0.05 / 0.09 s | 18 / 0.09 / 0.05 / 0.09 s | 18 / 0.10 / 0.05 / 0.24 s |
+| soft | 0.008 s | 0.008 s | 0.052 s | 18 / 0.14 / 0.05 / 0.14 s | 17 / 0.14 / 0.06 / 0.14 s | 17 / 0.15 / 0.06 / 0.29 s |
+| glass | 0.009 s | 0.008 s | 0.053 s | 9 / 0.33 / 0.11 / 0.33 s | 8 / 0.33 / 0.13 / 0.33 s | 7 / 0.31 / 0.14 / 0.44 s |
+| ceramic | 0.059 s | 0.009 s | 0.053 s | 18 / 0.10 / 0.05 / 0.10 s | 17 / 0.10 / 0.06 / 0.10 s | 17 / 0.11 / 0.06 / 0.25 s |
+| xray | 0.008 s | 0.008 s | 0.054 s | 10 / 0.26 / 0.10 / 0.26 s | 10 / 0.26 / 0.10 / 0.26 s | 9 / 0.26 / 0.11 / 0.40 s |
+
+Pictures shown while moving, before → after (one second of mouse, 16 ms steps):
+
+| Look | Drag | Scrub | Zoom slider |
+|---|---|---|---|
+| Soft | 11 → 18 | 0 → 17 | 0 → 17 |
+| Glass | 5 → 9 | 0 → 8 | 0 → 7 |
+| X-ray | 7 → 10 | 0 → 10 | 0 → 9 |
+
+Glass and X-ray rough pictures stay near 0.08–0.10 s: everything in them is see-through (depth peeling; fewer peels
+did not help). "Classic look" in Preferences draws them in 0.05 s.
+
+Window freezes (`benchmarks/window_stalls.py`, longest freeze, ×1 / ×2):
+
+| Step | Before Phase 4 | After |
+|---|---|---|
+| Open the tomogram and labels | 0.33 / 1.80 s | 0.26 / 0.83 s |
+| First preview after opening | 0.11 / 0.50 s | 0.12 / 0.52 s |
+| Size: full again | 0.31 / 1.97 s | 0.20 / 1.00 s |
+| Slices: 5 slices on in 3D | 0.44 / 2.32 s | 0.18 / 1.01 s |
+
+What changed (4.5b): soft shadows (occupancy, blur, sampling at every vertex) are worked out in the window's worker
+and the picture is drawn without them meanwhile, then again with them (movies always wait for them); the Slices view
+works out the movie's frames once per setting instead of at every slice, draws rough pictures while stepping and uses
+the preview's smoothing instead of always Fast (SSAA in software rendering). What is left is one full picture and, when
+opening, making the 3D view (both on the window's thread by VTK's rule).
+
+**4.5 (picture effects off the window's thread): measured, not done.** The NumPy work after VTK draws (outlines,
+depth fade, blur, vignette) is 26 ms (Soft) to 36 ms (Glass) of a 0.10–0.13 s picture at 960 × 540, and 0.12–0.15 s at
+1920 × 1080 (movies, which are not interactive). Since 4.1 the full picture is drawn only once the mouse stops, so a
+thread would save about 30 ms after a pause, for a large change to how a picture is drawn. Left out; asked.

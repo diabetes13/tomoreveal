@@ -82,6 +82,9 @@ class Renderer(PreviewPicking, PictureLooks):
         self._markers, self._path_actors, self.preview_part, self._path3d, self.path_view = [], [], None, None, None
         self._slice_grey, self._shadow_key = None, None
         self.surface_async, self.surfaces_pending, self._soften_now = False, set(), {}  # smoother membranes per part (3.5)
+        self.shadows_async, self.shadows_wanted = False, None  # 3.7 4.5b: soft shadows worked out by the window's worker
+        self.rough_direct = False  # (the Slices view's 3D picture, drawn without preview helpers)
+        self.rough = None  # 3.7 4.1: "same" / "classic" while the window draws a rough picture (preview only)
         self.pieces_pending = set()  # 3.7 1.2: (structure, objects, kind, level) of flat sheets, made by the window in a worker
         self.surfaces_failed = set()  # 3.7 3.3: (structure, level) the window could not make: the usual surface is drawn
         self.text_ref_h = None  # the window's preview: text sized for a picture this high, also in smaller quick frames (3.6)
@@ -302,6 +305,11 @@ class Renderer(PreviewPicking, PictureLooks):
         from .look import GRADIENT_TOP, part_style35
         own = s.get("lk") or {}
         L35 = part_style35(spec, own)  # this part's own look and effects (3.5)
+        rough = self.rough if (preview or self.rough_direct) else None  # 3.7 4.1: a rough picture while the user moves something
+        self._rough_now = bool(rough)
+        if rough:
+            from .look import rough_style35
+            L35 = rough_style35(L35, rough); lk["shadows"]["real"]["on"] = False
         if "tomo_shadow" in own:
             lk["shadows"]["slice"]["on"] = bool(own["tomo_shadow"])
         self._l35 = L35
@@ -390,6 +398,8 @@ class Renderer(PreviewPicking, PictureLooks):
         self._apply_lighting(lk)
         self._apply_slice_texture(s, spec, lk, show_slice, cb)
         self._vig = self._vignette_state(s, spec, lk, size)
+        if rough and self._vig is not None:
+            self._vig = dict(self._vig, blur=0.0)  # (the background blur waits for the full picture)
         self._apply_blur(self._vig)
         self.pl.renderer.ResetCameraClippingRange()
         self._bar_label = self._prepare_slice_bar(s, spec, size, show_slice) if annotate else None
@@ -628,13 +638,13 @@ class Renderer(PreviewPicking, PictureLooks):
         key = (pre, round(float(L["azimuth"]), 2), round(float(L["elevation"]), 2), bool(L["follow_camera"]), round(float(L["intensity"]), 3),
                round(float(L["fill"]), 3), round(float(L["ssao_radius"]), 4), round(float(L["ssao_strength"]), 3),
                bool(lk["shadows"]["real"]["on"] and self.real_shadows_ok), round(float(lk["shadows"]["real"]["strength"]), 3),
-               bool(getattr(self, "_l35", {}).get("lighting")))
+               bool(getattr(self, "_l35", {}).get("lighting")), bool(getattr(self, "_rough_now", False)))
         if key == self._light_key:
             return
         pv = self.pv; pl = self.pl
         pl.remove_all_lights()
-        want_ssao = pre in ("soft", "full")
-        if pre == "default" and key[-1]:  # 3.5 looks: a head light (70 %) and a fill light from the upper left (30 %)
+        want_ssao = pre in ("soft", "full") and not key[11]  # (no screen-space shadows in a rough picture, 3.7 4.1)
+        if pre == "default" and key[10]:  # 3.5 looks: a head light (70 %) and a fill light from the upper left (30 %)
             for pos, amount in (((0.0, 0.0, 1.0), 0.7), ((-1.0, 1.0, 1.0), 0.3)):
                 lt = pv.Light(position=pos, focal_point=(0, 0, 0), light_type="camera light", intensity=amount); lt.positional = False
                 pl.add_light(lt)

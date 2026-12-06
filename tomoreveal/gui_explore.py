@@ -92,7 +92,9 @@ class ExplorePanel(QtW.QWidget):
     def __init__(self, studio, get_spec, spec_for, on_range, on_focus, say):
         super().__init__()
         self.st, self.get_spec, self.spec_for, self.on_range, self.on_focus, self.say = studio, get_spec, spec_for, on_range, on_focus, say
-        self.k = 0; self.nz = 1; self._cache = OrderedDict(); self._hover = None
+        self.k = 0; self.nz = 1; self._cache = OrderedDict(); self._hover = None; self._over = None
+        # 3.7 4.5b: stepping through slices in 3D draws a rough picture, and the full one once the steps pause
+        self.full_timer = QtC.QTimer(self); self.full_timer.setSingleShot(True); self.full_timer.timeout.connect(self.refresh)
         lay = QtW.QVBoxLayout(self)
         g = QtW.QGroupBox("Slice"); gl = QtW.QVBoxLayout(g); lay.addWidget(g)
         row = QtW.QHBoxLayout()
@@ -171,7 +173,7 @@ class ExplorePanel(QtW.QWidget):
         self.k = k
         for w in (self.slider, self.spin):
             w.blockSignals(True); w.setValue(k + 1); w.blockSignals(False)
-        self.refresh()
+        self.refresh(quick=True)
         if self._hover is not None:
             self._hovered(*self._hover)
 
@@ -201,7 +203,7 @@ class ExplorePanel(QtW.QWidget):
         self.cut_cb.setVisible(three); self.form.labelForField(self.cut_cb).setVisible(three)
         self.focus_btn.setVisible(not three)
         if refresh:
-            self.refresh()
+            self.refresh(quick=three)  # (a rough picture first; the full one follows)
 
     def image_2d(self, spec):
         key = (self.k, self.overlay_cb.currentData(), self.alpha_s.value(),
@@ -214,14 +216,19 @@ class ExplorePanel(QtW.QWidget):
         return self._cache[key]
 
     def state_3d(self, spec):
-        """The movie renderer's frame state for 'this slice' seen from the overview position."""
-        frames, _ = build_timeline(spec, self.st.ds)
-        over = [f for f in frames if f["phase"] == "main" and f["reveal"]] or frames
+        """The movie renderer's frame state for 'this slice' seen from the overview position (the movie's frames are
+        worked out once per settings and data, not at every slice)."""
+        key = (json.dumps(spec, sort_keys=True, default=repr), id(self.st.ds), self.st.ds.shape)
+        if self._over is None or self._over[0] != key or self._over[2] is not self.st.ds:
+            frames, _ = build_timeline(spec, self.st.ds)
+            self._over = (key, ([f for f in frames if f["phase"] == "main" and f["reveal"]] or frames)[0], self.st.ds)
         cut = self.cut_cb.currentData()
-        return dict(over[0], k=self.k, reveal=cut != "none", cut=cut, e=0.0, target=None, caption="",
+        return dict(self._over[1], k=self.k, reveal=cut != "none", cut=cut, e=0.0, target=None, caption="",
                     slice=default_opacity(spec, self.st.has_tomogram))
 
-    def refresh(self):
+    def refresh(self, quick=False):
+        """Draw the slice. quick (a slice step in 3D): a rough picture now (Preferences ▸ While moving), the full one
+        once the steps pause."""
         spec = self.get_spec()
         if spec is None or not self.st.can_show or not self.page.isEnabled():  # disabled while files are loading
             return
@@ -229,7 +236,25 @@ class ExplorePanel(QtW.QWidget):
             if self.st.ren is None:
                 return
             sp = self.spec_for(); w = max(320, self.view.viewport().width()); h = max(180, self.view.viewport().height())
-            img = self.st.ren.draw(self.state_3d(sp), sp, (w, h), aa="fxaa")  # no smoothing setting here: Fast
+            s = QtC.QSettings(); mode = str(s.value("preview/while_moving", "same"))
+            try:
+                after = int(float(s.value("preview/full_after_ms", 150)))
+            except (TypeError, ValueError):
+                after = 150
+            ren = self.st.ren; rough = quick and mode in ("same", "classic")
+            try:
+                if rough:
+                    ren.rough, ren.rough_direct = mode, True
+                    img = ren.draw(self.state_3d(sp), sp, (w * 2 // 3, h * 2 // 3), aa="off")
+                else:
+                    from .look import look_settings  # 3.7 4.5b: the preview's own smoothing (was always Fast, slow in software)
+                    img = ren.draw(self.state_3d(sp), sp, (w, h), aa=look_settings(sp)["aa"]["preview"])
+            finally:
+                ren.rough, ren.rough_direct = None, False
+            if rough:
+                self.full_timer.start(after)
+            else:
+                self.full_timer.stop()
             self.view.set_image(to_qimage(img), coords=False); self.view.set_clip(None)
             self.read_lbl.setText(f"slice {self.k + 1} of {self.nz}" + self._z_text())
             return

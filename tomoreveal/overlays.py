@@ -14,7 +14,8 @@ AXIS_COLOURS = {"x": (230, 75, 60), "y": (80, 190, 80), "z": (70, 130, 235)}  # 
 ANCHORS = tuple(f"{v}-{h}" for v in ("top", "middle", "bottom") for h in ("left", "center", "right"))
 DEFAULTS = {
     "legend": dict(show=True, x=None, y=None, anchor="top-right", size=1.0, box=True, box_opacity=0.47, columns=1, title="",
-                   text_color="auto", fixed=False),  # fixed (3.6, new projects): every row laid out, rows that leave fade
+                   text_color="auto", fixed=False, empty_rows="keep"),  # fixed (3.6, new projects): every row laid out, rows that leave fade
+    # empty_rows (3.7 1.3, R16): "close" (new projects): the rows of hidden structures give up their place smoothly
     "slice_label": dict(show=True, x=None, y=None, anchor="top-left", size=1.0, format="slice {k}/{n}", show_depth=False),
     "scale_bar": dict(show=False, x=0.97, y=0.95, anchor="bottom-right", size=1.0, length_nm="auto", thickness=1.0, color="auto",
                       label=True, mode="screen"),
@@ -279,17 +280,21 @@ class Painter:
             return self.font(int(round(px)))
 
     def legend(self, item, rows, shown):
-        """rows: [(name, colour)] or [(name, colour, alpha)] (3.6 'fixed': every row keeps its place, leaving rows fade)."""
+        """rows: [(name, colour)], [(name, colour, alpha)] (3.6 'fixed': every row keeps its place, leaving rows fade) or
+        [(name, colour, alpha, height)] (3.7 1.3: height 0..1 of the row's place; a hidden row's place closes smoothly)."""
         s = _size(item); fixed = bool(item.get("fixed")) or self.exact  # exact: whole-pixel fonts made it 10 % narrower on Windows
         if fixed:
             px = self.px * s; f = self._font_exact(px)
         else:
             px = round(self.px * s) if s != 1.0 else round(self.px); f = self.font(px)
+        heights = [float(r[3]) if len(r) > 3 else 1.0 for r in rows]
         rows = [(r[0], r[1], r[2] if len(r) > 2 else 1.0) for r in rows]
         title = (item.get("title") or "").strip(); step = px * 1.45 if fixed else round(px * 1.45)
         cols = 2 if int(item.get("columns", 1)) == 2 and len(rows) > 1 else 1
         per = math.ceil(len(rows) / cols) if rows else 0
         groups = [rows[i * per:(i + 1) * per] for i in range(cols)] if rows else [[]]
+        hgroups = [heights[i * per:(i + 1) * per] for i in range(cols)] if rows else [[]]
+        tall = max(sum(h) for h in hgroups) if any(h < 1.0 for h in heights) else per  # rows' places, some closing
         if fixed:  # measured at 48 px and scaled: small fonts are hinted to whole pixels, which changes the width
             big = self._font_exact(48.0); k = px / 48.0
 
@@ -302,7 +307,7 @@ class Painter:
         tw = tl(title) if title else 0
         gap = px * 1.6
         inner_w = max(sum(widths) + gap * (cols - 1), tw)
-        bw = inner_w + px * 1.9; bh = step * (per + (1 if title else 0)) + px * 0.7
+        bw = inner_w + px * 1.9; bh = step * (tall + (1 if title else 0)) + px * 0.7
         x0, y0 = place(item, bw, bh, self.W, self.H, (self.W - px * 0.6 - bw, round(self.px * 1.1) - self.px * 0.5)
                        if s == 1.0 else (self.W - px * 0.6 - bw, px * 0.6))
         fg = self.fg
@@ -318,16 +323,16 @@ class Painter:
             x, y = x0 + px * 0.6, y0 + px * 0.5
             if title:
                 self.d.text((x, y), title, fill=fg, font=f, **kw); y += step
-            for g, gw in zip(groups, widths):
+            for g, gw, hs in zip(groups, widths, hgroups):
                 yy = y
-                for n, c, a in g:
+                for (n, c, a), hh in zip(g, hs):
                     if a >= 0.999:
                         self.d.rectangle([x, yy + px * 0.15, x + px * 0.95, yy + px * 1.1], fill=c,
                                          outline=None if box else ((0, 0, 0) if light else (255, 255, 255)))
                         self.d.text((x + px * 1.5, yy), n, fill=fg, font=f, **kw)
                     elif a > 0.002:  # fading: drawn on a layer of its own, then blended in
                         self._faded_row(x, yy, px, n, c, a, fg, f, box, light, kw)
-                    yy += step
+                    yy += step * hh
                 x += gw + gap
         self._record("legend", x0, y0, bw, bh, shown and bool(rows))
 

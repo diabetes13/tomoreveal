@@ -817,6 +817,7 @@ class Renderer(PreviewPicking, PictureLooks):
             return hid or bool(focused and not keep and kk not in focused), hid
         if items["legend"].get("fixed"):  # 3.6: every row keeps its place; leaving rows fade (to faint, or out if hidden)
             q = min(1.0, max(0.0, (e - 0.25) / 0.5)); q = q * q * (3 - 2 * q)
+            close = items["legend"].get("empty_rows") == "close"  # 3.7 1.3 (R16): hidden rows give up their place
             rows = []
             for kk in sorted(self.actors):
                 if not class_spec(spec, ds, kk).get("show", True):
@@ -824,8 +825,12 @@ class Renderer(PreviewPicking, PictureLooks):
                 go, hid = leaves(kk)
                 hidden = hid or others_of(mode)[1] <= 0.0
                 a = 1.0 - q * (1.0 if hidden else 0.7) if go else 1.0
-                rows.append((class_spec(spec, ds, kk).get("name", ds.classes[kk]["name"]), legend_colour(kk),
-                             a * (1.0 - pvis.get(ds.classes[kk]["key"], 0.0))))
+                there = 1.0 - pvis.get(ds.classes[kk]["key"], 0.0)
+                row = (class_spec(spec, ds, kk).get("name", ds.classes[kk]["name"]), legend_colour(kk), a * there)
+                if close:  # its place shrinks with the fade (faint rows of greyed structures keep theirs); a leaving row
+                    h = there * ((1.0 - q) if go and hidden else 1.0)  # fades faster than its place closes, so the
+                    row = row[:2] + (row[2] * (h if h < 1.0 else 1.0), h)  # row sliding up under it stays readable
+                rows.append(row)
         else:
             rows = [(class_spec(spec, ds, kk).get("name", ds.classes[kk]["name"]), legend_colour(kk))
                     for kk in sorted(self.actors) if class_spec(spec, ds, kk).get("show", True)

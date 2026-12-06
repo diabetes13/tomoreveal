@@ -2,6 +2,22 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 1 done: the legend closes its gap (2026-12-06)
+
+**What was done.** 1.3 (R16, first half): when a structure is hidden in a part, its legend row fades and its place
+closes over the same 0.5 s; the box shrinks with it. Legend setting **Empty rows**: close the gap (new projects) / keep
+the place (older projects, so their movies don't change). Close-ups: rows of hidden structures close too; greyed
+ones stay faint in their place, as in 3.6.
+
+**1. Checks.** 858 passed, 7 skipped (full suite). New: `tests/test_legend_37.py` (box height shrinks a little each
+frame, closed in the part's middle; "keep" and old projects unchanged; new window projects get "close"). Tried in the
+window (off-screen, software): the Movie step's eye hid the vesicles in part 3, no errors.
+
+**2. Pictures:** `handoff/phase1-window-legend-before.png`, `-during.png`, `-after.png`, `-crops.png`.
+
+**3. User check:** in a new project, select a part, hide a structure with its eye, play across the part's start: the
+rows below slide up. Open an older project: its legend keeps its rows in place (Labels step ▸ Legend ▸ Empty rows).
+
 ## Phase 1 Stop: three fixes done, legend mock-up (2026-12-06)
 
 **What was done.** 1.1, 1.2 and 1.4 of Phase 1. 1.3 (the legend closing its gap) waits for the mock-up's approval.

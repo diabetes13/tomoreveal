@@ -89,7 +89,11 @@ class OverlayControls(QtC.QObject):
         self.leg_box.toggled.connect(lambda val: self.set("legend", box=val))
         self.leg_op = _slider(0, 100, 47, lambda val: self.set("legend", box_opacity=val / 100), lambda val: f"{val} %")
         self.leg_op.setToolTip("How dark (or light) the legend box is")
-        f.addRow("Title", self.leg_title); f.addRow("Columns", self.leg_cols); f.addRow("", self.leg_box); f.addRow("Box", self.leg_op)
+        self.leg_empty = QtW.QComboBox(); self.leg_empty.addItem("close the gap", "close"); self.leg_empty.addItem("keep the place", "keep")
+        self.leg_empty.setToolTip("When a structure is hidden in a part, the rows below it move up (close the gap) or stay where they are")
+        self.leg_empty.activated.connect(lambda j: self.set("legend", empty_rows=self.leg_empty.itemData(j)))
+        f.addRow("Title", self.leg_title); f.addRow("Columns", self.leg_cols); f.addRow("Empty rows", self.leg_empty)
+        f.addRow("", self.leg_box); f.addRow("Box", self.leg_op)
         # slice number
         self.depth_cb = QtW.QCheckBox("Also show the depth in nm")
         self.depth_cb.setToolTip("Under the slice number, how deep the slice is in nm (needs the voxel size)")
@@ -212,6 +216,7 @@ class OverlayControls(QtC.QObject):
         lg = items["legend"]
         _quiet(self.leg_title, lambda: self.leg_title.setText(lg.get("title", "")))
         self.leg_cols.setCurrentIndex(1 if int(lg.get("columns", 1)) == 2 else 0)
+        self.leg_empty.setCurrentIndex(0 if lg.get("empty_rows") == "close" else 1)
         _quiet(self.leg_box, lambda: self.leg_box.setChecked(bool(lg.get("box", True))))
         _set_slider(self.leg_op, 100 * float(lg.get("box_opacity", 0.47)))
         _quiet(self.depth_cb, lambda: self.depth_cb.setChecked(bool(items["slice_label"].get("show_depth"))))

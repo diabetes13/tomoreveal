@@ -14,7 +14,7 @@ It reads this file first in every new session, to see where things stand.
 |---|---|---|---|
 | Plan | done | 6 Dec 2026 | Combined, reviewed five times, split into files, mock-ups and progress log added |
 | [0](phase-00-survey-baseline-questions.md) Survey, baseline, questions | done (User check: graphics numbers after a restart) | 6 Dec 2026 | Answers in `docs/dev/plan-3.7-answers.md`; main (3.7.1) merged in; no CI (question 15); NVIDIA numbers after a restart |
-| [1](phase-01-bug-fixes.md) Bug fixes | waiting for mock-up approval | 6 Dec 2026 | 1.1, 1.2, 1.4 done; 1.3 legend waits for the mock-up |
+| [1](phase-01-bug-fixes.md) Bug fixes | waiting for the User check | 6 Dec 2026 | 1.1–1.4 done; legend mock-up approved ("continue"); user check after a restart |
 | [2](phase-02-quick-speed-fixes.md) Quick speed fixes | not started | | |
 | [3](phase-03-long-jobs-flat-membranes.md) Long jobs, flat membranes | not started | | |
 | [4](phase-04-smoother-window.md) Smoother window | not started | | |
@@ -57,6 +57,15 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-06: Phase 1 done: legend closes its gap
+- Done: 1.3: hidden rows give up their place over the fade (`overlays` legend `empty_rows` "close" / "keep"; new window projects "close"); the leaving row fades faster than its place closes. Legend page: "Empty rows".
+- User's answer on the mock-up: "continue" (build as shown).
+- Commits: this entry's commit (after `4a61c9e`).
+- Tests: 858 passed, 7 skipped. Tried in the window (off-screen): the Movie step's eye hid the vesicles in part 3; pictures in `handoff/phase1-window-legend-*.png`.
+- Changed for old projects: none (old projects keep "keep the place").
+- User check: waiting (see `docs/dev/handoff.md`).
+- Next: Phase 2 (quick speed fixes) on the user's go-ahead.
 
 ### 2026-12-06: Phase 1 Stop: shadows, flat sheets, fades; legend mock-up
 - Done: 1.1 identity checks + `reset_frame_state` (movie start, preview after other pictures); 1.2 flat sheets kept in every part, objects cut out of the sheet (worker in the window), flat settings in projects; 1.4 shadows and outlines blended while structures fade.

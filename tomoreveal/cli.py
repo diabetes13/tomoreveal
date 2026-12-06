@@ -354,6 +354,10 @@ def build_parser():
     p.set_defaults(func=cmd_gui)
 
     p = sub.add_parser("icon", help=argparse.SUPPRESS); p.add_argument("path"); p.set_defaults(func=cmd_icon)
+    p = sub.add_parser("flat-bench", help=argparse.SUPPRESS)  # 3.7 3.1.1: time and memory of each flat-sheet step
+    p.add_argument("files", nargs="+"); p.add_argument("--structure", required=True, help="the structure's name")
+    p.add_argument("--gaps", type=int, default=3); p.add_argument("--flatness", type=float, default=3.0)
+    p.set_defaults(func=cmd_flat_bench)
 
     p = sub.add_parser("demo", help="write a small made-up tomogram + segmentation and open it (checks that the installation works)")
     p.add_argument("--folder", default=None, help="where to write the demo files (default: a temporary folder)")
@@ -439,6 +443,44 @@ def build_parser():
     return ap
 
 
+def cmd_flat_bench(args):
+    """Hidden command (PLAN-3.7 3.1.1): time and peak memory of each step of one structure's flat sheet."""
+    import resource
+    import time
+    import tracemalloc
+    from . import flat_membrane as fm
+    from .studio import Studio
+    st = Studio(headless=True)
+    st.add_files(args.files, log=lambda *a: None, make_renderer=False); ds = st.ds
+    names = {c["name"]: k for k, c in ds.classes.items()}
+    if args.structure not in names:
+        raise UserError(f"no structure called {args.structure!r}; there are: {', '.join(sorted(names))}")
+    k = names[args.structure]; sl = ds.bbox[k]; mask = ds.kept_mask(k, sl)
+    print(f"{args.structure}: box {' x '.join(str(s.stop - s.start) for s in sl[::-1])} voxels, {int(mask.sum()):,} in the mask")
+    rows, cur = [], {}
+    tracemalloc.start()
+
+    def mark(name):
+        now = time.perf_counter()
+        if cur:
+            peak = tracemalloc.get_traced_memory()[1]
+            rows.append((cur["name"], now - cur["t"], peak))
+        tracemalloc.reset_peak(); cur.update(name=name, t=now)
+    t0 = time.perf_counter(); info = {}
+    pd = fm.flat_surface(mask, [s.start for s in sl], ds.shape, dict(gaps=args.gaps, flatness=args.flatness),
+                         ds.param(k, "smoothing"), ds.step, info=info, mark=mark)
+    total = time.perf_counter() - t0
+    by = {}
+    for name, dt, peak in rows:
+        a = by.setdefault(name, [0.0, 0, 0]); a[0] += dt; a[1] = max(a[1], peak); a[2] += 1
+    print(f"{'step':<14}{'time':>9}{'peak (NumPy)':>15}{'times':>7}")
+    for name, (dt, peak, n) in by.items():
+        print(f"{name:<14}{dt:>8.2f}s{peak / 1e9:>13.2f} GB{n:>7}")
+    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1e6 if sys.platform != "darwin" else 1e9)
+    print(f"{'total':<14}{total:>8.2f}s   peak of the whole process {rss:.2f} GB")
+    print(f"pieces {info.get('pieces')}, thickness {info.get('thickness')}, triangles {pd.n_cells if pd is not None else 0:,}")
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):  # a pipe or file in the Windows code page: show ? for what it lacks
         if stream is not None and hasattr(stream, "reconfigure"):
@@ -448,7 +490,8 @@ def main():
     if argv[:1] == ["--diagnose"]:
         from .diagnose import report
         print(report()); return
-    if not argv or argv[0] not in ("gui", "app", "icon", "demo", "list", "inspect", "extract", "movie", "preview", "-h", "--help", "--version"):
+    if not argv or argv[0] not in ("gui", "app", "icon", "demo", "list", "inspect", "extract", "movie", "preview", "flat-bench",
+                                   "-h", "--help", "--version"):
         argv = ["gui"] + argv  # bare "tomoreveal [files]" opens the desktop program
     args = ap.parse_args(argv)
     if args.cmd == "movie" and args.transparent_frames and not args.frames_dir:

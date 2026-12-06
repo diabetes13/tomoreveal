@@ -226,12 +226,20 @@ def _field_tiles(P, region, T, off_zyx):
     return np.concatenate(vs), np.concatenate(fs)
 
 
-def flat_surface(mask, off_zyx, full_shape=None, flat=None, smooth=20, step=1, info=None, flip=None):
+def _no_mark(name):
+    pass
+
+
+def flat_surface(mask, off_zyx, full_shape=None, flat=None, smooth=20, step=1, info=None, flip=None, mark=None):
     """The flat-sheet surface of a boolean (z, y, x) mask, in (x, y, z) voxel coordinates (a pyvista PolyData), or
-    None. info (dict): gets "thickness" (voxels, the one used), "measured" and "pieces". flip: see offsets()."""
+    None. info (dict): gets "thickness" (voxels, the one used), "measured" and "pieces". flip: see offsets().
+    mark(name): called as each step begins (pieces, field, surface, smoothing, decimation, small pieces, normals):
+    `tomoreveal flat-bench` times them (3.7 3.1.1)."""
     import pyvista as pv
     from .volumes import surface
+    mark = mark or _no_mark
     st = settings(flat); sigma = st["flatness"]
+    mark("pieces")
     closed, lab, n = pieces(mask, st["gaps"])
     objs = ndimage.find_objects(lab)
     pad = int(np.ceil(3 * sigma)) + 4
@@ -241,6 +249,7 @@ def flat_surface(mask, off_zyx, full_shape=None, flat=None, smooth=20, step=1, i
             continue
         (big if int((lab[sl] == i).sum()) >= MIN_PIECE else small).append((i, sl))
     mids, ts, ws = [], [], []
+    mark("field")
     for i, sl in big:
         crop = tuple(slice(s.start, s.stop) for s in sl)
         pc = np.pad(lab[crop] == i, pad); mc = np.pad(mask[crop] & (lab[crop] == i), pad)
@@ -254,6 +263,7 @@ def flat_surface(mask, off_zyx, full_shape=None, flat=None, smooth=20, step=1, i
     T = max(1.0, st["thickness"] or measured or 2.0)
     parts = []
     for P, region, off in mids:
+        mark("surface")
         v, f = _field_tiles(P, region, T, np.asarray(off_zyx) + np.asarray(off))
         if v is None:
             continue
@@ -261,10 +271,13 @@ def flat_surface(mask, off_zyx, full_shape=None, flat=None, smooth=20, step=1, i
         if pd.n_cells == 0:
             continue
         pd = _triangles_only(_keep_main_parts(pd))
+        mark("smoothing")
         pd = pd.smooth_taubin(n_iter=30, pass_band=0.05)
         if pd.n_cells > 2000:
+            mark("decimation")
             pd = _triangles_only(pd).decimate_pro(0.6, preserve_topology=True)
         parts.append(pd)
+    mark("small pieces")
     for i, sl in small:  # small pieces: the normal surface of what was segmented there
         crop = tuple(slice(s.start, s.stop) for s in sl)
         sm = surface(mask[crop] & (lab[crop] == i), [o + s.start for o, s in zip(off_zyx, sl)], smooth, step, 0, full_shape)
@@ -278,7 +291,9 @@ def flat_surface(mask, off_zyx, full_shape=None, flat=None, smooth=20, step=1, i
     if full_shape is not None:  # sheets cut by the grid's edge end on it, as with the normal surface
         hi = np.asarray(full_shape, np.float32)[::-1] - 0.5
         out.points = np.clip(np.asarray(out.points), -0.5, hi)
+    mark("normals")
     out = out.compute_normals(auto_orient_normals=False, consistent_normals=True, split_vertices=False)
+    mark("done")
     out.field_data["thickness"] = np.array([T], np.float32)
     if measured is not None:
         out.field_data["measured"] = np.array([measured], np.float32)

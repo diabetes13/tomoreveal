@@ -124,3 +124,31 @@ valid and `surface_cache.VERSION` is unchanged. Marching cubes (scikit-image, on
 
 The threads are switched on where VTK is first used (`diagnose.use_threads`, from `volumes.surface` and `Renderer`),
 not at `import tomoreveal`: switching at import loaded VTK at once (+0.19 GB before any file was read).
+
+## PLAN-3.7 Phase 3 baseline (2026-12-06, on Phase 2): flat sheets and window freezes
+
+`tomoreveal flat-bench` (3.1.1) on the user's computer (Ryzen 9 9900X, 60 GB), one process, empty surface cache.
+"Peak (NumPy)" is the largest NumPy memory within the step (tracemalloc); the last column of "total" is the whole process.
+
+| Session / structure | Box (voxels) | Pieces | Total | Field (Hessian) | Surface (fine grid) | Decimation | Peak (process) |
+|---|---|---|---|---|---|---|---|
+| fili_5_seg / Slayer | 511 × 720 × 250 | 190 | 152 s | 26.5 s, 5.0 GB | 89.9 s | 31.4 s | 6.2 GB |
+| fili_5_seg / IM | 511 × 720 × 250 | 140 | 36.5 s | 12.2 s, 2.8 GB | 14.9 s | 6.2 s | 3.6 GB |
+| montage_tomo / actual membrane | 708 × 1078 × 68 | 7 | 16.7 s | 7.1 s, 1.8 GB | 6.0 s | 1.9 s | 2.2 GB |
+| demo / membrane | 145 × 320 × 48 | 2 | 3.6 s | 0.8 s | 1.7 s | 0.9 s | 0.5 GB |
+
+The fine-grid surface (`_field_tiles`: a KD-tree query per fine voxel of each tile, then marching cubes) is most of the
+time on large membranes; then the Hessian field over each piece's whole box, then decimation.
+
+Window freezes before Phase 3 (`benchmarks/window_stalls.py`, software rendering; the script now opens 3.7's Slices
+view instead of the Explore tab). A preview draw alone is about 0.11 s at ×1 and 0.5 s at ×2 in software.
+
+| Step | ×1: longest freeze / took | ×2 (8 × the voxels) |
+|---|---|---|
+| Open the tomogram and labels (surfaces made) | 0.32 s / 0.77 s | 1.73 s / 3.17 s |
+| Smoother surface: vesicles to 'more' | 0.12 s / 0.80 s | 0.56 s / 2.45 s |
+| Detail: membrane to half | 0.11 s / 0.73 s | 0.52 s / 1.46 s |
+| Flat sheet: membrane | 0.46 s / 4.25 s | 2.18 s / 34.2 s |
+| Size: half | 0.13 s / 0.96 s | 0.51 s / 6.22 s |
+| Size: full again | 0.30 s / 0.43 s | 1.95 s / 2.18 s |
+| Slices: 5 slices on in 3D | 0.44 s / 1.45 s | 2.35 s / 7.41 s |

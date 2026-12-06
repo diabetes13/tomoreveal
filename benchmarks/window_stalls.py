@@ -112,16 +112,16 @@ def main():
     s.measure("Size: full again", lambda: win.bin_volume(1), idle)
 
     def explore_steps():
-        win.tabs.setCurrentIndex(win.TAB_EXPLORE); app.processEvents()
+        (win.show_slices(True) if hasattr(win, "show_slices") else win.tabs.setCurrentIndex(win.TAB_EXPLORE)); app.processEvents()  # 3.7: the Slices view
         for _ in range(10):
             win.explore.step(1); app.processEvents()
-    s.measure("Explore: open the tab, 10 slices on (2D)", explore_steps, idle)
+    s.measure("Slices (Explore): open, 10 slices on (2D)", explore_steps, idle)
 
     def explore_3d():
         win.explore.mode_3d.setChecked(True); app.processEvents()
         for _ in range(5):
             win.explore.step(1); app.processEvents()
-    s.measure("Explore: 5 slices on in 3D", explore_3d, idle)
+    s.measure("Slices (Explore): 5 slices on in 3D", explore_3d, idle)
     win.close()
 
 

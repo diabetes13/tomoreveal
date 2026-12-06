@@ -16,7 +16,7 @@ It reads this file first in every new session, to see where things stand.
 | [0](phase-00-survey-baseline-questions.md) Survey, baseline, questions | done (User check: graphics numbers after a restart) | 6 Dec 2026 | Answers in `docs/dev/plan-3.7-answers.md`; main (3.7.1) merged in; no CI (question 15); NVIDIA numbers after a restart |
 | [1](phase-01-bug-fixes.md) Bug fixes | waiting for the User check | 6 Dec 2026 | 1.1–1.4 done; legend mock-up approved ("continue"); user check after a restart |
 | [2](phase-02-quick-speed-fixes.md) Quick speed fixes | waiting for the User check | 6 Dec 2026 | 2.1–2.3 done; largest session opens in 6.4 s (was 10.0 s) |
-| [3](phase-03-long-jobs-flat-membranes.md) Long jobs, flat membranes | not started | | |
+| [3](phase-03-long-jobs-flat-membranes.md) Long jobs, flat membranes | waiting for mock-up approval | 6 Dec 2026 | flat-bench and baseline done; mock-ups in `handoff/phase3-mockups.md` |
 | [4](phase-04-smoother-window.md) Smoother window | not started | | |
 | Release 3.7.0 | not started | | |
 | [5](phase-05-structure-order-legend.md) Structure order, legend, remove | not started | | |
@@ -57,6 +57,13 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-06: Phase 3 Stop: measured, mock-ups
+- Done: `tomoreveal flat-bench` (hidden; `flat_surface(mark=)`), run on the demo and three of the user's membranes; window-freeze baseline at ×1 and ×2 (`window_stalls.py` now opens 3.7's Slices view).
+- Commits: this entry's commit.
+- Tests: 868 passed, 7 skipped.
+- Numbers: `docs/dev/performance.md` (S-layer: 152 s, 6.2 GB; the fine-grid surface is 90 s of it).
+- Next: the user's answer on the three mock-ups (progress + Cancel, out-of-memory message, half-size question), then 3.1–3.3.
 
 ### 2026-12-06: Phase 2: quick speed fixes
 - Done: 2.1 MRC read once, read-only (peak = file size); 2.2 no consistent-normals pass for ordinary surfaces (same faces); 2.3 VTK threads (STDThread, 24) where VTK is first used, shown in `--diagnose` and Help ▸ Performance.

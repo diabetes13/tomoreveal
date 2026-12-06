@@ -78,6 +78,10 @@ def main():
     import tomoreveal.surface_cache as sc
     tmp = tempfile.mkdtemp(prefix="tomoreveal-stalls-")
     sc.folder = lambda: os.path.join(tmp, "surfaces")  # every surface is built, none comes from the disk cache
+    os.environ["TOMOREVEAL_DATA_DIR"] = os.path.join(tmp, "appdata")  # own autosaves: no "restore?" question waits
+    from tomoreveal.gui_project import ProjectManager
+    ProjectManager.ask_save = lambda self, what: "discard"
+    ProjectManager.ask_restore = lambda self, when: "later"
     from PySide6 import QtCore
     from tomoreveal.gui import build_gui
     from tomoreveal.render import software_rendering_available

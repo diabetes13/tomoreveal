@@ -1,5 +1,6 @@
 """Making a movie: one frame state at a time through the Renderer into the FFmpeg pipes (MovieJob, so the window
 stays responsive), the poster, and motion blur (3.5)."""
+import contextlib
 import os
 import re
 
@@ -65,6 +66,19 @@ def motion_blurred(ren, s, nxt, spec, size, aa, transparent, split=False):
     return np.clip(np.round(acc / BLUR_SAMPLES), 0, 255).astype(np.uint8)
 
 
+@contextlib.contextmanager
+def _plain(out):
+    """No permission, a full disk or FFmpeg stopping become one plain UserError (window and command line alike)."""
+    from . import encode
+    try:
+        yield
+    except (OSError, encode.EncoderError) as exc:
+        problem = encode.plain_problem(exc, out)
+        if problem is None:
+            raise
+        raise problem from exc
+
+
 class MovieJob:
     """Renders a movie frame by frame: iterate it to get (frames done, total, last image). Closing it before the end
     cancels the movie and deletes its partial files. At the end, paths, poster and note say where the files went. With resume=True, the frames of the complete chunks of an
@@ -72,6 +86,10 @@ class MovieJob:
     settings, when it is there already."""
 
     def __init__(self, ren, spec, out, frames_dir=None, transparent=False, poster=True, resume=False, chunk_frames=None, plan=None):
+        with _plain(out):
+            self._start(ren, spec, out, frames_dir, transparent, poster, resume, chunk_frames, plan)
+
+    def _start(self, ren, spec, out, frames_dir, transparent, poster, resume, chunk_frames, plan):
         from . import encode
         self.ren, self.spec, self.out, self.frames_dir, self.transparent = ren, spec, out, frames_dir, transparent
         for items in missing_paths(spec, ren.ds):  # (the window's plans leave a part out until its path is there)
@@ -123,6 +141,10 @@ class MovieJob:
         return len(self.frames)
 
     def __next__(self):
+        with _plain(self.out):
+            return self._next()
+
+    def _next(self):
         import imageio.v2 as imageio
         from . import encode
         if self.closed:

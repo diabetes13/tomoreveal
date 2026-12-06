@@ -42,23 +42,23 @@ def taken_back(frames):
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Effects in some parts only (3.5): part["look"] = {setting: value} overrides the Look tab in that part. Missing (or
-# no part with one) = the Look tab everywhere, as before. A change between parts is blended over LOOK_BLEND seconds.
+# Effects in some parts only (3.5): part["look"] = {setting: value} overrides the Look step in that part. Missing (or
+# no part with one) = the Look step everywhere, as before. A change between parts is blended over LOOK_BLEND seconds.
 # ---------------------------------------------------------------------------------------------------------------
 def _part_styles():
     from .look import LOOKS
-    return (("as in the Look tab", None),) + tuple((t, d) for t, d in LOOKS if d != "tomogram")
+    return (("as in the Look step", None),) + tuple((t, d) for t, d in LOOKS if d != "tomogram")
 
 
-PART_LOOK = {  # setting -> choices (the first is "as in the Look tab", stored by leaving the setting out)
+PART_LOOK = {  # setting -> choices (the first is "as in the Look step", stored by leaving the setting out)
     "style": _part_styles(),  # a whole look for this part (its background stays the movie's)
-    "shadow": (("as in the Look tab", None), ("none", "none"), ("light", "light"), ("medium", "medium"), ("strong", "strong")),
-    "outline": (("as in the Look tab", None), ("off", "off"), ("thin", "thin"), ("medium", "medium"), ("thick", "thick")),
-    "depth_fade": (("as in the Look tab", None), ("off", "off"), ("light", "light"), ("medium", "medium"), ("strong", "strong")),
-    "membranes": (("as in the Look tab", None), ("their own colour", "own"), ("see-through (glass)", "glass"), ("solid colour", "cream")),
-    "tomo_shadow": (("as in the Look tab", None), ("on", True), ("off", False)),
+    "shadow": (("as in the Look step", None), ("none", "none"), ("light", "light"), ("medium", "medium"), ("strong", "strong")),
+    "outline": (("as in the Look step", None), ("off", "off"), ("thin", "thin"), ("medium", "medium"), ("thick", "thick")),
+    "depth_fade": (("as in the Look step", None), ("off", "off"), ("light", "light"), ("medium", "medium"), ("strong", "strong")),
+    "membranes": (("as in the Look step", None), ("their own colour", "own"), ("see-through (glass)", "glass"), ("solid colour", "cream")),
+    "tomo_shadow": (("as in the Look step", None), ("on", True), ("off", False)),
     # smoother membrane surfaces in this part (structures ticked "Treat as membrane"); the levels of volumes.SOFTEN
-    "soften": (("as in the Structures panel", None), ("off", 0), ("a little", 1), ("more", 2), ("much", 3)),
+    "soften": (("as in the Structures step", None), ("off", 0), ("a little", 1), ("more", 2), ("much", 3)),
 }
 LOOK_BLEND = 0.6
 

@@ -196,11 +196,20 @@ class ProjectManager(QtC.QObject):
         name = os.path.basename(self.path); self.path = self.saved_core = None  # Save must not replace that project
         return k, f"The new data has nothing in common with {name}. Your movie settings were kept; save them as a new project."
 
+    def restore_step(self, ui):
+        """The step that was open, and the Slices view (3.7). Projects before 3.7 name a tab: Presets is in Look, and
+        Explore is the Slices view."""
+        w = self.win; tab = {"Presets": "Look", "Explore": "Data"}.get(ui.get("tab"), ui.get("tab"))
+        for i in range(w.steps.count()):
+            if w.steps.tabText(i) == tab and w.steps.isTabVisible(i):
+                w.steps.setCurrentIndex(i)
+        w.show_slices(bool(ui.get("tab") == "Explore" or ui.get("slices")))
+
     def ui_state(self):
         w = self.win
-        return dict(tab=w.tabs.tabText(w.tabs.currentIndex()), playhead_frame=int(w.timeline.frame), selected_part=w.selected_part,
+        return dict(tab=w.steps.tabText(w.steps.currentIndex()), slices=w.slices_shown(), playhead_frame=int(w.timeline.frame), selected_part=w.selected_part,
                     quality=w.quality_cb.currentIndex(), movie_name=w.name_le.text(), movie_folder=w.folder_le.text(),
-                    timeline=w.timeline.canvas.view_state())
+                    timeline=w.timeline.canvas.view_state(), coach_closed=sorted(w.coach_closed), steps_seen=sorted(w.steps_seen))
 
     def current_core(self):
         return pj.core(self.data()) if self.loaded else None
@@ -452,10 +461,9 @@ class ProjectManager(QtC.QObject):
         if isinstance(ui.get("quality"), int) and 0 <= ui["quality"] < w.quality_cb.count():
             w.quality_cb.setCurrentIndex(ui["quality"])
         w.selected_part = ui.get("selected_part") if any(p["id"] == ui.get("selected_part") for p in w.spec["shots"]) else None
+        w.coach_closed = set(ui.get("coach_closed") or []); w.steps_seen = set(ui.get("steps_seen") or [])  # 3.7 (phase 4)
         w.editor.reset_history(); w.build_controls()
-        for i in range(w.tabs.count()):
-            if w.tabs.tabText(i) == ui.get("tab") and w.tabs.isTabVisible(i):
-                w.tabs.setCurrentIndex(i)
+        self.restore_step(ui)
         if ui.get("playhead_frame") is not None:
             w.req = {"frame": int(ui["playhead_frame"])}
         w.timeline.canvas.pending_view = ui.get("timeline") if isinstance(ui.get("timeline"), dict) else None

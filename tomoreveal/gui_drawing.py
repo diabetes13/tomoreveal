@@ -217,6 +217,8 @@ def finish(win, s):
                 a["anchor"] = anc; a["place"] = "3d"
     win.spec.setdefault("annotations", []).append(a)
     win.ann_mouse.selected = [a["id"]]; win.drawbar.set_tool("select")
+    if hasattr(win, "select_label"):  # 3.7: its settings in the inspector
+        win.select_label(("ann", a["id"]))
     commit(win)
     pinned = not an.is_2d(a)
     win.say(("Pinned to the structure under its tip. " if pinned else "It stays where it is on the picture. ")

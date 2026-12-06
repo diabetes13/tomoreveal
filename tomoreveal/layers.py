@@ -156,7 +156,8 @@ def merge(info, out=None, layers=None, crf=18):
     tmp = os.path.splitext(out)[0] + ".partial.mp4"
     cmd += ["-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", str(int(crf)), "-preset", "medium",
             "-movflags", "+faststart", tmp]
-    r = subprocess.run(cmd, capture_output=True)
+    from .encode import start_ffmpeg
+    r = start_ffmpeg(cmd, run=True, capture_output=True)
     if r.returncode != 0:
         try:
             os.remove(tmp)

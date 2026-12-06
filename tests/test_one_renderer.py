@@ -118,7 +118,7 @@ def pump(app, n=10):
 
 
 def start_estimate(win, steps=8, until_hd=False):
-    win.tabs.setCurrentIndex(win.TAB_MOVIE); win.show(); win.export.wait.stop(); win.export.start()
+    win.show_step(win.STEP_MAKE); win.show(); win.export.wait.stop(); win.export.start()
     assert win.export.est_gen is not None
     t0 = time.monotonic(); i = 0
     while time.monotonic() - t0 < 120 and win.export.est_gen is not None:

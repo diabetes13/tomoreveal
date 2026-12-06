@@ -119,7 +119,7 @@ class Renderer(PreviewPicking, PictureLooks):
         return a
 
     def _use_surfaces(self, spec, level):
-        """The surfaces this frame needs: a part may smooth its membranes more or less than the Structures panel (3.5).
+        """The surfaces this frame needs: a part may smooth its membranes more or less than the Structures step (3.5).
         In the window (surface_async) a surface not made yet is asked for (surfaces_pending) and the usual one is drawn
         meanwhile; in a movie it is made at once. The structure's own surface (ds.meshes) is never changed here."""
         ds = self.ds; now = {}

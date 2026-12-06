@@ -240,7 +240,10 @@ class ClickModes(QtC.QObject):
         self._sync()
         if mode.main and w.spec:
             w.req = w._main_req(); w.schedule(0)
-        w.say(mode.message)
+        if hasattr(w, "banner"):  # 3.7: the PickBanner says what the click is for, until Esc
+            w.banner.show_text(mode.message)
+        else:
+            w.say(mode.message)
 
     def end(self):
         """End the active mode, if any: the cursor, the frame drawing, the buttons and the note go back."""
@@ -249,6 +252,8 @@ class ClickModes(QtC.QObject):
             self._sync(); return  # (a button pressed when no mode could start goes back)
         w = self.win
         w.prev.setCursor(QtC.Qt.ArrowCursor); w.prev.box_mode = False; w.prev._box = None; w.prev.update()
+        if hasattr(w, "banner"):
+            w.banner.show_text("")
         self._sync()
         if m.stays or getattr(w, "_msg", (None,))[0] == m.message:  # its instructions are no longer true
             w.say("")

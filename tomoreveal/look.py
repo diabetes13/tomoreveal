@@ -192,7 +192,7 @@ MEMBRANE_WORDS = ("membrane", "er", "envelope", "vesicle")
 def style35(spec):
     """The look settings of 3.5. Missing (projects and settings from before 3.5): Classic, which looks as before."""
     out = dict(STYLE35_DEFAULTS); out.update(((spec.get("look") or {}).get("style35")) or {})
-    if out.get("background") is None:  # older settings: the background colour of the Look tab
+    if out.get("background") is None:  # older settings: the background colour of the Look step
         bg = spec.get("style", {}).get("bg", "#000000").lower()
         out["background"] = next((k for k, c in BG_COLOURS.items() if c == bg and k not in ("gradient", "tomogram")), "custom")
     return out

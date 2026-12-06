@@ -45,6 +45,74 @@ def wheel_to_panel(obj, e):
     e.accept(); return True
 
 
+class FlowLayout(QtW.QLayout):
+    """Widgets side by side, going on in a second line when the panel is too narrow (3.7: the inspector is 360 px
+    wide). Its minimum width is that of the widest widget, so a row of settings never widens its page."""
+    def __init__(self, parent=None, spacing=6):
+        super().__init__(parent); self._items = []; self._gap = spacing; self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item):  # noqa: N802 (Qt names)
+        self._items.append(item)
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self, i):  # noqa: N802
+        return self._items[i] if 0 <= i < len(self._items) else None
+
+    def takeAt(self, i):  # noqa: N802
+        return self._items.pop(i) if 0 <= i < len(self._items) else None
+
+    def expandingDirections(self):  # noqa: N802
+        return QtC.Qt.Orientations(0)
+
+    def hasHeightForWidth(self):  # noqa: N802
+        return True
+
+    def heightForWidth(self, w):  # noqa: N802
+        return self._place(QtC.QRect(0, 0, w, 0), move=False)
+
+    def setGeometry(self, rect):  # noqa: N802
+        super().setGeometry(rect); self._place(rect, move=True)
+
+    def sizeHint(self):  # noqa: N802
+        shown = [it for it in self._items if not it.isEmpty()]
+        m = self.contentsMargins()
+        w = sum(it.sizeHint().width() for it in shown) + self._gap * max(0, len(shown) - 1)
+        h = max((it.sizeHint().height() for it in shown), default=0)
+        return QtC.QSize(w + m.left() + m.right(), h + m.top() + m.bottom())
+
+    def minimumSize(self):  # noqa: N802
+        size = QtC.QSize()
+        for it in self._items:
+            if not it.isEmpty():
+                size = size.expandedTo(it.minimumSize())
+        m = self.contentsMargins()
+        return size + QtC.QSize(m.left() + m.right(), m.top() + m.bottom())
+
+    def _place(self, rect, move):
+        m = self.contentsMargins(); r = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())
+        x, y, line = r.x(), r.y(), 0
+        for it in self._items:
+            if it.isEmpty():
+                continue
+            hint = it.sizeHint()
+            if x > r.x() and x + hint.width() > r.right() + 1:  # no room left on this line: start the next one
+                x = r.x(); y += line + self._gap; line = 0
+            if move:
+                it.setGeometry(QtC.QRect(QtC.QPoint(x, y), hint))
+            x += hint.width() + self._gap; line = max(line, hint.height())
+        return y + line - r.y() + m.top() + m.bottom()
+
+
+def flow_row(*widgets):
+    """A row of settings that goes on in a second line when there is no room (FlowLayout)."""
+    w = QtW.QWidget(); lay = FlowLayout(w)
+    for x in widgets:
+        lay.addWidget(x)
+    return w
+
+
 class Worker(QtC.QThread):
     """Runs file reading and surface building off the window's thread. error: the exception it ended with."""
     done = QtC.Signal(object); failed = QtC.Signal(str); log = QtC.Signal(str)
@@ -148,6 +216,11 @@ class Preview(QtW.QLabel):
 
     def paintEvent(self, e):
         super().paintEvent(e)
+        if self.image_px():  # 3.7 (design): a 1 px outline-variant line round the picture
+            from . import gui_tokens as tk
+            from .gui_theme import is_dark
+            p = QtG.QPainter(self); p.setPen(QtG.QPen(QtG.QColor(tk.colour("outline-variant", is_dark())), 1))
+            a, b = self.to_widget(0, 0), self.to_widget(1, 1); p.drawRect(QtC.QRectF(a, b).adjusted(-0.5, -0.5, 0.5, 0.5)); p.end()
         if self.overlay is not None and self.image_px():
             p = QtG.QPainter(self); self.overlay.paint(p, self.to_widget); p.end()
         if self._box is not None and self.image_px():
@@ -276,7 +349,7 @@ class RangeSlider(QtW.QWidget):
     changed = QtC.Signal(int, int)
 
     def __init__(self):
-        super().__init__(); self.setMinimumHeight(24); self.setSizePolicy(QtW.QSizePolicy.Expanding, QtW.QSizePolicy.Fixed)
+        super().__init__(); self.setMinimumHeight(32); self.setSizePolicy(QtW.QSizePolicy.Expanding, QtW.QSizePolicy.Fixed)
         self.mn, self.mx, self.lo, self.hi = 0, 1, 0, 1; self._grab = None
 
     def set_range(self, mn, mx, lo=None, hi=None):
@@ -290,13 +363,18 @@ class RangeSlider(QtW.QWidget):
         return int(round(self.mn + (self.mx - self.mn) * min(1.0, max(0.0, (x - 9) / max(1, self.width() - 18)))))
 
     def paintEvent(self, e):
-        p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing); h = self.height(); pal = self.palette()
-        p.setPen(QtC.Qt.NoPen); p.setBrush(pal.mid()); p.drawRoundedRect(QtC.QRectF(9, h / 2 - 2, self.width() - 18, 4), 2, 2)
-        p.setBrush(pal.highlight() if self.isEnabled() else pal.dark())
-        p.drawRoundedRect(QtC.QRectF(self._x(self.lo), h / 2 - 2, self._x(self.hi) - self._x(self.lo), 4), 2, 2)
-        p.setPen(QtG.QPen(pal.dark().color(), 1)); p.setBrush(pal.button())
-        for v in (self.lo, self.hi):
-            p.drawEllipse(QtC.QPointF(self._x(v), h / 2), 7, 7)
+        from . import gui_tokens as tk  # 3.7 (design Slider): track 12 high, two 4 x 32 handles, the kept part in primary
+        from .gui_theme import is_dark
+        t = tk.theme(is_dark()); C = QtG.QColor; en = self.isEnabled()
+        p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing); h = self.height(); cy = h / 2
+        p.setPen(QtC.Qt.NoPen); p.setBrush(C(t["secondary-container"] if en else t["disabled-container"]))
+        p.drawRoundedRect(QtC.QRectF(9, cy - 6, self.width() - 18, 12), 6, 6)
+        x0, x1 = self._x(self.lo), self._x(self.hi)
+        if x1 - x0 > 8:
+            p.setBrush(C(t["primary"] if en else t["disabled-content"])); p.drawRoundedRect(QtC.QRectF(x0 + 4, cy - 6, x1 - x0 - 8, 12), 2, 2)
+        p.setBrush(C(t["primary"] if en else t["disabled-content"]))
+        for x in (x0, x1):
+            p.drawRoundedRect(QtC.QRectF(x - 2, cy - 16, 4, 32), 2, 2)
 
     def mousePressEvent(self, e):
         x = e.position().x(); dl, dh = abs(x - self._x(self.lo)), abs(x - self._x(self.hi))

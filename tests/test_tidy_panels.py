@@ -35,7 +35,7 @@ def test_wheel_scrolls_the_panel_not_the_setting(window):
     from PySide6 import QtCore, QtGui, QtWidgets
     app, win, errs = window
     win.tabs.setCurrentIndex(win.TAB_LOOK); win.show(); pump(app)
-    cb = win.look35.preset; before = cb.currentIndex()
+    cb = win.look35.outline; before = cb.currentIndex()
     pos = QtCore.QPointF(5, 5)
     ev = QtGui.QWheelEvent(pos, QtCore.QPointF(cb.mapToGlobal(pos.toPoint())), QtCore.QPoint(0, 0), QtCore.QPoint(0, -120),
                            QtCore.Qt.NoButton, QtCore.Qt.NoModifier, QtCore.Qt.NoScrollPhase, False)

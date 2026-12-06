@@ -380,12 +380,12 @@ def asked(monkeypatch):
     return log, answers
 
 
-def test_the_start_over_button_asks_about_unsaved_changes(work, asked):
+def test_file_new_asks_about_unsaved_changes(work, asked):
     app, win, d = work; log, answers = asked
     spec = win.spec
-    win.data.over_btn.click()
+    win.project.act_new.trigger()
     assert log == ["save"] and win.spec is spec and win.info["can_show"]
-    answers["save"] = "discard"; win.data.over_btn.click()
+    answers["save"] = "discard"; win.project.act_new.trigger()
     assert win.spec is None
 
 
@@ -452,7 +452,7 @@ def busy_with_a_label(app, win):
 def test_new_ends_what_is_running(work, errors, busy):
     app, win, d = work
     p = scores(d, "a"); wait(app, win, lambda: win.load(paths=p, features=p))
-    win.tabs.setCurrentIndex(win.TAB_MOVIE); win.prev_timer.stop(); win.do_preview()
+    win.show_step(win.STEP_MAKE); win.prev_timer.stop(); win.do_preview()
     busy(app, win)
     win.project.new()
     assert win.spec is None and not win.playing and not win.editor.history.can_undo
@@ -913,7 +913,8 @@ def test_a_threshold_waits_while_a_movie_is_made(scored):
     win.gen = iter(())  # a movie is being made: its data must not change under it
     try:
         sc.set(0.95); pause(app, 900); assert win.st.ds.classes[k]["threshold"] == 0.5
-        win.editor.undo(); pause(app, 600); assert sc.now == 0.5
+        win.editor.undo(); pause(app, 600)  # 3.7: no Undo of any kind while a movie is made
+        assert sc.wanted == 0.95 and win.st.ds.classes[k]["threshold"] == 0.5
         sc.set(0.8); pause(app, 600)
     finally:
         win.gen = None

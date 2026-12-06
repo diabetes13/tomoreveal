@@ -71,7 +71,7 @@ def test_captions_can_fade_and_have_other_boxes(studio):
 def test_point_at_more_things_in_the_window(window):
     app, win, errs = window
     from tomoreveal import gui_annotations as ga
-    ds = win.st.ds; win.tabs.setCurrentIndex(win.TAB_LOOK); win.show(); pump(app)
+    ds = win.st.ds; win.show_step(win.STEP_LABELS); win.show(); pump(app)
     win.req = win._main_req(); win.prev_timer.stop(); win.do_preview(); pump(app)
     f = next((fx, 0.55) for fx in np.linspace(0.3, 0.7, 17) if win.st.ren.pick_point(fx, 0.55) is not None)
     a = ga.add_arrow_at(win, f); pump(app)

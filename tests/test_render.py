@@ -67,7 +67,7 @@ def test_window_opens_and_loads_demo(demo, needs_3d):
     for _ in range(40):
         app.processEvents()
     assert win.st.can_show and win.st.ren is not None, "the demo did not load and draw"
-    assert not win.struct_dock.isHidden() and win.clip_s["z"].mx == 47
+    assert win.steps.isTabVisible(win.STEP_STRUCTURES) and win.clip_s["z"].mx == 47
     win._clip_changed("z", 10, 30)
     assert win.spec["clip"]["z"] == [10, 30]
     win.reset_clip()
@@ -80,7 +80,6 @@ def test_structure_list_follows_each_new_segmentation(demo, tmp_path, needs_3d):
     QtCore = pytest.importorskip("PySide6.QtCore")
     import argparse
     import json
-    from PySide6 import QtWidgets
     from tomoreveal.gui import build_gui
     from tomoreveal.volumes import load_volume, write_mrc
     lab, vox = load_volume(demo["labels"])
@@ -97,8 +96,7 @@ def test_structure_list_follows_each_new_segmentation(demo, tmp_path, needs_3d):
         start(); win.worker.finished.connect(loop.quit); loop.exec()
         for _ in range(40):
             app.processEvents()
-        return [w.text() for w in (win.struct_grid.itemAt(i).widget() for i in range(win.struct_grid.count()))
-                if isinstance(w, QtWidgets.QLineEdit)]
+        return [r["name"].text() for r in (win._grid_rows or {}).values()]
 
     first_key, other_key = "labels:" + win.st._norm(demo["labels"]), "labels:" + win.st._norm(other)
     try:

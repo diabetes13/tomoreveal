@@ -179,7 +179,8 @@ def test_the_zoom_row_is_by_the_text_and_a_long_name_does_not_widen_the_timeline
     shown = long in tl.info.text()
     assert shown, tl.info.text()
     assert tl.minimumSizeHint().width() == w0, (tl.minimumSizeHint().width(), w0)
-    tl.info.resize(200, tl.info.height()); pump(app, 5)
+    tl.info.setFixedWidth(200); pump(app, 5)  # (3.7: the layout of the full-width timeline would give the width back)
     assert tl.info.text().endswith(long) and tl.info.toolTip() == tl.info.text()  # the whole text, also in the tooltip
     assert QtWidgets.QLabel.text(tl.info).endswith("…")  # what is drawn
+    tl.info.setMinimumWidth(0); tl.info.setMaximumWidth(16777215)
     assert not errors, errors

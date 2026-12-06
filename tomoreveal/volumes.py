@@ -36,21 +36,38 @@ def load_volume(path):
     if not os.path.isfile(path):
         raise UserError(f"file not found: {path}")
     ext = os.path.splitext(path)[1].lower()
-    vox = None
+    if ext not in (".tif", ".tiff", ".mrc", ".rec", ".map", ".mrcs", ".st"):
+        raise UserError(f"unsupported file type: {os.path.basename(path)} (use .mrc/.rec/.map/.tif or .ORSSession)")
+    try:
+        a, vox = _read_volume(path, ext)
+    except (UserError, MemoryError):
+        raise
+    except Exception as exc:  # an empty, cut-off or text file: tifffile and mrcfile raise many kinds of error
+        print(f"  note: {os.path.basename(path)}: {type(exc).__name__}: {exc}")  # the details, for a bug report
+        kind = "TIFF" if ext in (".tif", ".tiff") else "MRC"
+        raise UserError(f"{os.path.basename(path)} is empty, cut off or not a {kind} file, so it cannot be read. "
+                        "Save or copy it again and add it once more.") from exc
+    if a.ndim != 3:
+        raise UserError(f"{os.path.basename(path)}: expected a 3D volume, found shape {a.shape}")
+    if a.size == 0:
+        raise UserError(f"{os.path.basename(path)} holds no voxels (its size is {' x '.join(map(str, a.shape[::-1]))}), "
+                        "so it cannot be read. Save or copy it again and add it once more.")
+    return a, vox
+
+
+def _read_volume(path, ext):
     if ext in (".tif", ".tiff"):
         import tifffile
         a = tifffile.imread(path)
         if a.ndim == 3 and a.shape[-1] in (3, 4):
             raise UserError(f"{os.path.basename(path)} is a colour (RGB) image, not a 3D volume")
-    elif ext in (".mrc", ".rec", ".map", ".mrcs", ".st"):
-        import mrcfile
-        with mrcfile.open(path, permissive=True) as m:
-            a = np.array(m.data); vox = float(m.voxel_size.x) or None
-    else:
-        raise UserError(f"unsupported file type: {os.path.basename(path)} (use .mrc/.rec/.map/.tif or .ORSSession)")
-    if a.ndim != 3:
-        raise UserError(f"{os.path.basename(path)}: expected a 3D volume, found shape {a.shape}")
-    return a, vox
+        return a, None
+    import mrcfile
+    with mrcfile.open(path, permissive=True) as m:
+        if m.data is None:  # permissive: a header that does not fit the file leaves no data
+            raise ValueError("no data after the header")
+        vox = float(m.voxel_size.x)
+        return np.array(m.data), (vox if np.isfinite(vox) and vox > 0 else None)
 
 
 def looks_like_labels(a):

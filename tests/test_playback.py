@@ -73,8 +73,8 @@ def test_never_while_a_movie_is_made(window):
     while win.gen is not None:
         app.processEvents()
     assert win.play_btn.isEnabled()
-    win.tabs.setCurrentIndex(win.TAB_MOVIE); win.play_btn.click(); assert win.playing
-    win.tabs.setCurrentIndex(win.TAB_EXPLORE)
+    win.play_btn.click(); assert win.playing
+    win.show_slices(True)
     assert not win.playing  # switching to Explore stops it
     assert not errors, errors
 

@@ -333,11 +333,11 @@ def test_cancel_and_close_while_make_movie_waits(window, monkeypatch, how):
     monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.Yes)
     slow_surfaces(monkeypatch, 0.6)
     win._param_changed(key, "smoothing", 3); spec = win.spec_for(); win.make_movie(); run_for(app, 0.2)
-    assert win.gen is not None and win.job is None and "surface" in win.status_lbl.text() and not win.struct_dock.widget().isEnabled()
+    assert win.gen is not None and win.job is None and "surface" in win.status_lbl.text() and not win.pages[win.STEP_STRUCTURES].isEnabled()
     if how == "close":
         win.close()
     else:
-        win.cancel_render(); assert not win.go_btn.isHidden() and win.struct_dock.widget().isEnabled()
+        win.cancel_render(); assert not win.go_btn.isHidden() and win.pages[win.STEP_STRUCTURES].isEnabled()
     assert win.gen is None
     run_for(app, 1.5)  # no late start
     assert win.gen is None and win.job is None and not os.path.exists(movie_file(win))
@@ -405,14 +405,16 @@ def test_a_movie_of_which_nothing_can_be_drawn(window, monkeypatch, capfd):
 
 
 def test_cancel_can_be_clicked_while_a_movie_is_made(window, monkeypatch):
-    """The page with Cancel was the one that was locked (Presets had been moved before Movie), and Look was not (N-17)."""
-    app, win, errs = window; movie_page = win.pages[[win.tabs.indexOf(p.parentWidget().parentWidget()) for p in win.pages].index(win.TAB_MOVIE)]
+    """The page with Cancel was the one that was locked (Presets had been moved before Movie), and Look was not (N-17).
+    3.7: Cancel is in the Make movie page of the inspector, which stays usable; every step's left side is locked."""
+    app, win, errs = window; make_page = win.inspector.pages["make"]["page"]
     slow_surfaces(monkeypatch, 0.6)
     for wait in (False, True):
         if wait:
             win._param_changed(win.st.ds.key_of(2), "smoothing", 3)
         win.make_movie(); assert (win.job is None) == wait
-        assert [p for p in win.pages if p.isEnabled()] == [movie_page] and not win.movie_group.isEnabled()
+        assert not any(p.isEnabled() for p in win.pages) and make_page.isEnabled() and not win.movie_group.isEnabled()
+        assert not any(pg["page"].isEnabled() for k, pg in win.inspector.pages.items() if k != "make")
         assert not win.fps_cb.isEnabled() and not win.blur_cb.isEnabled()
         assert win.cancel_btn.isEnabled(); win.cancel_btn.click()
         assert win.gen is None and all(p.isEnabled() for p in win.pages) and not os.path.exists(movie_file(win))
@@ -421,18 +423,18 @@ def test_cancel_can_be_clicked_while_a_movie_is_made(window, monkeypatch):
 
 def test_no_undo_changes_the_settings_while_a_movie_is_made(window, monkeypatch):
     """N-18: View > Undo view change went on working while a movie was made (the parts' Undo, its keys and the
-    preview's keys are locked then). It changed the window's settings, not the movie."""
+    preview's keys are locked then). It changed the window's settings, not the movie. 3.7: one history, Edit > Undo."""
     import json
     from PySide6 import QtCore, QtTest, QtWidgets
     app, win, errs = window; slow_surfaces(monkeypatch, 0.6)
     pid = win.spec["shots"][0]["id"]; win.editor.resized(pid, 0.5)  # one undo step of the parts
     win.nav.push(force=True); win.set_view(az=win.spec["view"]["az"] + 40.0)  # and one of the view
     menu = {a.text(): a for m in win.menuBar().findChildren(QtWidgets.QMenu) for a in m.actions()}
-    nav_menu = next(m for m in win.menuBar().findChildren(QtWidgets.QMenu) if menu["Undo view change"] in m.actions())
+    nav_menu = next(m for m in win.menuBar().findChildren(QtWidgets.QMenu) if menu["Undo"] in m.actions())
 
     def greyed():
         nav_menu.aboutToShow.emit()
-        return not menu["Undo view change"].isEnabled() and not menu["Redo view change"].isEnabled()
+        return not menu["Undo"].isEnabled() and not menu["Redo"].isEnabled()
     assert not greyed()
     for wait in (False, True):
         if wait:
@@ -444,7 +446,8 @@ def test_no_undo_changes_the_settings_while_a_movie_is_made(window, monkeypatch)
                 for name, w in (("timeline", win.timeline.canvas), ("preview", win.prev))
                 for how, m in (("Ctrl+Z", QtCore.Qt.ControlModifier), ("Ctrl+Shift+Z", QtCore.Qt.ControlModifier | QtCore.Qt.ShiftModifier))}
         ways.update({"Undo button": win.editor.undo_btn.click, "Redo button": win.editor.redo_btn.click,
-                     "Undo view change": menu["Undo view change"].trigger, "Redo view change": menu["Redo view change"].trigger})
+                     "Edit > Undo": menu["Undo"].trigger, "Edit > Redo": menu["Redo"].trigger,
+                     "Ctrl+Z on the window": lambda: QtTest.QTest.keyClick(win, QtCore.Qt.Key_Z, QtCore.Qt.ControlModifier)})
         changed = []
         for name, do in ways.items():  # one at a time: an undo and a redo could cancel out
             do(); app.processEvents()
@@ -539,7 +542,7 @@ def test_a_movie_without_the_window_works_out_every_path(studio, tmp_path):
 
 def test_the_size_estimate_does_not_work_out_paths(window, monkeypatch):
     app, win, errs = window; calls = slow_paths(monkeypatch, 0.0)
-    add_path(win, win.st.ds.key_of(1)); win.tabs.setCurrentIndex(win.TAB_MOVIE); win.prev_timer.stop(); win.export.wait.stop()
+    add_path(win, win.st.ds.key_of(1)); win.show_step(win.STEP_MAKE); win.prev_timer.stop(); win.export.wait.stop()
     win.export.start()
     assert win.export.est_gen is None and win.export.wait.isActive() and not calls  # tried again 2 s later
     win.do_preview(); run_for(app, 0.6); win.prev_timer.stop(); win.export.wait.stop(); win.export.start()
@@ -691,3 +694,47 @@ def test_motion_blur_stops_at_a_hard_cut(studio, tmp_path):
     plain = lambda i: studio.ren.draw(fr[i], spec, job.size, aa=job.aa, transparent=False)
     assert all((imgs[i] == plain(i)).all() for i in cut)
     assert not (imgs[flight[0]] == plain(flight[0])).all()
+
+
+# ---- QA 3.7.0: no permission, a full disk or no FFmpeg give a plain message, in the window and on the command line ----
+
+@pytest.mark.skipif(sys.platform == "win32" or (hasattr(os, "geteuid") and os.geteuid() == 0), reason="needs POSIX permissions")
+def test_a_folder_that_cannot_be_written_gets_a_plain_message(studio, tmp_path):
+    ro = tmp_path / "ro"; ro.mkdir(); os.chmod(ro, 0o555)
+    try:
+        with pytest.raises(UserError, match="not allowed to write into") as err:
+            tr.render_movie(studio.ren, short_spec(studio), str(ro / "m.mp4"))
+        assert "Errno" not in str(err.value) and ".partial" not in str(err.value)
+    finally:
+        os.chmod(ro, 0o755)
+
+
+def test_no_ffmpeg_gets_a_plain_message(studio, tmp_path, monkeypatch):
+    from tomoreveal import encode
+    monkeypatch.setattr(encode, "ffmpeg_exe", lambda: str(tmp_path / "no-such-ffmpeg"))
+    with pytest.raises(UserError, match="FFmpeg, the program that writes the video files, was not found"):
+        tr.render_movie(studio.ren, short_spec(studio), str(tmp_path / "m.mp4"))
+    assert not [x for x in os.listdir(tmp_path) if "partial" in x]
+
+
+@pytest.mark.parametrize("exc", ["ENOSPC", "SIGXFSZ", "ffmpeg says"])
+def test_a_full_disk_gets_a_plain_message(tmp_path, exc):
+    import errno
+    import signal
+    from tomoreveal import encode
+    out = str(tmp_path / "m.mp4")
+    e = (OSError(errno.ENOSPC, "No space left on device") if exc == "ENOSPC" else
+         encode.EncoderError("the video encoder failed: ", -signal.SIGXFSZ) if exc == "SIGXFSZ" else
+         encode.EncoderError("the video encoder failed: av_interleaved_write_frame(): No space left on device", 1))
+    if exc == "SIGXFSZ" and not hasattr(signal, "SIGXFSZ"):
+        pytest.skip("no SIGXFSZ here")
+    p = encode.plain_problem(e, out)
+    assert isinstance(p, UserError) and str(p).startswith("The disk is full") and str(tmp_path) in str(p)
+
+
+def test_other_encoder_problems_are_named_and_graphics_errors_pass_unchanged(tmp_path):
+    from tomoreveal import encode
+    out = str(tmp_path / "m.mp4")
+    assert "without saying why" in str(encode.plain_problem(encode.EncoderError("the video encoder failed: ", 1), out))
+    assert "Unknown encoder" in str(encode.plain_problem(encode.EncoderError("the video encoder failed: Unknown encoder", 1), out))
+    assert encode.plain_problem(RuntimeError("graphics problem"), out) is None

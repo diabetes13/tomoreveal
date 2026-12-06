@@ -1,4 +1,4 @@
-"""Editing the movie: adding, removing, reordering, splitting parts, undo and redo, and the parts list of the Movie tab."""
+"""Editing the movie: adding, removing, reordering, splitting parts, undo and redo, and the parts list of the Movie step."""
 import copy
 
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
@@ -90,8 +90,15 @@ class MovieEditor(QtC.QObject):
         has = self.spec is not None
         sel = self.target() if has else None
         self.add_btn.setEnabled(has); self.dup_btn.setEnabled(bool(sel)); self.del_btn.setEnabled(bool(sel))
-        self.undo_btn.setEnabled(has and self.history.can_undo); self.redo_btn.setEnabled(has and self.history.can_redo)
+        free = has and self.free()
+        undo, redo = free and self.history.can_undo, free and self.history.can_redo
+        self.undo_btn.setEnabled(undo); self.redo_btn.setEnabled(redo)
+        bar = getattr(self.win, "app_bar", None)
+        if bar is not None:  # 3.7: the same Undo and Redo in the app bar
+            bar.undo.setEnabled(undo); bar.redo.setEnabled(redo)
         self.split_btn.setEnabled(self.can_split())
+        if hasattr(self.win, "sync_edit_menu"):  # 3.7: the Edit menu and its keys follow
+            self.win.sync_edit_menu()
 
     def can_split(self):
         plan = self.plan
@@ -104,7 +111,7 @@ class MovieEditor(QtC.QObject):
         return False
 
     def commit(self, select=None, show=None):
-        """After an edit: one undo step, rebuild the Movie tab, redraw; optionally select a part and show its start."""
+        """After an edit: one undo step, rebuild the Movie step, redraw; optionally select a part and show its start."""
         self.hist_timer.stop(); self.history.push(self.spec)
         if select is not None:
             self.win.clicks.end_for(select); self.win.selected_part = select
@@ -240,12 +247,18 @@ class MovieEditor(QtC.QObject):
         self.spec["shots"] = sb.default_parts(rock=False); self.commit(select=None)
         self.win.say("The movie is back to the three default parts. Undo brings your parts back.", "ok")
 
+    def free(self):
+        """Undo and Redo may change the settings: never while a movie is made or files are read (3.7: every Undo
+        button, key and menu ends here, so none of them can change the settings of a movie being made)."""
+        can = getattr(self.win, "_can_edit", None)
+        return can() if can is not None else True
+
     def undo(self):
-        if self.spec is not None:  # (while nothing is shown, a kept movie keeps its history)
+        if self.spec is not None and self.free():  # (while nothing is shown, a kept movie keeps its history)
             self.record_pending(); self._restore(self.history.undo())
 
     def redo(self):
-        if self.spec is not None:
+        if self.spec is not None and self.free():
             self.record_pending(); self._restore(self.history.redo())
 
     def record_pending(self):
@@ -302,13 +315,7 @@ class MovieEditor(QtC.QObject):
             if kind == "overview":
                 sub = menu.addMenu("Close-up of"); sub.setEnabled(has_s); sub.setToolTip("" if has_s else "needs a segmentation")
                 self._fill_closeups(sub, after)
-        sub = menu.addMenu("Camera path along"); sub.setEnabled(has_s)
-        sub.setToolTip("The camera glides along a structure, such as a membrane" if has_s else "needs a segmentation")
-        for c in [c for c in info.get("structures", []) if c.get("mesh")]:
-            sub.addAction(self.win.parts_panel._name(c["key"]),
-                          lambda key=c["key"]: self.insert(sb.new_part("path", source=dict(kind="follow", items=[{"structure": key, "component": None}])), after))
-        a = menu.addAction("Camera path through points", lambda: self.insert(sb.new_part("path", source=dict(kind="points", items=[])), after))
-        a.setToolTip("The camera flies through points you set")
+        self.fill_path_menu(menu, after)
         menu.addSeparator()
         for text, kind in CARD_ENTRIES:
             a = menu.addAction(text, lambda kind=kind: self.add(kind, after))
@@ -316,6 +323,17 @@ class MovieEditor(QtC.QObject):
                           "end_card": "A 'Thank you' card at the end of the movie",
                           "card": "An empty card at the playhead, for any text or pictures"}[kind])
         menu.setToolTipsVisible(True)
+
+    def fill_path_menu(self, menu, after=None):
+        """'Camera path along' (a structure) and 'Camera path through points' (+ Add part and the Movie gallery)."""
+        info = self.win.info or {}; has_s = bool(info.get("has_segmentation"))
+        sub = menu.addMenu("Camera path along"); sub.setEnabled(has_s)
+        sub.setToolTip("The camera glides along a structure, such as a membrane" if has_s else "needs a segmentation")
+        for c in [c for c in info.get("structures", []) if c.get("mesh")]:
+            sub.addAction(self.win.parts_panel._name(c["key"]),
+                          lambda key=c["key"]: self.insert(sb.new_part("path", source=dict(kind="follow", items=[{"structure": key, "component": None}])), after))
+        a = menu.addAction("Camera path through points", lambda: self.insert(sb.new_part("path", source=dict(kind="points", items=[])), after))
+        a.setToolTip("The camera flies through points you set")
 
     def _fill_closeups(self, sub, after):
         structs = [c for c in (self.win.info or {}).get("structures", []) if c.get("mesh")]
@@ -373,11 +391,8 @@ TRANSITION_KINDS = (("camera flight", "flight"), ("cut", "cut"), ("cross-dissolv
 
 
 def _hrow(*ws):
-    w = QtW.QWidget(); h = QtW.QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
-    for x in ws:
-        h.addWidget(x)
-    h.addStretch(1)
-    return w
+    from .gui_widgets import flow_row
+    return flow_row(*ws)
 
 
 def speed_picture(tin, w=56, h=20):
@@ -425,12 +440,16 @@ OTHER_COLOURS = (("grey", "grey"), ("darker", "darken"), ("unchanged colour", "k
 
 
 class PartsPanel(QtW.QWidget):
-    """The parts of the movie in the Movie tab: one line each that opens to show its settings (one open at a time).
+    """The parts of the movie in the Movie step: one line each that opens to show its settings (one open at a time).
     The open line is the part selected on the timeline. Widgets look parts up by id, never by position."""
 
     def __init__(self, win):
         super().__init__(); self.win = win; self.rows = {}; self.open_id = None; self._sig = None; self._filled = None
         self.lay = QtW.QVBoxLayout(self); self.lay.setContentsMargins(0, 0, 0, 0); self.lay.setSpacing(3)
+        # 3.7: one form for the settings of the selected part, in the inspector right of the picture (was inside its line)
+        self.details = QtW.QWidget(); self.details.setVisible(False); self.form = QtW.QFormLayout(self.details)
+        self.form.setContentsMargins(0, 0, 0, 0); self.form.setRowWrapPolicy(QtW.QFormLayout.WrapLongRows)
+        win.inspector.put("part", self.details)
 
     # ---- helpers ----
     def part(self, pid):
@@ -490,39 +509,46 @@ class PartsPanel(QtW.QWidget):
             box = QtW.QFrame(); box.setFrameShape(QtW.QFrame.StyledPanel); box.setObjectName("part")
             v = QtW.QVBoxLayout(box); v.setContentsMargins(4, 2, 4, 2); v.setSpacing(2)
             head = ClickableHeader(); h = QtW.QHBoxLayout(head); h.setContentsMargins(0, 0, 0, 0)
-            arrow = QtW.QToolButton(); arrow.setArrowType(QtC.Qt.RightArrow); arrow.setAutoRaise(True)
-            arrow.setToolTip("Open or close the settings of this part")
-            tick = QtW.QCheckBox(); tick.setToolTip("Untick to leave this part out of the movie without deleting it")
+            head.setToolTip("Click to see the settings of this part on the right of the picture; right-click to duplicate, "
+                            "move or delete it")
+            head.setCursor(QtC.Qt.PointingHandCursor)
+            from .gui_motion import Switch
+            tick = Switch(); tick.setToolTip("Switch off to leave this part out of the movie without deleting it")
             num = QtW.QLabel(f"{i + 1}"); num.setFixedWidth(18)
             name = QtW.QLabel(""); dur = QtW.QLabel(""); dur.setStyleSheet(DIM)
-            more = QtW.QToolButton(); more.setText("\u22ee"); more.setToolTip("Duplicate, move or delete this part")
-            more.setPopupMode(QtW.QToolButton.InstantPopup); menu = QtW.QMenu(more); more.setMenu(menu)
             pid = p["id"]
-            menu.addAction("Duplicate", lambda pid=pid: self.win.editor.duplicate(pid))
-            menu.addAction("Move up", lambda pid=pid: self.win.editor.move_by(pid, -1)).setEnabled(i > 0)
-            menu.addAction("Move down", lambda pid=pid: self.win.editor.move_by(pid, 1)).setEnabled(i < len(self.win.spec["shots"]) - 1)
-            if p["type"] == "focus" and len(sb.target_items(p.get("target"))) > 1:
-                menu.addAction("Make a close-up for each", lambda pid=pid: self.win.editor.split_closeup(pid))
-            menu.addSeparator(); menu.addAction("Delete", lambda pid=pid: self.win.editor.delete(pid))
+            head.setContextMenuPolicy(QtC.Qt.CustomContextMenu)  # 3.7: the ⋮ menu is the right-click menu
+            head.customContextMenuRequested.connect(lambda pos, pid=pid, head=head: self.row_menu(pid).exec(head.mapToGlobal(pos)))
             stripe = QtW.QFrame(); stripe.setFixedWidth(5); stripe.setObjectName("stripe")  # 3.6: as on the timeline
             stripe.setStyleSheet(f"QFrame#stripe {{ background: {part_colour(p)}; border-radius: 2px }}")
             stripe.setToolTip(f"All {TYPE_NAMES.get(p['type'], 'parts of this kind')} have this colour, here and on the timeline")
-            for w, stretch in ((stripe, 0), (arrow, 0), (tick, 0), (num, 0), (name, 1), (dur, 0), (more, 0)):
+            for w, stretch in ((stripe, 0), (num, 0), (name, 1), (dur, 0), (tick, 0)):
                 h.addWidget(w, stretch)
-            arrow.clicked.connect(lambda _=False, pid=pid: self.toggle(pid)); head.clicked.connect(lambda pid=pid: self.toggle(pid))
+            head.clicked.connect(lambda pid=pid: self.toggle(pid))
             tick.toggled.connect(lambda on, pid=pid: self.set_on(pid, on))
-            note = QtW.QLabel(""); note.setStyleSheet(DIM); note.setWordWrap(True); note.setContentsMargins(46, 0, 0, 0)
-            details = QtW.QWidget(); details.setVisible(False); dl = QtW.QFormLayout(details); dl.setContentsMargins(24, 2, 0, 4)
-            v.addWidget(head); v.addWidget(note); v.addWidget(details)
+            note = QtW.QLabel(""); note.setStyleSheet(DIM); note.setWordWrap(True); note.setContentsMargins(28, 0, 0, 0)
+            v.addWidget(head); v.addWidget(note)
             self.lay.addWidget(box)
-            self.rows[pid] = dict(box=box, head=head, stripe=stripe, arrow=arrow, on=tick, num=num, name=name, dur=dur, note=note,
-                                  details=details, form=dl)
+            self.rows[pid] = dict(box=box, head=head, stripe=stripe, on=tick, num=num, name=name, dur=dur, note=note,
+                                  details=self.details, form=self.form)
             self.refresh_line(pid)
         if not self.win.spec["shots"]:
             lab = QtW.QLabel("The movie has no parts. Add one with + Add part."); lab.setStyleSheet(DIM); self.lay.addWidget(lab)
         if keep in self.rows:
             self.open(keep, select=False)
         self.win.apply_help()
+
+    def row_menu(self, pid):
+        """Duplicate, move or delete one part (the outline's right-click menu)."""
+        ids = [q["id"] for q in self.win.spec["shots"]]; i = ids.index(pid); p = self.part(pid)
+        menu = QtW.QMenu(self)
+        menu.addAction("Duplicate", lambda: self.win.editor.duplicate(pid))
+        menu.addAction("Move up", lambda: self.win.editor.move_by(pid, -1)).setEnabled(i > 0)
+        menu.addAction("Move down", lambda: self.win.editor.move_by(pid, 1)).setEnabled(i < len(ids) - 1)
+        if p["type"] == "focus" and len(sb.target_items(p.get("target"))) > 1:
+            menu.addAction("Make a close-up for each", lambda: self.win.editor.split_closeup(pid))
+        menu.addSeparator(); menu.addAction("Delete", lambda: self.win.editor.delete(pid))
+        return menu
 
     def refresh_lines(self):
         """Every line's name, length and note, without touching any box (also after each new plan)."""
@@ -538,6 +564,15 @@ class PartsPanel(QtW.QWidget):
         why = self._reason(p)
         r["note"].setText(why); r["note"].setVisible(bool(why))
         r["name"].setStyleSheet(DIM if why else ""); r["on"].setToolTip(why or "Untick to leave this part out of the movie without deleting it")
+        if pid == self.open_id:
+            self._title(pid)
+
+    def _title(self, pid):
+        """The inspector's heading for the selected part: its number, name, kind and length, in its timeline colour."""
+        p = self.part(pid); n = [q["id"] for q in self.win.spec["shots"]].index(pid) + 1
+        why = self._reason(p)
+        sub = f"{TYPE_NAMES.get(p['type'], p['type'] + 's')[:-1].capitalize()} · {float(p.get('seconds', 5)):.1f} s" + (f" · {why}" if why else "")
+        self.win.inspector.title("part", f"Part {n}: {sb.part_name(p, self.win.spec, self.win.st.ds)}", sub, part_colour(p))
 
     # ---- opening and closing ----
     def toggle(self, pid):
@@ -546,21 +581,26 @@ class PartsPanel(QtW.QWidget):
         else:
             self.open(pid)
 
-    def close_open(self):
+    def close_open(self, sync=True):
         self._filled = None
         r = self.rows.get(self.open_id)
         if r:
-            clear_layout(r["form"]); r["details"].setVisible(False); r["arrow"].setArrowType(QtC.Qt.RightArrow)
+            clear_layout(r["form"]); r["details"].setVisible(False)
             r["box"].setStyleSheet("")
         self.open_id = None
+        if sync:
+            self.win.inspector.sync()
 
     def open(self, pid, select=True):
         """Open one line (closing the others); select=True also selects the part on the timeline and shows it."""
         if pid not in self.rows:
             return
         self.win.clicks.end_for(pid)
-        self.close_open(); self.open_id = pid; r = self.rows[pid]
-        self.fill_details(pid); r["details"].setVisible(True); r["arrow"].setArrowType(QtC.Qt.DownArrow)
+        self.close_open(sync=False); self.open_id = pid; r = self.rows[pid]
+        self.fill_details(pid); r["details"].setVisible(True)
+        if getattr(self.win, "selected_structure", None) is not None:
+            self.win.select_structure(None, sync=False)  # one thing in the inspector: the part chosen now
+        self._title(pid); self.win._insp_last = "part"; self.win.inspector.sync()
         r["box"].setStyleSheet("QFrame#part { border: 1px solid palette(highlight); border-radius: 3px }")  # not its labels
         if select:
             self.win.selected_part = pid; self.win.timeline.set_selected(pid)
@@ -665,11 +705,11 @@ class PartsPanel(QtW.QWidget):
                    ("Smoother membranes", "soften"), ("Shadows on the slice", "tomo_shadow"))
 
     def _effects_rows(self, pid, p, form):
-        """Effects in this part only (3.5): shadows, outlines, depth fade, membranes. "As in the Look tab" = the whole movie."""
+        """Effects in this part only (3.5): shadows, outlines, depth fade, membranes. "As in the Look step" = the whole movie."""
         own = sb.part_look(p); n = len(own)
         fd = Fold(f"Look and effects in this part ({n} changed)" if n else "Look and effects in this part", key="part_effects",
                   tip="A look of its own for this part (for example Ceramic in the overview and see-through membranes in a "
-                      "close-up), or effects on or off in this part only. 'As in the Look tab' follows the Look tab, which "
+                      "close-up), or effects on or off in this part only. 'As in the Look step' follows the Look step, which "
                       "sets them for the whole movie. Changes blend in smoothly at the start of the part.")
 
         combos = {}
@@ -702,18 +742,18 @@ class PartsPanel(QtW.QWidget):
                           "change single effects" if name == "style" else
                           "Smoother surfaces of the membranes (structures ticked 'Treat as membrane') in this part only. "
                           "Thin parts are kept. The first time, the smoother surfaces take a few seconds to make" if name == "soften" else
-                          f"{label} in this part: as in the Look tab (the whole movie), or its own choice")
+                          f"{label} in this part: as in the Look step (the whole movie), or its own choice")
             fd.form.addRow(label, cb)
             if name == "outline":
                 fd.form.addRow("Outline these", self._outline_only_button(pid, choose))
         form.addRow(fd)
 
     def _outline_only_button(self, pid, choose):
-        """Which structures get an outline in this part: every one (as in the Structures panel) or the ticked ones only."""
+        """Which structures get an outline in this part: every one (as in the Structures step) or the ticked ones only."""
         b = QtW.QToolButton(); b.setPopupMode(QtW.QToolButton.InstantPopup)
         b.setToolButtonStyle(QtC.Qt.ToolButtonTextOnly); menu = QtW.QMenu(b); b.setMenu(menu)
         b.setToolTip("Outlines on some structures only, in this part: tick the ones to outline. 'Every structure' follows the "
-                     "outline boxes in the Structures panel. If outlines are off, picking structures turns them on (medium) "
+                     "outline boxes in the Structures step. If outlines are off, picking structures turns them on (medium) "
                      "in this part.")
 
         def structures():
@@ -749,14 +789,14 @@ class PartsPanel(QtW.QWidget):
 
         def toggle(key, on):
             own = sb.part_look(self.part(pid) or {}); only = own.get(sb.OUTLINE_ONLY)
-            if only is None:  # start from what the Structures panel outlines
+            if only is None:  # start from what the Structures step outlines
                 only = [c["key"] for c in structures() if not (self.win.spec.get("classes", {}).get(c["key"]) or {}).get("no_outline")]
             only = [k for k in only if k != key] + ([key] if on else [])
             put(only)
 
         def fill():
             menu.clear(); only = sb.part_look(self.part(pid) or {}).get(sb.OUTLINE_ONLY)
-            a = menu.addAction("Every structure (as in the Structures panel)"); a.setCheckable(True); a.setChecked(only is None)
+            a = menu.addAction("Every structure (as in the Structures step)"); a.setCheckable(True); a.setChecked(only is None)
             a.triggered.connect(lambda _=False: put(None))
             menu.addSeparator()
             for c in structures():
@@ -1045,18 +1085,18 @@ class PartsPanel(QtW.QWidget):
             mv.toggled.connect(lambda v: self._fx(pid, "effect", move_slice=bool(v))); form.addRow("", mv)
 
     def _vignette_row(self, pid, p):
-        """As in the Look tab, or this close-up's own vignette (strength) and background blur."""
+        """As in the Look step, or this close-up's own vignette (strength) and background blur."""
         v = p.get("vignette") if isinstance(p.get("vignette"), dict) else None
         w = QtW.QWidget(); h = QtW.QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
 
         def vmode(m):
             own = dict(self.part(pid).get("vignette") or {})
-            if m == "default":  # the Look tab's vignette; this close-up's own blur (3.6 row) stays
+            if m == "default":  # the Look step's vignette; this close-up's own blur (3.6 row) stays
                 own = dict(on="default", blur=own["blur"]) if "blur" in own else None
             else:
                 own["on"] = m == "on"
             self.set(pid, "vignette", own, rebuild=True)
-        mode = _combo((("as in the Look tab", "default"), ("on", "on"), ("off", "off")),
+        mode = _combo((("as in the Look step", "default"), ("on", "on"), ("off", "off")),
                       "default" if v is None or v.get("on") == "default" else ("on" if v.get("on", True) else "off"), vmode)
         mode.setToolTip("Darkens the edges of the picture around the objects in focus")
         h.addWidget(mode)
@@ -1068,12 +1108,12 @@ class PartsPanel(QtW.QWidget):
         return w
 
     def _blur_row(self, pid, p):
-        """3.6 (R13): Blur the background: as in the Look tab / off / light / medium / strong. Sets the close-up's own
+        """3.6 (R13): Blur the background: as in the Look step / off / light / medium / strong. Sets the close-up's own
         part["vignette"]["blur"] (the same values as before); the vignette itself is not changed."""
         from .look import BLUR_LEVELS
         v = p.get("vignette") if isinstance(p.get("vignette"), dict) else None
         b = (v or {}).get("blur") if v is not None and "blur" in v else None
-        items = [("as in the Look tab", "default"), ("off", "off")] + [(t, t) for t, _ in BLUR_LEVELS]
+        items = [("as in the Look step", "default"), ("off", "off")] + [(t, t) for t, _ in BLUR_LEVELS]
         if b is None:
             cur = "default"
         elif not b.get("on"):
@@ -1092,7 +1132,7 @@ class PartsPanel(QtW.QWidget):
                 own = None if own.get("on") == "default" or not own else own
             else:
                 if not own:
-                    own = dict(on="default")  # the vignette stays as in the Look tab
+                    own = dict(on="default")  # the vignette stays as in the Look step
                 own["blur"] = dict(on=False) if m == "off" else dict(on=True, strength=dict(BLUR_LEVELS)[m])
             self.set(pid, "vignette", own, rebuild=True)
         cb = _combo(items, cur, chose)

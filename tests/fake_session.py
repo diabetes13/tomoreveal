@@ -16,7 +16,7 @@ def _record(buf, data):
 def write_session(path, dims=(6, 5, 4), runs=((0, 9, 1), (20, 29, 2), (60, 61, 3)),
                   names=("ER", "Membrane", "background"), colors=(0x0000FF, 0x00FF00, 0xFF0000),
                   visible=(1, 1, 0), title="Segmentation SegWiz test", data_types=(4, 4, 9, 5, 5, 8, 4), image=None, labels=None,
-                  extra_title=None, slot0=None, slots_override=None, layout=2022, spare=0, image_dtype="<f4", freed=0):
+                  extra_title=None, slot0=None, slots_override=None, layout=2022, spare=0, image_dtype="<f4", freed=0, name_labels=None):
     """image: optional (nz, ny, nx) array stored as the session's image (image_dtype "<f4" or "<u2").
     labels: optional int (nz, ny, nx) array; its runs replace `runs`. extra_title: also store a copy titled this.
     layout 2025: Dragonfly 2025 'CAIFZ' file. spare: unused tree nodes after the runs, holding junk, with
@@ -41,7 +41,8 @@ def write_session(path, dims=(6, 5, 4), runs=((0, 9, 1), (20, 29, 2), (60, 61, 3
     end = np.array([0] + [r[1] if r else 0 for r in nodes[1:]] + junk, "<u4")
     offs = {k: _record(buf, a.tobytes()) for k, a in (("Labels", lab), ("BeginInt", beg), ("EndInt", end))}
     n = len(names) + 1
-    strings = b"".join(struct.pack("<Q", k) + nm.encode("utf-16-be") + b"\0\0" for k, nm in enumerate(names, 1))
+    strings = b"".join(struct.pack("<Q", k) + nm.encode("utf-16-be") + b"\0\0"
+                       for k, nm in zip(name_labels or range(1, len(names) + 1), names))
     # numbered from 0 as in Dragonfly 2022.2: _1 colours, _2 names, _5 visible flag
     slots = [("CxvArrayUnsignedLong", (np.zeros(n, "<u4") if slot0 is None else np.asarray(slot0, "<u4")).tobytes(), n),
              ("CxvArrayUnsignedLong", np.array([0, *colors], "<u4").tobytes(), n),

@@ -48,6 +48,9 @@ class PerformanceDialog(QtW.QDialog):
         why = getattr(w, "software_reason", None)
         if why:
             lines.append(f"<span style='color:#c0392b'>Switched to software rendering in this session: {why}</span>")
+        note = getattr(w, "nvidia_note", None)
+        if note:  # 3.7: the NVIDIA card can't be used until the computer restarts
+            lines.append(f"<span style='color:#c0392b'>{note}</span>")
         if self._gpu:
             a, b, c = self._gpu
             lines.append(f"<b>Graphics card:</b> {a:.0f} % busy, {b / 1024:.1f} of {c / 1024:.1f} GB memory used")
@@ -58,7 +61,7 @@ class PerformanceDialog(QtW.QDialog):
             if n > 10e6:  # 3.6: each pass of the graphics card costs about 0.25 s per 28 million triangles
                 big = sorted(((m.n_cells, st.ds.classes[k]["name"]) for k, m in st.ds.meshes.items() if m is not None), reverse=True)[:3]
                 lines.append("Many triangles make drawing slower. For the largest structures (" + ", ".join(nm for _, nm in big)
-                             + ") choose Structures panel ▸ ⚙ ▸ Detail ▸ half (about 4 times fewer), or Data tab ▸ Size ▸ half.")
+                             + ") choose Structures step ▸ ⚙ ▸ Detail ▸ half (about 4 times fewer), or Data step ▸ Size ▸ half.")
         lines.append("<b>Video encoder:</b> processor (x264); encoding takes about 5 ms per HD frame")
         self.text.setText("<br>".join(lines))
 

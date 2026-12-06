@@ -1,8 +1,9 @@
-"""Settings of a title / end / blank card in the Movie tab: background, text and picture blocks, fades."""
+"""Settings of a title / end / blank card in the Movie step: background, text and picture blocks, fades."""
 import copy
 import os
 
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
+from .gui_icons import set_icon
 
 from . import storyboard as sb
 from .gui_theme import DIM
@@ -25,13 +26,9 @@ def _colour_button(hexc, on_pick, title="Colour"):
     return b
 
 
-def _row(*widgets, stretch=True):
-    w = QtW.QWidget(); h = QtW.QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
-    for x in widgets:
-        h.addWidget(x)
-    if stretch:
-        h.addStretch(1)
-    return w
+def _row(*widgets):
+    from .gui_widgets import flow_row
+    return flow_row(*widgets)
 
 
 def card_rows(panel, pid, p, form):
@@ -94,9 +91,10 @@ def card_rows(panel, pid, p, form):
             q = part()
             if q is not None:
                 del q["blocks"][i]; changed(True)
-        for text, tip, fn in (("↑", "Move up", lambda _=False, m=move: m(-1)), ("↓", "Move down", lambda _=False, m=move: m(1)),
-                              ("✕", "Delete this block", lambda _=False, d=delete: d())):
-            tb = QtW.QToolButton(); tb.setText(text); tb.setToolTip(tip); tb.clicked.connect(fn); head.addWidget(tb)
+        for text, tip, fn in (("arrow_upward", "Move up", lambda _=False, m=move: m(-1)), ("arrow_downward", "Move down", lambda _=False, m=move: m(1)),
+                              ("delete", "Delete this block", lambda _=False, d=delete: d())):
+            tb = QtW.QToolButton(); set_icon(tb, text, 18); tb.setToolTip(tip); tb.setAccessibleName(tip); tb.setAutoRaise(True)
+            tb.clicked.connect(fn); head.addWidget(tb)
         if b.get("kind") == "text":
             ed = QtW.QPlainTextEdit(b.get("text", "")); ed.setFixedHeight(54); ed.setPlaceholderText("text (line breaks are kept)")
             ed.setToolTip("The text of this block. The preview follows as you type.")
@@ -123,6 +121,7 @@ def card_rows(panel, pid, p, form):
             lab = QtW.QLabel(os.path.basename(b.get("path") or "") or "no picture"); lab.setToolTip(b.get("path") or "")
             if b.get("path") and not os.path.isfile(b["path"]):
                 lab.setText(f"{os.path.basename(b['path'])} (not found)")
+            lab.setText(lab.fontMetrics().elidedText(lab.text(), QtC.Qt.ElideMiddle, 170))  # (3.7: the narrow inspector)
             ch = QtW.QPushButton("Choose...")
 
             def choose(i=i):
@@ -152,7 +151,8 @@ def card_rows(panel, pid, p, form):
         changed(True)
     add_text.clicked.connect(lambda: add_block("text")); add_pic.clicked.connect(lambda: add_block("image"))
     tip = QtW.QLabel("Drag blocks in the preview to move them, or their corner to resize them."); tip.setStyleSheet(DIM)
-    form.addRow("" if blocks else "Blocks", _row(add_text, add_pic, tip))
+    tip.setWordWrap(True)
+    form.addRow("" if blocks else "Blocks", _row(add_text, add_pic)); form.addRow("", tip)  # (3.7: the tip wraps on its own line)
     fi = QtW.QDoubleSpinBox(); fi.setRange(0, 10); fi.setSingleStep(0.1); fi.setSuffix(" s"); fi.setValue(float(p.get("fade_in", 0.6)))
     fi.setPrefix("fade in "); fi.valueChanged.connect(lambda val: panel.set(pid, "fade_in", float(val)))
     fo = QtW.QDoubleSpinBox(); fo.setRange(0, 10); fo.setSingleStep(0.1); fo.setSuffix(" s"); fo.setValue(float(p.get("fade_out", 0.6)))

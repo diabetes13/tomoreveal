@@ -13,7 +13,7 @@ from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 from . import storyboard as sb
 
 CLICK_PX = 4          # a right press that moves less than this is a click (menu), more is a drag (move the view)
-HISTORY = 20          # view changes kept for "Undo view change"
+HISTORY = 20          # view changes kept for nav.undo (3.7: the window's Undo is the one history of every change)
 GLIDE = 0.4           # seconds of the glide to a new rotation centre
 EASE = 0.15           # seconds over which wheel and key moves are applied
 MARKER_FADE = 0.5     # seconds the rotation-centre marker stays after a drag
@@ -144,6 +144,9 @@ class Navigator:
 
     # ---- smooth moves ----
     def glide(self, target, seconds=EASE):
+        from .gui_motion import less_motion
+        if less_motion():  # 3.7 (View > Less motion): the view jumps
+            seconds = 0
         who = self.target() if self._anim is None else self._anim["target"]  # the view it started on
         start = self.view(who) if self._anim is None else self._anim["now"]
         self._anim = dict(a=start, b=target, t0=time.monotonic(), T=max(1e-3, seconds), now=start, target=who)
@@ -391,7 +394,7 @@ class Navigator:
             if selp is not None:  # 3.6: hidden in the selected part only, faded at its edges
                 from .gui_visibility import set_hidden
                 act(f"Hide {name} in this part", lambda: set_hidden(w, selp["id"], key, True), True,
-                    "Hide it in the part selected on the timeline only (the eye in the Structures panel shows it again)")
+                    "Hide it in the part selected on the timeline only (the eye in the Structures step shows it again)")
             act(f"Show only {name}", lambda: self.show_only(key))
             tgt = {"class": key, "component": hit["component"]} if hit.get("component") is not None else {"class": key}
             act(f"Add a close-up of this {name}" if hit.get("component") is not None else f"Add a close-up of {name}",
@@ -405,7 +408,9 @@ class Navigator:
         for extra in getattr(w, "preview_menu_extras", []):  # arrows and text boxes (phase 6) add their entries here
             extra(m, f, P)
         m.addSeparator()
-        act("Undo view change", self.undo, bool(self.history)); act("Redo view change", self.redo, bool(self.future))
+        ed = w.editor  # 3.7: one history (the view's changes are in it): the same Undo and Redo as the Edit menu
+        act("Undo", lambda: w._edit("undo"), w._can_edit() and ed.history.can_undo, "Undo the last change (Ctrl+Z)")
+        act("Redo", lambda: w._edit("redo"), w._can_edit() and ed.history.can_redo, "Redo what was undone (Ctrl+Shift+Z)")
         exec_menu(m, global_pos)
 
     def set_shown(self, key, on):
@@ -432,7 +437,7 @@ class Navigator:
         if part is None:
             return
         if part.get("locked"):
-            w.say("The view of this part is locked. Untick 'Lock the view of this part' in the Movie tab first.", "err"); return
+            w.say("The view of this part is locked. Untick 'Lock the view of this part' in the Movie step first.", "err"); return
         v = self.view(); pos, foc, _, _, _ = w.st.ren.camera_frame()
         if part["type"] in ("overview", "slide", "hold"):
             part["view"] = dict(tilt=float(v["tilt"]), az=float(v["az"]), zoom=float(v["zoom"]),

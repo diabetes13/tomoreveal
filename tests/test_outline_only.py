@@ -41,7 +41,7 @@ def test_the_movie_tab_picks_structures_to_outline(window):
     p = sb.new_part("overview", motion="none", seconds=2)
     win.editor.insert(p, "start"); pump(app); pid = p["id"]
     win.select_part(pid); pump(app)
-    btn = next(b for b in win.parts_panel.findChildren(QtWidgets.QToolButton) if b.toolTip().startswith("Outlines on some"))
+    btn = next(b for b in win.parts_panel.details.findChildren(QtWidgets.QToolButton) if b.toolTip().startswith("Outlines on some"))
     assert btn.text().startswith("every structure")
     menu = btn.menu(); menu.aboutToShow.emit()
     names = [a.text() for a in menu.actions() if a.isCheckable()]

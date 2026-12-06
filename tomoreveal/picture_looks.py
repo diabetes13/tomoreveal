@@ -34,7 +34,7 @@ class PictureLooks:
         dark = SHADOW_DARKEST[L35["shadow"]]
         for kk, act, mesh in acts:
             if not act.GetVisibility() or mesh is None or getattr(act, "_shown_mesh", mesh) is not mesh or \
-                    class_spec(spec, self.ds, kk).get("no_shadow"):  # this structure without soft shadows (Structures panel)
+                    class_spec(spec, self.ds, kk).get("no_shadow"):  # this structure without soft shadows (Structures step)
                 act.mapper.ScalarVisibilityOff(); continue
             f = self._ao.factor(mesh, dark)
             col = np.array(act.GetProperty().GetColor(), np.float32)
@@ -191,7 +191,7 @@ class PictureLooks:
                     return self.ds.classes.get(kk, {}).get("key") not in only
                 return class_spec(spec, self.ds, kk).get("no_outline")
             plain = [c[0] * 65536 + c[1] * 256 + c[2] for c, kk in ids.items() if plain_one(kk)]
-            if plain:  # structures drawn without an outline (Structures panel, or this part's list): no edge on them
+            if plain:  # structures drawn without an outline (Structures step, or this part's list): no edge on them
                 code = idimg[..., 0].astype(np.int64) * 65536 + idimg[..., 1].astype(np.int64) * 256 + idimg[..., 2]
                 edge &= ~np.isin(code, plain)
             w = OUTLINE_PX[L35["outline"]] * H / 1080.0
@@ -242,7 +242,7 @@ class PictureLooks:
         return np.clip(np.round(out), 0, 255).astype(np.uint8)
 
     def _vignette_state(self, s, spec, lk, size):
-        """Vignette (and background blur) of this frame, or None: the close-up's own settings, else the Look tab's."""
+        """Vignette (and background blur) of this frame, or None: the close-up's own settings, else the Look step's."""
         part = self._part(spec, s.get("part")) or {}
         lv = lk["vignette"]; own = part.get("vignette") if part.get("type") == "focus" and isinstance(part.get("vignette"), dict) else None
         cfg = dict(lv); cfg["blur"] = dict(lv["blur"])
@@ -251,13 +251,13 @@ class PictureLooks:
         e = float(s["e"]); items = self._focus_items(s["target"]); in_close = bool(items) and e > 0
         if own is not None and own.get("on") != "default":
             f = e if (own.get("on", True) and in_close) else 0.0
-        elif lv["when"] == "always":  # (3.6: own "on": "default" = the Look tab's vignette, with this close-up's own blur)
+        elif lv["when"] == "always":  # (3.6: own "on": "default" = the Look step's vignette, with this close-up's own blur)
             f = 1.0
         elif lv["when"] == "closeups":
             f = e if in_close else 0.0
         else:
             f = 0.0
-        # background blur: in close-ups only, whatever the vignette does (the close-up's own choice, else the Look tab's)
+        # background blur: in close-ups only, whatever the vignette does (the close-up's own choice, else the Look step's)
         own_blur = (own.get("blur") or {}).get("on") if own is not None and "blur" in own else None
         fb = e if in_close and (lv["blur"].get("on") if own_blur is None else own_blur) else 0.0
         if f <= 0 and fb <= 0:

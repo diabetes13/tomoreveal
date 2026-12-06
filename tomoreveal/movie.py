@@ -92,6 +92,7 @@ class MovieJob:
     def _start(self, ren, spec, out, frames_dir, transparent, poster, resume, chunk_frames, plan):
         from . import encode
         self.ren, self.spec, self.out, self.frames_dir, self.transparent = ren, spec, out, frames_dir, transparent
+        ren.reset_frame_state()  # nothing from the preview or other pictures carries into the movie (3.7 1.1, R24)
         for items in missing_paths(spec, ren.ds):  # (the window's plans leave a part out until its path is there)
             work_out(ren.ds, items, clip_box(spec, ren.ds.shape)); plan = None
         self.frames = (plan or build_plan(spec, ren.ds)).frames

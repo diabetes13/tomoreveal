@@ -2,6 +2,42 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 1 Stop: three fixes done, legend mock-up (2026-12-06)
+
+**What was done.** 1.1, 1.2 and 1.4 of Phase 1. 1.3 (the legend closing its gap) waits for the mock-up's approval.
+- **1.1 Shadows spreading (R24).** Not reproduced on the demo in a plain "preview, then movie" order, so the plan's
+  minimum was built: the two caches keyed by `id()` now also check the object itself (soft-shadow colours:
+  `picture_looks._apply_baked_shadows`; the slice texture: `Renderer._slice_src`), and `Renderer.reset_frame_state()`
+  clears what frames leave behind. It runs when a movie starts (`MovieJob`) and when the preview takes the renderer back
+  after other pictures (`PreviewPicking.show`). Names differ from the plan: `volumes.new_version()` was not needed.
+- **1.2 Flat sheets (R10).** A part's own "Smoother membranes" no longer replaces a flat sheet. Objects in a close-up
+  are cut out of the structure's sheet (`Dataset.flat_piece`: the sheet's triangles within thickness + 2 voxels of the
+  object, cut edges closed so the close-up cut has a cap), and so is the rest (see-through close-ups). In the window
+  the piece is made in the worker (`Renderer.pieces_pending`); the object's ordinary surface shows meanwhile. Projects
+  opened without the window keep the flat settings (`project._load_into`).
+- **1.4 Smooth show and hide (R20).** While a structure fades out or in (the eye per part, a close-up hiding the
+  others), its soft shadows on the others and its outline are blended between "with it" and "without it"
+  (`look.presence`). Depth peeling needed no change: it is already on for the whole fade (measured, software only).
+
+**1. What the checks covered, and what they could not**
+- Tests: 854 passed, 7 skipped (the full suite, 14 minutes, on the user's computer, software rendering). New:
+  `test_render_state_37.py`, `test_flat_parts_37.py`, `test_fades_37.py`. The fade tests fail with the blending switched
+  off (checked).
+- Golden frames, plan and motion: unchanged (they hold no fading frames).
+- Not checked: the graphics card (its driver needs a restart), the user's real data, R24 as the user saw it.
+
+**2. Pictures** (in `handoff/`): `phase1-legend-mockup.png` (whole frames) and `phase1-legend-mockup-crops.png`
+(the legend larger). Top row: 3.7.1 now. Bottom row: proposed (drawn with Pillow over real frames).
+
+**3. User check** (after the restart, in the window, on your own data):
+1. Put the playhead in a part with strong shadows or a hidden structure, make the whole movie, and look at the other
+   parts' shadows.
+2. Set a membrane to flat sheet. Look at it in an overview, a close-up of one membrane, a see-through close-up and a
+   part with its own "Smoother membranes".
+3. Hide a structure in one part with the eye and watch the shadows and outlines next to it as the part changes.
+
+**4. What to send back:** a project where shadows still spread (if they do), and your answer on the legend mock-up.
+
 ## Phase 0: survey, baseline and questions (2026-12-06)
 
 **What was done.** Survey (`docs/dev/plan-3.7-survey.md`), shortcut table (`docs/dev/shortcuts.md`) with a test,

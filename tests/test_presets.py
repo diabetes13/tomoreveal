@@ -52,8 +52,8 @@ def test_the_hidden_outline_pass_has_exact_colours_in_every_smoothing_mode(slabs
     """The pass that names each structure by a colour: smoothing (multisampling, FXAA) blended the colours at the
     edges, so "outer edge only" and "no outline" missed pixels there."""
     ds, ren = slabs; seen = []; orig = ren._id_pass
-    def spy(size):
-        out = orig(size); seen.append(out); return out
+    def spy(size, skip=()):
+        out = orig(size, skip); seen.append(out); return out
     ren._id_pass = spy
     try:
         glass_frame(ds, ren, "all", aa)

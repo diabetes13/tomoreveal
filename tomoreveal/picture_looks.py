@@ -30,18 +30,42 @@ class PictureLooks:
         if not hasattr(self, "_ao"):
             self._ao = BakedShadows()
         shown = sorted({kk for kk, act, _ in acts if act.GetVisibility()})  # an object in focus counts its structure
-        self._ao.prepare(self.ds, shown, L35["reach"])  # hidden structures cast no shadows
+        # 3.7 1.4 (R20): structures on their way in or out are blended, never switched in one frame. Those fading
+        # together (the usual case, a part change) are one group; groups at different stages are added one after another:
+        # f = f(without them), then for each group g: f = (1 - w_g) * f + w_g * f(with the groups so far and g).
+        pres = {kk: w for kk, w in getattr(self, "_presence", {}).items() if kk in shown}
+        groups = {}
+        for kk, w in pres.items():
+            groups.setdefault(round(w, 3), []).append(kk)
+        sets = [sorted(set(shown) - set(pres))]
+        for w in sorted(groups, reverse=True):
+            sets.append(sorted(set(sets[-1]) | set(groups[w])))
+        weights = sorted(groups, reverse=True)
         dark = SHADOW_DARKEST[L35["shadow"]]
+
+        def factor(mesh):
+            self._ao.prepare(self.ds, sets[0], L35["reach"])  # hidden structures cast no shadows
+            f = self._ao.factor(mesh, dark)
+            for w, ks in zip(weights, sets[1:]):
+                self._ao.prepare(self.ds, ks, L35["reach"])
+                f = (1.0 - w) * f + w * self._ao.factor(mesh, dark)
+            return f
+        if not weights:
+            self._ao.prepare(self.ds, shown, L35["reach"])
         for kk, act, mesh in acts:
             if not act.GetVisibility() or mesh is None or getattr(act, "_shown_mesh", mesh) is not mesh or \
                     class_spec(spec, self.ds, kk).get("no_shadow"):  # this structure without soft shadows (Structures step)
                 act.mapper.ScalarVisibilityOff(); continue
-            f = self._ao.factor(mesh, dark)
+            f = factor(mesh) if weights else self._ao.factor(mesh, dark)
             col = np.array(act.GetProperty().GetColor(), np.float32)
             key = (id(mesh), tuple(np.round(col, 4)), id(f))
-            if getattr(act, "_ao_key", None) != key or getattr(act, "_ao_mesh", None) is not mesh:
+            # the identity checks matter: an id() is reused once its object is let go (3.7 1.1, R24), and a mesh may
+            # have been coloured by another actor or renderer since (its "ao_rgb" is checked too)
+            if getattr(act, "_ao_key", None) != key or getattr(act, "_ao_mesh", None) is not mesh or \
+                    getattr(act, "_ao_f", None) is not f or getattr(act, "_ao_rgb", None) is not mesh.GetPointData().GetArray("ao_rgb"):
                 rgb = np.clip(f[:, None] * col[None, :] * 255.0, 0, 255).astype(np.uint8)
-                mesh.point_data["ao_rgb"] = rgb; act._ao_key = key; act._ao_mesh = mesh
+                mesh.point_data["ao_rgb"] = rgb; act._ao_key = key; act._ao_mesh = mesh; act._ao_f = f
+                act._ao_rgb = mesh.GetPointData().GetArray("ao_rgb")
                 m = act.mapper; m.SetInputData(mesh); m.SetScalarModeToUsePointFieldData(); m.SelectColorArray("ao_rgb")
                 m.SetColorModeToDirectScalars()
             act.mapper.ScalarVisibilityOn()
@@ -101,16 +125,18 @@ class PictureLooks:
             self._depth = vtk_to_numpy(arr).reshape(H, W)[::-1].copy()
         return self._depth
 
-    def _id_pass(self, size):
+    def _id_pass(self, size, skip=()):
         """Draw every shown structure in a flat colour of its own, opaque, without the slice: (RGB image, depth buffer
         (rows from the top), {id colour: structure id}). For outlines between touching structures and of see-through ones."""
         from vtkmodules.util.numpy_support import vtk_to_numpy
         self.scene_depth()  # kept before this pass draws over it
         saved = []; W, H = size; ids = {}; self._id_actors = {}
-        objs = [(kk, a) for kk, a in self.actors.items() if a.GetVisibility()] + \
-               [(k[0], a) for k, a in self.comp_actors.items() if a is not None and a.GetVisibility()]
+        objs = [(kk, a) for kk, a in self.actors.items() if a.GetVisibility() and kk not in skip] + \
+               [(k[0], a) for k, a in self.comp_actors.items() if a is not None and a.GetVisibility() and k[0] not in skip]
+        hidden = [a for kk, a in self.actors.items() if kk in skip and a.GetVisibility()] + \
+                 [a for k, a in self.comp_actors.items() if a is not None and k[0] in skip and a.GetVisibility()]
         others = [self.slice_actor, self.bar_actor, *self.sil_actors.values(), *self.glow_actors.values(), *self.cut_actors.values()]
-        for a in others:
+        for a in others + hidden:
             if a is not None:
                 saved.append(("vis", a, a.GetVisibility())); a.SetVisibility(False)
         for i, (kk, a) in enumerate(objs, start=1):
@@ -178,7 +204,23 @@ class PictureLooks:
             to = np.array([255.0, 255.0, 255.0]) if L35["background"] == "tomogram" else bgc
             out[..., :3][m] = out[..., :3][m] * (1 - t[m][:, None]) + to * t[m][:, None]
         if L35["outline"] != "off":
-            idimg, zb, ids = self._id_pass(size)
+            going = {kk: w for kk, w in getattr(self, "_presence", {}).items()}
+            if going:  # 3.7 1.4 (R20): the outlines with and without what is going, blended by how far it is there
+                w = float(np.mean(list(going.values())))
+                without = self._outlines(out.copy(), s, spec, size, L35, transparent, linear, f, skip=set(going))
+                full = self._outlines(out, s, spec, size, L35, transparent, linear, f)
+                out = (1.0 - w) * without + w * full
+            else:
+                out = self._outlines(out, s, spec, size, L35, transparent, linear, f)
+        return np.clip(np.round(out), 0, 255).astype(np.uint8)
+
+    def _outlines(self, out, s, spec, size, L35, transparent, linear, f, skip=()):
+        """The outlines drawn over `out` (float, changed and returned); skip: structures left out of them."""
+        from scipy import ndimage
+        from .look import OUTLINE_PX
+        W, H = size
+        if True:
+            idimg, zb, ids = self._id_pass(size, skip)
             bg = zb >= 0.99999; lin = np.where(bg, f * 4.0, linear(zb))
             thr = 0.012 if float(s.get("e", 0)) > 0.5 else 0.02
             from .look import outline_edges
@@ -239,7 +281,7 @@ class PictureLooks:
                 out[..., :3] = out[..., :3] + halo
                 if transparent and out.shape[2] == 4:
                     out[..., 3] = np.maximum(out[..., 3], np.clip(halo.max(axis=-1), 0, 255))
-        return np.clip(np.round(out), 0, 255).astype(np.uint8)
+        return out
 
     def _vignette_state(self, s, spec, lk, size):
         """Vignette (and background blur) of this frame, or None: the close-up's own settings, else the Look step's."""

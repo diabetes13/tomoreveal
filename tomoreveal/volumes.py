@@ -251,6 +251,7 @@ class Dataset:
         self.classes, self.bbox, self.meshes, self.scores, self._comp, self._lev = {}, {}, {}, {}, {}, {}
         self._labels = {}      # structure id -> (label array of its source, label value)
         self._mesh_cache = {}  # _cache_key() -> surface, kept while sources change
+        self._piece_cache = {}  # 3.7 1.2: objects cut out of a flat sheet, (sheet key, objects, kind) -> (sheet, piece)
         self._mesh_lock = threading.Lock()  # surfaces and paths are also made in worker threads of the window: frozen()
         self.smooth, self.step = smooth, step
         self.params = {}       # structure key -> {"min_object_voxels": N, "smoothing": iterations, "soften": 0..3} (the user's choices)
@@ -577,10 +578,76 @@ class Dataset:
             raise KeyError(cid)
         return tuple(slice(o.start + b.start, o.stop + b.start) for o, b in zip(objs[cid - 1], self.bbox[k]))
 
-    def comp_mesh(self, k, cid, soften=None):
+    def comp_mesh(self, k, cid, soften=None, plain=False):
+        """The surface of one connected object of structure k. A structure drawn as a flat sheet: the object's piece cut
+        out of the structure's sheet (3.7 1.2, R10), so it matches the sheet; plain=True: its ordinary surface instead
+        (drawn meanwhile in the window, until the piece is ready)."""
+        so = self.param(k, "soften") if soften is None else int(soften)
+        if so == FLAT and not plain:
+            m = self.flat_piece(k, (int(cid),))
+            if m is not None:
+                return m
         lbl, objs, _ = self.components(k); o = objs[cid - 1]; sl = self._comp_slices(k, cid)
-        return surface(lbl[o] == cid, [s.start for s in sl], self.param(k, "smoothing"), 1,
-                       self.param(k, "soften") if soften is None else int(soften), self._shape, self.param(k, "flat"))
+        return surface(lbl[o] == cid, [s.start for s in sl], self.param(k, "smoothing"), 1, 0 if so == FLAT else so, self._shape)
+
+    PIECE_CACHE = 64
+
+    def _piece_key(self, k, cids, kind):
+        return (self._cache_key(k), tuple(sorted(int(c) for c in cids)), kind)
+
+    def piece_ready(self, k, cids, kind="item"):
+        return self._piece_key(k, cids, kind) in self._piece_cache
+
+    def flat_piece(self, k, cids, kind="item"):
+        """Objects cids of a structure drawn as a flat sheet, cut out of that sheet (3.7 1.2, R10): the sheet's triangles
+        within (thickness + 2) voxels of the objects' voxels (kind "item"), or all the others (kind "rest": the sheet
+        without them). The cut edges are closed, so the close-up cut can cap the piece. Cached per sheet and objects;
+        may run in a worker thread (the window) and never rebuilds the sheet itself per object. None: nothing of the
+        sheet is near the objects."""
+        import pyvista as pv
+        from scipy import ndimage
+        ds = self.frozen(); ck = ds._piece_key(k, cids, kind)
+        sheet = ds.make_surface(k)
+        with self._mesh_lock:
+            hit = self._piece_cache.get(ck)
+        if hit is not None and hit[0] is sheet:
+            return hit[1]
+        out = None
+        if sheet is not None and sheet.n_cells:
+            T = float(np.asarray(sheet.field_data["thickness"]).ravel()[0]) if "thickness" in sheet.field_data else 3.0
+            reach = T + 2.0; pad = int(np.ceil(reach)) + 2
+            lbl, _, _ = ds.components(k); sb = ds.bbox[k]; nz, ny, nx = ds._shape
+            boxes = [ds._comp_slices(k, int(c)) for c in cids]
+            lo = [max(0, min(b[i].start for b in boxes) - pad) for i in range(3)]
+            hi = [min((nz, ny, nx)[i], max(b[i].stop for b in boxes) + pad) for i in range(3)]
+            sub = np.zeros([h - l for l, h in zip(lo, hi)], bool)
+            a = [max(l, s.start) for l, s in zip(lo, sb)]; b = [min(h, s.stop) for h, s in zip(hi, sb)]
+            if all(x < y for x, y in zip(a, b)):
+                part = lbl[tuple(slice(x - s.start, y - s.start) for x, y, s in zip(a, b, sb))]
+                sub[tuple(slice(x - l, y - l) for x, y, l in zip(a, b, lo))] = np.isin(part, [int(c) for c in cids])
+            P = np.asarray(sheet.points, np.float64)
+            q = np.stack([P[:, 2] - lo[0], P[:, 1] - lo[1], P[:, 0] - lo[2]])
+            inside = np.all((q >= 0) & (q <= np.array(sub.shape)[:, None] - 1), axis=0)
+            near = np.zeros(len(P), bool)
+            if sub.any() and inside.any():
+                dist = ndimage.distance_transform_edt(~sub)
+                near[inside] = ndimage.map_coordinates(dist, q[:, inside], order=1, mode="nearest") <= reach
+            faces = np.asarray(sheet.faces).reshape(-1, 4)[:, 1:]
+            keep = near[faces].all(axis=1)
+            cells = np.nonzero(keep if kind == "item" else ~keep)[0]
+            if len(cells):
+                pd = sheet.extract_cells(cells).extract_surface().triangulate().clean()
+                closed = pd.fill_holes(4.0 * max(ds._shape)).triangulate().clean()
+                if closed.n_cells >= pd.n_cells:
+                    pd = closed
+                pd = pd.compute_normals(cell_normals=False, auto_orient_normals=False, consistent_normals=True, split_vertices=False)
+                pd.field_data["thickness"] = np.array([T], np.float32)
+                out = pd
+        with self._mesh_lock:
+            self._piece_cache[ck] = (sheet, out)
+            while len(self._piece_cache) > self.PIECE_CACHE:
+                self._piece_cache.pop(next(iter(self._piece_cache)))
+        return out
 
     def targets_box(self, tgt, pad=True):
         """The box containing the boxes of every item of a close-up target (one or several objects / structures)."""

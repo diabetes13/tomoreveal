@@ -290,7 +290,7 @@ def _load_into(st, data, resolved, log):
             if s is not None:
                 s["thr"] = float(r["entry"]["threshold"])
     for key, c in (remap((data.get("spec") or {}).get("classes") or {}, mapping)).items():  # surfaces built as saved
-        kw = {n: c[n] for n in ("min_object_voxels", "smoothing", "soften", "detail") if c.get(n) is not None}
+        kw = {n: c[n] for n in ("min_object_voxels", "smoothing", "soften", "detail", "flat") if c.get(n) is not None}  # flat: 3.7 1.2
         if kw:
             st.ds.params = {**st.ds.params, key: kw}
     enabled = remap(data.get("segmentation_enabled") or {}, mapping)

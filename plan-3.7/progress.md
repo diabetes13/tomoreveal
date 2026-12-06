@@ -13,8 +13,8 @@ It reads this file first in every new session, to see where things stand.
 | Phase | Status | Last change | Notes |
 |---|---|---|---|
 | Plan | done | 6 Dec 2026 | Combined, reviewed five times, split into files, mock-ups and progress log added |
-| [0](phase-00-survey-baseline-questions.md) Survey, baseline, questions | waiting for the User check | 6 Dec 2026 | Answers in `docs/dev/plan-3.7-answers.md`; main (3.7.1) merged in; no CI (question 15); NVIDIA numbers after a restart |
-| [1](phase-01-bug-fixes.md) Bug fixes | not started | | |
+| [0](phase-00-survey-baseline-questions.md) Survey, baseline, questions | done (User check: graphics numbers after a restart) | 6 Dec 2026 | Answers in `docs/dev/plan-3.7-answers.md`; main (3.7.1) merged in; no CI (question 15); NVIDIA numbers after a restart |
+| [1](phase-01-bug-fixes.md) Bug fixes | waiting for mock-up approval | 6 Dec 2026 | 1.1, 1.2, 1.4 done; 1.3 legend waits for the mock-up |
 | [2](phase-02-quick-speed-fixes.md) Quick speed fixes | not started | | |
 | [3](phase-03-long-jobs-flat-membranes.md) Long jobs, flat membranes | not started | | |
 | [4](phase-04-smoother-window.md) Smoother window | not started | | |
@@ -57,6 +57,15 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-06: Phase 1 Stop: shadows, flat sheets, fades; legend mock-up
+- Done: 1.1 identity checks + `reset_frame_state` (movie start, preview after other pictures); 1.2 flat sheets kept in every part, objects cut out of the sheet (worker in the window), flat settings in projects; 1.4 shadows and outlines blended while structures fade.
+- Commits: this entry's commit.
+- Tests: 854 passed, 7 skipped (full run). R24 was not reproduced on the demo; the plan's minimum fixes are in.
+- Changed for old projects: only frames inside a fade (shadows and outlines go gradually); golden files unchanged.
+- Not done: 1.3 (legend gap), waiting for the mock-up; depth peeling (1.4.3) needed no change in software rendering.
+- User check: waiting (see `docs/dev/handoff.md`).
+- Next: the user's answer on the legend mock-up, then 1.3.
 
 ### 2026-12-06: Phase 0: answers written, 3.7.1 merged in
 - Done: branch brought to the user's computer as `plan-3.7-work`; `main` (3.7.1) merged in with no conflicts; shortcut table gained the 3.7 Edit menu keys; answers to 18 of 19 questions in `docs/dev/plan-3.7-answers.md` (19 to be asked again before Phase 18); `docs/dev/env-3.7.1-conda.txt`.

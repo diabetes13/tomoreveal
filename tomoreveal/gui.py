@@ -1758,23 +1758,26 @@ def build_gui(args):
             """Smoother membranes of a part (its own level) are made in a worker thread the first time; the preview
             shows the usual surfaces meanwhile and is drawn again when they are ready."""
             ren = self.st.ren
-            if ren is None or not ren.surfaces_pending or (self._surf_worker is not None and self._surf_worker.isRunning()):
+            if ren is None or not (ren.surfaces_pending or ren.pieces_pending) or (self._surf_worker is not None and self._surf_worker.isRunning()):
                 return
             ds = self.st.ds; todo = [(ds.key_of(k), lvl) for k, lvl in sorted(ren.surfaces_pending) if k in ds.classes]
-            ren.surfaces_pending = set()
+            pieces = [(k, cids, kind) for k, cids, kind in sorted(ren.pieces_pending) if k in ds.classes]  # 3.7 1.2
+            ren.surfaces_pending = set(); ren.pieces_pending = set()
 
             def work(log):
                 for key, lvl in todo:
                     ds.make_surface(key, lvl)
+                for k, cids, kind in pieces:  # objects of a flat sheet, cut out of it
+                    ds.flat_piece(k, cids, kind)
                 return True
-            self.prev.set_note("Making smoother membranes for this part ...")
+            self.prev.set_note("Making smoother membranes for this part ..." if todo else "Cutting the objects out of the flat sheet ...")
             self._surf_worker = Worker(work)
             self._surf_worker.done.connect(while_alive(self, lambda _r: (self._clear_surface_note(), self.schedule(0))))
             self._surf_worker.failed.connect(while_alive(self, lambda msg: (self._clear_surface_note(), self.say(msg, "err"))))
             self._surf_worker.start()
 
         def _clear_surface_note(self):
-            if self.prev.note.text().startswith("Making smoother membranes"):
+            if self.prev.note.text().startswith(("Making smoother membranes", "Cutting the objects out")):
                 self.prev.set_note("")
 
         def _compute_paths(self, spec):

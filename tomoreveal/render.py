@@ -11,6 +11,7 @@ from .camera import pose_camera
 from .picture_looks import PictureLooks
 from .shadows import restore_unlit, unlit_to_ambient
 from .storyboard import Framer, class_spec, clip_box, others_of, target_items
+from .volumes import FLAT
 
 
 def get_font(px, bold=False):
@@ -79,6 +80,7 @@ class Renderer(PreviewPicking, PictureLooks):
         self._markers, self._path_actors, self.preview_part, self._path3d, self.path_view = [], [], None, None, None
         self._slice_grey, self._shadow_key = None, None
         self.surface_async, self.surfaces_pending, self._soften_now = False, set(), {}  # smoother membranes per part (3.5)
+        self.pieces_pending = set()  # 3.7 1.2: (structure, objects, kind) of flat sheets, made by the window in a worker
         self.text_ref_h = None  # the window's preview: text sized for a picture this high, also in smaller quick frames (3.6)
         self.hide_overlay = None; self.last_layer = None; self._preview_draw = False; self._split = None  # 3.6: an overlay item being dragged (drawn by the window meanwhile)
         self.pl = pv.Plotter(off_screen=True, window_size=list(self.size))
@@ -118,6 +120,26 @@ class Renderer(PreviewPicking, PictureLooks):
             a.mapper.SetRelativeCoincidentTopologyPolygonOffsetParameters(-2.0, -2.0)
         return a
 
+    def reset_frame_state(self):
+        """Forget what the frames drawn so far left behind (3.7 1.1, R24): shadow colours, the slice texture and its
+        shadows, the lights, a part's own surfaces, objects in focus, the vignette, depth peeling. The next frame is
+        then drawn as by a fresh renderer. Called when a movie starts and when the preview takes the renderer back
+        after other pictures (thumbnails, estimates, Explore)."""
+        ds = self.ds
+        self._shadow_key, self._shadow_src, self._slice_key, self._slice_src = None, [], None, None
+        self._light_key, self._soften_now, self._vig, self.bg, self._card_cache = None, {}, None, None, {}
+        for k, act in self.actors.items():
+            m = ds.meshes.get(k)
+            if m is not None:  # (a style may have put a thinned-out copy in, see _apply_styles)
+                act.mapper.SetInputData(m)
+            self._shown[k] = m; act._shown_mesh = m; act._rest = False
+            act._ao_key = act._ao_mesh = act._ao_f = act._ao_rgb = None
+        for a in self.comp_actors.values():
+            if a is not None:
+                self.pl.remove_actor(a)
+        self.comp_actors = {}
+        self._set_peeling(False)
+
     def _use_surfaces(self, spec, level):
         """The surfaces this frame needs: a part may smooth its membranes more or less than the Structures step (3.5).
         In the window (surface_async) a surface not made yet is asked for (surfaces_pending) and the usual one is drawn
@@ -125,7 +147,8 @@ class Renderer(PreviewPicking, PictureLooks):
         ds = self.ds; now = {}
         for kk, act in self.actors.items():
             lvl = None
-            if level is not None and self._membrane(spec, kk) and int(level) != ds.param(kk, "soften"):
+            if level is not None and self._membrane(spec, kk) and int(level) != ds.param(kk, "soften") \
+                    and ds.param(kk, "soften") != FLAT:  # a flat sheet stays a flat sheet in every part (3.7 1.2, R10)
                 lvl = int(level)
                 if self.surface_async and not ds.surface_ready(kk, lvl):
                     self.surfaces_pending.add((kk, lvl)); lvl = None
@@ -146,13 +169,25 @@ class Renderer(PreviewPicking, PictureLooks):
         """The surface of structure k that is drawn now (None: there is none)."""
         return self._shown.get(k)
 
+    def _flat_pending(self, k, cids, kind="item"):
+        """True (and the piece asked for) when an object of a flat sheet is drawn for the screen and its piece is not made
+        yet: the window makes it in a worker thread (pieces_pending) and its ordinary surface is drawn meanwhile."""
+        ds = self.ds
+        if ds.param(k, "soften") != FLAT or k in self._soften_now or not self.surface_async or ds.piece_ready(k, cids, kind):
+            return False
+        self.pieces_pending.add((k, tuple(sorted(int(c) for c in cids)), kind))
+        return True
+
     def _comp_actor(self, k, cid):
-        key = (k, cid)
+        key = (k, cid); old = self.comp_actors.get(key)
+        if old is not None and getattr(old, "_plain", False) and not self._flat_pending(k, (cid,)):
+            self.pl.remove_actor(old); del self.comp_actors[key]  # the flat piece is ready now
         if key not in self.comp_actors:
-            m = self.ds.comp_mesh(k, cid, self._soften_now.get(k))
+            plain = self._flat_pending(k, (cid,))
+            m = self.ds.comp_mesh(k, cid, self._soften_now.get(k), plain=plain)
             self.comp_actors[key] = self._add(m, front=True) if m is not None else None
             if m is not None:
-                self.comp_actors[key]._shown_mesh = m
+                self.comp_actors[key]._shown_mesh = m; self.comp_actors[key]._plain = plain
         return self.comp_actors[key]
 
     def _framer(self, spec, size):
@@ -270,8 +305,9 @@ class Renderer(PreviewPicking, PictureLooks):
             self.bg = bgkey
         # tomogram slice
         con = style.get("contrast", [1, 99]); inv = bool(style.get("invert", False)); k = int(s["k"])
-        key = (k, tuple(con), inv, id(ds.tomo))
-        if ds.tomo is not None and key != self._slice_key:
+        key = (k, tuple(con), inv, id(ds.tomo), ds.tomo_version, ds.flip)  # with the array itself checked (an id() is reused)
+        if ds.tomo is not None and (key != self._slice_key or getattr(self, "_slice_src", None) is not ds.tomo):
+            self._slice_src = ds.tomo
             lo, hi = ds.levels(con[0], con[1])
             g = np.clip((ds.tomo[k] - lo) * (255.0 / (hi - lo)), 0, 255).astype(np.uint8)
             self._slice_grey = (255 - g if inv else g); self._slice_key = key; self._shadow_key = None
@@ -303,9 +339,14 @@ class Renderer(PreviewPicking, PictureLooks):
             if comp is not None:
                 objects.setdefault(tid, []).append(int(comp))
         translucent = False; self._legend_col = {}
+        from .look import presence
+        self._presence = {}  # 3.7 1.4: structures on their way in or out (0..1); their shadows and outlines are blended
         for kk, act in self.actors.items():
             if not class_spec(spec, ds, kk).get("show", True):
                 act.SetVisibility(False); continue
+            w = presence(s, ds.classes[kk]["key"])
+            if 0.002 < w < 0.999:
+                self._presence[kk] = w
             self._legend_col[kk] = look_appearance(spec, ds, L35, kk)[0]  # the colour the legend shows: as drawn by the look
             col, op = appearance(spec, ds, L35, s, kk)
             op *= 1.0 - vis.get(ds.classes[kk]["key"], 0.0)  # hidden in this part (3.6), fading out and in at part changes
@@ -461,13 +502,19 @@ class Renderer(PreviewPicking, PictureLooks):
         src = self.mesh_of(k); key = (k, cid, kind, id(src), tuple(sorted(self._soften_now.items())))
         if key not in self._fx_meshes or self._fx_meshes[key][0] is not src:
             ds = self.ds
-            if kind == "rest":
+            cids = [int(c) for c in (cid if isinstance(cid, tuple) else (cid,))] if cid is not None else []
+            if kind == "rest" and ds.param(k, "soften") == FLAT and k not in self._soften_now:  # 3.7 1.2: the sheet without them
+                if self._flat_pending(k, cids, "rest"):
+                    return src  # the whole sheet meanwhile (not kept: asked again next frame)
+                m = ds.flat_piece(k, cids, "rest")
+            elif kind == "rest":
                 from .volumes import surface
                 lbl, _, _ = ds.components(k); sl = ds.bbox[k]
-                cids = [int(c) for c in (cid if isinstance(cid, tuple) else (cid,))]
                 m = surface(ds.kept_mask(k, sl) & ~np.isin(lbl, cids), [x.start for x in sl], ds.param(k, "smoothing"), ds.step,
                             self._soften_now.get(k, ds.param(k, "soften")), ds.shape)
             else:
+                if cid is not None and self._flat_pending(k, (int(cid),)):
+                    return ds.comp_mesh(k, int(cid), self._soften_now.get(k), plain=True)  # meanwhile, not kept
                 m = src if cid is None else ds.comp_mesh(k, int(cid), self._soften_now.get(k))
                 if m is not None and kind == "outward":
                     m = m.compute_normals(flip_normals=True, split_vertices=False)  # our surfaces are wound inwards
@@ -478,7 +525,9 @@ class Renderer(PreviewPicking, PictureLooks):
         """(body, cap) of an item cut by a plane on the CPU (the six OpenGL clipping planes are all in use); cached by the
         plane's position rounded to 0.5 voxel."""
         n = np.asarray(normal, float); o = np.round(np.asarray(origin, float) * 2) / 2
-        src = self.mesh_of(k); key = (k, cid, tuple(np.round(n, 3)), tuple(o), id(src))
+        src = self.mesh_of(k)
+        meanwhile = cid is not None and self._flat_pending(k, (int(cid),))  # a flat piece not made yet (3.7 1.2)
+        key = (k, cid, tuple(np.round(n, 3)), tuple(o), id(src), meanwhile)
         if key in self._cut_cache and self._cut_cache[key][2] is src:
             return self._cut_cache[key][:2]
         vtk, pv = self.vtk, self.pv

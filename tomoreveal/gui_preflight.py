@@ -53,7 +53,7 @@ class Preflight(QtW.QWidget):
                         self._voxel))
         busy = []
         sw, pw = getattr(w, "_surf_worker", None), getattr(w, "_path_worker", None)
-        if (sw is not None and sw.isRunning()) or (w.st.ren is not None and w.st.ren.surfaces_pending):
+        if (sw is not None and sw.isRunning()) or (w.st.ren is not None and (w.st.ren.surfaces_pending or w.st.ren.pieces_pending)):
             busy.append("smoothing surfaces")
         if any(v == "working out the path ..." for v in problems.values()) or (pw is not None and pw.isRunning()):
             busy.append("working out camera paths")

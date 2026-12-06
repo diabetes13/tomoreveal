@@ -278,6 +278,18 @@ def closeup_factor(s, key, component=None):
     return f
 
 
+def presence(s, key):
+    """How far structure `key` is there in frame s while it is being shown or removed, 0..1 (3.7 1.4, R20): hidden in
+    this part (the eye, s["vis"]), or hidden by a close-up (others at opacity 0, or "hide" for this structure). 1 for
+    everything else: a structure that only becomes see-through (glass, others at some opacity) has not gone, so its
+    shadows and outline stay. Shadows and outlines of a structure that is going are blended out with this."""
+    w = 1.0 - float((s.get("vis") or {}).get(key, 0.0))
+    cf = closeup_factor(s, key)
+    if cf < 0.999 and closeup_factor(dict(s, e=1.0), key) <= 0.002:  # on its way to hidden in this close-up
+        w *= cf
+    return max(0.0, min(1.0, w))
+
+
 def look_appearance(spec, ds, L35, k):
     """(colour, opacity) of structure k as the look draws it, before any close-up: its own colour and opacity, all
     structures' opacity, glass or cream membranes, richer colours on light backgrounds, pastel, X-ray."""
@@ -351,7 +363,7 @@ class BakedShadows:
         self._coarse = {}  # structure -> its occupancy at half resolution (the slow part), kept while its surface stays
         self._sets = []    # the last few sets of shown structures with their blurred fields (close-ups hide and show some)
 
-    KEEP_SETS = 3
+    KEEP_SETS = 4  # 3.7 1.4: a fade blends two sets (with and without what goes), so one more is kept
 
     @staticmethod
     def _occ_key(ds, k):

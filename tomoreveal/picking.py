@@ -18,6 +18,8 @@ class PreviewPicking:
         camera path drawing and the size of that picture are kept too (shown_rects, shown_path, shown_path3d,
         shown_size). Surfaces not made yet are asked for (surface_async), as in every draw for the screen."""
         part = self.preview_part; self.surface_async = True
+        if self._shown_args is not None and self._draws != self._shown_mark:  # other pictures were drawn since (3.7 1.1)
+            self.reset_frame_state()
         try:
             img = self.draw(s, spec, size, **kw)
         finally:

@@ -66,8 +66,11 @@ def _read_volume(path, ext):
     with mrcfile.open(path, permissive=True) as m:
         if m.data is None:  # permissive: a header that does not fit the file leaves no data
             raise ValueError("no data after the header")
-        vox = float(m.voxel_size.x)
-        return np.array(m.data), (vox if np.isfinite(vox) and vox > 0 else None)
+        vox = float(m.voxel_size.x); a = m.data  # read into memory once (no mmap: the file is closed, not locked)
+    if not a.dtype.isnative:  # big-endian files: one copy in the computer's own byte order (3.7 2.1)
+        a = a.astype(a.dtype.newbyteorder("="))
+    a.flags.writeable = False  # no copy is made (3.7 2.1, R26), so nothing may write into it: the data stay as read
+    return a, (vox if np.isfinite(vox) and vox > 0 else None)
 
 
 def looks_like_labels(a):

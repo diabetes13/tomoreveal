@@ -83,7 +83,35 @@ Measured with `benchmarks/window_stalls.py` (new): a 10 ms timer on the window's
 its runs is how long the window was frozen. Demo data, window off-screen, software rendering (llvmpipe) on a 4-core
 cloud computer, no surface disk cache.
 
-RESULTS_STALLS
+| Step | Demo: longest freeze | Demo: took | Demo ×2 (8 × voxels): longest freeze | ×2: took |
+|---|---|---|---|---|
+| Open the tomogram and labels (surfaces made) | 0.96 s | 2.64 s | **3.56 s** | 8.66 s |
+| First preview after opening | 0.23 s | 0.28 s | 0.89 s | 0.94 s |
+| Smoother surface: vesicles to "more" | 0.24 s | 1.24 s | 0.98 s | 6.43 s |
+| Detail: membrane to half | 0.23 s | 0.95 s | 0.93 s | 2.90 s |
+| Detail: membrane back to full (surface kept) | 0.24 s | 0.92 s | 0.93 s | 2.47 s |
+| Flat sheet: membrane | 0.30 s | 11.2 s | 1.45 s | **81.6 s** |
+| Size: half | 0.29 s | 2.03 s | 0.84 s | 16.3 s |
+| Size: full again | 0.62 s | 0.88 s | **3.95 s** | 4.46 s |
+| Explore: open the tab, 10 slices on (2D) | 0.01 s | 0.10 s | 0.02 s | 0.14 s |
+| Explore: 5 slices on in 3D | 1.06 s | 3.31 s | **4.30 s** | 13.3 s |
+
+What this says:
+- The long work itself already runs in worker threads: the surface steps take seconds, but freeze the window for
+  about one preview frame each (the redraw on the main thread). The freezes that grow with the data are **opening**,
+  **going back to full size** and **Explore in 3D**. Opening and changing size make the renderer and the actors on the
+  main thread after the worker (`gui.Main._loaded`); Explore in 3D draws each slice on the main thread with no rough
+  picture first (Phase 4).
+- The flat sheet does not freeze the window here, but it is slow (82 s at 8 × the voxels, against 6 s for a
+  "more" smoothed surface) and holds Python's lock while it works, so the window answers late. The crash of R19 did not
+  happen on this data and this computer; Phase 3 needs the user's own data (question 14) to reproduce it.
+- Numbers from the user's computer with a graphics card will differ: drawing is faster there, surface work about the same.
+- An earlier run of this script seemed to hang at "Size: half". It was waiting for the answer to "restore the
+  autosave?" left by a run that had been stopped. The script now uses a data folder of its own, as the tests do.
+
+Another finding: Help ▸ Performance ▸ "Time one movie frame" (`diagnose.frame_steps`) shows **0.000 s** for
+"drawing the 3D scene" with VTK 9.7 (it looks for a profiled function named `Render`, which this VTK does not report
+under that name), so the drawing time ends up in "everything else". See `docs/dev/performance.md`. To fix in Phase 2 or 4.
 
 ## 3. Where each new project key has to be wired
 

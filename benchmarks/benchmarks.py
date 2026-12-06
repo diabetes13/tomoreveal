@@ -68,7 +68,10 @@ class Surfaces:
         self.st = _studio(renderer=False)
 
     def time_build_surfaces(self):
-        ds = self.st.ds; ds.meshes.clear(); ds._mesh_cache.clear(); ds.build_meshes(log=lambda *a: None)
+        _no_disk_cache()   # an empty folder: loading in setup saved every surface to the one before
+        ds = self.st.ds; ds.meshes.clear(); ds._mesh_cache.clear(); hits = getattr(ds, "disk_hits", 0)
+        ds.build_meshes(log=lambda *a: None)
+        assert getattr(ds, "disk_hits", 0) == hits, "a surface came from the disk cache"
 
 
 class FlatSheet:

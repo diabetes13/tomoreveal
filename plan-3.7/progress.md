@@ -13,7 +13,7 @@ It reads this file first in every new session, to see where things stand.
 | Phase | Status | Last change | Notes |
 |---|---|---|---|
 | Plan | done | 6 Dec 2026 | Combined, reviewed five times, split into files, mock-ups and progress log added |
-| [0](phase-00-survey-baseline-questions.md) Survey, baseline, questions | not started | | |
+| [0](phase-00-survey-baseline-questions.md) Survey, baseline, questions | stopped at a Stop (waiting for the user) | 6 Dec 2026 | Survey, baseline and benchmarks done; waiting for the answers to the 19 questions; CI waits for question 15 |
 | [1](phase-01-bug-fixes.md) Bug fixes | not started | | |
 | [2](phase-02-quick-speed-fixes.md) Quick speed fixes | not started | | |
 | [3](phase-03-long-jobs-flat-membranes.md) Long jobs, flat membranes | not started | | |
@@ -57,6 +57,16 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-06: Phase 0 Stop: survey and baseline done, questions asked
+- Done: survey (`docs/dev/plan-3.7-survey.md`), shortcut table + test, picture helper, asv benchmarks, window-freeze and frame-step scripts, package versions, baseline in `docs/dev/performance.md`, reference movie in `handoff/`.
+- Commits: `7214f64` to this entry's commit.
+- Tests: 782 in two halves; 2 fail on this computer only (file-size estimate 35.01 % vs 35 %, a playback timing test), 1 flaky. The whole suite in one process needs more than 13 GB.
+- Changed for old projects: none (no app code changed). `test_match_cropped_at_import` uses a smaller piece of the demo (6.5 GB → 2.0 GB).
+- Found: undo keys work only on the timeline; Help ▸ Performance shows 0 s for the 3D drawing with VTK 9.7; project open misses the flat-sheet settings (R10 lead); opening, full size again and Explore 3D freeze the window up to 4 s at 8 × the demo.
+- Not done: CI (waits for question 15); the user's conda list and own numbers.
+- User check: waiting (answers, `--diagnose`, tests on the user's computer).
+- Next: write the answers to `docs/dev/plan-3.7-answers.md`, then Phase 1.
 
 ### 2026-12-05: Plan: combined, reviewed and split
 - Done: three documents merged into one plan, R1–R43.

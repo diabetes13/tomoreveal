@@ -1,0 +1,78 @@
+# Progress log
+
+*Part of [PLAN-3.7](../PLAN-3.7.md), the index.*
+
+Claude Code keeps this file up to date. At the end of every phase, and at every Stop, it does two things:
+- updates the phase's row in the status table;
+- adds a short entry at the top of the log.
+
+It reads this file first in every new session, to see where things stand.
+
+## Status
+
+| Phase | Status | Last change | Notes |
+|---|---|---|---|
+| Plan | done | 6 Dec 2026 | Combined, reviewed five times, split into files, mock-ups and progress log added |
+| [0](phase-00-survey-baseline-questions.md) Survey, baseline, questions | stopped at a Stop (waiting for the user) | 6 Dec 2026 | Survey, baseline and benchmarks done; waiting for the answers to the 19 questions; CI waits for question 15 |
+| [1](phase-01-bug-fixes.md) Bug fixes | not started | | |
+| [2](phase-02-quick-speed-fixes.md) Quick speed fixes | not started | | |
+| [3](phase-03-long-jobs-flat-membranes.md) Long jobs, flat membranes | not started | | |
+| [4](phase-04-smoother-window.md) Smoother window | not started | | |
+| Release 3.7.0 | not started | | |
+| [5](phase-05-structure-order-legend.md) Structure order, legend, remove | not started | | |
+| [6](phase-06-locking.md) Locking | not started | | |
+| [7](phase-07-split-anywhere.md) Split anywhere | not started | | |
+| [8](phase-08-methods-paragraph.md) Methods paragraph | not started | | |
+| Release 3.8.0 | not started | | |
+| [9](phase-09-camera-moves.md) Camera moves, points | not started | | |
+| [10](phase-10-cuts-and-reveals.md) Cuts and reveals | not started | | |
+| [11](phase-11-object-turns.md) Object turns | not started | | |
+| Release 3.9.0 | not started | | |
+| [12](phase-12-surface-styles.md) Surface styles | not started | | |
+| [13](phase-13-arrows-and-text.md) Arrows and text | not started | | |
+| Release 3.10.0 | not started | | |
+| [14](phase-14-models.md) Models | not started | | |
+| [15](phase-15-export-import-parts.md) Export and import parts | not started | | |
+| Release 3.11.0 | not started | | |
+| [16](phase-16-movie-cache.md) Movie cache | not started | | |
+| [17](phase-17-command-line-cluster.md) Command line, cluster | not started | | |
+| [18](phase-18-model-export.md) 3D model export | not started | | |
+| Release 3.12.0 | not started | | |
+
+The status is one of these: **not started**, **in progress**, **waiting for mock-up approval**, **stopped at a Stop (waiting for the user)**, **waiting for the User check**, **done**, or **skipped** (with the reason).
+
+## Log
+
+Newest first. Keep each entry short: 5–10 lines. Details belong in the commit messages and in `docs/dev/handoff.md`.
+
+Template:
+
+```
+### YYYY-MM-DD: Phase N (or N.x Stop): short title
+- Done: what was built or fixed, in a few words each.
+- Commits: first..last commit hashes.
+- Tests: passed / failed (which), and anything not tested.
+- Changed for old projects: none, or what (golden frames re-recorded?).
+- Not done / moved: anything skipped, shrunk or turned into a Stretch, and why.
+- User check: waiting / done (what the user said).
+- Next: the next phase, or what is needed from the user first.
+```
+
+### 2026-12-06: Phase 0 Stop: survey and baseline done, questions asked
+- Done: survey (`docs/dev/plan-3.7-survey.md`), shortcut table + test, picture helper, asv benchmarks, window-freeze and frame-step scripts, package versions, baseline in `docs/dev/performance.md`, reference movie in `handoff/`.
+- Commits: `7214f64` to this entry's commit.
+- Tests: 782 in two halves; 2 fail on this computer only (file-size estimate 35.01 % vs 35 %, a playback timing test), 1 flaky. The whole suite in one process needs more than 13 GB.
+- Changed for old projects: none (no app code changed). `test_match_cropped_at_import` uses a smaller piece of the demo (6.5 GB → 2.0 GB).
+- Found: undo keys work only on the timeline; Help ▸ Performance shows 0 s for the 3D drawing with VTK 9.7; project open misses the flat-sheet settings (R10 lead); opening, full size again and Explore 3D freeze the window up to 4 s at 8 × the demo.
+- Not done: CI (waits for question 15); the user's conda list and own numbers.
+- User check: waiting (answers, `--diagnose`, tests on the user's computer).
+- Next: write the answers to `docs/dev/plan-3.7-answers.md`, then Phase 1.
+
+### 2026-12-05: Plan: combined, reviewed and split
+- Done: three documents merged into one plan, R1–R43.
+- Reviews: three reviewer agents (against the code, against the sources, for hidden assumptions) and a code review of the plan. Their findings were checked and the plan fixed.
+- Split into an index (`PLAN-3.7.md`) and one file per phase in `plan-3.7/`.
+- Then: `progress.md` added, mock-ups before anything visible, and a fifth check (falsifier) fixed the old-version guard (a `requires` list), the lock's scope, the release approval point, the rule on older projects, and a wrong reference.
+- Commits: `246b3b5` to the latest plan commit on `claude/keen-ptolemy-5hps50`.
+- No app code changed.
+- Next: Phase 0 (survey, baseline, the 19 questions).

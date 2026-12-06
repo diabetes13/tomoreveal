@@ -1,0 +1,12 @@
+{
+    "version": 1,
+    "project": "tomoreveal",
+    "project_url": "https://github.com/diabetes13/tomoreveal",
+    "repo": ".",
+    "branches": ["HEAD"],
+    "environment_type": "existing",
+    "benchmark_dir": "benchmarks",
+    "env_dir": ".asv/env",
+    "results_dir": ".asv/results",
+    "html_dir": ".asv/html"
+}

@@ -53,10 +53,14 @@ def test_match_flipped(ref):
 
 
 def test_match_cropped_at_import(ref):
+    # A 160 x 128 piece of the demo (PLAN-3.7 0.2, R26). Below 384 voxels match_volume matches at full resolution,
+    # and the whole demo then needed 6.5 GB (one match_template of 56 x 384 x 302 against 48 x 320 x 256); the piece
+    # needs about 2 GB, so the suite runs on a 7 GB computer. Same steps: coarse flips, position, refinement.
+    ref = np.ascontiguousarray(ref[:, 80:240, 64:192])
     big = np.pad(ref, ((5, 3), (40, 24), (16, 30)), mode="reflect")
     v, notes, r, tf = tr.match_volume(big, 10.0, ref, 10.0, log=lambda *a: None)
     assert tf["off"] == (5, 40, 16) and np.array_equal(v, ref)
-    assert "cropped to x 16-271, y 40-359, z 5-52" in notes[0]
+    assert "cropped to x 16-143, y 40-199, z 5-52" in notes[0]
     # a score volume made from the bigger original follows the same crop
     score = np.pad(np.ones(ref.shape, np.int8), ((5, 3), (40, 24), (16, 30)))
     assert tr.apply_match(score, tf, ref.shape).all()

@@ -46,3 +46,44 @@ Tried and dropped: building surfaces in threads (no gain: marching cubes and VTK
 processes (51 s instead of 21 s, and 8 workers on large structures ran the machine out of memory once).
 The GPU spends about 0.25 s per pass on 28 M triangles, and Soft looks draw two passes (picture + object outlines): the
 number of triangles is what to reduce (Detail, or Data ▸ Size ▸ half).
+
+## PLAN-3.7 baseline (Phase 0, 2026-12-06, 3.6.2 code)
+
+Linux cloud computer: 4 cores, 15 GB, no graphics card (Mesa llvmpipe software rendering, VTK 9.7.2 from pip, Python
+3.11). Demo data. These are the numbers later phases compare against on **this** kind of computer; the user's own
+numbers (question 14) are the ones that matter for the window.
+
+**Benchmarks** (`asv run --python=same`, `benchmarks/benchmarks.py`; surfaces built without the disk cache):
+
+| Job | Time |
+|---|---|
+| Load the demo and build its surfaces | 0.46 s (peak memory 315 MB) |
+| Build every surface again | 0.39 s |
+| The demo membrane as a flat sheet | 9.3 s |
+| One 960 × 540 preview frame, Classic / Soft / Glass membranes | 0.090 s / 0.202 s / 0.354 s |
+| A 60-frame movie, 640 × 360, drawn and encoded | 6.6 s |
+
+**Where one 1920 × 1080 frame's time goes** (`benchmarks/frame_steps.py`, the code behind Help ▸ Performance):
+
+| Step | Classic | Soft | Glass membranes |
+|---|---|---|---|
+| drawing the 3D scene | (in "everything else", see below) | | |
+| object outlines pass | 0.000 s | 0.075 s | 0.086 s |
+| reading the picture back | 0.006 s | 0.013 s | 0.016 s |
+| outlines, depth fade, blur (processor) | 0.000 s | 0.274 s | 0.384 s |
+| legend, arrows and text | 0.016 s | 0.018 s | 0.020 s |
+| everything else (includes the 3D drawing) | 0.107 s | 0.173 s | 0.380 s |
+| **whole frame** | **0.129 s** | **0.478 s** | **0.801 s** |
+
+`diagnose.frame_steps` finds no profiled function named `Render` with VTK 9.7, so the 3D drawing shows as 0 and is
+counted in "everything else". Soft and Glass spend most of their extra time in the NumPy picture work on the main thread
+(0.27–0.38 s), which is what Phase 4.5 targets.
+
+**Window freezes** (`benchmarks/window_stalls.py`): see `docs/dev/plan-3.7-survey.md`, section 2.
+
+**VTK threads (R26):** the pip VTK here runs its filters on one core (`vtkSMPTools().GetBackend()` = `Sequential`).
+
+**Test suite:** 782 tests (with the 7 added in Phase 0). In one process it grows past 13 GB and was stopped by this computer's 15 GB limit, twice
+(near test 733 of 782). In two halves: 15 min and 8.7 GB peak, then 9 min and 6.1 GB peak. `test_match_cropped_at_import`
+alone needed 6.5 GB and 45 s before Phase 0, 2.0 GB and 8 s after (a smaller piece of the demo; test change only).
+The growth over the whole suite is still to find (sessions kept by session-wide fixtures are the first lead).

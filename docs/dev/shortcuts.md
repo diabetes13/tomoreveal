@@ -1,0 +1,50 @@
+# Keyboard shortcuts (3.6.2, written in Phase 0 of PLAN-3.7)
+
+Every key the window reacts to, and where it works. A key works only where it is listed: the place is the widget
+that has the keyboard focus. **No key may do two things in one place.** `tests/test_shortcuts_table.py` checks that
+every key the code handles is in this table, and that no place lists one key twice. When a phase adds a key, add a row
+here in the same commit.
+
+| Key | Place | What it does | Code |
+|---|---|---|---|
+| `Ctrl+O` | everywhere (File menu) | Open project | `gui_project.ProjectManager._menus` (`QKeySequence.Open`) |
+| `Ctrl+S` | everywhere (File menu) | Save | `gui_project.ProjectManager._menus` |
+| `Ctrl+Shift+S` | everywhere (File menu) | Save as | `gui_project.ProjectManager._menus` |
+| `Esc` | main window | Ends, in this order, the first that is on: a click mode; editing from above; a drawing tool (back to Select); editing a camera path | `gui.Main.keyPressEvent` |
+| `←` `→` `↑` `↓` | preview | Move the view (pan) | `gui_navigate.Navigator.key` |
+| `Shift` + `←` `→` | preview | Turn around the vertical (5° a press) | `gui_navigate.Navigator.key` |
+| `Shift` + `↑` `↓` | preview | Tilt (5° a press, 0–85°) | `gui_navigate.Navigator.key` |
+| `+` / `=` | preview | Zoom in | `gui_navigate.Navigator.key` |
+| `-` / `_` | preview | Zoom out | `gui_navigate.Navigator.key` |
+| `F` | preview | Fit the selected structure or object | `gui_navigate.Navigator.key` |
+| `Home` | preview | Back to the main view | `gui_navigate.Navigator.key` |
+| `1` / `3` / `7` | preview | Look from the front / side / top | `gui_navigate.Navigator.key` |
+| `←` `→` | timeline | Playhead one frame back / on | `gui_timeline.TimelineCanvas.keyPressEvent` |
+| `Shift` + `←` `→` | timeline | Playhead one second back / on | `gui_timeline.TimelineCanvas.keyPressEvent` |
+| `↑` `↓` | timeline | Previous / next part | `gui_timeline.TimelineCanvas.keyPressEvent` |
+| `Home` / `End` | timeline | Playhead to the start / end | `gui_timeline.TimelineCanvas.keyPressEvent` |
+| `Ctrl+-` (`Ctrl+_`) / `Ctrl+=` (`Ctrl++`) | timeline | Zoom the timeline out / in | `gui_timeline.TimelineCanvas.keyPressEvent` |
+| `Ctrl+0`, `Shift+Z` | timeline | Fit the whole movie in the timeline | `gui_timeline.TimelineCanvas.keyPressEvent` |
+| `S` | timeline | Split the part at the playhead | `gui_timeline.TimelineCanvas.keyPressEvent` → `command("split")` |
+| `Delete` / `Backspace` | timeline | Delete the selected part (or the selected arrow or label bar) | `gui_timeline.TimelineCanvas.keyPressEvent` |
+| `Ctrl+D` | timeline | Duplicate the part | `gui_timeline.TimelineCanvas.keyPressEvent` |
+| `Ctrl+Z` | timeline | Undo | `gui_timeline.TimelineCanvas.keyPressEvent` |
+| `Ctrl+Shift+Z`, `Ctrl+Y` | timeline | Redo | `gui_timeline.TimelineCanvas.keyPressEvent` |
+| `Space` | timeline | Play / pause | `gui_timeline.TimelineCanvas.keyPressEvent` |
+| `Esc` | timeline, while moving a block | Cancel the move | `gui_timeline.TimelineCanvas.keyPressEvent` |
+| `↓` `→` / `↑` `←` | Explore | Next / previous slice | `gui_explore.ExplorePanel.KEYS` |
+| `Page Down` / `Page Up` | Explore | 10 slices on / back | `gui_explore.ExplorePanel.KEYS` |
+| `Home` / `End` | Explore | First / last slice | `gui_explore.ExplorePanel.key` |
+| `↑` `↓` (`Shift`: ×10) | a number box next to a slider | Step the value | `gui_numbers.NumberEdit.keyPressEvent` |
+| `Esc` | a number box next to a slider | Drop what was typed | `gui_numbers.NumberEdit.keyPressEvent` |
+| `Esc` | the label editor over the preview | Drop what was typed and close it | `gui_annotations.LabelEditor` |
+| `Enter` | the label editor over the preview | Keep the text | `gui_annotations.LabelEditor` (Qt's own) |
+
+## Notes found in the survey
+
+- **Undo and redo work only while the timeline has the focus.** The Undo and Redo buttons' tooltips say `Ctrl+Z` and
+  `Ctrl+Shift+Z`, but after a click in the preview or a panel the keys do nothing. Phase 1 or 4 may make them work in
+  the whole window (one `QAction` with the shortcut on the window), if the user agrees; the timeline rows then go.
+- The same key does different things in different places (`Home`: main view in the preview, start of the movie on the
+  timeline, first slice in Explore). This is allowed: the rule is one meaning **per place**.
+- `S`, `Delete` and `Backspace` are taken on the timeline. New keys proposed in the plan must be checked here first.

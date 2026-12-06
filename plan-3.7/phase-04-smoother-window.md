@@ -37,6 +37,18 @@ Only if the measurements show triangle count is the slow part. While moving, dra
 
 VTK drawing must stay on the main thread, but the NumPy work after it (outlines, background blur, vignette, depth fade in `picture_looks.py`) does not. Read all buffers on the main thread (the picture, the depth buffer, the object-id pass, the camera's clipping range), then process copies in a background thread so the window keeps answering. **Pixel output must match today's exactly** on the same machine (pure NumPy on the same inputs). Check the main thread is really free while the thread works; if the work holds Python's lock, say so and keep it on the main thread.
 
+## 4.5b The three freezes left from Phase 3 (3.2.4; the user said "do them in Phase 4", 2026-12-07)
+
+Measured with `benchmarks/window_stalls.py` after Phase 3 (demo ×1 / ×2): opening data 0.33 / 1.80 s, **Size: full
+again** 0.31 / 1.97 s, **slices shown in 3D** 0.44 / 2.32 s. Move each off the window's thread or into short pieces:
+1. **Opening:** the renderer must be made on the main thread, but the surfaces can go in a few per timer tick, with the
+   loading progress still showing; the first picture appears when they are in.
+2. **Size: full again:** bin in the background like loading (progress, Cancel, edits blocked meanwhile; 3.2.2), then swap
+   the surfaces in without an extra draw.
+3. **Slices in 3D:** prepare the slice pictures (NumPy) in a worker; only the VTK step stays on the main thread.
+**Target:** each step under 0.2 s at ×1, apart from the one preview draw (Phase 4's rough picture covers that).
+**Test:** `window_stalls.py` numbers before and after in `performance.md`; a test per step with the 10 ms timer.
+
 ## 4.6 Measure again, and ask
 
 Repeat the measurements; write them in `performance.md`, before and after, per action. Show them to the user and ask question 16 again: the NVIDIA-only speed-up for picture effects (preview only, NumPy as the fallback) and the live 3D view (4.7).

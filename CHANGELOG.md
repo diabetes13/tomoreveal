@@ -1,5 +1,15 @@
 # Change log
 
+## 3.7.1 (2026-12-06)
+
+Fixes from a quality check of 3.7.0 (damaged files, full disks, folders that can't be written).
+
+- **A damaged Dragonfly session can no longer fill the computer's memory.** A damaged name list could claim a label number in the billions, and loading then took about 1.7 GB more memory every second. Sizes written in a session are now checked against the file before anything is read, and a session too big for the free memory gets a message saying so.
+- **Plain messages when a movie can't be written**: a folder you aren't allowed to write into, a full disk, or FFmpeg missing or stopping. The window showed "[Errno 13] Permission denied" and the command line printed a Python error listing.
+- **Empty, cut-off or text files** given as a tomogram or segmentation get a plain message instead of "ValueError: ...".
+- Messages about damaged sessions no longer end in technical words such as "(ParseError: ...)".
+- The Make movie page no longer shows "Estimated file sizes" with nothing under it; it says the sizes are worked out in a moment.
+
 ## 3.7.0 (2026-12-05)
 
 ### A new window, in six steps

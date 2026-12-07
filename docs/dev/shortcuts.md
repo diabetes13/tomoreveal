@@ -21,8 +21,8 @@ here in the same commit.
 | `Ctrl+Shift` + `←` `→` | preview | Roll the picture 15° | `gui_navigate.Navigator.key` → `gui_turn.key_turn` |
 | `X` / `Y` / `Z` held | preview, while left-dragging | Turn only around the tomogram's X / Y / Z axis | `gui_navigate.Navigator.key` / `key_up` → `hold` (`gui_turn.AXES`) |
 | `R` held | preview, while left-dragging | Roll only | `gui_navigate.Navigator.key` / `key_up` → `hold` (`gui_turn.AXES`) |
-| `+` / `=` | preview | Zoom in | `gui_navigate.Navigator.key` |
-| `-` / `_` | preview | Zoom out | `gui_navigate.Navigator.key` |
+| `+` / `=` | preview | Zoom in (in a close-up: a message instead; its zoom is in its settings) | `gui_navigate.Navigator.key` |
+| `-` / `_` | preview | Zoom out (in a close-up: a message instead) | `gui_navigate.Navigator.key` |
 | `F` | preview | Fit the selected structure or object | `gui_navigate.Navigator.key` |
 | `Home` | preview | Back to the main view | `gui_navigate.Navigator.key` |
 | `1` / `3` / `7` | preview | Look from the front / side / top | `gui_navigate.Navigator.key` |

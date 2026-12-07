@@ -76,6 +76,24 @@ class Navigator:
         part = self.win.view_part()
         return part["id"] if part else None
 
+    def closeup_here(self):
+        """The close-up on screen when a zoom would change the main view instead (its own zoom is in its settings)."""
+        part = self.win.view_source()
+        return part if part is not None and part["type"] == "focus" and self.target() is None else None
+
+    def refuse_zoom(self):
+        """In a close-up the mouse and keys never zoom (that changed the main view and jumped back to it): say where
+        its zoom is set instead. True when refused."""
+        part = self.closeup_here()
+        if part is None:
+            return False
+        w = self.win; n = w.spec["shots"].index(part) + 1; pid = part["id"]
+
+        def open_it():
+            w.show_step(w.STEP_MOVIE); w.select_part(pid)
+        w.say(f"You can't zoom here: part {n} is a close-up. Set its zoom in the part's settings.", None, ("Open settings", open_it))
+        return True
+
     def _part(self, target):
         """The part of a target, or None when it is gone, locked or has no view of its own (or the target is the main view)."""
         p = self.win.parts_panel.part(target) if target else None
@@ -228,6 +246,8 @@ class Navigator:
         kind = "rotate" if rot else "pan"
         if button == QtC.Qt.RightButton and mods & QtC.Qt.ControlModifier:
             kind = "zoom"
+            if self.refuse_zoom():
+                return True
         depth = None
         if kind == "pan" and f is not None:  # pan speed matches the mouse at the depth of the point grabbed
             ren = self.win.st.ren; P, _ = ren.point_under(*f); cpos, _, _, _, d = ren.camera_frame(); depth = float((P - cpos) @ d)
@@ -290,6 +310,8 @@ class Navigator:
             else:
                 panel.fov.setValue(panel.fov.value() - int(2 * delta / 120))
             panel._commit(); return
+        if self.refuse_zoom():
+            return
         self.push()
         self.glide(self.zoom_at(self.target_view(), 1.15 ** (self.wheel_sign * delta / 120.0), f))
 
@@ -377,6 +399,8 @@ class Navigator:
                 v = self.pan_by(v, -0.05 * dx * self.win.st.ren.shown_size[1] / self.win.st.ren.shown_size[0], -0.05 * dy)
             self.glide(v); return True
         if k in (QtC.Qt.Key_Plus, QtC.Qt.Key_Equal, QtC.Qt.Key_Minus, QtC.Qt.Key_Underscore):
+            if self.refuse_zoom():
+                return True
             self.push(); self.glide(self.zoom_at(v, 1.25 if k in (QtC.Qt.Key_Plus, QtC.Qt.Key_Equal) else 0.8)); return True
         if k == QtC.Qt.Key_F:
             self.push(force=True); self.glide(self.fit_selected(), GLIDE); return True

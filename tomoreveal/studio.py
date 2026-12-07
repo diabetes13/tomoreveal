@@ -412,12 +412,24 @@ class Studio:
                     s["_stats"] = part.get("_stats")
             self._seg_loaded = sig; self._stale = True
         if self.has_segmentation and any(k not in self.ds.meshes and self.ds.bbox.get(k) is not None and not c["background"]
-                                         for k, c in self.ds.classes.items()):
+                                         and c["key"] not in self.ds.removed for k, c in self.ds.classes.items()):
             log("building surfaces ...")
             self.ds.build_meshes(log)
         if make_renderer:
             self.ensure_renderer()
         return self.info()
+
+    def set_removed(self, keys):
+        """PLAN-3.7 5.3: the structures removed from the project (keys). Their surfaces and 3D objects go at once (on the
+        thread that draws); returns the keys brought back that need a surface again (build_structure, in a worker)."""
+        keys = set(keys); gone = keys - self.ds.removed; back = self.ds.removed - keys
+        self.ds.removed = keys
+        for key in gone:
+            k = self.ds.id_of(key)
+            if k is not None and self.ds.meshes.pop(k, None) is not None and self.ren is not None:
+                self.ren.update_class(k)
+        return [key for key in back if self.ds.id_of(key) is not None and self.ds.id_of(key) not in self.ds.meshes
+                and not self.ds.classes[self.ds.id_of(key)]["background"]]
 
     def build_structure(self, key, log=print, make_renderer=True):
         """Build the surface of a structure that has none yet (a background structure the user switched on)."""

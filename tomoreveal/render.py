@@ -838,7 +838,7 @@ class Renderer(PreviewPicking, PictureLooks):
         from PIL import Image
         from . import overlays as ov
         ds, style = self.ds, spec.get("style", {}); W, H = size; k = int(s["k"])
-        items = ov.overlay_settings(spec); pid = s.get("part")
+        items = ov.items_for(spec, s); pid = s.get("part")  # (5.2: with the part's own places)
 
         def shown(name, base):
             if name == self.hide_overlay:  # being dragged in the window: its picture moves over the preview (3.6)
@@ -873,7 +873,7 @@ class Renderer(PreviewPicking, PictureLooks):
             q = min(1.0, max(0.0, (e - 0.25) / 0.5)); q = q * q * (3 - 2 * q)
             close = items["legend"].get("empty_rows") == "close"  # 3.7 1.3 (R16): hidden rows give up their place
             rows = []
-            for kk in sorted(self.actors):
+            for kk in ov.legend_order(spec, ds, self.actors):  # 5.1 / 5.2: the structures' order, or the legend's own
                 if not class_spec(spec, ds, kk).get("show", True):
                     continue
                 go, hid = leaves(kk)
@@ -887,7 +887,7 @@ class Renderer(PreviewPicking, PictureLooks):
                 rows.append(row)
         else:
             rows = [(class_spec(spec, ds, kk).get("name", ds.classes[kk]["name"]), legend_colour(kk))
-                    for kk in sorted(self.actors) if class_spec(spec, ds, kk).get("show", True)
+                    for kk in ov.legend_order(spec, ds, self.actors) if class_spec(spec, ds, kk).get("show", True)
                     and pvis.get(ds.classes[kk]["key"], 0.0) <= 0.5
                     and not (focused and e > 0.5 and not keep and kk not in focused)
                     and not (e > 0.5 and isinstance(mode, dict) and (mode.get("each") or {}).get(ds.classes[kk]["key"]) == "hide")]
@@ -943,7 +943,7 @@ class Renderer(PreviewPicking, PictureLooks):
         from . import overlays as ov
         if self.bar_actor is not None:
             self.bar_actor.SetVisibility(False)
-        item = ov.overlay_settings(spec)["scale_bar"]; vox = ov.voxel_size(spec, self.ds)
+        item = ov.items_for(spec, s)["scale_bar"]; vox = ov.voxel_size(spec, self.ds)  # (5.2: the part's own size)
         if item.get("mode") != "slice" or not vox or self.ds.tomo is None or not show_slice:
             return None
         c = ov.part_choice(spec, s.get("part"), "scale_bar")

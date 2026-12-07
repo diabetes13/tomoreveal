@@ -103,6 +103,27 @@ def part_looks(spec, frames, fps):
                     f[k] = stayed[k]
 
 
+def overlay_places(spec, frames):
+    """5.2 (R15): frames get "ovp", the labels' places of their part, when some part has places of its own. Over the
+    transition into a part whose places differ, frames also get "ovpfrom" (the places before) and "ovpq" (0..1): the
+    labels glide to their new place (with no transition, a cut, they jump)."""
+    from .overlays import part_places
+    own = {p.get("id"): part_places(spec, p.get("id")) for p in spec.get("shots", [])}
+    prev = None; i = 0
+    while i < len(frames):
+        f = frames[i]; cur = own.get(f.get("part"), {})
+        if f.get("phase") == "transition" and prev is not None and prev != cur:
+            j = i
+            while j < len(frames) and frames[j].get("phase") == "transition" and frames[j].get("part") == f.get("part"):
+                j += 1
+            n = j - i
+            for m in range(i, j):
+                q = (m - i + 1) / (n + 1)
+                frames[m]["ovp"] = cur; frames[m]["ovpfrom"] = prev; frames[m]["ovpq"] = round(q * q * (3 - 2 * q), 4)
+            i = j; prev = cur; continue
+        f["ovp"] = cur; prev = cur; i += 1
+
+
 def caption_fades(frames, n):
     """Each run of frames with the same caption fades it in over its first n frames and out over its last n (never
     more than a third of the run); frames get "cap_a" (0..1)."""

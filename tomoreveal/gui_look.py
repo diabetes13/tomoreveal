@@ -303,7 +303,7 @@ def style_rows(win, form, key):
 
     def apply_all():
         s2 = lk.style_of(win.spec, key)
-        for c in (win.info or {}).get("structures", []):
+        for c in win.listed_structures():
             win.spec["classes"].setdefault(c["key"], {})["style"] = dict(s2)
         win.build_controls(); win.schedule()
     kind.activated.connect(lambda j: (put(kind=kind.itemData(j)), fill()))

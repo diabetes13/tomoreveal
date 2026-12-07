@@ -2,7 +2,8 @@
 
 Settings live in spec["overlays"][name]. Positions are fractions of the frame (x, y) plus the point of the item's box
 that sits there (anchor), so a layout looks the same at any size. x = y = None means the item's default place, which
-is exactly where TomoReveal 3.3 drew it. Each part may override show / hide: part["overlays"][name].
+is exactly where TomoReveal 3.3 drew it. Each part may override show / hide: part["overlays"][name], and (PLAN-3.7 5.2)
+its place: part["overlay_place"][name] = {x, y, anchor, size (, columns for the legend)}.
 """
 import copy
 import math
@@ -67,6 +68,114 @@ def ensure(spec):
     """spec["overlays"] with every item present (for the window, which edits it in place)."""
     spec["overlays"] = overlay_settings(spec)
     return spec["overlays"]
+
+
+# ---- 5.2 (R15, user's answer: every label): a part's own place; the legend's own order ----
+PLACE_KEYS = ("x", "y", "anchor", "size", "columns")  # what a part may set for itself (columns: the legend only)
+PLACE_MARGIN = 0.03
+PLACE_NAMES = {"top-left": "Top left", "top-center": "Top centre", "top-right": "Top right", "middle-left": "Middle left",
+               "middle-center": "Middle centre", "middle-right": "Middle right", "bottom-left": "Bottom left",
+               "bottom-center": "Bottom centre", "bottom-right": "Bottom right"}
+
+
+def anchor_point(anchor, margin=PLACE_MARGIN):
+    """(x, y) fractions of one of the 9 places, a small margin from the edges."""
+    v, h = anchor.split("-")
+    return ({"left": margin, "center": 0.5, "right": 1.0 - margin}[h], {"top": margin, "middle": 0.5, "bottom": 1.0 - margin}[v])
+
+
+def part_places(spec, part_id):
+    """{name: {place keys}} a part sets for itself (empty for most parts)."""
+    for p in spec.get("shots", []):
+        if p.get("id") == part_id:
+            own = p.get("overlay_place")
+            return {n: {k: v for k, v in d.items() if k in PLACE_KEYS} for n, d in own.items()
+                    if n in NAMES and isinstance(d, dict)} if isinstance(own, dict) else {}
+    return {}
+
+
+def items_for(spec, s=None, part_id=None):
+    """overlay_settings for one frame: the movie's, with its part's own places (5.2). While the frame glides from one
+    part's place to the next (frames "ovpfrom" / "ovpq"), an item carries "_from" (where it comes from) and "_q"."""
+    items = overlay_settings(spec)
+    own = (s.get("ovp") if s is not None and "ovp" in s else part_places(spec, part_id if s is None else s.get("part")))
+    out = {n: dict(items[n], **own.get(n, {})) for n in NAMES}
+    if s is not None and s.get("ovpfrom") is not None:
+        q = float(s.get("ovpq", 1.0)); src = s["ovpfrom"]
+        for n in NAMES:
+            a = dict(items[n], **src.get(n, {})); b = out[n]
+            if any(a.get(k) != b.get(k) for k in PLACE_KEYS):
+                b["_from"], b["_q"] = a, q
+                b["size"] = float(a.get("size", 1.0)) + (float(b.get("size", 1.0)) - float(a.get("size", 1.0))) * q
+                if q < 0.5:
+                    b["columns"] = a.get("columns", b.get("columns"))
+    return out
+
+
+def _part(spec, part_id):
+    return next((p for p in spec.get("shots", []) if p.get("id") == part_id), None) if part_id else None
+
+
+def set_place(spec, name, part_id=None, **kw):
+    """Change an item (5.2): with a part, its place keys (PLACE_KEYS) go to that part's own place and the rest to the
+    movie's settings; without one, everything is the movie's."""
+    p = _part(spec, part_id)
+    if p is None:
+        set_item(spec, name, **kw); return
+    mine = {k: v for k, v in kw.items() if k in PLACE_KEYS}; rest = {k: v for k, v in kw.items() if k not in PLACE_KEYS}
+    if mine:
+        if not isinstance(p.get("overlay_place"), dict):
+            p["overlay_place"] = {}
+        p["overlay_place"].setdefault(name, {}).update(mine)
+    if rest:
+        set_item(spec, name, **rest)
+
+
+def has_place(spec, name, part_id):
+    """True when a part has a place of its own for this item."""
+    return bool(part_places(spec, part_id).get(name))
+
+
+def clear_place(spec, name, part_id):
+    """The part uses the movie's place for this item again."""
+    p = _part(spec, part_id)
+    if p is not None and isinstance(p.get("overlay_place"), dict):
+        p["overlay_place"].pop(name, None)
+        if not p["overlay_place"]:
+            del p["overlay_place"]
+
+
+def reset_place(spec, name, part_id=None):
+    """Reset position: the item's first place (for the movie, or as this part's own place)."""
+    d = DEFAULTS[name]; set_place(spec, name, part_id, x=d["x"], y=d["y"], anchor=d["anchor"])
+
+
+def put_at(spec, name, anchor, part_id=None):
+    """One of the 9 places (5.2 quick places)."""
+    x, y = anchor_point(anchor); set_place(spec, name, part_id, x=x, y=y, anchor=anchor)
+
+
+def place_of(item):
+    """Which of the 9 places an item is at (its anchor at that point), or None (somewhere it was dragged to)."""
+    a = item.get("anchor")
+    if a not in PLACE_NAMES or item.get("x") is None or item.get("y") is None:
+        return None
+    x, y = anchor_point(a)
+    return a if abs(float(item["x"]) - x) < 1e-6 and abs(float(item["y"]) - y) < 1e-6 else None
+
+
+def legend_order(spec, ds, ids):
+    """Structure ids in the legend's order (5.2): the Structures step's order, or the legend's own (structure keys;
+    new structures at the end); structures left out of the legend are dropped (they are still drawn)."""
+    from .parts import structure_order
+    lg = (spec.get("overlays") or {}).get("legend") or {}
+    out = list(structure_order(spec, ds, ids))
+    own = lg.get("own_order")
+    if isinstance(own, list):
+        rank = {kk: i for i, kk in enumerate(own)}
+        out.sort(key=lambda k: rank.get(ds.classes[k]["key"], len(rank)))
+    leave = set(lg.get("left_out") or [])
+    return [k for k in out if ds.classes[k]["key"] not in leave]
 
 
 def part_choice(spec, part_id, name):
@@ -165,7 +274,12 @@ def add_bar_lengths(frames, spec, ds, w, h, fov, ortho):
 # layout and drawing
 # ---------------------------------------------------------------------------------------------------------------
 def place(item, bw, bh, W, H, default_xy):
-    """Top-left corner of an item's box (bw x bh) in pixels, kept inside the frame."""
+    """Top-left corner of an item's box (bw x bh) in pixels, kept inside the frame. An item gliding from another part's
+    place (5.2: "_from", "_q") is that far between the two."""
+    if item.get("_from") is not None:
+        q = float(item.get("_q", 1.0)); here = {k: v for k, v in item.items() if k not in ("_from", "_q")}
+        (ax, ay), (bx, by) = place(item["_from"], bw, bh, W, H, default_xy), place(here, bw, bh, W, H, default_xy)
+        return ax + (bx - ax) * q, ay + (by - ay) * q
     if item.get("x") is None or item.get("y") is None:
         x0, y0 = default_xy
     else:

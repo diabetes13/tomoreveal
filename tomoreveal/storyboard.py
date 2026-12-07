@@ -8,6 +8,7 @@ from .animations import closeup_animation, steady_framing
 from .frame_passes import (  # noqa: F401 (used from here)
     LOOK_BLEND, OUTLINE_ONLY, OVERVIEW, PART_LOOK, caption_fades, depth_ranges, part_look, part_looks)
 from .common import UserError
+from .parts import removed_keys, structure_order  # noqa: F401 (5.1 / 5.3, used from here)
 from .parts import (  # most of them are used from here by other modules and tests
     CLOSEUP_TRANSITION, OTHER_TRANSITION, VIEW_TRANSITION, as_legacy, bin_spec, class_spec, closeup_caption,
     closeup_others, default_opacity, default_parts, default_spec, each_of, flip_spec, focus_box, focus_shot,
@@ -525,7 +526,10 @@ def build_plan(spec, ds):
                 problems[part.get("id")] = "structure not loaded" if target_items(tgt) else "choose what to show: objects, or draw a frame"
                 continue
             if target_items(tgt) and not any(class_spec(spec, ds, ds.id_of(key)).get("show", True) for key, _ in target_items(tgt)):  # every object is off
-                problems[part.get("id")] = "structure switched off in the Structures step"
+                gone = set(spec.get("removed") or [])
+                problems[part.get("id")] = ("nothing to show: its structure was removed from this project"
+                                            if all(key in gone for key, _ in target_items(tgt)) else
+                                            "structure switched off in the Structures step")
                 continue
             t = part.get("transition"); t = CLOSEUP_TRANSITION if t is None else float(t)
             nt = round(fps * max(0.0, t)); k0 = st["k"]
@@ -679,6 +683,9 @@ def build_plan(spec, ds):
     if any(isinstance(p.get("look"), dict) and p["look"] for p in spec.get("shots", [])):
         part_looks(spec, frames, fps)  # effects only in some parts (3.5)
     part_visibility(spec, frames, fps)  # structures hidden in some parts (3.6)
+    if any(isinstance(p.get("overlay_place"), dict) and p["overlay_place"] for p in spec.get("shots", [])):
+        from .frame_passes import overlay_places
+        overlay_places(spec, frames)  # labels in a place of their own in some parts (5.2)
     if spec.get("annotations"):  # arrows and text boxes (3.5): opacity, growth and tail angle per frame
         from .annotations import plan_annotations
         plan_annotations(spec, ds, frames, segments, fr, fps, w / h)
@@ -724,6 +731,8 @@ def state_key(s):
         extra += (round(float(s["dr"][0]), 2), round(float(s["dr"][1]), 2))
     if s.get("cap_a") is not None:  # a caption fading in or out (3.5)
         extra += (s["cap_a"],)
+    if s.get("ovp") or s.get("ovpfrom"):  # labels in places of their own, gliding between parts (5.2)
+        extra += (json.dumps(s.get("ovp"), sort_keys=True), json.dumps(s.get("ovpfrom"), sort_keys=True), s.get("ovpq"))
     if s.get("vis"):  # structures hidden in some parts (3.6)
         extra += (json.dumps(s["vis"], sort_keys=True),)
     if s.get("lk") or s.get("lkfrom"):  # effects in some parts only (3.5)

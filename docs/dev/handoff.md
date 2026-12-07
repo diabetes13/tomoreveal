@@ -2,6 +2,41 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 5: structure order, legend places, removing structures (2026-12-07)
+
+**What was done** (with the user's answers to the mock-ups: right-click menu only; select rows first; every label).
+5.1 One order for the structures (`spec["order"]`, `parts.structure_order`): right-click ▸ Move up / down / to top / to
+bottom, Alt+↑ / Alt+↓, Sort all (name, size, file). The panel, the legend, the close-up / path / part menus and lists
+follow it; drawing order and ids don't change. 5.2 The legend's own order (`overlays.legend["own_order"]`) and names
+left out of it (`left_out`); every label can have a place of its own in a part (`part["overlay_place"][name]`:
+x, y, anchor, size, columns), set with **Changes apply to: this part** (drag, Place, Size, Reset, the picture's
+right-click menu), gliding over transitions (frames `ovp` / `ovpfrom` / `ovpq`, only when a part has one). 5.3 Remove
+from this project (`spec["removed"]`; several selected with Ctrl / Shift): no surface, no actor, not in any list or
+the legend, close-ups of it skipped ("nothing to show"), arrows keep their spot; Removed (n) ▸ Bring back (surface
+made again in the background); the dialog lists what used it. All four are listed in `requires`.
+
+**1. Checks.** Full suite (see the commit). New: `tests/test_order_remove_places.py` (order, legend order, the drawn
+legend in its order, a part's place and the glide, removing and bringing back gives the same picture, no surface while
+removed, a close-up of a removed structure skipped, flips / halves / merges keep the keys, `requires`),
+`tests/test_phase5_window.py` (menu moves and sort with undo, Alt+↑, two selected removed and brought back with undo,
+what the dialog lists, legend order list, a part's own place from the inspector and a drag). Golden plan, frames and
+motion unchanged. Tried in the window off-screen (software rendering): pictures below.
+
+**Differences from the plan.** `parts.structure_order` lives in `parts.py` (the plan named `parts`, as it is). A
+removed structure reads as switched off through `class_spec`, so every "shown" check (drawing, shadows, legend, Slices
+view, close-ups) leaves it out without new code there; its own settings stay for Bring back. Moving a structure
+in the file's order again removes the `order` setting (an older version then opens the project).
+
+**2. Pictures:** `handoff/phase5-structures-order-removed.png` (particles moved to the top, vesicles removed, the
+Removed row open), `handoff/phase5-labels-this-part.png` (part 3's own legend place, Changes apply to: this part,
+Place, Order: my own order).
+
+**3. User check:** right-click a structure ▸ Move to top, and see the legend follow; Ctrl-click two structures,
+right-click ▸ Remove 2 structures, then Removed ▸ Bring back one; select a part, Labels ▸ Legend ▸ Changes apply to:
+this part ▸ Place: Bottom left, and play across into that part (give it a transition to see the glide).
+
+**4. What to send back:** anything that looks wrong, and whether Removed should also offer "Bring back all".
+
 ## Phase 5 Stop: mock-ups (2026-12-07)
 
 **What was done.** The worktree `../TomoReveal-phase5` (branch `plan-3.7-phase5`) was brought up to 3.8.0. Then the

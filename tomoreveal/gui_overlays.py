@@ -16,6 +16,14 @@ SHORT = {"legend": "Legend", "slice_label": "Slice no.", "scale_bar": "Scale bar
 PART_ITEMS = (("legend", "legend"), ("slice_label", "slice number"), ("scale_bar", "scale bar"))
 
 
+def label_part(win):
+    """The part whose own label places are edited (5.2: Changes apply to: this part), or None (the whole movie)."""
+    if getattr(win, "label_scope", "movie") != "part" or win.spec is None:
+        return None
+    pid = win.selected_part
+    return pid if any(p.get("id") == pid for p in win.spec.get("shots", [])) else None
+
+
 def _slider(lo, hi, value, on_change, fmt):
     w = QtW.QWidget(); h = QtW.QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
     s = QtW.QSlider(QtC.Qt.Horizontal); s.setRange(lo, hi); s.setValue(int(value)); lab = NumberEdit(s, fmt, 44)  # type a value (3.6)
@@ -57,8 +65,10 @@ class OverlayControls(QtC.QObject):
                               "steps of 0.1). Right-click an item for more.")
         self.cb, self.size, self.rows, self.pages, self.notes = {}, {}, {}, {}, {}
         self.pages_box = QtW.QStackedWidget(); self.pages_box.setSizePolicy(QtW.QSizePolicy.Preferred, QtW.QSizePolicy.Maximum)
+        self.cur = "legend"; self._filling = False; self._scope_box()  # 5.2: Changes apply to: the whole movie / this part
         if insp is not None:
-            insp.addWidget(self.pages_box)
+            insp.addWidget(self.scope_box); insp.addWidget(self.pages_box)
+        self.place = {}
         for n in ov.NAMES:
             row = FileRow(n); row.setToolTip(f"{ROW_TIPS[n]}. Click to see its settings on the right of the picture.")
             h = QtW.QHBoxLayout(row); h.setContentsMargins(4, 3, 4, 3)
@@ -75,7 +85,13 @@ class OverlayControls(QtC.QObject):
             sz.setToolTip(f"Size of the {LONG[n].lower()} (also: drag its corner in the preview)")
             rb = QtW.QPushButton("Reset position"); rb.setToolTip("Put it back where it was at first")
             rb.clicked.connect(lambda _=False, n=n: self.reset(n))
-            f.addRow("Size", sz); f.addRow("", rb); self.size[n] = sz
+            pl = QtW.QComboBox(); pl.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); pl.setMinimumContentsLength(10)
+            pl.addItem("where I dragged it", None)
+            for a in ov.ANCHORS:
+                pl.addItem(ov.PLACE_NAMES[a], a)
+            pl.setToolTip(f"Put the {LONG[n].lower()} in one of nine places (or drag it on the picture)")
+            pl.activated.connect(lambda j, n=n, pl=pl: self.put(n, pl.itemData(j)))
+            f.addRow("Place", pl); f.addRow("Size", sz); f.addRow("", rb); self.size[n] = sz; self.place[n] = pl
             self.pages_box.addWidget(page); self.pages[n] = f
         # legend options
         f = self.pages["legend"]
@@ -94,6 +110,7 @@ class OverlayControls(QtC.QObject):
         self.leg_empty.activated.connect(lambda j: self.set("legend", empty_rows=self.leg_empty.itemData(j)))
         f.addRow("Title", self.leg_title); f.addRow("Columns", self.leg_cols); f.addRow("Empty rows", self.leg_empty)
         f.addRow("", self.leg_box); f.addRow("Box", self.leg_op)
+        self._legend_order_rows(f)  # 5.2: the legend's order, and structures left out of it
         # slice number
         self.depth_cb = QtW.QCheckBox("Also show the depth in nm")
         self.depth_cb.setToolTip("Under the slice number, how deep the slice is in nm (needs the voxel size)")
@@ -147,8 +164,121 @@ class OverlayControls(QtC.QObject):
             le.setToolTip(f"Label of the {a.upper()} arrow, for example 'beam' or 'tilt axis' (empty: {a.upper()})")
             le.textChanged.connect(lambda t, a=a: self.set_axis_label(a, t)); f.addRow(f"{a.upper()} label", le); self.ax_labels[a] = le
 
+    # ---- 5.2: where changes go, the 9 places, the legend's order ----
+    def _scope_box(self):
+        self.scope_box = QtW.QWidget(); v = QtW.QVBoxLayout(self.scope_box); v.setContentsMargins(0, 0, 0, 6); v.setSpacing(2)
+        f = QtW.QFormLayout(); f.setContentsMargins(0, 0, 0, 0); v.addLayout(f)
+        self.scope = QtW.QComboBox(); self.scope.addItem("the whole movie", "movie"); self.scope.addItem("this part", "part")
+        self.scope.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); self.scope.setMinimumContentsLength(12)
+        self.scope.setToolTip("Where moving or resizing a label goes: the whole movie, or only the part selected on the "
+                              "timeline (its place, size and the legend's columns; the rest stays the movie's)")
+        self.scope.activated.connect(lambda j: self.set_scope(self.scope.itemData(j)))
+        f.addRow("Changes apply to", self.scope)
+        self.own_row = QtW.QWidget(); h = QtW.QHBoxLayout(self.own_row); h.setContentsMargins(0, 0, 0, 0)
+        self.own_lbl = QtW.QLabel(""); self.own_lbl.setWordWrap(True); self.own_lbl.setStyleSheet(DIM); h.addWidget(self.own_lbl, 1)
+        self.own_btn = QtW.QPushButton("Use the movie's place")
+        self.own_btn.setToolTip("This part shows the label where the rest of the movie has it")
+        self.own_btn.clicked.connect(self.use_movie_place); h.addWidget(self.own_btn); v.addWidget(self.own_row)
+        self.own_row.setVisible(False)
+
+    def set_scope(self, scope):
+        self.win.label_scope = scope; self.sync()
+
+    def put(self, n, anchor):
+        if self._ok() and anchor:
+            ov.put_at(self.win.spec, n, anchor, label_part(self.win)); self.sync(); self.win.editor.record(); self.win.schedule(0)
+
+    def use_movie_place(self):
+        pid = label_part(self.win) or self.win.selected_part
+        if self._ok() and pid:
+            ov.clear_place(self.win.spec, self.cur, pid); self.sync(); self.win.editor.record(); self.win.schedule(0)
+
+    def _legend_order_rows(self, f):
+        self.leg_order = QtW.QComboBox(); self.leg_order.addItem("as the Structures step", "structures")
+        self.leg_order.addItem("my own order", "own")
+        self.leg_order.setToolTip("The order of the names in the legend: as in the Structures step, or an order of its own")
+        self.leg_order.activated.connect(lambda j: self.set_legend_order(self.leg_order.itemData(j)))
+        f.addRow("Order", self.leg_order)
+        self.leg_list = QtW.QListWidget(); self.leg_list.setMaximumHeight(130)
+        self.leg_list.setToolTip("Untick a structure to leave it out of the legend; it is still shown in the picture")
+        self.leg_list.itemChanged.connect(self._legend_ticked)
+        bx = QtW.QWidget(); bv = QtW.QVBoxLayout(bx); bv.setContentsMargins(0, 0, 0, 0)
+        self.leg_up = QtW.QToolButton(); self.leg_up.setArrowType(QtC.Qt.UpArrow); self.leg_up.setToolTip("Move the selected name up in the legend")
+        self.leg_down = QtW.QToolButton(); self.leg_down.setArrowType(QtC.Qt.DownArrow); self.leg_down.setToolTip("Move the selected name down in the legend")
+        self.leg_up.clicked.connect(lambda: self.move_legend_row(-1)); self.leg_down.clicked.connect(lambda: self.move_legend_row(1))
+        bv.addWidget(self.leg_up); bv.addWidget(self.leg_down); bv.addStretch(1)
+        row = QtW.QWidget(); h = QtW.QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0); h.addWidget(self.leg_list, 1); h.addWidget(bx)
+        f.addRow(row)
+
+    def _legend_keys(self):
+        """Structure keys in the legend's order now (also those left out)."""
+        w = self.win; ds = w.st.ds; lg = ov.overlay_settings(w.spec)["legend"]
+        listed = [c["key"] for c in w.listed_structures(mesh_only=True)]
+        own = lg.get("own_order")
+        if isinstance(own, list):
+            rank = {k: i for i, k in enumerate(own)}; listed.sort(key=lambda k: rank.get(k, len(rank)))
+        return listed if ds is not None else []
+
+    def set_legend_order(self, how):
+        if not self._ok():
+            return
+        ov.set_item(self.win.spec, "legend", own_order=self._legend_keys() if how == "own" else None)
+        self.sync(); self.win.editor.record(); self.win.schedule(0)
+
+    def move_legend_row(self, step):
+        i = self.leg_list.currentRow(); keys = self._legend_keys(); j = i + step
+        if not self._ok() or not (0 <= i < len(keys)) or not (0 <= j < len(keys)):
+            return
+        keys[i], keys[j] = keys[j], keys[i]
+        ov.set_item(self.win.spec, "legend", own_order=keys); self.sync(); self.leg_list.setCurrentRow(j)
+        self.win.editor.record(); self.win.schedule(0)
+
+    def _legend_ticked(self, it):
+        if not self._ok() or self._filling:
+            return
+        out = [self.leg_list.item(i).data(QtC.Qt.UserRole) for i in range(self.leg_list.count())
+               if self.leg_list.item(i).checkState() != QtC.Qt.Checked]
+        ov.set_item(self.win.spec, "legend", left_out=out or None); self.win.editor.record(); self.win.schedule(0)
+
+    def _sync_legend_order(self, lg):
+        own = isinstance(lg.get("own_order"), list); self.leg_order.setCurrentIndex(1 if own else 0)
+        self.leg_up.setEnabled(own); self.leg_down.setEnabled(own)
+        keys = self._legend_keys(); out = set(lg.get("left_out") or []); cur = self.leg_list.currentRow()
+        self._filling = True
+        try:
+            self.leg_list.clear()
+            for k in keys:
+                name = (self.win.spec["classes"].get(k) or {}).get("name", k)
+                it = QtW.QListWidgetItem(name); it.setData(QtC.Qt.UserRole, k)
+                it.setFlags(it.flags() | QtC.Qt.ItemIsUserCheckable); it.setCheckState(QtC.Qt.Unchecked if k in out else QtC.Qt.Checked)
+                self.leg_list.addItem(it)
+            self.leg_list.setCurrentRow(min(cur, self.leg_list.count() - 1))
+        finally:
+            self._filling = False
+
+    def _sync_scope(self, items):
+        w = self.win; pid = w.selected_part; part = next((p for p in w.spec.get("shots", []) if p.get("id") == pid), None)
+        if part is not None:
+            from .parts import part_name
+            i = w.spec["shots"].index(part) + 1
+            self.scope.setItemText(1, f"this part ({i} {part_name(part, w.spec, w.st.ds)})")
+        else:
+            self.scope.setItemText(1, "this part (select one on the timeline)")
+            if getattr(w, "label_scope", "movie") == "part":
+                w.label_scope = "movie"
+        self.scope.model().item(1).setEnabled(part is not None)
+        self.scope.setCurrentIndex(1 if getattr(w, "label_scope", "movie") == "part" else 0)
+        own = part is not None and ov.has_place(w.spec, self.cur, pid)
+        if own:
+            i = w.spec["shots"].index(part) + 1
+            self.own_lbl.setText(f"Part {i} has its own place for the {LONG[self.cur].lower()}.")
+        self.own_row.setVisible(own)
+
     def show_page(self, n):
         """The inspector shows the settings of item n."""
+        self.cur = n
+        if self._ok():
+            self._sync_scope(ov.items_for(self.win.spec, part_id=label_part(self.win)))
         self.pages_box.setCurrentIndex(list(ov.NAMES).index(n))
         for k, r in self.rows.items():
             r.mark(k == n)
@@ -163,7 +293,7 @@ class OverlayControls(QtC.QObject):
 
     def set(self, n, **kw):
         if self._ok():
-            ov.set_item(self.win.spec, n, **kw); self.win.schedule()
+            ov.set_place(self.win.spec, n, label_part(self.win), **kw); self.win.schedule()  # (5.2: place keys to the part)
 
     def set_axis_label(self, a, text):
         if self._ok():
@@ -184,7 +314,7 @@ class OverlayControls(QtC.QObject):
 
     def reset(self, n):
         if self._ok():
-            ov.reset_position(self.win.spec, n); self.win.schedule(0)
+            ov.reset_place(self.win.spec, n, label_part(self.win)); self.sync(); self.win.editor.record(); self.win.schedule(0)
 
     def _bar_length(self):
         auto = self.bar_auto.isChecked(); self.bar_len.setEnabled(not auto)
@@ -194,7 +324,7 @@ class OverlayControls(QtC.QObject):
     def _notes(self, items):
         """A short note at the right of each row: what it shows now."""
         sp = self.win.spec; b = items["scale_bar"]
-        n_struct = sum(1 for c in (self.win.info or {}).get("structures", []) if (sp["classes"].get(c["key"]) or {}).get("show", True))
+        n_struct = sum(1 for c in self.win.listed_structures() if (sp["classes"].get(c["key"]) or {}).get("show", True))
         title = (sp.get("style", {}).get("title") or "").strip()
         n_cap = sum(1 for p in sp.get("shots", []) if (p.get("caption") or "").strip())
         text = {"legend": f"{n_struct} structures" if n_struct != 1 else "1 structure",
@@ -209,10 +339,13 @@ class OverlayControls(QtC.QObject):
     def sync(self):
         if not self._ok():
             return
-        items = ov.overlay_settings(self.win.spec)
+        items = ov.items_for(self.win.spec, part_id=label_part(self.win))  # (5.2: the part's own place, when it is edited)
         for n in ov.NAMES:
             _quiet(self.cb[n], lambda n=n: self.cb[n].setChecked(bool(items[n]["show"])))
             _set_slider(self.size[n], 100 * float(items[n].get("size", 1.0)))
+            at = ov.place_of(items[n]); pl = self.place[n]
+            pl.setCurrentIndex(max(0, pl.findData(at)) if at else 0)
+        self._sync_scope(items); self._sync_legend_order(items["legend"])
         lg = items["legend"]
         _quiet(self.leg_title, lambda: self.leg_title.setText(lg.get("title", "")))
         self.leg_cols.setCurrentIndex(1 if int(lg.get("columns", 1)) == 2 else 0)
@@ -318,7 +451,7 @@ class OverlayDrag(QtC.QObject):
         if name.startswith("block:"):
             c = self.card(); i = int(name[6:])
             return c["blocks"][i] if c and i < len(c.get("blocks", [])) else None
-        return ov.overlay_settings(self.win.spec).get(name)  # None for arrows and text boxes ("ann..."): they move on their own
+        return ov.items_for(self.win.spec, part_id=label_part(self.win)).get(name)  # None for arrows and text boxes ("ann..."): they move on their own
 
     def update(self, name, **kw):
         if name.startswith("block:"):
@@ -326,7 +459,7 @@ class OverlayDrag(QtC.QObject):
             if it is not None:
                 it.update(kw)
         else:
-            ov.set_item(self.win.spec, name, **kw)
+            ov.set_place(self.win.spec, name, label_part(self.win), **kw)  # (5.2: this part's own place, when chosen)
 
     @staticmethod
     def size_field(item):
@@ -575,14 +708,18 @@ class OverlayDrag(QtC.QObject):
             if w.parts_panel.open_id == c["id"]:
                 w.parts_panel.fill_details(c["id"])
             return True
+        pid = label_part(w)  # 5.2: the part's own place, when Changes apply to: this part
         m.addAction("Hide", lambda: act(lambda: ov.set_show(w.spec, name, False)))
-        m.addAction("Reset position", lambda: act(lambda: ov.reset_position(w.spec, name)))
-        m.addAction("Bigger", lambda: act(lambda: ov.set_item(w.spec, name, size=min(3.0, float(item.get("size", 1)) * 1.2))))
-        m.addAction("Smaller", lambda: act(lambda: ov.set_item(w.spec, name, size=max(0.5, float(item.get("size", 1)) / 1.2))))
+        m.addAction("Reset position", lambda: act(lambda: ov.reset_place(w.spec, name, pid)))
+        sub = m.addMenu("Place")
+        for a in ov.ANCHORS:
+            sub.addAction(ov.PLACE_NAMES[a], lambda a=a: act(lambda: ov.put_at(w.spec, name, a, pid)))
+        m.addAction("Bigger", lambda: act(lambda: ov.set_place(w.spec, name, pid, size=min(3.0, float(item.get("size", 1)) * 1.2))))
+        m.addAction("Smaller", lambda: act(lambda: ov.set_place(w.spec, name, pid, size=max(0.5, float(item.get("size", 1)) / 1.2))))
         if name == "legend":
             m.addSeparator()
-            m.addAction("One column", lambda: act(lambda: ov.set_item(w.spec, name, columns=1)))
-            m.addAction("Two columns", lambda: act(lambda: ov.set_item(w.spec, name, columns=2)))
+            m.addAction("One column", lambda: act(lambda: ov.set_place(w.spec, name, pid, columns=1)))
+            m.addAction("Two columns", lambda: act(lambda: ov.set_place(w.spec, name, pid, columns=2)))
             m.addAction("Box off" if item.get("box", True) else "Box on",
                         lambda: act(lambda: ov.set_item(w.spec, name, box=not item.get("box", True))))
         m.exec(gpos)

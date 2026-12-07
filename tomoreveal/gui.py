@@ -80,6 +80,7 @@ def build_gui(args):
             self.busy = False; self.gen = self.job = None; self.worker = None; self._drag0 = None
             self._thr_reset = 0; self.vox_lbl = {}; self.last_movie = None
             self.selected_structure = None  # 3.7: the structure whose settings the inspector shows (its ⚙ in the Structures step)
+            self.sel_structs = set()  # PLAN-3.7 5.3: the structures selected in the Structures step (Ctrl- and Shift-click: several)
             self._insp_last = "part"; self.selected_file = None  # what was selected last: the inspector shows it ("part" or "structure")
             self._param_pending = {}; self._soften_cb = {}; self._surf_worker = None; self._shadow_worker = None; self._shade_worker = None
             self._surf_failed = {}  # structure key -> (the settings (a cache key) whose surface could not be made, why)
@@ -98,6 +99,8 @@ def build_gui(args):
             self.param_timer.timeout.connect(self.apply_params)
             self.render_timer = QtC.QTimer(self); self.render_timer.setInterval(0); self.render_timer.timeout.connect(self._render_step)
             self._build(); self._menus(); self.editor = MovieEditor(self); self.show_empty()
+            from .gui_structures import install as structure_keys
+            structure_keys(self)  # 5.1: Alt+↑ / Alt+↓ move the selected structures
             self.project = ProjectManager(self, getattr(args, "files", None) or ())
             self._help_menu(); self.apply_help()
             QtC.QTimer.singleShot(500, self, self._test_real_shadows)
@@ -1242,8 +1245,10 @@ def build_gui(args):
             only those whose new surface is made already; the others are made in a worker thread (apply_params)."""
             if not self.spec or not self.info:
                 return False
-            changed = False; later = False; ds = self.st.ds
+            changed = False; later = False; ds = self.st.ds; gone = set((spec or self.spec).get("removed") or [])
             for c in self.info.get("structures", []):
+                if c["key"] in gone:  # 5.3: removed structures get no surface
+                    continue
                 k = c["id"]; want = self._wanted_params(c, spec or self.spec)
                 if not any(ds.param(k, n) != v for n, v in want.items()):
                     self._surf_failed.pop(c["key"], None)
@@ -1262,7 +1267,8 @@ def build_gui(args):
         # ---- the Structures list (3.6: built again only when the list of structures changes) ----
         def _grid_sig(self):
             structs = self.info.get("structures", []) if self.info else []
-            return (id(self.info),) + tuple((c["key"], c["source"], bool(c["mesh"]), c["background"], c["hidden"], c["named"], c["kind"])
+            sp = self.spec or {}  # 5.1 / 5.3: a new order or removed structures build the list again
+            return (id(self.info), tuple(sp.get("order") or ()), tuple(sp.get("removed") or ())) + tuple((c["key"], c["source"], bool(c["mesh"]), c["background"], c["hidden"], c["named"], c["kind"])
                          for c in structs)
 
         def _class_snap(self, k):
@@ -1364,22 +1370,22 @@ def build_gui(args):
             if k is not None and self.spec is not None and k in self.spec["classes"]:
                 self.add_focus({"class": k}, self.spec["classes"][k]["name"])
 
-        def _struct_menu(self, k, pos):
-            row = self._grid_rows.get(k)
-            if row is None:
-                return
-            m = QtW.QMenu(self)
-            m.addAction("Settings", lambda: self.select_structure(k))
-            a = m.addAction("Add close-up", lambda: self._struct_closeup(k)); a.setEnabled(row["mesh"])
-            m.addAction("Choose colour...", lambda: self.pick_color(k))
-            m.exec(row["w"].mapToGlobal(pos))
+        def _struct_menu(self, k, pos):  # 5.1 / 5.3: Move, Sort, Remove (gui_structures.menu_for)
+            from . import gui_structures
+            gui_structures.show_menu(self, k, pos)
+
+        def listed_structures(self, mesh_only=False):
+            """The structures in the window's lists, in their order, without the removed ones (PLAN-3.7 5.1 / 5.3)."""
+            from . import gui_structures
+            return gui_structures.listed(self, mesh_only)
 
         def _build_struct_grid(self):
+            from . import gui_structures
             sp = self.spec; self._grid_rows = {}; self._grid_snap = {}
             clear_layout(self.struct_list); clear_layout(self.struct_settings)  # 3.7: their settings are in the inspector
-            structs = self.info.get("structures", [])
+            structs = self.listed_structures()  # 5.1: in their order; 5.3: without the removed ones
             self.struct_note.setVisible(not structs); self.gallery.sync(); self.allop_row.setVisible(bool(structs))
-            several = len({c["source"] for c in structs}) > 1; src = None
+            several = len({c["source"] for c in structs}) > 1 and not sp.get("order"); src = None  # (an order of their own: no groups)
             from .gui_data import FileRow
             for c in structs:
                 k = c["key"]; sc = sp["classes"][k]
@@ -1406,21 +1412,28 @@ def build_gui(args):
                 for x in (cb, colb):
                     h.addWidget(x)
                 h.addWidget(txt, 1); h.addWidget(count)
-                rw.clicked.connect(lambda k=k: self.select_structure(None if self.selected_structure == k else k))
+                rw.clicked.connect(lambda k=k: gui_structures.row_clicked(self, k))  # (Ctrl / Shift: several, 5.3)
                 rw.setContextMenuPolicy(QtC.Qt.CustomContextMenu)
                 rw.customContextMenuRequested.connect(lambda pos, k=k: self._struct_menu(k, pos))
                 self.struct_list.addWidget(rw)
                 det = self._struct_details(c, sc); det.setVisible(k == self.selected_structure); self.struct_settings.addWidget(det)
                 row = dict(w=rw, cb=cb, colb=colb, name=name, det=det, why=why, lab=lab, mesh=bool(c["mesh"])); self._grid_rows[k] = row
                 self._watch(k, [cb, colb]); self._watch(k, det); self._grid_snap[k] = self._class_snap(k)
-            refresh_eyes(self); self.select_structure(self.selected_structure)
+            box = gui_structures.removed_box(self)  # 5.3: "Removed (n)" with Bring back
+            if box is not None:
+                self.struct_list.addWidget(box)
+            self.sel_structs &= set(self._grid_rows)
+            refresh_eyes(self); self.select_structure(self.selected_structure, keep=True)
 
-        def select_structure(self, k, sync=True):
+        def select_structure(self, k, sync=True, keep=False):
             """Show the settings of structure k in the inspector (None: no structure). The part selected on the timeline
-            stays selected (the eyes may act on it); the inspector shows what was chosen last."""
+            stays selected (the eyes may act on it); the inspector shows what was chosen last. keep: leave the other
+            selected rows selected (5.3: Ctrl- and Shift-click), else k alone is selected."""
             rows = getattr(self, "_grid_rows", {}) or {}
             k = k if k in rows else None
             self.selected_structure = k
+            if not keep:
+                self.sel_structs = {k} if k is not None else set()
             if k is not None:
                 self._insp_last = "structure"
                 sc = self.spec["classes"].get(k, {})
@@ -1430,13 +1443,15 @@ def build_gui(args):
                 self.sname_le.setProperty("key", k); self._paint(self.scol_btn, sc.get("color", "#888888"))
                 self.sclose_btn.setEnabled(rows[k]["mesh"])
             for key, row in rows.items():
-                row["w"].mark(key == k); row["det"].setVisible(key == k)
+                row["w"].mark(key == k or key in self.sel_structs); row["det"].setVisible(key == k)
             if sync:
                 self.inspector.sync()
 
         def build_controls(self):
             sp = self.spec
             self._sync_params(ready_only=True)
+            from .gui_structures import sync_removed
+            sync_removed(self)  # 5.3: surfaces in step with the removed structures (also after undo)
             self._struct_rows(); refresh_eyes(self)
             v = sp["view"]
             self._setv(self.tilt_s, v["tilt"]); self._setv(self.az_s, v["az"]); self._setv(self.zoom_s, v["zoom"] * 100)

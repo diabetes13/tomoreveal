@@ -9,9 +9,30 @@ from .paths import PATH_CAMERA
 
 
 def class_spec(spec, ds, k):
-    """Settings of structure k: keyed by its stable key (3.2), or by its number in older settings."""
+    """Settings of structure k: keyed by its stable key (3.2), or by its number in older settings. A structure removed
+    from the project (PLAN-3.7 5.3) reads as switched off everywhere; its own settings are kept for Bring back."""
     cls = spec.get("classes", {}); c = ds.classes.get(k, {})
-    return cls.get(c.get("key")) or cls.get(str(k)) or {}
+    out = cls.get(c.get("key")) or cls.get(str(k)) or {}
+    if spec.get("removed") and c.get("key") in spec["removed"]:
+        return {**out, "show": False}
+    return out
+
+
+def removed_keys(spec):
+    """Keys of the structures removed from the project (5.3); the files are never changed."""
+    return [k for k in (spec.get("removed") or []) if isinstance(k, str)]
+
+
+def structure_order(spec, ds, ids=None, removed=False):
+    """Structure ids in the order the window lists them (5.1, R17): spec["order"] (structure keys) first, then the rest
+    by number (new structures at the end). Drawing order and ids never change. ids: only these; removed: keep removed
+    structures (else they are left out)."""
+    ids = list(ds.classes) if ids is None else list(ids)
+    gone = set() if removed else set(removed_keys(spec))
+    key = {k: ds.classes[k]["key"] for k in ids if k in ds.classes}
+    rank = {kk: i for i, kk in enumerate(spec.get("order") or [])}
+    ids = [k for k in ids if k in key and key[k] not in gone]
+    return sorted(ids, key=lambda k: (rank.get(key[k], len(rank)), k))
 
 
 TOMOGRAM_MODES = ("default", "shown", "faded", "hidden")

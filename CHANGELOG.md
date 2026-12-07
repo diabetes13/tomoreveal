@@ -1,5 +1,21 @@
 # Change log
 
+## Not released yet (PLAN-3.7 Phase 5)
+
+### What older projects notice
+
+Nothing: older projects play exactly as before. A project that uses one of the features below (an order of the structures, removed structures, a legend order of its own, labels in places of their own) can't be opened by TomoReveal 3.8.0 or older: they say it was saved by a newer TomoReveal, instead of playing it wrongly. From now on, a project that needs something this version doesn't know says which feature.
+
+### Structures
+
+- **One order for the structures**: right-click a structure ▸ Move up / down / to top / to bottom (Alt+↑ / Alt+↓), or Sort all by name, by size or as in the file. The legend, lists and menus follow it.
+- **Remove a structure from the project** (right-click ▸ Remove from this project...; several at once after Ctrl- or Shift-clicking their rows). It leaves the movie, the legend and every list, and no surface is made for it; your files are not changed. Removed (n) at the foot of the list brings it back. The dialog says first what uses it.
+
+### Labels
+
+- **A part can have its own label places**: Changes apply to: this part, then drag a label or choose its Place (nine places). Every label can do this: legend, slice number, scale bar, title, captions and the orientation marker. Labels glide to their new place during the transition.
+- **The legend's own order**, and structures left out of the legend (still shown in the picture).
+
 ## 3.8.0 (2026-12-07)
 
 ### What older projects notice

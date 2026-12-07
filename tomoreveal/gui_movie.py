@@ -329,14 +329,14 @@ class MovieEditor(QtC.QObject):
         info = self.win.info or {}; has_s = bool(info.get("has_segmentation"))
         sub = menu.addMenu("Camera path along"); sub.setEnabled(has_s)
         sub.setToolTip("The camera glides along a structure, such as a membrane" if has_s else "needs a segmentation")
-        for c in [c for c in info.get("structures", []) if c.get("mesh")]:
+        for c in self.win.listed_structures(mesh_only=True):
             sub.addAction(self.win.parts_panel._name(c["key"]),
                           lambda key=c["key"]: self.insert(sb.new_part("path", source=dict(kind="follow", items=[{"structure": key, "component": None}])), after))
         a = menu.addAction("Camera path through points", lambda: self.insert(sb.new_part("path", source=dict(kind="points", items=[])), after))
         a.setToolTip("The camera flies through points you set")
 
     def _fill_closeups(self, sub, after):
-        structs = [c for c in (self.win.info or {}).get("structures", []) if c.get("mesh")]
+        structs = self.win.listed_structures(mesh_only=True)
         several = len({c["source"] for c in structs}) > 1; src = None
         for c in structs:
             if several and c["source"] != src:
@@ -481,7 +481,7 @@ class PartsPanel(QtW.QWidget):
         if spec is None:  # e.g. a worker that ended after everything was unloaded
             return
         sig = (id(spec), tuple(p["id"] for p in spec["shots"]), bool(info.get("has_tomogram")), bool(info.get("has_segmentation")),
-               tuple(c["key"] for c in info.get("structures", [])))
+               tuple(c["key"] for c in self.win.listed_structures()))  # (5.1 / 5.3: their order, the removed ones)
         if force or sig != self._sig:
             self._sig = sig; self.rebuild()
         else:
@@ -761,7 +761,7 @@ class PartsPanel(QtW.QWidget):
                      "in this part.")
 
         def structures():
-            return [c for c in (self.win.info or {}).get("structures", []) if c.get("mesh")]
+            return self.win.listed_structures(mesh_only=True)
 
         def label():
             only = sb.part_look(self.part(pid) or {}).get(sb.OUTLINE_ONLY)
@@ -958,7 +958,7 @@ class PartsPanel(QtW.QWidget):
     def structure_combo(self, pid, p):
         """Drop-down of the loaded structures with their colours, grouped under the source when there are several."""
         win, spec = self.win, self.win.spec
-        structs = [c for c in (win.info or {}).get("structures", []) if c.get("mesh")]
+        structs = win.listed_structures(mesh_only=True)
         cb = QtW.QComboBox(); model = QtG.QStandardItemModel(); cb.setModel(model)
         several = len({c["source"] for c in structs}) > 1; src = None
         for c in structs:
@@ -1147,7 +1147,7 @@ class PartsPanel(QtW.QWidget):
 
     def _each_rows(self, pid, p):
         """Each structure in this close-up (3.5): as set above, see-through or hidden, for this part only."""
-        structs = [c for c in (self.win.info or {}).get("structures", []) if c.get("mesh")]
+        structs = self.win.listed_structures(mesh_only=True)
         if not structs:
             return None
         each = sb.each_of(p); n = len(each)
@@ -1226,7 +1226,7 @@ class PartsPanel(QtW.QWidget):
 
         def fill():
             menu.clear(); items = sb.target_items(self.part(pid).get("target"))
-            for c in (self.win.info or {}).get("structures", []):
+            for c in self.win.listed_structures(mesh_only=True):
                 if not c.get("mesh"):
                     continue
                 a = menu.addAction(self._name(c["key"])); a.setCheckable(True); a.setChecked((c["key"], None) in items)

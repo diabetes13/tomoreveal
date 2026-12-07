@@ -23,6 +23,16 @@ FEATURES = {
     "part_flat_sheet": ("flat sheets in a part",  # Phase 3: a part's Smoother membranes "flat sheet"
                         lambda spec: any(((p.get("look") or {}).get("soften") == 4) for p in spec.get("shots") or []
                                          if isinstance(p, dict))),
+    "removed_structures": ("structures removed from the project",  # 5.3: an older version would bring them back
+                           lambda spec: bool(spec.get("removed"))),
+    "structure_order": ("an order of the structures",  # 5.1: the legend would be in another order
+                        lambda spec: bool(spec.get("order"))),
+    "legend_order": ("a legend order of its own",  # 5.2
+                     lambda spec: (((spec.get("overlays") or {}).get("legend") or {}).get("own_order") is not None
+                                   or bool(((spec.get("overlays") or {}).get("legend") or {}).get("left_out")))),
+    "label_places": ("labels in places of their own in some parts",  # 5.2: an older version would draw them elsewhere
+                     lambda spec: any(isinstance(p, dict) and isinstance(p.get("overlay_place"), dict) and p["overlay_place"]
+                                      for p in spec.get("shots") or [])),
 }
 
 
@@ -327,6 +337,7 @@ def _load_into(st, data, resolved, log):
         kw = {n: c[n] for n in ("min_object_voxels", "smoothing", "soften", "detail", "flat") if c.get(n) is not None}  # flat: 3.7 1.2
         if kw:
             st.ds.params = {**st.ds.params, key: kw}
+    st.ds.removed = set(remap(list((data.get("spec") or {}).get("removed") or []), mapping))  # 5.3: no surfaces for them
     enabled = remap(data.get("segmentation_enabled") or {}, mapping)
     for s in st.seg_sources:
         if s["key"] in enabled:

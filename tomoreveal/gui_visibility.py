@@ -167,7 +167,7 @@ class PartEyes(QtW.QWidget):
 
     def refresh(self):
         w = self.win
-        structs = [c for c in (w.info or {}).get("structures", []) if c.get("mesh")] if w.spec is not None else []
+        structs = w.listed_structures(mesh_only=True) if w.spec is not None else []  # (5.1 order, 5.3 without removed)
         sig = tuple(c["key"] for c in structs)
         if sig != self._sig:
             self._sig = sig; self._rebuild(structs)

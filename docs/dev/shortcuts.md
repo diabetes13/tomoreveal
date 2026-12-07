@@ -13,6 +13,7 @@ here in the same commit.
 | `Ctrl+Z` | everywhere except text fields (Edit menu, 3.7) | Undo the last change of any kind | `gui.Main._menus` (`QKeySequence.Undo`) |
 | `Ctrl+Shift+Z` `Ctrl+Y` | everywhere except text fields (Edit menu, 3.7) | Redo | `gui.Main._menus` |
 | `Ctrl+D` | everywhere (Edit menu, 3.7) | Duplicate the selected part | `gui.Main._menus` |
+| `Alt+Up` `Alt+Down` | Structures step, not in a text field (PLAN-3.7 5.1) | Move the selected structures up / down in the order | `gui_structures.install` |
 | `Esc` | main window | Ends, in this order, the first that is on: a click mode; editing from above; a drawing tool (back to Select); editing a camera path | `gui.Main.keyPressEvent` |
 | `←` `→` `↑` `↓` | preview | Move the view (pan) | `gui_navigate.Navigator.key` |
 | `Shift` + `←` `→` | preview | Turn around the vertical (5° a press) | `gui_navigate.Navigator.key` |

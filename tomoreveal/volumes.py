@@ -262,6 +262,7 @@ class Dataset:
         self._mesh_lock = threading.Lock()  # surfaces and paths are also made in worker threads of the window: frozen()
         self.smooth, self.step = smooth, step
         self.params = {}       # structure key -> {"min_object_voxels": N, "smoothing": iterations, "soften": 0..3} (the user's choices)
+        self.removed = set()   # PLAN-3.7 5.3: keys of structures removed from the project: no surface is made for them
         self.path_cache = {}   # camera paths along structures (paths.centre_line), computed once per change
         self.path_async = False  # the window computes missing paths in a worker thread instead of in build_plan
         self._fp = None        # (versions and flip, fingerprint()) of the voxels it was worked out for
@@ -391,6 +392,8 @@ class Dataset:
             self.seg_name = ", ".join(s.get("title", "") for s in sources); self._seg_vox = vox; self.vox = self._tomo_vox or vox
             self._comp, self.path_cache, self.meshes = {}, {}, {}
             for k in structs:  # surfaces made earlier for the same structure are reused
+                if structs[k]["key"] in self.removed:
+                    continue
                 m = self._mesh_cache.get(self._cache_key(k))
                 if m is not None:
                     self.meshes[k] = m
@@ -527,7 +530,7 @@ class Dataset:
     def _mesh(self, k, force=False):
         """Build the surface of structure k; background structures only when asked for (force)."""
         sl = self.bbox.get(k)
-        if sl is None or (self.classes[k]["background"] and not force):
+        if sl is None or (self.classes[k]["background"] and not force) or self.classes[k]["key"] in self.removed:
             return
         m = self.make_surface(k)
         if m is not None:
@@ -539,7 +542,8 @@ class Dataset:
         separate processes were slower (51 s instead of 21 s) and needed far more memory; the disk cache brings a
         second opening from 28 s to 7 s."""
         import time
-        todo = [k for k in self.classes if k not in self.meshes and self.bbox.get(k) is not None and not self.classes[k]["background"]]
+        todo = [k for k in self.classes if k not in self.meshes and self.bbox.get(k) is not None and not self.classes[k]["background"]
+                and self.classes[k]["key"] not in self.removed]
         t0 = time.monotonic(); hits0 = getattr(self, "disk_hits", 0)
         for i, k in enumerate(todo, 1):
             if len(todo) > 1:  # 3.6: stages with times while loading

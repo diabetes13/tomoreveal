@@ -122,7 +122,7 @@ def path_rows(panel, pid, p, form):
 
         def fill():
             menu.clear()
-            for c in (win.info or {}).get("structures", []):
+            for c in win.listed_structures(mesh_only=True):  # (5.1 / 5.3)
                 if c.get("mesh"):
                     menu.addAction(panel._name(c["key"]), lambda key=c["key"]: set_items([(key, None)]))
             menu.addSeparator(); menu.addAction("one object I click in the preview...", lambda: win.clicks.start(PathObject(pid)))

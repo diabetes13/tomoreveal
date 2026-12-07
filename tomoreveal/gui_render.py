@@ -119,8 +119,10 @@ def _paths(win, spec):
 
 def surfaces_wanted(win, spec):
     """(structure key, settings, cache key) of the surfaces that are drawn and have still to be made with these settings."""
-    ds = win.st.ds; out = []
+    ds = win.st.ds; out = []; gone = set(spec.get("removed") or [])
     for c in (win.info or {}).get("structures", []):
+        if c["key"] in gone:  # 5.3: removed structures get no surface
+            continue
         k, want = c["id"], win._wanted_params(c, spec)
         if any(ds.param(k, n) != v for n, v in want.items()) and ds.needs_surface(k, want):
             out.append((c["key"], want, ds._cache_key(k, params=want)))

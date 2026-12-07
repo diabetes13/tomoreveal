@@ -306,3 +306,37 @@ def paint_box(p, prev, nav):
         (fa, oa), (fb, ob) = on_picture(nav.win, a), on_picture(nav.win, b)
         if oa and ob:
             p.drawLine(prev.to_widget(*fa), prev.to_widget(*fb))
+
+
+# ---- showing the view itself while it turns (the user's report: the centre drifted with the playhead in a rock) ----
+def view_pose(win, v):
+    """The pose of a view itself, as the movie's overview draws it at the start of its motion (build_plan's ov)."""
+    from .storyboard import main_box
+    fr = framer(win); lo, hi = main_box(win.spec_for(), win.st.ds.shape)
+    zoom = max(0.05, float(v.get("zoom", 1.0)))
+    q = orient.view_rot(v)
+    if q is None:
+        p = fr.fit(lo, hi, float(v.get("tilt", 42)), float(v.get("az", 0)), 1.07)
+    else:
+        b, u = orient.axes(q); c, dist, scale = fr.fit_dir(lo, hi, b, u, 1.07)
+        t, a = orient.to_tilt_az(fr, q); p = dict(c=c, tilt=t, az=a, dist=dist, scale=scale)
+    p["dist"] /= zoom; p["scale"] /= zoom
+    pan = v.get("pan")
+    if pan is not None and len(pan) == 3:
+        p["c"] = p["c"] + np.asarray(pan, float)
+    if q is not None:
+        p["pos"], p["up"], p["free"] = p["c"] + p["dist"] * b, np.asarray(u, float), True
+    return p
+
+
+def as_view(win, state, v):
+    """state drawn with the camera of the view v itself, when its own camera differs (a rock, a spin, a flight, a
+    steady zoom): a turn then goes around the turning centre on screen, as it does in the view."""
+    from .camera import pose_camera
+    pose = state.get("pose")
+    if pose is None or state.get("card"):
+        return state
+    fr = framer(win); want = view_pose(win, v)
+    a, b = pose_camera(fr, pose), pose_camera(fr, want)
+    same = all((x is None and y is None) or np.allclose(x, y, atol=1e-6) for x, y in zip(a, b))
+    return state if same else dict(state, pose=want)

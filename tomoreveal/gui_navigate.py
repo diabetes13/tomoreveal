@@ -96,6 +96,8 @@ class Navigator:
         part = self._part(target)
         if target and part is None:  # gone or locked since
             self._anim = None; return
+        if target == self.target():  # the view on screen is changed: it is shown itself (not turned by a rock or spin)
+            w.hold_view(part)
         pan = [float(x) for x in v.get("pan") or [0, 0, 0]]
         target = part["view"] if part else w.spec["view"]
         if any(abs(x) > 1e-9 for x in pan):
@@ -396,7 +398,8 @@ class Navigator:
 
     # ---- the turning centre (free rotation Phase 3) ----
     def around(self, v0, v1):
-        """v1 (v0 turned) moved so that the turn goes around the turning centre."""
+        """v1 (v0 turned) moved so that the turn goes around the turning centre (the view itself is shown meanwhile)."""
+        self.win.hold_view(self._part(self.target()))
         return gt.about(self.win, v0, v1, gt.pivot_of(self.win, v0))
 
     def pivot_point(self, target=_NOW):

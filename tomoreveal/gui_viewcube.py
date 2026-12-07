@@ -239,6 +239,8 @@ class AngleRow(QtW.QWidget):
         if self.pid is None and self.win.locked_part() is not None:
             return
         fr = gt.framer(self.win); v0 = dict(v)
+        if self.pid is None or self.win.view_part() is part:
+            self.win.hold_view(part)
         v1 = gt.with_angles(fr, v0, **{key: float(val)})
         gt.write_view(self.win, part, gt.about(self.win, v0, v1, gt.pivot_of(self.win, v0)))
         self.boxes[key].kept = float(val)

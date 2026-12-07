@@ -79,3 +79,31 @@ def test_the_middle_of_the_picture_follows_panning(window):
     win.pivot_acts["shown"].trigger(); pump(app)
     assert "pivot_mode" not in win.spec
     assert not errors, errors
+
+
+def test_turning_with_the_playhead_in_a_rocking_part_keeps_the_centre(window):
+    """The user's report: with the picture moved off the middle, the turn did not go around the centre. The playhead was
+    in a part that rocks, so the picture was the view turned by the rock; turning now shows the view itself."""
+    from tomoreveal import storyboard as sb
+    app, win, errors = window
+    ov = next(p for p in win.spec["shots"] if p["type"] == "overview")
+    ov.update(motion="rock", angle=30); ov.pop("view", None); win.editor.commit(); pump(app)
+    plan = win.timeline.canvas.plan; a, n = sb.main_range(plan, ov["id"]); win.frame = a + n // 4
+    win.req = {"frame": win.frame}; win.prev_timer.stop(); win.do_preview(); pump(app)
+    assert abs(plan.frames[win.frame]["pose"]["az"] - win.spec["view"]["az"]) > 20  # the picture is rocked
+    c = win.prev.to_widget(0.5, 0.5).toPoint()
+    QtTest.QTest.mousePress(win.prev, QtCore.Qt.RightButton, QtCore.Qt.NoModifier, c); p = c
+    for _ in range(4):
+        p = p + QtCore.QPoint(30, 15); QtTest.QTest.mouseMove(win.prev, p); pump(app, 5)
+    QtTest.QTest.mouseRelease(win.prev, QtCore.Qt.RightButton, QtCore.Qt.NoModifier, p); pump(app)
+    win.prev_timer.stop(); win.do_preview(); pump(app)
+    P = win.nav.pivot_point(); a0, ok = win.st.ren.project(P); assert ok
+    QtTest.QTest.mousePress(win.prev, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, c); p = c
+    for _ in range(6):
+        p = p + QtCore.QPoint(25, 10); QtTest.QTest.mouseMove(win.prev, p); pump(app, 5)
+        b, ok = win.st.ren.project(P)
+        assert ok and np.allclose(a0, b, atol=1e-3), (a0, b)
+    QtTest.QTest.mouseRelease(win.prev, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, p); pump(app)
+    win.frame = 0; win.prev_timer.stop(); win.do_preview(); pump(app)
+    assert win._view_hold is None  # the playhead moved: the movie's own frames again
+    assert not errors, errors

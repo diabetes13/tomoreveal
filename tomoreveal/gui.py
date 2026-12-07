@@ -1935,7 +1935,17 @@ def build_gui(args):
             plan, i = self.st.plan_frame(spec, req); frames = plan.frames
             w, h = self.st._psize(spec); size = (w * 2 // 3, h * 2 // 3) if quick else (w, h)
             self.st.ren.preview_part = self.selected_part
-            state, dspec = frames[i], spec
+            state, dspec = frames[i], spec; self._shown_i = i
+            hold = getattr(self, "_view_hold", None)  # free rotation: the view being turned is shown itself
+            if hold is not None:
+                if hold[0] != i:
+                    self._view_hold = None  # (the playhead moved: the movie's frame again)
+                else:
+                    from . import gui_turn
+                    part = self.parts_panel.part(hold[1]) if hold[1] else None
+                    v = part.get("view") if part is not None else (self.spec["view"] if hold[1] is None else None)
+                    if v:
+                        state = gui_turn.as_view(self, state, v)
             if self.top_edit is not None:  # 3.6: the path being edited, seen from above (the settings are unchanged)
                 from . import gui_topview
                 if self.parts_panel.part(self.top_edit["pid"]) is None:
@@ -2273,7 +2283,7 @@ def build_gui(args):
                 return
             from . import gui_turn as gt
             if self._drag0 is None:  # the view it changes is taken when it starts, and the point it turns around
-                part = self.view_part(); v0 = dict(part["view"] if part else self.spec["view"])
+                part = self.view_part(); v0 = dict(part["view"] if part else self.spec["view"]); self.hold_view(part)
                 self._drag0 = (part["id"] if part else None, v0, gt.pivot_of(self, v0))
             pid, v0, P = self._drag0; part = self.parts_panel.part(pid) if pid else None
             if pid and part is None:
@@ -2288,6 +2298,16 @@ def build_gui(args):
                 self.set_part_view(part, quick=True, tilt=v["tilt"], az=v["az"], zoom=v["zoom"], rot=v.get("rot"))
             else:
                 self.set_view(tilt=v["tilt"], az=v["az"], zoom=v["zoom"], quick=True, rot=v.get("rot"))
+
+        def hold_view(self, part=None):
+            """While a view turns, the preview shows that view itself (not turned by the rock or spin of the part at the
+            playhead), until the playhead moves."""
+            if self.spec is not None:
+                self._view_hold = (self.shown_frame(), part["id"] if part else None)
+
+        def shown_frame(self):
+            """The plan frame the preview drew last (the playhead, or where a request took it)."""
+            return getattr(self, "_shown_i", self.frame)
 
         def on_release(self):
             self._drag0 = None; self.schedule(0)

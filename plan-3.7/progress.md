@@ -24,7 +24,7 @@ It reads this file first in every new session, to see where things stand.
 | [7](phase-07-split-anywhere.md) Split anywhere | done (user check: "both work") | 7 Dec 2026 | Design note and mock-ups approved ("go ahead"); `span`, join, bar split; on `free-rotation` |
 | [8](phase-08-methods-paragraph.md) Methods paragraph | not started | | |
 | Release 3.8.0 | not started | | |
-| [9](phase-09-camera-moves.md) Camera moves, points | stopped at a Stop (waiting for the user) | 7 Dec 2026 | Branch `plan-3.7-phase9` (worktree `../TomoReveal-phase9`); mock-ups approved ("Yes, as proposed"); 9.1 + 9.2 done, check after 9.2 |
+| [9](phase-09-camera-moves.md) Camera moves, points | stopped at a Stop (waiting for the user) | 7 Dec 2026 | Branch `plan-3.7-phase9` (worktree `../TomoReveal-phase9`); mock-ups approved ("Yes, as proposed"); 9.1–9.3 done; the user asked to go on without stopping and test later |
 | [10](phase-10-cuts-and-reveals.md) Cuts and reveals | not started | | |
 | [11](phase-11-object-turns.md) Object turns | not started | | |
 | Release 3.9.0 | not started | | |
@@ -57,6 +57,16 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-08: Phase 9.3: editing camera path points
+- The user asked (through the other session) to carry on with 9.3–9.5 without stopping; checks later, all in one list.
+- Done: `path_edit.py` (insert on the line, drags facing the camera / along X, Y, Z / in depth, reverse, even speeds, smooth, height); `gui_points.py` (table x / y / z / to next / stop in voxels or nm, the selected point's settings, + Point from this view P, Update U, Delete, Ctrl+click several, the "+" on the line); shortcuts table.
+- Changed for users: a dragged point moves facing the camera (was: parallel to the slice; Alt was up and down, now nearer or further).
+- Commits: this entry's commit.
+- Tests: new `test_path_points.py`; `test_waypoints.py` expects the new drag plane; full suite 1076 passed, 7 skipped.
+- Changed for old projects: none (no new keys; paths play as before).
+- Not done / moved: box select (Ctrl+click instead); the Stretch items (snap onto surfaces, 3-arrow handle, hover picture).
+- Next: 9.4 (fly-through).
 
 ### 2026-12-07: Phase 9.1 + 9.2 Stop: camera moves around any axis
 - Mock-ups approved: "Yes, as proposed" (close-up orbit shown as Spin around Z; narrow points table; defaults Turn 90°, Rock 25°/30°, Bank 15°, Wobble 10°, 1 cycle).

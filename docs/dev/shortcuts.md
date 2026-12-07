@@ -27,6 +27,11 @@ here in the same commit.
 | `Home` | preview | Back to the main view | `gui_navigate.Navigator.key` |
 | `1` / `3` / `7` | preview | Look from the front / side / top | `gui_navigate.Navigator.key` |
 | `Ctrl+1` / `Ctrl+3` / `Ctrl+7` | preview | Look from the back / other side / below | `gui_navigate.Navigator.key` |
+| `P` | preview, while a camera path's points are edited (PLAN-3.7 9.3) | + Point from this view: the camera of the preview becomes a point after the selected one | `gui_points.key` (from `gui_navigate.Navigator.key`) |
+| `U` | preview, while a camera path's points are edited | Update from this view: the selected point takes the camera of the preview | `gui_points.key` |
+| `Delete` / `Backspace` | preview, while a camera path's points are edited and some are selected | Delete the selected points | `gui_points.key` |
+| `X` / `Y` / `Z` held | preview, while dragging a camera path's point | Move the point along the tomogram's X / Y / Z only | `gui_overlays.OverlayDrag.move` (reads `Navigator.held`) → `path_edit.drag_target` |
+| `Alt` held | preview, while dragging a camera path's point | Move the point nearer or further (along the line of sight) | `gui_overlays.OverlayDrag.move` |
 | `C` | preview | Turn around the middle of the segmentation again (forget the point set) | `gui_navigate.Navigator.key` → `reset_pivot` |
 | `5` | preview | Look from the other side (half a turn) | `gui_navigate.Navigator.key` → `gui_turn.half_turn` |
 | `←` `→` | timeline | Playhead one frame back / on | `gui_timeline.TimelineCanvas.keyPressEvent` |

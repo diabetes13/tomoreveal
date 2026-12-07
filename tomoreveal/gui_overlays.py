@@ -525,7 +525,7 @@ class OverlayDrag(QtC.QObject):
             self.drag = dict(name="ann", mode="ann"); return True
         name = self.hit(f)
         if name and name.startswith(("marker:", "look:")):  # a point of a camera path, or where it looks
-            self.drag = dict(name=name, mode="marker", f0=f, moved=False, y0=f[1]); return True
+            self.drag = dict(name=name, mode="marker", f0=f, moved=False, y0=f[1], ctrl=bool(QtC.Qt.KeyboardModifiers(mods) & QtC.Qt.ControlModifier) if mods else False); return True
         hs = [n for n in self.rects() if not n.startswith("ann") and (not n.startswith(("block:", "marker:", "look:")) or self.card())
               and self.on_handle(n, f)
               and (self.rects()[n][1] or w.toolbar.boxes.isChecked())]
@@ -594,27 +594,31 @@ class OverlayDrag(QtC.QObject):
             if p is None or i >= len(p.get("waypoints") or []):
                 return
             d["moved"] = True
-            wp = p["waypoints"][i]; ren = w.st.ren; info = ren.shown_path3d or {}
-            F = np.asarray(wp.get("focal") or wp.get("point") or wp.get("pos"), float)
-            raw = info.get("raw") or []
-            P = np.asarray(wp["pos"], float) if wp.get("pos") is not None else (np.asarray(raw[i], float) if i < len(raw) else F)
+            from . import path_edit as pe
+            from .gui_points import selected as psel
+            wps = p["waypoints"]; ren = w.st.ren; info = ren.shown_path3d or {}
             marks = info.get("marks") or []
-            shown = np.asarray(marks[i][2] if look else marks[i][1], float) if i < len(marks) else (F if look else P)
-            if mods & QtC.Qt.AltModifier and not look:  # up and down
-                cpos, _, _, _, dd = ren.camera_frame(); wph = ren.world_per_height(float((shown - cpos) @ dd))
-                new = shown + np.array([0.0, 0.0, (d["y0"] - f[1]) * wph]); d["y0"] = f[1]
-            else:  # on the plane parallel to the slice, at the point's own height
-                new = ren.to_plane(f[0], f[1], float(shown[2]))
-                if new is None:
+            if i >= len(marks):
+                return
+            shown = np.asarray(marks[i][2] if look else marks[i][1], float)  # where the point is drawn now
+            o, ray = ren.ray(f[0], f[1]); cpos, _, _, _, cdir = ren.camera_frame()
+            held = getattr(w.nav, "held", None) if getattr(w, "nav", None) is not None else None
+            held = held if held in pe.AXES else None
+            if mods & QtC.Qt.AltModifier:  # PLAN-3.7 9.3: nearer or further (along the line of sight)
+                wph = ren.world_per_height(float((shown - cpos) @ cdir))
+                delta = cdir * ((f[1] - d["y0"]) * wph); d["y0"] = f[1]; d.pop("last", None); d["fprev"] = f
+            else:  # facing the camera, or along X / Y / Z while that key is held
+                if d.get("held", "-") != held or d.get("last") is None:  # (from where the mouse was before this move)
+                    fp = d.get("fprev", d["f0"]); o0, r0 = ren.ray(fp[0], fp[1])
+                    d["held"] = held; d["last"] = pe.drag_target(o0, r0, shown, cdir, held)
+                new = pe.drag_target(o, ray, shown, cdir, held)
+                if new is None or d.get("last") is None:
                     return
-            delta = np.asarray(new, float) - shown
-            if look:
-                if wp.get("pos") is None:
-                    wp["point"] = [float(v) for v in F + delta]
-                else:
-                    wp["focal"] = [float(v) for v in F + delta]
-            else:  # the camera moves; a clicked point becomes a stored view
-                wp["pos"] = [float(v) for v in P + delta]; wp["focal"] = [float(v) for v in F]; wp.pop("point", None)
+                delta = new - d["last"]; d["last"] = new; d["y0"] = f[1]
+            d["fprev"] = f
+            idx = [j for j in psel(w, p) if j < len(wps)] if i in psel(w, p) else [i]  # several selected: all move
+            for j in idx:
+                pe.moved(wps[j], delta, look=look)
             w.req = {"frame": w.frame}; w.do_preview(quick=True); w.prev.update()
             return
         if d["mode"] == "move":
@@ -667,10 +671,19 @@ class OverlayDrag(QtC.QObject):
         if name.startswith(("marker:", "look:")):
             p = self.path_part()
             if p is not None:
-                i = int(name.split(":")[1])
+                from .gui_points import select as pselect, selected as psel, toggle
+                i = int(name.split(":")[1]); before = psel(self.win, p)
                 if d.get("moved"):
-                    self.win.editor.commit(select=p["id"])
-                self.win.select_path_point(p["id"], i)  # a click (or a drag) selects the point
+                    self.win.editor.commit(select=p["id"])  # one Undo step for the whole drag
+                if d.get("ctrl") and not d.get("moved"):
+                    toggle(self.win, p["id"], i)  # Ctrl+click: several points (9.3)
+                elif d.get("moved") and i in before and len(before) > 1:
+                    pselect(self.win, p["id"], [i] + [j for j in before if j != i])
+                else:
+                    self.win._path_more = []
+                    self.win.select_path_point(p["id"], i)  # a click (or a drag) selects the point
+                    from .gui_points import sync_table
+                    sync_table(self.win, p["id"])
             return
         w = self.win; w.overlay_controls.sync(); w.editor.record(); w.schedule(0); w.prev.update()
         if name in ov.NAMES and hasattr(w, "select_label"):  # 3.7: its settings in the inspector
@@ -681,6 +694,12 @@ class OverlayDrag(QtC.QObject):
 
     def hover(self, f):
         name = self.hit(f) if self.drag is None else self.drag["name"]
+        lh = None  # PLAN-3.7 9.3: over the path line between two points, a "+" shows where a click inserts one
+        if name is None and self.drag is None and f is not None and hasattr(self.win, "editing_path") and self.win.editing_path() is not None:
+            from .gui_points import line_spot
+            lh = line_spot(self.win, f)
+        if lh != getattr(self.win, "_line_hover", None):
+            self.win._line_hover = lh; self.win.prev.update()
         on_h = name is not None and self.on_handle(name, f)
         if name != self.hover_name:
             self.hover_name = name; self.win.prev.update()

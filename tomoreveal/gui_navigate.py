@@ -380,6 +380,9 @@ class Navigator:
         if not self.ready():
             return False
         k, mods = e.key(), e.modifiers(); shift = bool(mods & QtC.Qt.ShiftModifier); ctrl = bool(mods & QtC.Qt.ControlModifier)
+        from .gui_points import key as point_key
+        if point_key(self.win, e):  # PLAN-3.7 9.3: P, U, Delete while a path's points are edited
+            return True
         if k in gt.AXES and not (mods & (QtC.Qt.ControlModifier | QtC.Qt.AltModifier | QtC.Qt.MetaModifier)):
             if not e.isAutoRepeat():
                 self.hold(gt.AXES[k])

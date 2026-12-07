@@ -466,6 +466,7 @@ def build_gui(args):
             from .gui_viewcube import ViewCube
             self.view_cube = ViewCube(self.prev, self); self.prev.cube = self.view_cube  # (free rotation Phase 4)
             self._path_sel = None; self.path_edit_paused = None; self.point_panel = PointPanel(self)
+            self._path_more = []; self._line_hover = None; self.points_table = None  # PLAN-3.7 9.3
             rl.addWidget(self.prev, 1)
             self.top_edit = None; self.prev_strip_layout = rl  # 3.6: editing a camera path from above (gui_topview)
             from .gui_topview import strip as _top_strip
@@ -2235,6 +2236,9 @@ def build_gui(args):
                     return
             ep = self.editing_path() if self.gen is None else None
             if ep is not None and self.st.ren is not None:  # path editor: a click adds a point after the selected one
+                from .gui_points import insert_on_line
+                if insert_on_line(self, (fx, fy)):  # PLAN-3.7 9.3: on the line between two points: there
+                    return
                 pt = self.st.ren.pick_point(fx, fy)
                 if pt is None:
                     self.say("Click on a structure or on the slice to add a point.", "err"); return

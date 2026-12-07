@@ -14,6 +14,15 @@ Nothing: no project has locks, split parts or the new camera moves yet, and all 
 - Turns around any axis but Z keep one distance, so nothing leaves the picture and the size stays steady; Z turns keep "Keep the size steady" as before. Close-ups can start gently.
 - Fixed: the second piece of a split part chose its own scale bar length; it now keeps the whole part's.
 
+### Camera path points (Phase 9.3)
+
+- **A table of the points** (x, y, z in voxels or nm, time to the next point, stop here): type a number and the path changes. The selected point's stop time, speed, zoom, field of view and description sit under it.
+- **+ Point from this view** (P): move around until the view is right, then press it; the point goes after the selected one. **Update from this view** (U) gives the selected point the view on screen. **Delete** (or the Delete key with the picture selected) removes the selected points.
+- **Click the line between two points** to put a new point there (a "+" shows where).
+- **Dragging a point** now moves it on the plane facing you, so it never jumps nearer or further; hold **X**, **Y** or **Z** to move it along that axis only, **Alt** to move it nearer or further. Before, it moved parallel to the slice and Alt moved it up and down.
+- **Ctrl+click** selects several points; dragging one moves them together, and **Height** lifts or lowers them together.
+- **Reverse**, **Even out speeds** and **Smooth the path** (less to more) change the whole path. Each change is one Undo step.
+
 ### Locking
 
 - **Lock a part**: the padlock above its settings, on its timeline block, or right-click its line ▸ Lock. Its settings, timing and length, its view, and the arrows and text shown only in it stay as they are; it can't be moved, trimmed, split or deleted. Structure colours, the look and the order still apply to it, and the window says so when they do.

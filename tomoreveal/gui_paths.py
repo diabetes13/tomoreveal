@@ -176,64 +176,9 @@ def path_rows(panel, pid, p, form):
                       "the preview while editing from above.")
         form.addRow("Lay out", _row(above, drawb, hz))
         wps = p.get("waypoints") or []
-        zs, own_z = point_values(p, "zoom", 1.0)
-        fs, own_f = point_values(p, "fov", float(win.spec.get("style", {}).get("fov", 30)))
         new_interp = p.get("interp") == 2
-
-        def upd(i, rebuild=False, **kw):
-            ws = part()["waypoints"]; ws[i].update(kw)
-            for k in [k for k, v in kw.items() if v is None]:
-                ws[i].pop(k, None)
-            panel.set(pid, "waypoints", ws, rebuild=rebuild)
-        for i, w in enumerate(wps):
-            num = QtW.QPushButton(f"{i + 1}"); num.setFixedWidth(30); num.setCheckable(True)
-            num.setChecked(bool(win.path_point and win.path_point == (pid, i)))
-            num.setToolTip("Select this point in the preview (its zoom and field of view open next to it)")
-            num.clicked.connect(lambda _=False, i=i: win.select_path_point(pid, i))
-            desc = QtW.QLineEdit(w.get("note", "")); desc.setPlaceholderText("a point" if w.get("pos") is None else "a view")
-            desc.setToolTip("A short description, for example 'above the vesicle cluster'"); desc.setMinimumWidth(80)
-            desc.editingFinished.connect(lambda i=i, d=desc: upd(i, note=d.text().strip() or None))
-            pause = _spin(0, 30, float(w.get("pause", 0) or 0), lambda v, i=i: upd(i, pause=float(v)),
-                          step=0.5, suffix=" s", decimals=1, prefix="stop ")
-            pause.setToolTip("The camera stops here for this long")
-
-            def move(d, i=i):
-                ws = part()["waypoints"]
-                if 0 <= i + d < len(ws):
-                    ws[i], ws[i + d] = ws[i + d], ws[i]; panel.set(pid, "waypoints", ws, rebuild=True)
-
-            def delete(i=i):
-                ws = part()["waypoints"]; del ws[i]; panel.set(pid, "waypoints", ws, rebuild=True)
-            btns = []
-            for text, tip, fn in (("arrow_upward", "Move up", lambda _=False, m=move: m(-1)), ("arrow_downward", "Move down", lambda _=False, m=move: m(1)),
-                                  ("delete", "Delete this point", lambda _=False, d=delete: d())):
-                tb = QtW.QToolButton(); set_icon(tb, text, 18); tb.setToolTip(tip); tb.setAccessibleName(tip); tb.setAutoRaise(True)
-                tb.clicked.connect(fn); btns.append(tb)
-            hw = []
-            q = w.get("point") if w.get("point") is not None else w.get("pos")
-            if q is not None:
-                def set_z(v, i=i):
-                    w2 = part()["waypoints"][i]; key = "point" if w2.get("point") is not None else "pos"
-                    upd(i, **{key: [float(w2[key][0]), float(w2[key][1]), float(v)]})
-                hh = _spin(0, max(1, (win.st.ds.shape[0] if win.st.ds is not None else 100) - 1), float(q[2]), set_z,
-                           step=1, decimals=0, prefix="z ")
-                hh.setToolTip("Height of this point (slice number from the bottom)"); hw = [hh]
-            form.addRow("Points" if i == 0 else "", _row(num, desc, pause, *hw, *btns))
-            if new_interp:
-                zl = QtW.QLabel(f"{zs[i]:.2f}x · {fs[i]:.0f}°" if own_z[i] or own_f[i] else f"<i>🔗 {zs[i]:.2f}x · {fs[i]:.0f}°</i>")
-                zl.setToolTip("Zoom and field of view here; grey with a chain: kept from an earlier point")
-                if not (own_z[i] or own_f[i]):
-                    zl.setStyleSheet(DIM)
-                extra = [zl]
-                if i < len(wps) - 1:
-                    sp = _combo((("slow", "slow"), ("normal", "normal"), ("fast", "fast")), w.get("speed", "normal"),
-                                lambda v, i=i: upd(i, speed=v))
-                    sp.setToolTip("Speed to the next point")
-                    extra += [QtW.QLabel("to next"), sp]
-                sg = QtW.QCheckBox("stop gently"); sg.setChecked(bool(w.get("stop_gently")))
-                sg.setToolTip("Slow down to a stop at this point, then set off again")
-                sg.toggled.connect(lambda on, i=i: upd(i, stop_gently=bool(on) or None)); extra.append(sg)
-                form.addRow("", _row(*extra))
+        from .gui_points import points_rows  # PLAN-3.7 9.3: the table, the buttons and the shape of the path
+        points_rows(panel, pid, p, form)
         if new_interp and wps:
             same = QtW.QCheckBox("Same zoom and field of view at all points"); same.setChecked(bool(p.get("same_zoom")))
             same.setToolTip("One zoom and field of view for the whole path; the points' own values are kept for later")
@@ -250,21 +195,13 @@ def path_rows(panel, pid, p, form):
             play = QtW.QPushButton("Play path"); play.setToolTip("Play just this part in the preview")
             play.clicked.connect(lambda: win.play_part(pid))
             form.addRow("Zoom", _row(za, play))
-        here = QtW.QPushButton("Add point at the current view")
-        here.setToolTip("Stores where the camera is now in the preview")
-
-        def add_here():
-            v = current_view(win)
-            if v is None:
-                return
-            ws = list(part().get("waypoints") or []); ws.append(dict(pos=[float(x) for x in v[0]], focal=[float(x) for x in v[1]], pause=0.0))
-            panel.set(pid, "waypoints", ws, rebuild=True); win.editor.record()
-        here.clicked.connect(add_here)
         click = QtW.QPushButton("Add point by clicking in the preview"); click.setCheckable(True); win.clicks.follow(click, lambda m: isinstance(m, PathPoints) and m.part == pid)
         click.setToolTip("Click a structure or the slice; the camera will pass near it, looking at it. Esc ends.")
         click.toggled.connect(lambda on: win.clicks.start(PathPoints(pid)) if on else win.clicks.end())
-        form.addRow("" if wps else "Points", _row(here, click))
-        click.setToolTip(click.toolTip() + " In the preview, drag a numbered point to move it on the slice; right-click it to delete it.")
+        form.addRow("", _row(click))
+        click.setToolTip(click.toolTip() + " In the preview, drag a numbered point to move it (facing you; hold X, Y or Z to move "
+                         "along that axis, Alt to move it nearer or further); Ctrl+click selects several; click the line "
+                         "between two points to insert one; right-click a point to delete it.")
     cam = dict(PATH_CAMERA, **(p.get("camera") or {}))
     dist = _spin(0.2, 5, cam["distance"], lambda v: setcam(distance=float(v)), suffix=" x")
     dist.setToolTip("How far the camera stays from the path, relative to the size of what is followed")
@@ -316,7 +253,7 @@ def _dashed(p, a, b, on=6, off=5):
         p.drawLine(a + u * t, a + u * min(L, t + on)); t += on + off
 
 
-def paint_path(p, prev, view, selected=None, hover=None):
+def paint_path(p, prev, view, selected=None, hover=None, more=(), insert_at=None):
     """Path lines 2 px (white with a dark edge, 70 %), dashed where hidden, chevrons every 80 px; numbered markers
     (S green, E red), a camera mark towards the look-at crosshair, the selected point ringed in yellow."""
     if not view or not prev.image_px():
@@ -353,7 +290,7 @@ def paint_path(p, prev, view, selected=None, hover=None):
                 p.setPen(QtG.QPen(col, wd)); p.drawLine(l + QtC.QPointF(-6, 0), l + QtC.QPointF(6, 0)); p.drawLine(l + QtC.QPointF(0, -6), l + QtC.QPointF(0, 6))
         if not cok:
             continue
-        sel = selected == m["i"]; big = sel or hover == m["i"]
+        sel = selected == m["i"] or m["i"] in more; big = sel or hover == m["i"]
         r = 11 if big else 9
         if lok:  # a small camera mark on the ring, pointing where it looks
             v = l - c; L = (v.x() ** 2 + v.y() ** 2) ** 0.5
@@ -370,6 +307,10 @@ def paint_path(p, prev, view, selected=None, hover=None):
         p.setPen(QtG.QColor("#ffffff"))
         txt = "S" if m["kind"] == "start" else "E" if m["kind"] == "end" else str(m["i"] + 1)
         p.drawText(QtC.QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r), QtC.Qt.AlignCenter, txt)
+    if insert_at is not None:  # PLAN-3.7 9.3: a click here inserts a point on the line
+        c = prev.to_widget(*insert_at)
+        p.setBrush(QtG.QColor(MID)); p.setPen(QtG.QPen(QtG.QColor("#ffffff"), 1.5)); p.drawEllipse(c, 7, 7)
+        p.drawLine(c + QtC.QPointF(-4, 0), c + QtC.QPointF(4, 0)); p.drawLine(c + QtC.QPointF(0, -4), c + QtC.QPointF(0, 4))
 
 
 ZOOM_RANGE = (0.3, 4.0)

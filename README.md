@@ -392,7 +392,7 @@ They can be combined:
 
 **+ Add part > Camera path along** a structure makes the camera glide along it, for example along a membrane. TomoReveal finds the middle line of the structure (or of the object you click); **Reverse direction** starts from the other end. If the object is too small or round to follow, it says so: use points instead.
 
-**+ Add part > Camera path through points** makes the camera fly through points that you set: **Add point at the current view** stores where the camera is in the preview; **Add point by clicking in the preview** picks a spot on a structure or on the slice, which the camera passes looking at it. Each point can **stop** the camera for some seconds. In the preview, drag a numbered point to move it, or right-click it to delete it.
+**+ Add part > Camera path through points** makes the camera fly through points that you set: **+ Point from this view** (P) stores where the camera is in the preview, after the selected point; **Add point by clicking in the preview** picks a spot on a structure or on the slice, which the camera passes looking at it. Each point can **stop** the camera for some seconds. In the preview, drag a numbered point to move it, or right-click it to delete it.
 
 For both: **Camera** sets the distance and the side the camera looks from, **Looks** whether it looks at the path or a little ahead and whether it moves at even speed or slows down at the ends. The path is drawn in the preview while the part is selected, never in the movie.
 
@@ -405,9 +405,9 @@ For both: **Camera** sets the distance and the side the camera looks from, **Loo
 **The path editor** (a path through points, while its part is selected):
 
 - The path is drawn as a thin line with arrows, the points as numbered circles (green **S**, red **E**), each with a small camera mark and a crosshair where it looks.
-- Click on a structure or the slice to add a point after the selected one. Drag a point to move the camera (with Alt: up and down), and drag its crosshair to change where it looks. Double-click a point to look from there. Esc ends editing.
+- Click on a structure or the slice to add a point after the selected one, or on the line between two points to add one there (a **+** shows where). Drag a point to move the camera on the plane facing you; hold **X**, **Y** or **Z** to move it along that axis only, **Alt** to move it nearer or further. Drag its crosshair to change where it looks. **Ctrl+click** selects several points (dragging one moves them together; Delete removes them). **U** gives the selected point the view on screen. Double-click a point to look from there. Esc ends editing.
 - Click a point to open its panel: **Zoom** and **Field of view** at that point, **Keep** this zoom for the next points or only here, and **Keep the size the same** when the field of view changes (a dolly zoom). Ctrl + wheel and Alt + wheel change them.
-- The list of points in the part's settings has a description, the zoom (grey with a chain when it is kept from an earlier point), the speed to the next point and **stop gently**. There is also one zoom for all points and **Play path**.
+- The **table of points** in the part's settings shows x, y and z (voxels or nm), the time to the next point (empty: by the length of the way) and **stop**; type a number to change the path. Under it: the selected point's stop time, speed, zoom, field of view and description, **+ Point from this view**, **Update from this view** and **Delete**. **Reverse**, **Even out speeds** and **Smooth the path** (less to more) change the whole path, and **Height** lifts or lowers the selected points together. There is also one zoom for all points and **Play path**.
 
 ![The path editor with numbered points](docs/images/19-path-editor.png)
 

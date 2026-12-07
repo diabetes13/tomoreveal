@@ -139,7 +139,9 @@ def test_edit_points_in_the_window(window):
     W, H = ren.size; box = rects["look:1"]["box"]; f0 = ((box[0] + box[2]) / 2 / W, (box[1] + box[3]) / 2 / H)
     img_w = win.prev.image_px()[0]; f1 = (f0[0] + 50 / img_w, f0[1])
     before = np.asarray(win.parts_panel.part(pid)["waypoints"][1]["focal"], float)
-    expect = ren.to_plane(f1[0], f1[1], before[2]) - ren.to_plane(f0[0], f0[1], before[2])
+    from tomoreveal import path_edit as pe  # PLAN-3.7 9.3: a dragged point moves on the plane facing the camera
+    cdir = ren.camera_frame()[4]; shown = np.asarray(ren.shown_path3d["marks"][1][2], float)
+    expect = pe.drag_target(*ren.ray(*f1), shown, cdir) - pe.drag_target(*ren.ray(*f0), shown, cdir)
     n_hist = len(win.editor.history.states)
     ov = win.prev.overlay
     assert ov.press(f0, 0); ov.move(f1, QtCore_mods()); ov.release()

@@ -20,8 +20,8 @@ It reads this file first in every new session, to see where things stand.
 | [4](phase-04-smoother-window.md) Smoother window | waiting for the User check | 7 Dec 2026 | 4.1, 4.2, 4.4, 4.5b done; 4.3 and 4.5 measured and left out; question 16: part A done (effects on the NVIDIA card, outline pass fix), part B not needed |
 | Release 3.7.0 (as 3.8.0) | done (version 3.8.0 on `plan-3.7-work`; tag and merge into `main` when the user asks) | 7 Dec 2026 | Numbered 3.8.0 (3.7.0/3.7.1 already exist); user's checklist passed |
 | [5](phase-05-structure-order-legend.md) Structure order, legend, remove | waiting for the User check | 7 Dec 2026 | 5.1–5.3 done on `plan-3.7-phase5` (worktree `../TomoReveal-phase5`); answers: menu only, select rows first, every label |
-| [6](phase-06-locking.md) Locking | waiting for the User check | 7 Dec 2026 | Mock-ups approved ("go ahead"); parts, items, Lock all; one guard where undo steps are recorded; on `free-rotation` |
-| [7](phase-07-split-anywhere.md) Split anywhere | waiting for the User check | 7 Dec 2026 | Design note and mock-ups approved ("go ahead"); `span`, join, bar split; on `free-rotation` |
+| [6](phase-06-locking.md) Locking | done (user check: "both work") | 7 Dec 2026 | Mock-ups approved ("go ahead"); parts, items, Lock all; one guard where undo steps are recorded; on `free-rotation` |
+| [7](phase-07-split-anywhere.md) Split anywhere | done (user check: "both work") | 7 Dec 2026 | Design note and mock-ups approved ("go ahead"); `span`, join, bar split; on `free-rotation` |
 | [8](phase-08-methods-paragraph.md) Methods paragraph | not started | | |
 | Release 3.8.0 | not started | | |
 | [9](phase-09-camera-moves.md) Camera moves, points | not started | | |

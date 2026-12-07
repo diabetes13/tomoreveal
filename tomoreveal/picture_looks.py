@@ -93,15 +93,16 @@ class PictureLooks:
             return p[..., :3] / p[..., 3:4]
         a, b = unproject(-1.0), unproject(1.0)
         z = float(self.img.origin[2]); dz = b[..., 2] - a[..., 2]
-        with np.errstate(divide="ignore", invalid="ignore"):
+        with np.errstate(divide="ignore", invalid="ignore"):  # (looking along the slice: no t; those pixels are left out below)
             t = (z - a[..., 2]) / dz
-        P = a + (b - a) * t[..., None]
+            P = a + (b - a) * t[..., None]
         nz, ny, nx = self.shape
         xl, xh = max(0.0, self.cplanes[0].GetOrigin()[0]), min(nx - 1.0, self.cplanes[1].GetOrigin()[0])
         yl, yh = max(0.0, self.cplanes[2].GetOrigin()[1]), min(ny - 1.0, self.cplanes[3].GetOrigin()[1])
         inside = np.isfinite(t) & (t >= 0) & (t <= 1) & (P[..., 0] >= xl) & (P[..., 0] <= xh) & (P[..., 1] >= yl) & (P[..., 1] <= yh)
         pos = np.array(cam.GetPosition()); d = np.array(cam.GetDirectionOfProjection())
-        depth = (P - pos) @ d
+        with np.errstate(invalid="ignore"):
+            depth = (P - pos) @ d
         return np.where(inside, depth, np.inf)
 
     @contextlib.contextmanager

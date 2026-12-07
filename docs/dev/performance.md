@@ -253,3 +253,48 @@ opening, making the 3D view (both on the window's thread by VTK's rule).
 depth fade, blur, vignette) is 26 ms (Soft) to 36 ms (Glass) of a 0.10–0.13 s picture at 960 × 540, and 0.12–0.15 s at
 1920 × 1080 (movies, which are not interactive). Since 4.1 the full picture is drawn only once the mouse stops, so a
 thread would save about 30 ms after a pause, for a large change to how a picture is drawn. Left out; asked.
+
+## On the NVIDIA card (2026-12-07, after the restart; question 16, step 0)
+
+RTX 4070 SUPER, driver 595.112, X11; `preview_moves.py --gpu --window 1900x1060` (preview 1008 × 567). Measuring first
+found two waits that had nothing to do with the card's speed, both fixed (pictures identical, checked pixel by pixel):
+
+1. **The driver waited for the screen's refresh** (60 Hz) before every off-screen picture: a Classic picture could
+   never take less than about 17 ms. `Renderer.__init__` now sets `__GL_SYNC_TO_VBLANK=0` (a value the user set stays;
+   other drivers ignore it). Turning off VTK's buffer swap instead gave **wrong pictures** (another buffer was read).
+2. **The slice was sent to the card again for every picture:** PyVista's `origin` setter marks the image changed even
+   for the same value. Now set only when the slice number changes. Classic, demo ×2: 22 ms → 2.3 ms per picture.
+
+| `Renderer.draw`, 1008 × 567, demo | Before | No refresh wait | And the slice fix |
+|---|---|---|---|
+| Classic ×1 | 18 ms | 7 ms | 2.5 ms |
+| Classic ×2 | | 22 ms | 2.3 ms |
+| Soft ×1 | 53 ms | 35 ms | 31 ms |
+| Glass ×1 | 53 ms | 41 ms | 37 ms |
+| X-ray ×1 | 68 ms | 47 ms | 41 ms |
+
+The window afterwards, demo ×1 (the mouse asks for at most about 62 pictures a second):
+
+| Look | Frame (full) | of it NumPy | Quick (2/3) | Draft (Classic, no AA, 2/3) | Drag: frames / worst gap / trail / settle | Scrub | Zoom slider |
+|---|---|---|---|---|---|---|---|
+| classic | 0.011 s | 0.000 s | 0.010 s | 0.009 s | 57 / 0.05 / 0.01 / 0.02 s | 57 / 0.07 / 0.01 / 0.02 s | 60 / 0.04 / 0.01 / 0.17 s |
+| soft | 0.046 s | 0.026 s | 0.013 s | 0.012 s | 62 / 0.07 / 0.01 / 0.05 s | 55 / 0.07 / 0.01 / 0.05 s | 60 / 0.06 / 0.01 / 0.21 s |
+| glass | 0.056 s | 0.034 s | 0.017 s | 0.012 s | 57 / 0.09 / 0.02 / 0.07 s | 57 / 0.07 / 0.02 / 0.07 s | 57 / 0.08 / 0.02 / 0.21 s |
+| ceramic | 0.023 s | 0.006 s | 0.016 s | 0.013 s | 58 / 0.06 / 0.01 / 0.03 s | 58 / 0.04 / 0.01 / 0.00 s | 60 / 0.04 / 0.01 / 0.19 s |
+| xray | 0.060 s | 0.039 s | 0.017 s | 0.011 s | 52 / 0.11 / 0.02 / 0.08 s | 58 / 0.09 / 0.02 / 0.07 s | 54 / 0.09 / 0.02 / 0.22 s |
+
+Demo ×2 (8 × the voxels, 2.6 M triangles):
+
+| Look | Frame (full) | of it NumPy | Quick (2/3) | Draft (Classic, no AA, 2/3) | Drag: frames / worst gap / trail / settle | Scrub | Zoom slider |
+|---|---|---|---|---|---|---|---|
+| classic | 0.011 s | 0.000 s | 0.013 s | 0.010 s | 63 / 0.04 / 0.01 / 0.02 s | 57 / 0.06 / 0.01 / 0.03 s | 54 / 0.05 / 0.02 / 0.18 s |
+| soft | 0.090 s | 0.044 s | 0.020 s | 0.018 s | 49 / 0.09 / 0.02 / 0.08 s | 43 / 0.10 / 0.02 / 0.08 s | 47 / 0.07 / 0.02 / 0.21 s |
+| glass | 0.118 s | 0.052 s | 0.040 s | 0.021 s | 31 / 0.12 / 0.03 / 0.11 s | 43 / 0.10 / 0.02 / 0.07 s | 47 / 0.08 / 0.02 / 0.23 s |
+| ceramic | 0.017 s | 0.004 s | 0.011 s | 0.010 s | 61 / 0.05 / 0.01 / 0.03 s | 48 / 0.07 / 0.02 / 0.04 s | 47 / 0.06 / 0.02 / 0.20 s |
+| xray | 0.113 s | 0.046 s | 0.035 s | 0.013 s | 36 / 0.08 / 0.03 / 0.07 s | 55 / 0.08 / 0.02 / 0.07 s | 47 / 0.09 / 0.02 / 0.22 s |
+
+**Gate A (picture effects on the card): passed.** The NumPy work is 26–52 ms of a 46–118 ms full picture (half or
+more in Soft, Glass and X-ray); VTK's own part is now a few milliseconds.
+**Gate B (live 3D view): waiting for the S-layer session** (its drive was not mounted). On the demo, rough pictures
+already reach 55–62 a second at ×1 and 31–63 at ×2; another 14 ms per drag step at ×2 is the movie plan worked out
+again for every camera change (`storyboard.build_plan`), which can be cached.

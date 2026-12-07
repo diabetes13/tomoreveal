@@ -216,3 +216,21 @@ def test_slices_in_3d_step_with_rough_pictures(win, monkeypatch):
     run_for(app, 0.5)
     assert seen[-1][0] is None and seen[-1][2] == lk.look_settings(w.spec)["aa"]["preview"] and seen[-1][1][0] > seen[0][1][0]
     assert not errs, errs
+
+
+# ---- after the restart (question 16, step 0): two waits found on the graphics card ----
+
+def test_the_slice_is_not_sent_again_when_it_did_not_change(own):
+    """PyVista's origin setter marks the slice image changed even for the same value, and VTK then prepared and sent it
+    to the graphics card again for every picture (20 ms at twice the demo's size)."""
+    ren = own.ren; spec, f = soft_frame(own, "classic")
+    ren.draw(f, spec, SIZE); t = ren.img.GetMTime()
+    ren.draw(f, spec, SIZE); ren.draw(dict(f, pose=dict(f["pose"], az=f["pose"].get("az", 0) + 5)), spec, SIZE)
+    assert ren.img.GetMTime() == t
+    ren.draw(dict(f, k=int(f["k"]) + 1), spec, SIZE)
+    assert ren.img.GetMTime() != t and ren.img.origin[2] == int(f["k"]) + 1
+
+
+def test_no_wait_for_the_screen_refresh(own):
+    """NVIDIA's driver made off-screen pictures wait for the screen's refresh (60 Hz); the pictures are the same without."""
+    assert os.environ.get("__GL_SYNC_TO_VBLANK") == "0"

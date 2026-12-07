@@ -71,6 +71,10 @@ class Renderer(PreviewPicking, PictureLooks):
             os.environ.pop("VTK_DEFAULT_OPENGL_WINDOW", None)
         else:
             os.environ["VTK_DEFAULT_OPENGL_WINDOW"] = _WINDOW_ENV
+        # 3.7 (after the restart, question 16 step 0): NVIDIA's driver made every off-screen picture wait for the screen's
+        # refresh (60 Hz: a Classic preview took 18 ms instead of 7; movies too). The pictures are identical without the
+        # wait. Read when the drawing context is made; a value the user set stays. Other drivers ignore it.
+        os.environ.setdefault("__GL_SYNC_TO_VBLANK", "0")
         import pyvista as pv, vtk
         from .diagnose import use_threads
         use_threads()  # 3.7 2.3: VTK's filters on all cores
@@ -329,7 +333,8 @@ class Renderer(PreviewPicking, PictureLooks):
             lo, hi = ds.levels(con[0], con[1])
             g = np.clip((ds.tomo[k] - lo) * (255.0 / (hi - lo)), 0, 255).astype(np.uint8)
             self._slice_grey = (255 - g if inv else g); self._slice_key = key; self._shadow_key = None
-        self.img.origin = (0, 0, float(k))
+        if tuple(self.img.origin) != (0.0, 0.0, float(k)):  # (PyVista's setter marks the image changed even for the same
+            self.img.origin = (0, 0, float(k))           # value, and VTK then sent the slice to the card again: 20 ms)
         show_slice = ds.tomo is not None and s["slice"] > 0.01
         # No depth peeling for a see-through slice alone: with software rendering (VTK 9.6, OSMesa, 3.2) it hid the slice
         # in frames drawn without anti-aliasing. Plain blending looks right for the slice.

@@ -6,6 +6,10 @@
 
 Nothing: older projects play exactly as before. A project that uses one of the features below (an order of the structures, removed structures, a legend order of its own, labels in places of their own) can't be opened by TomoReveal 3.8.0 or older: they say it was saved by a newer TomoReveal, instead of playing it wrongly. From now on, a project that needs something this version doesn't know says which feature.
 
+### The default movie
+
+- **After slide up and slide back, only the segmentation.** In a new project, the parts after the first two (the overview) hide the tomogram: it fades out over half a second at the start of the overview. To show it again, select the part and set Tomogram to "as default". Opened projects and the command line's movie are unchanged.
+
 ### Structures
 
 - **One order for the structures**: right-click a structure ▸ Move up / down / to top / to bottom (Alt+↑ / Alt+↓), or Sort all by name, by size or as in the file. The legend, lists and menus follow it.

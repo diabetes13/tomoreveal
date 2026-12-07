@@ -1162,12 +1162,17 @@ def build_gui(args):
                 if self.project.pending is None:  # a new project (not one being opened): the Soft look (3.5, the user's choice)
                     from .look import apply_look
                     from .overlays import set_item
+                    from .parts import tomogram_setting
                     apply_look(self.spec, "soft")
                     set_item(self.spec, "legend", fixed=True, empty_rows="close")  # 3.6: one box size; rows that leave fade (legend_fixed); 3.7: hidden rows close up
                     self.spec["view_mode"] = "free"  # free rotation: new projects turn like a ball (the user's answer)
                     for part in self.spec.get("shots", []):  # and still overviews (3.5: the user's choice)
                         if part.get("type") == "overview" and part.get("motion") == "rock" and part.get("view") is None:
                             part["motion"] = "none"
+                    if info.get("has_tomogram"):  # after slide up and slide back, only the segmentation (the user's choice)
+                        for part in self.spec.get("shots", [])[2:]:
+                            if part.get("type") in ("slide", "overview", "focus", "hold", "path"):
+                                part["tomogram"] = tomogram_setting("hidden")
             else:  # keep the user's settings of every structure that is still there
                 merge_settings(self.spec, info["spec"], same_grid=prev.get("dims") == info.get("dims"))
             if not same or not self.name_le.text().strip():

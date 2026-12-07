@@ -1,10 +1,15 @@
 # Change log
 
-## Not released yet (PLAN-3.7 Phases 6 to 9)
+## Not released yet (PLAN-3.7 Phases 6 to 9; draft, the version is set when the release is agreed)
 
 ### What older projects notice
 
 Nothing: no project has locks, split parts or the new camera moves yet, and all play as before. Older versions open a project with locks and simply ignore them. A project with split parts, a camera move older versions don't know (Turn, Wobble, Bank, a close-up turning around another axis, more than one turn or swing) or a clicked turning centre can't be opened by TomoReveal 3.9.0 or older (they say it needs a newer TomoReveal) instead of playing it wrong. A spin or rock around Z, X, Y or the screen's up-down line is written as before, so older versions still play it.
+
+Two things are different when you work on an older project, without changing its movie:
+
+- **Every movie now has two more files beside it**, `name_methods.txt` and `name_settings.json`. The "Replace?" question lists them when they are there already.
+- **Dragging a camera path point** now moves it on the plane facing you (hold X, Y or Z for one axis, Alt for nearer or further). Before, it moved parallel to the slice.
 
 ### Camera moves (Phase 9)
 

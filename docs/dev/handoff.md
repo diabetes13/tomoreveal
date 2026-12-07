@@ -2,6 +2,41 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Release step for PLAN-3.7 Phases 6–9 (the plan's "3.8.0"): Stop (2026-12-08)
+
+**What was prepared (steps 1–6).** Branch `free-rotation` (worktree `TomoReveal-phase5`), Phase 9 brought in (4311d4c).
+1. README: pictures from the demo for the new features: `29-lock-split.png` (a locked part and a split overview),
+   `30-camera-moves.png` (a close-up spinning around X with its axis line), `31-fly-through.png` (four moments of a
+   fly-through, through the middle). The text for every feature was already there from the phases.
+2. Tooltips: every new control has one (the window-wide tooltip test passes).
+3. `CHANGELOG.md`: the draft entry, **What older projects notice** first (movies unchanged; two more files beside each
+   movie; path points now drag on the plane facing you). The version is filled in when you say yes.
+4. `camera-and-transforms.md` already has Camera moves and path points / fly-through / axis (Phase 9);
+   `performance.md`: the new table below.
+5. Full suite 1092 passed, 7 skipped (run on its own, outside the app). Linux installer in a temporary home folder
+   (nothing in your real `~/.local`): installed, `tomoreveal --version` and `--diagnose` from the installed copy name
+   your RTX 4070 SUPER; the 4 GB test install is deleted again.
+
+**Step 7, done for you:** benchmark jobs, 3.9.0 against this branch: nothing slower (every job within 1 %). Table in
+`performance.md`.
+
+**Step 8:** no Windows or macOS to try; the golden frames did not change, so `golden_frames_win.npz` stays.
+
+**Step 9, your checklist** (`PYTHONPATH=. python -m tomoreveal demo` in `TomoReveal-phase5`, and once with your own data):
+- [ ] Lock a part: nothing in it can be changed. Lock a single arrow. Unlock both (Edit ▸ Unlock all).
+- [ ] Split a close-up and a spinning overview in the middle: the movie looks the same. Join them again.
+- [ ] Make a movie: `name_methods.txt` and `name_settings.json` beside it; every value right, nothing guessed.
+- [ ] A close-up spinning around X, a 90° turn around Y, a rock, a bank, a wobble; View ▸ Show rotation axis.
+- [ ] A path: + Point from this view (P), drag a point along Z only (hold Z), type a point's position.
+- [ ] + Add part ▸ Camera path ▸ Fly-through... (try "the widest gap" and "the middle").
+- [ ] Ctrl+Z after each: one step back.
+- The detailed Phase 9 steps are in the next section.
+
+**Decide:** the version number. The plan calls this "3.8.0", but 3.8.0 and 3.9.0 are taken; proposed **3.10.0**. And
+the reminder you asked for: make a part's **Tomogram fade** setting clearer (now, or in a later release).
+
+**Send back:** "release" (with the version), or what failed (it goes back to its phase).
+
 ## Phase 9: camera moves, points, fly-through, axis line: everything to check (2026-12-08)
 
 **What was done.** On `plan-3.7-phase9` (worktree `../TomoReveal-phase9`): 9.1 + 9.2 (8ac13b0, merged into

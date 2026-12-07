@@ -367,3 +367,19 @@ the installed copy twice and showed no change, so it can't compare checkouts her
 | Movie, 60 frames | 2.92 s | 2.66 s | 0.91 |
 
 Nothing is slower.
+
+### Release step for PLAN-3.7 Phases 6–9 (2026-12-08)
+
+`benchmarks/compare_checkouts.py`, 3.9.0 (dc0e00f) against `free-rotation` 4311d4c, demo, software rendering, medians:
+
+| Job | 3.9.0 | Phases 6–9 | Ratio |
+|---|---|---|---|
+| Load with surfaces | 0.119 s | 0.116 s | 0.97 |
+| Build surfaces | 0.103 s | 0.103 s | 1.00 |
+| Flat sheet | 2.08 s | 2.11 s | 1.01 |
+| Preview frame, Classic | 0.041 s | 0.041 s | 1.00 |
+| Preview frame, Soft | 0.084 s | 0.085 s | 1.01 |
+| Preview frame, Glass | 0.138 s | 0.138 s | 1.00 |
+| Movie, 60 frames | 2.68 s | 2.70 s | 1.01 |
+
+Nothing is slower (all within timing noise). Locks, splits, camera moves and the methods files add no cost to drawing.

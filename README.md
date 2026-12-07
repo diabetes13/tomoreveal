@@ -289,6 +289,8 @@ Lock what is finished, so it can't change by accident:
 
 Settings for the whole movie still apply to locked parts, as a master style applies to every slide: structure colours and styles, the Look step, the order of the structures. When such a change reaches a locked part, the window says so ("This also changes locked part 3."). Trying to change something locked does nothing and says "Part 3 is locked. Click its padlock to change it.", with **Unlock**. Locking and unlocking are undo steps; undoing an older change never changes a part that is still locked.
 
+![Part 1 locked (padlock, striped block, greyed settings) and an overview split into parts 3 and 4 (demo data)](docs/images/29-lock-split.png)
+
 #### The timeline
 
 The strip under the preview is the **timeline**. Each part of the movie is a coloured block, in the order in which it plays; its width is its duration. Hatched stretches are the automatic camera flights and pauses between parts. The orange line is the **playhead**: the preview shows the frame under it.
@@ -361,6 +363,8 @@ Slides, spins, turns and orbits also have **Slow down at the end**.
 
 **Camera movements.** **Turn** turns by the angle under How far and stops there; the next part starts from the turned view (Turn starts and ends gently; untick to change). **Spin** makes whole turns (How many, and the other way round). **Rock** swings back and forth, **Bank** tilts the picture around the viewing direction and back, and **Wobble** lets the axis circle slowly, leaning by How far; all three end where they began. Turns around any axis but Z keep one distance, so nothing leaves the picture; with Bank the picture is a little smaller for that reason. **Centre ▸ a point I click…** asks for a click on a structure or the slice; **Axis ▸ my own direction…** shows x, y and z boxes and **Click two points** (the camera turns around the line through them).
 
+![A close-up spinning around X, with its axis drawn through the vesicle (View ▸ Show rotation axis; demo data)](docs/images/30-camera-moves.png)
+
 #### Close-ups
 
 - Click a structure in the **Structures** step and press **Add close-up** on the right, or use **+ Add a part ▸ Close-up** (or **+ Add part > Close-up of** under the timeline), to add a close-up of all of that structure.
@@ -397,6 +401,8 @@ They can be combined:
 For both: **Camera** sets the distance and the side the camera looks from, **Looks** whether it looks at the path or a little ahead and whether it moves at even speed or slows down at the ends. The path is drawn in the preview while the part is selected, never in the movie.
 
 **Fly-through** (+ Add part ▸ Camera path ▸ **Fly-through...**): choose where the camera starts (outside, in front; at the side; above), what it flies through (**the widest gap**, which TomoReveal finds between the structures, or the middle), where it ends (inside, at the middle, or out the other side), a gentle curve or a straight line, and its length. It becomes a path through points that you can change like any other. **Fade structures the camera passes through** (also a tick box of every path through points) fades each structure out as the camera comes close and back in once it has passed.
+
+![Four moments of a fly-through: the camera comes in, passes the vesicle, and the vesicle fades while the camera goes through it (demo data)](docs/images/31-fly-through.png)
 
 **Following a structure calmly**: **Steadiness** chooses close (follows the bends), steady (the default) or very steady, with a slider for fine control. The camera glides on a smoothed rail at a constant height, keeps the picture upright and turns at most 20° per second. **Edit as points** turns the path into a path through points you can adjust.
 

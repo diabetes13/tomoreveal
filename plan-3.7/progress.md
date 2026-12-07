@@ -58,6 +58,15 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-08: Release step for Phases 6–9 (the plan's "3.8.0"): Stop
+- Done: Phase 9 brought into `free-rotation`; README pictures 29–31 from the demo; change log draft (what older projects notice); full suite, Linux installer in a temporary home, `--diagnose`; benchmark jobs 3.9.0 vs this branch (nothing slower).
+- Commits: this entry's commit (on `free-rotation`).
+- Tests: 1092 passed, 7 skipped.
+- Changed for old projects: as under "What older projects notice" in the draft change log (no movie changes).
+- Not done / moved: version number, tag and merge wait for the user; no Windows or macOS to try. Noticed: on the demo the fly-through "through the widest gap" flies at z = 9 of 48, so the lower half of the picture shows the empty space below the thin volume (correct, may look odd). The setuptools warning about `project.license` as a table (must change before 2027-02-18) is left for a later fix.
+- User check: waiting (checklist in `docs/dev/handoff.md`; the user said they will test later).
+- Next: on the user's yes, the version (proposed 3.10.0); then Phase 10.
+
 ### 2026-12-08: Phase 9.5: rotation axis everywhere (Phase 9 done)
 - Done: `moves.part_axis`; View ▸ Show rotation axis draws the axis of every move of overviews and close-ups (ring along the line of sight); one check list for 9.1–9.5 in `docs/dev/handoff.md`.
 - Commits: this entry's commit (Phase 9: 8ac13b0, 948b9e0, 04b644f and this one, on `plan-3.7-phase9`).

@@ -2,6 +2,52 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 9: camera moves, points, fly-through, axis line: everything to check (2026-12-08)
+
+**What was done.** On `plan-3.7-phase9` (worktree `../TomoReveal-phase9`): 9.1 + 9.2 (8ac13b0, merged into
+`free-rotation` as 65c2460), 9.3 path points (948b9e0), 9.4 fly-through (04b644f), 9.5 the axis line (this commit).
+The user asked to build 9.3–9.5 without stopping and to check everything later; this is that list.
+
+**Checked by the tests.** 9.1/9.2 as below. 9.3 (`test_path_points.py`): the segment of a line sample, inserting
+between neighbours (zoom undone), drags facing the camera keep the depth, drags along X / Y / Z change one
+coordinate, moving a camera or a look, reverse (twice = the same), even speeds, smoothing (ends stay), height,
+the table round trip; window: typing z and a time (one Undo step each), P after the selected point, U, Delete of two
+selected points and one Undo, Reverse, Ctrl+click several. `test_waypoints.py` drags on the new plane. 9.4
+(`test_flythrough.py`): the gap has at least as much room as the middle (front, side, top), flights start outside
+and end inside or out, a curve comes down, a straight one is a line, every point looks ahead, it plays through the
+front face, fading only with the option, only in that part, gone while the camera is inside a structure, nothing far
+outside, the feature, the window preset and Cancel. 9.5 (`test_axis_line.py`): the axis of X / Y / Z / own
+directions, bank and screen axes from the part's camera, the object's axis, an orbit, none for still / wiggle / hold;
+the window finds the selected close-up's axis and paints. Full suite at each commit (9.3: 1076, 9.4: 1084, 9.5: 1092 passed, 7 skipped).
+**Not checked:** how a long fly-through looks on real data, fading of large structures (a whole membrane fades when
+the camera nears any piece of it), the feel of dragging points with the mouse on the user's screen.
+
+**Pictures** (`handoff/`): `phase9-moves.png` / `.mp4` and `phase9-window-closeup.png` (9.1/9.2),
+`phase9-points.png` and `phase9-points-window.png` (the points table), `phase9-flythrough.png` / `.mp4` (with and
+without fading), `phase9-axis-line.png`.
+
+**User check** (`PYTHONPATH=. python -m tomoreveal demo` in `TomoReveal-phase9`; Ctrl+Z after each step should undo
+exactly that step):
+1. **Close-up spinning around X**: add a close-up of a vesicle; Camera movement **spin (orbit around it)**, Axis
+   **X**; play: the camera goes over and under it and comes back.
+2. **A 90° turn around Y that stops**: select the Overview; **turn by an angle, then stop**, Axis **Y**, How far 90°;
+   play: it turns over and stops; the next part starts from there.
+3. **Rock, bank and wobble** on the Overview: each ends where it began (bank: the picture tilts and comes back).
+4. **Centre ▸ a point I click…**, click a vesicle: the turn goes around it. **Axis ▸ my own direction…** ▸ **Click
+   two points**: the turn goes around the line through them.
+5. **View ▸ Show rotation axis**: the dashed yellow line follows the part at the playhead or the selected part
+   (a ring for Bank).
+6. **Points**: + Add part ▸ Camera path ▸ Camera path through points. Move around in the preview, press **P** (or
+   **+ Point from this view**) three times from different views. Type a z in the table: the path changes at once.
+   Click the line between two points (a **+** shows): a point is put there.
+7. **Dragging**: drag a numbered point: it moves facing you; hold **Z** while dragging: it moves up and down only;
+   hold **Alt**: nearer or further. Ctrl+click two points and drag one: both move. Press **Delete**: both go.
+8. **Reverse**, **Even out speeds**, **Smooth the path** (try the slider), **Height** of the selected points.
+9. **Fly-through**: + Add part ▸ Camera path ▸ **Fly-through...** (from the front, the widest gap, out the other
+   side, gentle curve, fading on); play it; untick **Fade structures the camera passes through** and play again.
+
+**Send back.** "All good", or the numbers of the steps that look wrong (a screen recording helps for 7 and 9).
+
 ## Phase 9.1 + 9.2 Stop: camera moves around any axis (2026-12-07)
 
 **What was done.** Branch `plan-3.7-phase9` (worktree `../TomoReveal-phase9`). Overviews and close-ups have the same

@@ -24,7 +24,7 @@ It reads this file first in every new session, to see where things stand.
 | [7](phase-07-split-anywhere.md) Split anywhere | done (user check: "both work") | 7 Dec 2026 | Design note and mock-ups approved ("go ahead"); `span`, join, bar split; on `free-rotation` |
 | [8](phase-08-methods-paragraph.md) Methods paragraph | not started | | |
 | Release 3.8.0 | not started | | |
-| [9](phase-09-camera-moves.md) Camera moves, points | stopped at a Stop (waiting for the user) | 7 Dec 2026 | Branch `plan-3.7-phase9` (worktree `../TomoReveal-phase9`); mock-ups approved ("Yes, as proposed"); 9.1–9.4 done; the user asked to go on without stopping and test later |
+| [9](phase-09-camera-moves.md) Camera moves, points | waiting for the User check | 8 Dec 2026 | Branch `plan-3.7-phase9` (worktree `../TomoReveal-phase9`); mock-ups approved ("Yes, as proposed"); 9.1–9.5 done; the user asked to go on without stopping and test later; one check list in `docs/dev/handoff.md` |
 | [10](phase-10-cuts-and-reveals.md) Cuts and reveals | not started | | |
 | [11](phase-11-object-turns.md) Object turns | not started | | |
 | Release 3.9.0 | not started | | |
@@ -57,6 +57,15 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-08: Phase 9.5: rotation axis everywhere (Phase 9 done)
+- Done: `moves.part_axis`; View ▸ Show rotation axis draws the axis of every move of overviews and close-ups (ring along the line of sight); one check list for 9.1–9.5 in `docs/dev/handoff.md`.
+- Commits: this entry's commit (Phase 9: 8ac13b0, 948b9e0, 04b644f and this one, on `plan-3.7-phase9`).
+- Tests: new `test_axis_line.py` (9); full suite 1092 passed, 7 skipped.
+- Changed for old projects: none.
+- Not done / moved: models (Phase 14) will use the same rows when they are built.
+- User check: waiting (the whole list).
+- Next: the user's checks of Phase 9; then Phase 10 (cuts and reveals).
 
 ### 2026-12-08: Phase 9.4: fly-through
 - Done: `flythrough.py` (widest gap from coarse distance maps of the shown structures, `flight_points`, `fade_frames`); + Add part ▸ Camera path ▸ Fly-through... (`MovieEditor.add_flythrough`, dialog `gui_movie.ask_flythrough`, replaced in `conftest.py`); "Fade structures the camera passes through" on every path through points (`part["fade_near"]`, requires `fade_near`).

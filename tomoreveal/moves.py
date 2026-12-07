@@ -232,3 +232,23 @@ def turn_poses(fr, base_pose, move, us, lo, hi, ang, centre=None, object_axis=No
     rot = rotation_fn(move, ang, axis_vector(move["axis"], back, up, object_axis))
     r = Rotator(fr, base_pose, rot, lo, hi, centre, margin)
     return [r(u) for u in us]
+
+
+def part_axis(fr, part, pose, ds=None):
+    """(centre, unit axis, kind) of the turn of an overview or close-up whose first main frame has `pose`, for
+    View ▸ Show rotation axis (Phase 9.5); None for still parts, wiggles and other kinds of part. The screen's
+    lines and the viewing direction come from that pose's camera; a Wobble shows the axis it circles around."""
+    from .orient import pose_axes
+    if (part or {}).get("type") not in ("overview", "focus"):
+        return None
+    mv = move_of(part)
+    if mv["kind"] not in ("turn", "spin", "rock", "wobble", "bank"):
+        return None
+    back, up = pose_axes(fr, pose)
+    oax = None
+    if mv["axis"] == "object" and ds is not None and part.get("type") == "focus":
+        from .parts import target_items
+        tgt = part.get("target") or {}
+        if target_items(tgt):
+            oax = ds.main_axis(tgt)
+    return np.asarray(pose["c"], float), axis_vector(mv["axis"], back, up, oax), mv["kind"]

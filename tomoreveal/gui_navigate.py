@@ -637,22 +637,29 @@ def paint_marker(p, prev, nav):
 
 
 def rotation_axis(win):
-    """(centre, unit axis, part) of the spin or rock shown or selected in the preview, or None (3.6)."""
+    """(centre, unit axis, part) of the turn of the part shown in the preview, or else of the selected part: every
+    kind and axis of overviews and close-ups (PLAN-3.7 9.5; 3.6: overview spins and rocks only), or None."""
+    from . import moves
     ren, plan = win.st.ren, win.timeline.canvas.plan
-    if ren is None or plan is None or win.spec is None:
+    if ren is None or plan is None or win.spec is None or win.st.ds is None:
         return None
+    out = win.spec.get("output", {}); w, h = out.get("size", [1920, 1080]); style = win.spec.get("style", {})
+    fr = sb.Framer(win.st.ds.shape, w / h, float(style.get("fov", 30)), bool(style.get("ortho", False)))
+
+    def found(part):
+        if part is None:
+            return None
+        try:
+            a, n = sb.main_range(plan, part["id"])
+        except (KeyError, ValueError, TypeError):
+            return None
+        if not n:
+            return None
+        got = moves.part_axis(fr, part, plan.frames[a]["pose"], win.st.ds)
+        return None if got is None else (got[0], got[1], part)
     pid = sb.part_at_frame(plan, win.frame)
-    part = win.parts_panel.part(pid) if pid else None
-    if part is None or part.get("type") != "overview" or part.get("motion") not in ("rock", "spin"):
-        sel = win.parts_panel.part(win.selected_part) if win.selected_part else None
-        part = sel if sel is not None and sel.get("type") == "overview" and sel.get("motion") in ("rock", "spin") else None
-    if part is None:
-        return None
-    _, c, _, up, _ = ren.camera_frame()
-    axis = {"x": np.array([1.0, 0, 0]), "y": np.array([0, 1.0, 0])}.get(part.get("spin_axis") or "z", np.array([0, 0, 1.0]))
-    if part.get("spin_axis") == "screen":
-        axis = np.asarray(up, float)
-    return np.asarray(c, float), axis, part
+    return found(win.parts_panel.part(pid) if pid else None) or \
+        found(win.parts_panel.part(win.selected_part) if win.selected_part else None)
 
 
 def paint_axis(p, prev, nav):
@@ -667,10 +674,21 @@ def paint_axis(p, prev, nav):
         return
     c, axis, _ = found
     ren = w.st.ren; L = 0.6 * float(np.linalg.norm(np.asarray(w.st.ds.shape, float)))
-    (fa, oka), (fb, okb), (fc, okc) = ren.project(c - L * axis), ren.project(c + L * axis), ren.project(c)
+    (fc, okc) = ren.project(c)
     if not okc:
         return
+    for _ in range(6):  # (shorter until both ends are in front of the camera)
+        (fa, oka), (fb, okb) = ren.project(c - L * axis), ren.project(c + L * axis)
+        if oka and okb:
+            break
+        L *= 0.5
     A, B, C = prev.to_widget(*fa), prev.to_widget(*fb), prev.to_widget(*fc)
+    if oka and okb and ((A.x() - B.x()) ** 2 + (A.y() - B.y()) ** 2) < 36:  # along the line of sight: a ring (9.5)
+        for col, wd in ((QtG.QColor(0, 0, 0, 150), 3.5), (QtG.QColor(255, 210, 63, 230), 1.6)):
+            p.setPen(QtG.QPen(col, wd)); p.drawEllipse(C, 10, 10)
+        p.setPen(QtG.QPen(QtG.QColor(0, 0, 0, 160), 1.5)); p.setBrush(QtG.QColor(255, 210, 63))
+        p.drawEllipse(C, 4.5, 4.5); p.setBrush(QtC.Qt.NoBrush)
+        return
     for col, wd, style in ((QtG.QColor(0, 0, 0, 150), 3.5, QtC.Qt.SolidLine), (QtG.QColor(255, 210, 63, 230), 1.6, QtC.Qt.DashLine)):
         p.setPen(QtG.QPen(col, wd, style))
         if oka and okb:

@@ -28,6 +28,10 @@ Nothing: no project has locks, split parts or the new camera moves yet, and all 
 - **+ Add part ▸ Camera path ▸ Fly-through...**: the camera flies from outside into the tomogram (from the front, the side or above) through **the widest gap** between the structures, or through the middle; it stops inside at the middle or flies on and out the other side, on a gentle curve or a straight line. It becomes an ordinary path through points, so every point can be changed afterwards.
 - **Fade structures the camera passes through** (in the fly-through and in every path through points): a structure fades out as the camera comes close to it and comes back once the camera has passed. The whole structure fades, not only the piece near the camera.
 
+### Rotation axis (Phase 9.5)
+
+- **View ▸ Show rotation axis** now draws the axis of every camera movement of overviews and close-ups (turn, spin, rock, wobble, bank; any axis, also the object's own and your own direction), through the move's centre. An axis pointing straight at you shows as a ring.
+
 ### Locking
 
 - **Lock a part**: the padlock above its settings, on its timeline block, or right-click its line ▸ Lock. Its settings, timing and length, its view, and the arrows and text shown only in it stay as they are; it can't be moved, trimmed, split or deleted. Structure colours, the look and the order still apply to it, and the window says so when they do.

@@ -202,7 +202,7 @@ def build_gui(args):
                           "stand still. The movie does not change."); lm.setStatusTip(lm.toolTip())
             lm.toggled.connect(lambda on: self.settings.setValue(MOTION_KEY, bool(on))); view.addAction(lm); self.less_motion_act = lm
             a = QtG.QAction("Show rotation axis", self, checkable=True); a.setChecked(self.settings.value("nav/show_axis", False, type=bool))
-            a.setToolTip("Draw the axis a spin or rock turns around in the preview (never in the movie)")
+            a.setToolTip("Draw the axis the camera turns around in the part shown or selected (overviews and close-ups: turn, spin, rock, wobble, bank), in the preview only, never in the movie. Along the line of sight it shows as a ring.")
             a.toggled.connect(lambda on: (self.settings.setValue("nav/show_axis", bool(on)), self.prev.update())); view.addAction(a)
             self.axis_act = a
             from .gui_turn import MODES

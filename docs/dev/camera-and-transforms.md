@@ -154,6 +154,25 @@ other move leaves it at its start pose. Split pieces: everything is worked out o
 Window: `gui_moves.move_rows` (rows Camera movement, Axis, Centre, How far, How many), `set_move` (one Undo step through
 `PartsPanel.set_many`), click modes `TurnCentre` and `AxisPoints` (two points: the direction and their middle as centre).
 
+### Path points, fly-through, the axis line (Phase 9.3–9.5)
+
+- `path_edit.py` (no Qt) and `gui_points.py`: a waypoint is a stored view (`pos` + `focal`) or a clicked point
+  (`point`); the table shows `pos` or `point` (`where` / `set_where`). A click on the drawn line maps the nearest 2D
+  sample back to the 3D line (`Renderer._path3d`, sub-sampled by `len // 400`) and its segment (`SAMPLES` = 40 per
+  segment of `paths.catmull_rom`); the new point's stored camera undoes the zoom it inherits. Drags: `drag_target`
+  = the plane through the drawn point facing the camera, or the line along X / Y / Z (`Navigator.held`), measured
+  from the previous mouse position (no jump at the press); Alt moves along the camera direction by the mouse's
+  height times `world_per_height`. Several selected points (`win._path_sel` + `win._path_more`, kept as the dicts
+  themselves) move by the same delta.
+- `flythrough.py`: coarse grid (block maximum, at most 2 M cells) per structure, `distance_transform_edt` of the
+  free space (cached on the dataset, checked by identity of the data and its box). The gap = the line along the
+  flight direction with the largest least room over the stretch flown, in the middle 60 % across. `fade_frames`
+  writes frames `"vis"` (hidden 0..1 by structure key, the same field as hiding per part) with a smoothstep between
+  `FADE_NEAR`·far and far = `FADE_FAR` × the box diagonal, after `part_visibility`.
+- `moves.part_axis(fr, part, pose, ds)`: (centre, axis, kind) from the part's first main frame's pose;
+  `gui_navigate.rotation_axis` (part at the playhead, else the selected part) and `paint_axis` (a ring when the
+  line is shorter than 6 px; shortened until both ends are in front of the camera).
+
 ## Computing poses
 
 | Where | What | Repeats? |

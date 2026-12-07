@@ -271,7 +271,7 @@ The **Movie** step's **+ Add a part** button opens a menu of the kinds of part, 
 
 **The view cube** in the corner of the preview shows where you look from. Click a face, an edge or a corner to look from there; the arrows beside it turn by 90° and the round arrows roll; drag the cube to turn the view. A small X / Y / Z marker (red, green, blue) shows the tomogram's axes, and the axis you hold while dragging lights up. **View ▸ View cube** hides it; it never goes into the movie. Under **Main view**, **X**, **Y**, **Z** and **Roll** boxes take typed angles. **View ▸ Show the box while turning** draws the outline of the tomogram during a turn.
 
-Every bar has a number box beside it: type 30 for Tilt and press Enter (Esc cancels, the arrow keys step, Shift ten at a time). Right-click a structure ▸ **Rotate around this** makes it the centre of the turns; **View ▸ Show rotation axis** draws the axis in the preview (never in the movie).
+Every bar has a number box beside it: type 30 for Tilt and press Enter (Esc cancels, the arrow keys step, Shift ten at a time). Right-click a structure ▸ **Rotate around this** makes it the centre of the turns; **View ▸ Show rotation axis** draws the axis the part shown or selected turns around, for every camera movement of overviews and close-ups (a ring when it points at you), in the preview only, never in the movie.
 
 The **?** in the corner of the preview lists these. **View ▸ Moving around in the preview** can swap the left and right buttons or turn the mouse wheel the other way.
 

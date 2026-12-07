@@ -340,3 +340,13 @@ The window afterwards (`preview_moves.py --gpu --window 1900x1060`, same session
 
 Dragging now gets a picture for nearly every mouse move (62 a second in Classic, Soft and Glass; X-ray 45), and the full
 picture after a drag takes 14–27 ms, so part B (a live 3D view) is not needed.
+
+For the release notes, 3.7.1 (`main`, b3447e1) measured the same way on the card and the same session (the benchmark
+copied over; 3.7.1 has no kept frames, and its scrub and slider draws aren't counted by it):
+
+| Look | Frame (full) | of it NumPy | Quick (2/3) | Draft (Classic, no AA, 2/3) | Drag: frames / worst gap / trail / settle |
+|---|---|---|---|---|---|
+| classic | 0.050 s | 0.000 s | 0.050 s | 0.050 s | 17 / 0.07 / 0.06 / 0.06 s |
+| soft | 0.301 s | 0.135 s | 0.317 s | 0.067 s | 4 / 0.35 / 0.31 / 0.34 s |
+| glass | 0.300 s | 0.139 s | 0.284 s | 0.067 s | 4 / 0.35 / 0.30 / 0.35 s |
+| xray | 0.117 s | 0.050 s | 0.084 s | 0.050 s | 11 / 0.15 / 0.09 / 0.15 s |

@@ -159,3 +159,15 @@ def test_the_preference_row_on_an_nvidia_card(win, needs_cuda, monkeypatch):
     w.req = {"frame": 31}; w.do_preview()
     assert w.effects_pref() == "cpu" and w.st.ren.effects_on == "cpu"
     dlg.close(); w.settings.remove("preview/effects")
+
+
+def test_diagnose_says_where_the_effects_go(card_state, monkeypatch):
+    import importlib.util
+    from tomoreveal import diagnose
+    real = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name, *a: None if name == "cupy" else real(name, *a))
+    assert "CuPy is not installed" in diagnose.effects_line()
+    monkeypatch.setattr(importlib.util, "find_spec", real)
+    monkeypatch.setattr(gpu_effects, "_state", dict(gpu_effects._state, status="failed", why="CUDARuntimeError: no device"))
+    line = diagnose.effects_line()
+    assert line.startswith("Picture effects: processor") and "no device" in line

@@ -1,5 +1,40 @@
 # Change log
 
+## 3.8.0 (draft, not released yet)
+
+### What older projects notice
+
+Projects from 3.7 and earlier open and play as before, with these exceptions, which change some movies on purpose:
+
+- **Structures that fade in or out** (the eye in one part, or a close-up hiding the others) now take their soft shadows and outlines with them smoothly. Before, the shadows on nearby structures and the outline jumped at the start or the end of the fade. Movies with such fades in the Soft, Glass, Ceramic or X-ray looks change in those frames only.
+- **Flat sheets in close-ups**: a close-up of objects drawn as a flat sheet now shows the sheet, cut out around the objects, also when the part has its own "Smoother membranes". Before, it fell back to the ordinary surface.
+- **Soft shadows left over from another part** no longer appear in a movie made with the playhead in a close-up.
+- The legend keeps the place of hidden rows in older projects (**Empty rows: keep the place**), so their movies don't change; new projects close the gap.
+
+Everything else draws exactly the same frames as before.
+
+### A faster window
+
+- While you turn the view, scrub the timeline or drag a camera slider, the picture follows the mouse as a quick rough picture in your look; the full picture comes a moment after you stop. Only the newest picture is drawn, so the window never falls behind.
+- Frames you have seen are kept: scrubbing back over them, or playing a part again, shows them at once.
+- **Edit ▸ Preferences...**: While moving (rough picture in the same look, in the Classic look, or the full picture), Full picture after, Frames kept, and Picture effects.
+- With an NVIDIA graphics card: the outlines, depth fade, background blur and vignette of the preview can be worked out on the card (install CuPy; see the README). Movies are always made on the processor and stay the same.
+- Pictures with outlines no longer send every surface to the graphics card again: on a large session (9 million triangles) a full Soft picture takes 0.014 s instead of 0.30 s, and turning the view gives 62 pictures a second instead of 4.
+- On the graphics card, pictures no longer wait for the screen's refresh, and the tomogram slice is sent to the card only when it changes.
+- Soft shadows are worked out in the background: right after a change the structures show without them for a moment.
+- The Slices view in 3D steps through slices with rough pictures and uses the preview's smoothing.
+
+### Long jobs
+
+- Loading, **Size: half / quarter** and flat sheets show their progress with **Cancel**; cancelling leaves everything as it was.
+- Flat sheets are made in a helper process and are 1.7 to 2 times faster. A sheet that runs out of memory gives a message instead of closing TomoReveal, and a sheet that may need more memory than is free asks first (make it at half size, make it anyway, or cancel).
+- A part can draw its membranes as flat sheets (**Look and effects in this part ▸ Smoother membranes: flat sheet**); the picture shows the usual surface until they are ready, and Make movie waits for them.
+- Large sessions open faster and use less memory: MRC files are read once without a copy, surfaces skip a slow step that changed nothing, and VTK uses every processor core (the largest test session: 10.0 s → 6.4 s).
+
+### The legend
+
+- When a structure is hidden in a part, its legend row fades and the rows below slide up over the same half second (**Empty rows: close the gap**, the default for new projects).
+
 ## 3.7.1 (2026-12-06)
 
 Fixes from a quality check of 3.7.0 (damaged files, full disks, folders that can't be written).

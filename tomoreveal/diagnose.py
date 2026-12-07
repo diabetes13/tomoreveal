@@ -174,6 +174,24 @@ def threads_line():
     return f"VTK threads: {n} ({backend})" if backend else ""
 
 
+def effects_line(wait=False):
+    """Where the preview's picture effects can be worked out (3.7 4.6): the NVIDIA card with CuPy, or the processor.
+    wait: load CuPy now if needed (the command line); the window only reports what it knows."""
+    import importlib.util
+    from . import gpu_effects
+    if importlib.util.find_spec("cupy") is None:
+        return "Picture effects: processor (CuPy is not installed; optional, for NVIDIA cards)"
+    if wait:
+        gpu_effects.check()
+    status, why = gpu_effects.status()
+    if status == "ok":
+        import cupy
+        return f"Picture effects: the graphics card can work them out (CuPy {cupy.__version__})"
+    if status in ("unknown", "warming"):
+        return "Picture effects: processor for now (the graphics card is being prepared)"
+    return f"Picture effects: processor (the graphics card can't be used: {why.splitlines()[0][:120] if why else 'unknown reason'})"
+
+
 def report(st=None):
     """Plain-text report for `tomoreveal --diagnose` (and the window's log)."""
     from .common import __version__
@@ -201,6 +219,7 @@ def report(st=None):
     g = gpu_load()
     if g:
         lines.append(f"Graphics card: {g[0]:.0f} % busy, {g[1]:.0f} of {g[2]:.0f} MB memory used")
+    lines.append(effects_line(wait=st is None))
     enc = shutil.which("ffmpeg")
     lines.append("Video encoder: processor (x264)" + ("" if enc else " — ffmpeg not found"))
     if st is not None and st.ds is not None:

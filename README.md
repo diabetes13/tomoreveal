@@ -146,6 +146,24 @@ The window leads from your files to a finished movie in six steps, but it never 
 
 The short way: drop your files on the window, press **Play** to see the default movie, then **Make movie**.
 
+### Faster window
+
+While you turn the view, scrub the timeline or drag a camera slider, the picture follows the mouse as a quick, rough picture in your look: the same colours and see-through membranes, without outlines, depth fade and soft screen shadows. The full picture comes a moment after you stop. Frames you have already seen are kept, so scrubbing back over them is instant. Soft shadows are worked out in the background; for a moment after a change the structures show without them. Movies are always made from full pictures.
+
+**Edit ▸ Preferences...** sets this for your computer: **While moving** (rough picture in the same look, rough picture in the Classic look, or the full picture every time), **Full picture after** (how long after you stop), **Frames kept** (memory for frames you have seen), and, with an NVIDIA graphics card and CuPy installed, **Picture effects** (worked out on the graphics card or the processor; see [Install](#optional-picture-effects-on-an-nvidia-card-linux)).
+
+![Edit ▸ Preferences: the picture while you move things](docs/images/27-preferences.png)
+
+On a large Dragonfly session (9 million triangles, NVIDIA RTX 4070 SUPER, preview 1008 × 567 pixels):
+
+| | 3.7.1 | 3.8.0 |
+|---|---|---|
+| Pictures a second while turning the view (Soft look) | 4 | 62 |
+| Full picture after you stop (Soft / Glass) | 0.30 / 0.30 s | 0.014 / 0.015 s |
+| Opening the session (without drawing) | 10.0 s | 6.4 s |
+
+Long jobs no longer stop the window: loading, **Size: half** and flat sheets show their progress with **Cancel**, and cancelling leaves everything as it was. Flat sheets are made in a separate helper process, so a sheet that runs out of memory gives a message instead of closing TomoReveal.
+
 ### Step 1: Data
 
 Drop the files on the window, or use **Add files...** (on the empty picture, or in the **Data** step; its ▾ has **Add tomogram...**, **Add segmentation...** and **Try demo data**). You can drop all files at the same time, and add more later: new files are added to what is loaded. **File ▸ New** unloads everything and begins a new project (it asks first about changes that are not saved). Click a file for its settings on the right; **Remove** there unloads it (it asks first). When nothing is left to show, your movie is kept and comes back with the next data.
@@ -163,7 +181,7 @@ Drop the files on the window, or use **Add files...** (on the empty picture, or 
 
 TomoReveal recognises each dropped file by its content. To choose yourself, use **Add tomogram...** (the file is always used as the tomogram) or **Add segmentation...** (a session, a label volume or easymode files; never used as the tomogram). If a dropped file was recognised wrongly, click it in the Data step and choose **Use as tomogram** or **Use as segmentation** on the right.
 
-Large tomograms and sessions can take a minute to load. While they load, the picture shows a turning shape, and the Data step says what is happening: each file with its size and time, then each surface ("building surfaces 3/15: Capsid"), and a note when a file is on a slow drive. Surfaces are kept on disk in TomoReveal's own folder (up to 5 GB, never next to your data), so opening the same data again is much faster.
+Large tomograms and sessions can take a minute to load. While they load, the picture shows a turning shape with **Cancel**, and the Data step says what is happening: each file with its size and time, then each surface ("building surfaces 3/15: Capsid"), and a note when a file is on a slow drive. Surfaces are kept on disk in TomoReveal's own folder (up to 5 GB, never next to your data), so opening the same data again is much faster.
 
 **Size: full / half / quarter** (the settings of the data, on the right in the Data step) shows the tomogram and segmentation at half or a quarter size in each direction: about 8 or 64 times lighter and faster, for very large files. Arrows, frames, slice numbers and close-ups move along, and the choice is saved with the project.
 
@@ -198,7 +216,7 @@ The **Structures** step lists the structures with the names and colours that are
 - The **eye** hides or shows a structure. **Eyes hide or show in: the selected part only** (the default) hides it only in the part selected on the timeline: it fades out and back in at the part's edges, and an orange dot marks the eye. Switch to **the whole movie** to hide it everywhere. Right-click a structure in the picture ▸ **Hide … in this part** does the same.
 - **Click a row** for the structure's settings on the right: its **Name** (the legend uses it), its **colour**, and **Add close-up**; then
   - **Appearance**: **Opacity** (100 % is solid; lower values let you see through it) and **Threshold** (easymode and Ais structures only: the surface is drawn where the score of the network is above it. It is saved with the movie, and Undo brings it back. A close-up of one object then shows the whole structure, because the objects change with the threshold).
-  - **Surface**: **Smoother surface**: off, a little, more or much takes away the bumps a segmentation leaves (**Smoothing steps**, folded under it, sets how round it is; 0 shows the raw voxel steps). **Flat sheet, even thickness** draws a membrane as a smooth sheet of the thickness measured in the segmentation (or one you type), with holes and breaks up to the **Fill gaps** size bridged. It is a model of the membrane, not the segmentation as it is: use the other levels to show what was segmented. **Flatness: less** keeps membranes that run 2 to 4 voxels apart as two sheets. **Remove specks smaller than** a number of voxels leaves out small separate bits of a noisy segmentation. **Detail**: full, or half (about 4 times fewer triangles, so large structures draw much faster).
+  - **Surface**: **Smoother surface**: off, a little, more or much takes away the bumps a segmentation leaves (**Smoothing steps**, folded under it, sets how round it is; 0 shows the raw voxel steps). **Flat sheet, even thickness** draws a membrane as a smooth sheet of the thickness measured in the segmentation (or one you type), with holes and breaks up to the **Fill gaps** size bridged. It is a model of the membrane, not the segmentation as it is: use the other levels to show what was segmented. A flat sheet takes a while on large membranes: the settings show its progress, the time so far and **Cancel**, and you can keep working meanwhile. If it may need more memory than your computer has free, TomoReveal offers to make it at half size first. **Flatness: less** keeps membranes that run 2 to 4 voxels apart as two sheets. **Remove specks smaller than** a number of voxels leaves out small separate bits of a noisy segmentation. **Detail**: full, or half (about 4 times fewer triangles, so large structures draw much faster).
   - **Style**: Normal, Cartoon (flat colour with dark outlines), Dots, or Glossy (shiny, metallic or glass). **Apply to all** gives every structure this style.
   - **In the look**: **Treat as membrane** (see-through with the glass looks), and whether it has soft shadows and an outline.
 - Right-click a row for Settings, Add close-up and Choose colour.
@@ -308,6 +326,8 @@ Click a part, on the timeline or in the outline of the Movie step, and its setti
 
 Each line has a stripe in its part's timeline colour (blue slides, green overviews, red close-ups, purple cards, orange camera paths, grey holds). Every part also has **On the picture**: show or hide the legend, slice number and scale bar during this part only.
 
+**Look and effects in this part** gives a part its own look. Its **Smoother membranes** can be **flat sheet**: the part draws every membrane as a flat sheet, while the rest of the movie keeps the usual surfaces. The picture shows the usual surface until the sheets are ready, and **Make movie** waits for them.
+
 **Transitions.** Each part's settings end with "Transition from part 3 to part 4":
 
 - **Kind**: camera flight, cut, cross-dissolve, fade through black or white, and its length (automatic, or seconds).
@@ -411,6 +431,7 @@ In the **Labels** step, six rows switch the **legend**, the **slice number**, th
 
 - **Move** an item by dragging it in the preview; drag its corner handle to make it bigger or smaller (hold Shift for steps of 0.1). It snaps to the edges and the centre lines. Right-click an item for Hide, Reset position, Bigger, Smaller, and, for the legend, one or two columns and the box. **Layout boxes** (over the picture, Labels step) shows all items, also hidden ones, as dashed boxes.
 - The legend keeps one size for the whole movie (new projects): in a close-up the rows of the other structures fade instead of leaving.
+- **Empty rows** (the legend's settings): when a structure is hidden in a part, its row fades and the rows below slide up to close the gap (**close the gap**, new projects), or the row keeps its place (**keep the place**, projects from earlier versions, so their movies don't change).
 - The positions are kept as fractions of the picture, so they stay in place at every quality (Draft, HD, 4K, square, portrait).
 - **Scale bar**: its length comes from the voxel size of the data (Data step, settings on the right, **Scale**). Many files say 1 Å or 0 by mistake; then a card in the Data and Labels steps warns you, and **Set the voxel size** takes you there. With **automatic length**, a round number (1, 2 or 5 × 10ⁿ nm) is chosen for each part. **Flat on the picture**, the bar is exact at the centre of the view (switch on Orthographic view for an exact bar everywhere); **lying on the slice**, it is exact in every view.
 
@@ -537,7 +558,7 @@ python -m tomoreveal
 
 ### The window is slow
 
-**Help ▸ Performance** shows whether your graphics card draws the pictures, the memory used, the graphics card's load, and where the time of one movie frame goes (`tomoreveal --diagnose` prints the same). For very large data, use **Size: half** in the Data step and **Detail: half** for large structures. If drawing with the graphics card fails, TomoReveal tries it once more, and asks before it switches to software drawing for the session.
+**Help ▸ Performance** shows whether your graphics card draws the pictures, the memory used, the graphics card's load, and where the time of one movie frame goes (`tomoreveal --diagnose` prints the same). For very large data, use **Size: half** in the Data step and **Detail: half** for large structures. If the picture lags behind the mouse, choose **Classic look** under **Edit ▸ Preferences ▸ While moving**. With an NVIDIA card, installing CuPy (see [Install](#optional-picture-effects-on-an-nvidia-card-linux)) makes the full pictures much faster. If drawing with the graphics card fails, TomoReveal tries it once more, and asks before it switches to software drawing for the session.
 
 If TomoReveal says that your NVIDIA graphics card can't be used until you restart the computer, its driver was updated while the computer was running (Ubuntu installs such updates by itself). Restart the computer. Until then, the pictures are drawn by the graphics built into the processor, or by software rendering, which is slower.
 

@@ -25,7 +25,7 @@ def test_pages_hold_what_their_tab_held(window):
     page = win.steps.widget
     assert page(win.STEP_DATA).isAncestorOf(win.data)
     assert page(win.STEP_STRUCTURES).isAncestorOf(win.struct_box) and page(win.STEP_STRUCTURES).isAncestorOf(win.vis_scope)
-    assert page(win.STEP_MOVIE).isAncestorOf(win.pick_btn) and page(win.STEP_MOVIE).isAncestorOf(win.movie_group)
+    assert page(win.STEP_MOVIE).isAncestorOf(win.gallery.button) and page(win.STEP_MOVIE).isAncestorOf(win.movie_group)
     look = page(win.STEP_LOOK)
     assert look.isAncestorOf(win.presets.save_btn) and look.isAncestorOf(win.bg_row)
     assert win.inspector.isAncestorOf(win.look35.group) and win.inspector.isAncestorOf(win.look_controls.light_group)

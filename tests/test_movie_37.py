@@ -6,49 +6,51 @@ from test_tidy_panels import pump, window  # noqa: F401 (fixture)
 from tomoreveal.gui_gallery import PART_TILES, kind_picture
 
 
-def test_gallery_tiles_add_parts_after_the_playhead(window):
+def test_add_a_part_menu_adds_parts_after_the_playhead(window):
     app, win, errs = window
     win.show_step(win.STEP_MOVIE); pump(app)
     page = win.steps.widget(win.STEP_MOVIE); g = win.gallery
-    assert [t.name for t in g.tiles.values()] == [n for _, n, _ in PART_TILES] and all(page.isAncestorOf(t) for t in g.tiles.values())
-    assert all(t.isEnabled() for t in g.tiles.values())  # the demo has a tomogram and a segmentation
+    assert page.isAncestorOf(g.button) and g.button.menu() is g.menu  # one button with a drop-down menu (user's wish)
+    assert [a.name for a in g.entries.values()] == [n for _, n, _ in PART_TILES]
+    assert [a.text() for a in g.menu.actions()] == [n for _, n, _ in PART_TILES]
+    g.sync(); assert all(a.isEnabled() for a in g.entries.values())  # the demo has a tomogram and a segmentation
     assert page.minimumSizeHint().width() <= 360
     first = win.spec["shots"][0]["id"]; win.select_part(first); win.req = {"at": {"part": first, "u": 0.5}}; win.do_preview(); pump(app)
     n = len(win.spec["shots"])
-    g.tiles["overview"].click(); pump(app)
+    g.entries["overview"].trigger(); pump(app)
     shots = win.spec["shots"]
     assert len(shots) == n + 1 and shots[1]["type"] == "overview" and win.selected_part == shots[1]["id"]  # after part 1, selected
     assert win.inspector.current() == "part"
-    g.tiles["hold"].click(); pump(app)
+    g.entries["hold"].trigger(); pump(app)
     assert any(p["type"] == "hold" for p in win.spec["shots"])
     win.editor.undo(); win.editor.undo(); pump(app)
     assert len(win.spec["shots"]) == n
     assert not errs, errs
 
 
-def test_the_pick_tile_is_the_click_mode(window):
+def test_the_pick_entry_is_the_click_mode(window):
     app, win, errs = window
-    tile = win.gallery.tiles["pick"]
-    assert win.pick_btn is tile and tile.isCheckable()
-    tile.click(); pump(app)
-    assert tile.isChecked() and win.clicks.mode is not None
-    tile.click(); pump(app)
-    assert not tile.isChecked() and win.clicks.mode is None
+    a = win.gallery.entries["pick"]
+    assert win.pick_btn is a and a.isCheckable()
+    a.trigger(); pump(app)
+    assert a.isChecked() and win.clicks.mode is not None
+    a.trigger(); pump(app)
+    assert not a.isChecked() and win.clicks.mode is None
     assert not errs, errs
 
 
-def test_menu_tiles_and_greyed_tiles(window):
+def test_submenus_and_greyed_entries(window):
     app, win, errs = window
-    g = win.gallery; seen = []
-    QtCore.QTimer.singleShot(50, lambda: (seen.append([a.text() for a in QtWidgets.QApplication.activePopupWidget().actions()]),
-                                          QtWidgets.QApplication.activePopupWidget().close()))
-    g.tiles["card"].click(); pump(app)
-    assert seen and seen[0] == ["Title card", "End card (thank you)", "Blank card"]
+    g = win.gallery
+    g.subs["card"].aboutToShow.emit()
+    assert [a.text() for a in g.subs["card"].actions()] == ["Title card", "End card (thank you)", "Blank card"]
+    g.subs["closeup"].aboutToShow.emit(); assert g.subs["closeup"].actions()  # the structures to choose from
     win.info = dict(win.info, has_tomogram=False); g.sync()
-    assert not g.tiles["slide_up"].isEnabled() and g.tiles["slide_up"].why == "Needs a tomogram"
-    assert g.tiles["overview"].isEnabled()
+    a = g.entries["slide_up"]
+    assert not a.isEnabled() and a.why == "needs a tomogram" and a.text() == "Slide up  (needs a tomogram)"
+    assert g.entries["overview"].isEnabled()
     win.info = dict(win.info, has_tomogram=True); g.sync()
-    assert g.tiles["slide_up"].isEnabled() and g.tiles["slide_up"].why == ""
+    assert g.entries["slide_up"].isEnabled() and g.entries["slide_up"].why == "" and g.entries["slide_up"].text() == "Slide up"
     for kind, _, _ in PART_TILES:
         assert not kind_picture(kind).isNull()
     assert not errs, errs

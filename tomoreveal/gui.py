@@ -1414,7 +1414,8 @@ def build_gui(args):
             from .gui_visibility import PartEyes
             self.movie_group = QtW.QWidget(); ml = QtW.QVBoxLayout(self.movie_group); ml.setContentsMargins(0, 0, 0, 0)
             lay.addWidget(self.movie_group)
-            row = QtW.QHBoxLayout(); row.addWidget(QtW.QLabel("<b>Add a part</b>"), 1)
+            self.gallery = PartGallery(self)  # (Add a part: a drop-down menu, the user's wish)
+            row = QtW.QHBoxLayout(); row.addWidget(self.gallery, 1)
             self.movie_more = QtW.QToolButton(); self.movie_more.setAutoRaise(True); self.movie_more.setAccessibleName("More")
             from .gui_icons import set_icon
             set_icon(self.movie_more, "more_vert", 20)
@@ -1423,8 +1424,7 @@ def build_gui(args):
             self.reset_parts_act = m.addAction("Reset to the default movie", lambda: self.editor.reset_default())
             self.reset_parts_act.setToolTip("Slide up, slide back revealing the segmentation, overview. Undo brings your parts back.")
             row.addWidget(self.movie_more); ml.addLayout(row)
-            self.gallery = PartGallery(self); ml.addWidget(self.gallery)
-            self.pick_btn = self.gallery.tiles["pick"]; self.pick_btn.toggled.connect(self.set_pick)
+            self.pick_btn = self.gallery.entries["pick"]; self.pick_btn.toggled.connect(self.set_pick)
             ml.addSpacing(6); ml.addWidget(QtW.QLabel("<b>Parts of the movie</b>"))
             self.parts_panel = PartsPanel(self); ml.addWidget(self.parts_panel)
             self.rto_cb = QtW.QCheckBox("Return to the overview at the end"); self.rto_cb.toggled.connect(lambda v: self._spec_set("return_to_overview", v))

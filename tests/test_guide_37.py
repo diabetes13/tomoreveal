@@ -42,12 +42,12 @@ def test_empty_stage_then_the_movie_and_a_message_with_play(tmp_path, demo):
 def test_the_banner_says_what_a_click_is_for(window):
     app, win, errs = window
     win.resize(1400, 900); win.show(); win.show_step(win.STEP_MOVIE); pump(app)
-    win.pick_btn.click(); pump(app)
+    win.pick_btn.trigger(); pump(app)
     assert win.banner.isVisible() and "close-up" in win.banner.label.text() and win.banner.parentWidget() is win.stage_w
     assert win.banner.geometry().top() >= win.right.geometry().top()  # under the Movie / Slices switch, over the picture
     win.banner.close_btn.click(); pump(app)
     assert win.banner.isHidden() and win.clicks.mode is None and not win.pick_btn.isChecked()
-    win.pick_btn.click(); pump(app); QtTest.QTest.keyClick(win.prev, QtCore.Qt.Key_Escape); pump(app)
+    win.pick_btn.trigger(); pump(app); QtTest.QTest.keyClick(win.prev, QtCore.Qt.Key_Escape); pump(app)
     assert win.banner.isHidden() and win.clicks.mode is None
     assert not errs, errs
 

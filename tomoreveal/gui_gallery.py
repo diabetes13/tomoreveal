@@ -183,74 +183,79 @@ PART_TILES = (("slide_up", "Slide up", "Through the slices"),
 
 
 class PartGallery(QtW.QWidget):
-    """The Movie step's gallery of kinds of part: two columns, three when the panel is 440 px or wider."""
+    """The Movie step's Add a part: one button with a drop-down menu of the kinds of part (the user's wish; it was a
+    gallery of tiles), each with its small picture. `entries[kind]` is each entry; close-up, camera path and card open
+    a menu of their own; "Close-up of what I click" is the click mode (checkable)."""
+
+    TIPS = {"slide_up": "The slice moves up through the tomogram",
+            "reveal": "The slice slides back down and the segmentation appears above it",
+            "overview": "The whole volume, turning (spin, rock, or still)",
+            "closeup": "The camera moves in to one structure: choose which",
+            "pick": "Then click a structure, or one object of it, in the preview. Esc cancels.",
+            "view": "A still view with its own camera position; drag in the preview to change it. Two in a row make "
+                    "the camera fly from one to the other.",
+            "slice_close": "The slice at the playhead on its own, seen from the top and zoomed in. Zoom and move to the "
+                           "area you want, lock the view, and add arrows and text.",
+            "path": "The camera glides along a structure, such as a membrane, or flies through points you set",
+            "hold": "Nothing moves for a moment",
+            "card": "A card with text: a title at the start, a thank you at the end, or one of your own"}
 
     def __init__(self, win):
-        super().__init__(); self.win = win; self.tiles = {}; self._cols = 0
-        self.grid = QtW.QGridLayout(self); self.grid.setContentsMargins(0, 0, 0, 0); self.grid.setSpacing(6)
-        tips = {"slide_up": "The slice moves up through the tomogram",
-                "reveal": "The slice slides back down and the segmentation appears above it",
-                "overview": "The whole volume, turning (spin, rock, or still)",
-                "closeup": "The camera moves in to one structure: choose which",
-                "pick": "Then click a structure, or one object of it, in the preview. Esc cancels.",
-                "view": "A still view with its own camera position; drag in the preview to change it. Two in a row make "
-                        "the camera fly from one to the other.",
-                "slice_close": "The slice at the playhead on its own, seen from the top and zoomed in. Zoom and move to the "
-                               "area you want, lock the view, and add arrows and text.",
-                "path": "The camera glides along a structure, such as a membrane, or flies through points you set",
-                "hold": "Nothing moves for a moment",
-                "card": "A card with text: a title at the start, a thank you at the end, or one of your own"}
+        super().__init__(); self.win = win; self.entries = {}; self.subs = {}
+        lay = QtW.QHBoxLayout(self); lay.setContentsMargins(0, 0, 0, 0)
+        self.button = QtW.QToolButton(); self.button.setText("+  Add a part")
+        self.button.setPopupMode(QtW.QToolButton.InstantPopup); self.button.setToolButtonStyle(QtC.Qt.ToolButtonTextOnly)
+        self.button.setSizePolicy(QtW.QSizePolicy.Expanding, QtW.QSizePolicy.Fixed)
+        self.button.setToolTip("Add a part to the movie. It goes after the part under the playhead.")
+        from .gui_theme import variant
+        variant(self.button, "tonal")
+        self.menu = QtW.QMenu(self.button); self.menu.setToolTipsVisible(True); self.button.setMenu(self.menu)
+        lay.addWidget(self.button)
         for kind, name, line in PART_TILES:
-            t = GalleryTile(kind, name, line); t.setToolTip(tips[kind] + ". It goes after the part under the playhead.")
-            if kind == "pick":
-                t.setCheckable(True)
+            tip = self.TIPS[kind] + ". It goes after the part under the playhead."
+            if kind in ("closeup", "path", "card"):
+                sub = self.menu.addMenu(QtG.QIcon(kind_picture(kind, 40, 24)), name); sub.setToolTipsVisible(True)
+                sub.aboutToShow.connect(lambda kind=kind, sub=sub: self._fill(kind, sub))
+                a = sub.menuAction(); self.subs[kind] = sub
             else:
-                t.clicked.connect(lambda _=False, kind=kind, t=t: self._clicked(kind, t))
-            self.tiles[kind] = t
-        self._place(2)
-
-    def _place(self, cols):
-        if cols == self._cols:
-            return
-        self._cols = cols
-        for t in self.tiles.values():
-            self.grid.removeWidget(t)
-        for i, t in enumerate(self.tiles.values()):
-            self.grid.addWidget(t, i // cols, i % cols)
-        for c in range(3):
-            self.grid.setColumnStretch(c, 1 if c < cols else 0)
-
-    def resizeEvent(self, e):  # noqa: N802 (Qt name)
-        self._place(3 if e.size().width() >= 440 else 2); super().resizeEvent(e)
+                a = self.menu.addAction(QtG.QIcon(kind_picture(kind, 40, 24)), name)
+                if kind == "pick":
+                    a.setCheckable(True)
+                else:
+                    a.triggered.connect(lambda _=False, kind=kind: self._add(kind))
+            a.setToolTip(tip); a.setStatusTip(line); a.name, a.line, a.why = name, line, ""
+            self.entries[kind] = a
+        self.menu.aboutToShow.connect(self.sync)
 
     def sync(self):
-        """Grey out the tiles that can't be used now, with the reason."""
+        """Grey out the kinds that can't be used now, with the reason in the entry."""
         info = self.win.info or {}
         has_t, has_s = bool(info.get("has_tomogram")), bool(info.get("has_segmentation"))
-        no_t, no_s = "Needs a tomogram", "Needs a segmentation"
+        no_t, no_s = "needs a tomogram", "needs a segmentation"
         need = {"slide_up": no_t if not has_t else "", "reveal": no_s if not has_s else "", "slice_close": no_t if not has_t else "",
                 "closeup": no_s if not has_s else "", "pick": no_s if not has_s else "", "path": "",
                 "overview": "", "view": "", "hold": "", "card": ""}
-        for kind, t in self.tiles.items():
-            t.set_why(need[kind] if self.win.spec is not None else "Load data first")
+        for kind, a in self.entries.items():
+            why = need[kind] if self.win.spec is not None else "load data first"
+            a.why = why; a.setEnabled(not why); a.setText(a.name + (f"  ({why})" if why else ""))
+        self.button.setEnabled(self.win.spec is not None)
 
-    def _clicked(self, kind, tile):
-        ed = self.win.editor
+    def _fill(self, kind, m):
+        ed = self.win.editor; m.clear()
         if self.win.spec is None:
             return
-        if kind in ("closeup", "path", "card"):
-            m = QtW.QMenu(self); m.setToolTipsVisible(True)
-            if kind == "closeup":
-                ed._fill_closeups(m, None)
-            elif kind == "path":
-                ed.fill_path_menu(m, None)
-            else:
-                from .gui_movie import CARD_ENTRIES
-                for text, k in CARD_ENTRIES:
-                    m.addAction(text, lambda k=k: ed.add(k))
-            m.exec(tile.mapToGlobal(QtC.QPoint(0, tile.height())))
-            return
-        ed.add(kind)
+        if kind == "closeup":
+            ed._fill_closeups(m, None)
+        elif kind == "path":
+            ed.fill_path_menu(m, None)
+        else:
+            from .gui_movie import CARD_ENTRIES
+            for text, k in CARD_ENTRIES:
+                m.addAction(text, lambda k=k: ed.add(k))
+
+    def _add(self, kind):
+        if self.win.spec is not None:
+            self.win.editor.add(kind)
 
 
 # ---------------------------------------------------------------------------------------------------------------

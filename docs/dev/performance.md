@@ -350,3 +350,20 @@ copied over; 3.7.1 has no kept frames, and its scrub and slider draws aren't cou
 | soft | 0.301 s | 0.135 s | 0.317 s | 0.067 s | 4 / 0.35 / 0.31 / 0.34 s |
 | glass | 0.300 s | 0.139 s | 0.284 s | 0.067 s | 4 / 0.35 / 0.30 / 0.35 s |
 | xray | 0.117 s | 0.050 s | 0.084 s | 0.050 s | 11 / 0.15 / 0.09 / 0.15 s |
+
+## Release step 7 for 3.8.0 (2026-12-07): the benchmark jobs, 3.7.1 against this branch
+
+`benchmarks/compare_checkouts.py` (the jobs of `benchmarks.py`, timed directly; asv with the existing environment timed
+the installed copy twice and showed no change, so it can't compare checkouts here). Demo, software rendering, medians:
+
+| Job | 3.7.1 (`main`) | 3.8.0 draft (`plan-3.7-work`) | Ratio |
+|---|---|---|---|
+| Load with surfaces | 0.195 s | 0.125 s | 0.64 |
+| Build surfaces | 0.174 s | 0.104 s | 0.60 |
+| Flat sheet | 3.74 s | 2.20 s | 0.59 |
+| Preview frame, Classic | 0.045 s | 0.042 s | 0.93 |
+| Preview frame, Soft | 0.094 s | 0.084 s | 0.89 |
+| Preview frame, Glass | 0.153 s | 0.138 s | 0.90 |
+| Movie, 60 frames | 2.92 s | 2.66 s | 0.91 |
+
+Nothing is slower.

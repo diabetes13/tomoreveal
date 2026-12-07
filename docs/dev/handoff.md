@@ -2,6 +2,50 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Release step: 3.8.0 (PLAN-3.7's first release, "3.7.0" in the plan) — Stop (2026-12-07)
+
+**Numbering.** The plan calls this release 3.7.0, but 3.7.0 and 3.7.1 are already out (the redesign and its fixes),
+so it is drafted as **3.8.0**. The version in `common.py`, the README and the change log stays 3.7.1 until your yes.
+
+**What was prepared (steps 1–5).**
+1. README: **Faster window** section (with `docs/images/27-preferences.png` from the demo and numbers measured on
+   your card and session: 3.7.1 against now), Cancel for loading and flat sheets, a part's flat sheets, the legend's
+   Empty rows, the optional CuPy install, troubleshooting.
+2. Tooltips: every new control has one (the window-wide tooltip test passes).
+3. `CHANGELOG.md`: a **draft** 3.8.0 entry, starting with **What older projects notice** (fades take their shadows
+   and outlines along; flat sheets in close-ups; no shadows left over from another part; legends of older projects keep
+   their rows in place).
+4. `performance.md`: 3.7.1 measured on the card for comparison; `camera-and-transforms.md` needs nothing (no camera
+   changes in this release).
+5. Full suite 916 passed, 7 skipped. The Linux installer ran into a temporary home folder (nothing in your real
+   `~/.local`): installed, launcher works, `--diagnose` from the installed copy names your NVIDIA card. `--diagnose`
+   now also says where the picture effects go (the card with CuPy, or the processor).
+
+**Step 7, done for you:** the benchmark jobs, 3.7.1 against this branch, on your computer (asv here can only time the
+installed copy, so `benchmarks/compare_checkouts.py` times each checkout directly). Nothing is slower; loading,
+surfaces and flat sheets take about 0.6 times as long, frames and movies about 0.9 times. Table in `performance.md`.
+**asv** (0.6.6, a developer tool) is now installed in the `tomoreveal` environment.
+
+**Step 8:** no Windows or macOS to try (your answer to question 15). The golden frames did not change, so
+`tests/golden_frames_win.npz` stays.
+
+**Step 9, your checklist** (in the window, on your own data):
+- [ ] A movie made with the playhead in a close-up: no stray shadows in other parts.
+- [ ] A flat membrane looks the same in every part and close-up; making it no longer freezes or crashes the window
+      (try Cancel once).
+- [ ] Opening your largest session takes less time and memory than in 3.7.1; nothing long freezes the window.
+- [ ] Turning the view in the Soft and Glass looks follows the mouse; the full picture appears at once when you stop;
+      scrubbing back over a stretch is instant.
+- [ ] Hiding a structure in one part: its legend row closes up, and nearby shadows don't jump.
+- [ ] Edit ▸ Preferences ▸ Picture effects: switch between the graphics card and the processor; the pictures look
+      the same.
+
+**What to send back:** a yes, or what failed. On your yes: version 3.8.0 in `common.py`, README and change log (the
+draft becomes the entry). The tag and the merge into `main` only when you ask for them.
+
+**Not done, for later:** `pyproject.toml`'s licence is written in a form setuptools will stop accepting after
+2027-02-18 (a warning during the install); a one-line change when we next touch packaging.
+
 ## Question 16, part A: picture effects on the graphics card (2026-12-07)
 
 **What was done.** After the restart, the full picture on the NVIDIA card was measured step by step. The biggest cost

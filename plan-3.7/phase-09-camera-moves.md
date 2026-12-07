@@ -4,6 +4,8 @@
 
 **Mock-ups first (Stop):** the Camera movement controls with **Axis** and **Centre** for close-ups; the points table; **+ Point from this view** and the other point buttons; the fly-through preset settings.
 
+*Approved 2026-12-07 ("Yes, as proposed"): close-up "orbit around it" becomes Spin around Z; the points table is narrow (x, y, z, time to next, stop) with the selected point's look-at, zoom and field of view under it; defaults Turn 90°, Rock 25° / 30°, Bank 15°, Wobble 10°, 1 cycle. 9.3 follows the answer to question 3: draw on a slice first, then lift.*
+
 ## 9.1 One way to describe a turn
 
 New module `tomoreveal/moves.py` with one function used by overviews **and** close-ups:

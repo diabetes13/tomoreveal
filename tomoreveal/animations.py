@@ -79,9 +79,10 @@ def turned_pose(fr, base, dx, dy):
     return dict(base, tilt=float(t), az=float(az), wdir=d, pos=np.asarray(base["c"]) + base["dist"] * d, up=up)
 
 
-def closeup_animation(part, ds, fr, fp, n, fps, k0=0, nz=1):
+def closeup_animation(part, ds, fr, fp, n, fps, k0=0, nz=1, turn=None):
     """Frame function u -> state changes for a close-up's main phase with wiggle, push-in, highlight or an object effect;
-    None when the close-up has none of them (it is then drawn exactly as before)."""
+    None when the close-up has none of them (it is then drawn exactly as before). turn (Phase 9): u -> the pose of
+    the close-up's camera move, used instead of the older orbit / rock."""
     S = fx_settings(part); m = part.get("motion", "orbit"); ang = float(part.get("angle", 30))
     wig, push, hl, eff = S["wiggle"], S["push"], S["highlight"], S["effect"]
     if m != "wiggle" and not push.get("on") and hl["kind"] == "none" and eff["kind"] == "none":
@@ -107,6 +108,8 @@ def closeup_animation(part, ds, fr, fp, n, fps, k0=0, nz=1):
                 daz, dtl = A * math.cos(2 * math.pi * f * t), A * math.sin(2 * math.pi * f * t)
             p = dict(base, az=base["az"] + daz, tilt=min(89.0, max(0.0, base["tilt"] + dtl)))
             fx["wiggle"] = [round(daz, 4), round(dtl, 4)]
+        elif turn is not None:
+            p = turn(u)
         else:
             p = fp(360.0 * u if m == "orbit" else ang * math.sin(2 * math.pi * u) if m == "rock" else 0.0)
         if push.get("on"):

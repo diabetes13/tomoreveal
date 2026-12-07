@@ -106,6 +106,11 @@ def flip_spec(spec, shape, axes):
             for key in ("point", "pos", "focal"):
                 if isinstance(w, dict) and w.get(key) is not None:
                     w[key] = pt(w[key])
+        if isinstance(p.get("centre"), list) and len(p["centre"]) == 3:  # Phase 9: a clicked turning centre
+            p["centre"] = pt(p["centre"])
+        mv = p.get("move")  # Phase 9: a direction of its own turns with the volume
+        if isinstance(mv, dict) and isinstance(mv.get("axis"), list) and len(mv["axis"]) == 3:
+            mv["axis"] = offset(mv["axis"])
         cam = p.get("camera")  # beside a path: still beside the same thing (z does not change which side is left)
         if isinstance(cam, dict) and cam.get("side") in ("left", "right") and ("x" in axes) != ("y" in axes):
             cam["side"] = "right" if cam["side"] == "left" else "left"
@@ -155,6 +160,8 @@ def bin_spec(spec, r, shape=None):
             for key in ("point", "pos", "focal"):
                 if isinstance(w, dict) and w.get(key) is not None:
                     w[key] = pt(w[key])
+        if isinstance(p.get("centre"), list) and len(p["centre"]) == 3:  # Phase 9 (a direction of its own stays)
+            p["centre"] = pt(p["centre"])
         cam = p.get("camera")
         if p.get("type") == "path" and isinstance(cam, dict) and cam.get("distance") is not None:
             cam["distance"] = float(cam["distance"]) * r  # in units of 60 voxels: the same distance in nm
@@ -463,6 +470,8 @@ def merge_settings(spec, new, same_grid=True):
             for end in ("from", "to"):
                 if isinstance(p.get(end), int):
                     p[end] = "first" if end == "from" else "last"
+            if isinstance(p.get("centre"), list):  # Phase 9: a clicked turning centre belonged to the old grid
+                p.pop("centre")
     return spec
 
 
@@ -482,6 +491,9 @@ def part_name(p, spec=None, ds=None):
     if t == "overview":
         if p.get("view"):
             return "View from here"
+        mv = p.get("move")  # Phase 9: a camera move of its own
+        if isinstance(mv, dict) and mv.get("kind") in ("turn", "spin", "rock", "wobble", "bank"):
+            return f"Overview ({ {'turn': 'turn', 'spin': 'spin', 'rock': 'rock', 'wobble': 'wobble', 'bank': 'bank'}[mv['kind']] })"
         return f"Overview ({ {'rock': 'rock', 'spin': 'full spin', 'none': 'still'}.get(p.get('motion'), p.get('motion')) })"
     if t == "focus":
         items = target_items(p.get("target"))

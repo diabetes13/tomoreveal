@@ -3,7 +3,7 @@ import copy
 
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
-from . import edits, gui_clicks as clk, orient, storyboard as sb
+from . import edits, gui_clicks as clk, moves, orient, storyboard as sb
 from .animations import fx_settings
 from .common import UserError
 from .gui_data import clear_layout
@@ -39,7 +39,7 @@ def exec_menu(menu, pos):
 
 
 # Phase 7: settings of a piece of a split part that change its motion (asked: both pieces, or a part of its own)
-MOTION_KEYS = ("motion", "angle", "spin_axis", "centre", "steady_zoom", "ease_start", "ease_end", "keep_upright", "zoom",
+MOTION_KEYS = ("motion", "move", "angle", "spin_axis", "centre", "steady_zoom", "ease_start", "ease_end", "keep_upright", "zoom",
                "tilt", "wiggle", "push", "highlight", "effect", "target", "view", "from", "to", "structures", "region")
 
 
@@ -823,11 +823,16 @@ class PartsPanel(QtW.QWidget):
         edits.set_part(self.win.spec, pid, on=bool(on)); self.win.editor.commit()
 
     def set(self, pid, key, value, rebuild=False):
+        self.set_many(pid, {key: value}, rebuild)
+
+    def set_many(self, pid, changes, rebuild=False):
+        """Set several keys of a part at once (None removes one): one Undo step (Phase 9: a camera move)."""
         p = self.part(pid)
         if p is None or self.win.editor.is_locked(pid):
             return
         targets = [p]
-        if key in MOTION_KEYS and edits.piece_of(p) is not None and p.get(key) != value:  # Phase 7: a piece of a split part
+        if (edits.piece_of(p) is not None
+                and any(k in MOTION_KEYS and p.get(k) != v for k, v in changes.items())):  # Phase 7: a piece of a split part
             import tomoreveal.gui_movie as me
             how = me.ask_split_change(self.win, p)
             if how is None:
@@ -838,10 +843,11 @@ class PartsPanel(QtW.QWidget):
             else:
                 p.pop("span", None); p.pop("split_from", None); rebuild = True  # (the other pieces keep their stretches)
         for q in targets:
-            if value is None:
-                q.pop(key, None)
-            else:
-                q[key] = copy.deepcopy(value)
+            for key, value in changes.items():
+                if value is None:
+                    q.pop(key, None)
+                else:
+                    q[key] = copy.deepcopy(value)
         self.refresh_line(pid); self.win.editor.changed(); self.win._sweep_hint(); self.win.schedule()
         if rebuild:
             self.fill_details(pid)
@@ -864,23 +870,14 @@ class PartsPanel(QtW.QWidget):
             self._slide_rows(pid, p, form)
             self._view_rows(pid, p, form)
         elif t == "overview":
-            add("Camera movement", _combo(MOTIONS, p.get("motion", "rock"), lambda v: self.set(pid, "motion", v, rebuild=True)))
-            if p.get("motion", "rock") == "rock":
-                add("Rock angle", _spin(5, 90, float(p.get("angle", 25)), lambda v: self.set(pid, "angle", v), step=5, suffix="\u00b0", decimals=0))
-            if p.get("motion", "rock") in ("rock", "spin"):
-                ax = _combo(sb.SPIN_AXES, p.get("spin_axis", "z"), lambda v: self.set(pid, "spin_axis", None if v == "z" else v))
-                ax.setToolTip("The axis the camera turns around: Z (as seen from above, the usual turn), X or Y (the volume "
-                              "tumbles, showing its top, side and bottom), or the screen's up-down line through the centre "
-                              "(the volume turns around itself however the view is tilted or rotated)")
-                add("Turn around", ax)
-                cen = _combo(sb.CENTRES, p.get("centre") or "volume", lambda v: self.set(pid, "centre", None if v == "volume" else v))
-                cen.setToolTip("Spin turns the camera around this axis. If the centre is far from what is shown, things seem "
-                               "to circle around an empty point. 'Middle of what is shown' is the middle of the clip box "
-                               "(also when the view is not fitted to it).")
-                add("Centre of the turn", cen)
+            from .gui_moves import move_rows
+            move_rows(self, pid, p, form)
+            kind = moves.move_of(p)["kind"]
+            if kind not in ("none",):
                 steady = QtW.QCheckBox("Keep the size steady during the turn"); steady.setChecked(bool(p.get("steady_zoom")))
                 steady.setToolTip("The camera keeps one distance for the whole turn, so the tomogram does not swing closer "
-                                  "and further away (it is a little smaller, so no corner leaves the picture)")
+                                  "and further away (it is a little smaller, so no corner leaves the picture). Turns "
+                                  "around any axis but Z always keep one distance.")
                 steady.toggled.connect(lambda on: self.set(pid, "steady_zoom", bool(on) or None))
                 gentle = QtW.QCheckBox("Start gently"); gentle.setChecked(p.get("ease_start") in ("gentle", "very_gentle"))
                 gentle.setToolTip("The turn starts slowly instead of at full speed")
@@ -888,7 +885,7 @@ class PartsPanel(QtW.QWidget):
                 add("", _hrow(steady, gentle))
                 own = p.get("view") or {}
                 free = orient.view_rot(own) if ("rot" in own or "tilt" in own or "az" in own) else orient.view_rot(self.win.spec.get("view"))
-                if free is not None and p.get("spin_axis", "z") == "z":  # free rotation: only a rolled or tipped view needs it
+                if free is not None and moves.move_of(p)["axis"] == "z" and kind in ("turn", "spin", "rock"):  # free rotation: only a rolled or tipped view needs it
                     up = QtW.QCheckBox("Keep the tomogram upright while it turns"); up.setChecked(bool(p.get("keep_upright")))
                     up.setToolTip("This view is turned freely. Ticked, the turn first sets the tomogram's Z axis "
                                   "upright on the screen (the roll is taken out); left empty, the view turns as it is")
@@ -1253,7 +1250,8 @@ class PartsPanel(QtW.QWidget):
         each = self._each_rows(pid, p)
         if each is not None:
             form.addRow(each)
-        form.addRow("Camera movement", _combo(FOCUS_MOTIONS, p.get("motion", "orbit"), lambda v: self.set(pid, "motion", v, rebuild=True)))
+        from .gui_moves import move_rows
+        move_rows(self, pid, p, form)
         self._animation_rows(pid, p, form)
         form.addRow("Zoom", _spin(0.3, 4, float(p.get("zoom", 1)), lambda v: self.set(pid, "zoom", v), step=0.1, suffix=" x"))
         form.addRow("Tilt", _spin(-1, 85, float(p["tilt"]) if p.get("tilt") is not None else -1,
@@ -1262,7 +1260,13 @@ class PartsPanel(QtW.QWidget):
         steady = QtW.QCheckBox("Keep zoom steady"); steady.setChecked(bool(p.get("steady_zoom")))
         steady.setToolTip("The camera keeps the same distance while it moves, so the object does not grow and shrink")
         steady.toggled.connect(lambda on: self.set(pid, "steady_zoom", bool(on) or None))
-        form.addRow("", steady)
+        if moves.move_of(p)["kind"] in ("turn", "spin", "rock", "wobble", "bank"):  # Phase 9: a move may start gently
+            gentle = QtW.QCheckBox("Start gently"); gentle.setChecked(p.get("ease_start") in ("gentle", "very_gentle"))
+            gentle.setToolTip("The camera movement starts slowly instead of at full speed")
+            gentle.toggled.connect(lambda on: self.set(pid, "ease_start", "gentle" if on else None))
+            form.addRow("", _hrow(steady, gentle))
+        else:
+            form.addRow("", steady)
         form.addRow("Blur the background", self._blur_row(pid, p))
         form.addRow("Vignette", self._vignette_row(pid, p))
 

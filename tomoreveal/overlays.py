@@ -257,6 +257,9 @@ def add_bar_lengths(frames, spec, ds, w, h, fov, ortho):
     for f in frames:
         if f.get("phase") == "main" and f.get("part") not in first:
             first[f.get("part")] = f["pose"]
+    for p in spec.get("shots") or []:  # a later piece of a split part keeps the bar its original chose (Phase 7)
+        if isinstance(p, dict) and p.get("split_from") in first and p.get("id") in first:
+            first[p["id"]] = first[p["split_from"]]
     per_part = {}
     last = None
     for f in frames:

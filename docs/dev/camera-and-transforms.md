@@ -125,6 +125,35 @@ By eye (demo, window off screen): upside down, rolled, from below, a centre doub
 steps towards the mouse over the slice: the centre stays the same point and does not move on screen (0.0 px) in a 45°
 turn or roll afterwards. The suite runs on software rendering (OSMesa / llvmpipe) whenever `DISPLAY` is unset.
 
+## Camera moves (PLAN-3.7 Phase 9)
+
+`tomoreveal/moves.py`. A part's move is `{"kind", "axis", "turns", "cycles"}` (`move_of`): kinds none / turn / spin /
+rock / wobble / bank (close-ups also keep `motion == "wiggle"`), axes z / x / y / screen / screen_side / view / object
+or a direction `[x, y, z]`. Older parts have no `part["move"]`: `move_of` reads `motion` and `spin_axis` (a close-up's
+orbit = spin around Z), and `build_plan` draws them with exactly the code it always used. `stored(part, move)` writes a
+move older versions know (spin or rock, one turn or swing, around Z / X / Y / screen; close-up spin or rock around Z)
+with the older keys only, anything else as `move` (project feature `camera_moves`). The angle (`angle_of`, defaults
+Turn 90°, Rock 25° / 30°, Bank 15°, Wobble 10°), centre, easing and steady size come from the part's own keys;
+`part["centre"]` may be a clicked point `[x, y, z]` (feature `turn_centre_point`; moved by `flip_spec` / `bin_spec`,
+dropped by `merge_settings` on a new grid; a direction of one's own is flipped by `flip_spec`).
+
+| Function | What |
+|---|---|
+| `angle_fn(move, ang)` | u → degrees (turn a·u, spin 360·turns·u, rock and bank a·sin 2πcu) |
+| `axis_vector(axis, back, up, object_axis)` | the axis as a vector from the camera at the start (`screen_side` = up × back) |
+| `rotation_fn(move, ang, axis)` | u → 3×3; Wobble = a turn by a·env(u) around a line square to the axis that circles c times (smootherstep envelope over 20 % at each end) |
+| `Rotator(fr, p0, rot, lo, hi, centre, margin, free)` | poses around p0's centre at **one** distance fitted over 49 samples (like `axis_turn_poses`); `free=True` (close-ups) adds `free` and `wdir`, so a push-in moves along the turned direction |
+| `turn_poses(...)` | the plan's API: the poses of a move at given u |
+
+In `build_plan`: overviews with a move around Z (turn, spin, rock) use `ov` with the angle function (refit per angle, or
+`steady_zoom` sampled over 73 angles); any other axis and every wobble go through `Rotator`. Close-ups: Z moves use
+`fp(angle)` (steady over 73 angles of the move), others `Rotator(margin=1.0, free=True)`, both after
+`with_start_ease`; `closeup_animation(..., turn=)` takes the pose function so wiggle-free effects (push, highlight,
+section) still combine. A Turn leaves `pose[0]` at its last frame (the next part flies from the turned view); every
+other move leaves it at its start pose. Split pieces: everything is worked out over `n = span["of"]`, as before.
+Window: `gui_moves.move_rows` (rows Camera movement, Axis, Centre, How far, How many), `set_move` (one Undo step through
+`PartsPanel.set_many`), click modes `TurnCentre` and `AxisPoints` (two points: the direction and their middle as centre).
+
 ## Computing poses
 
 | Where | What | Repeats? |

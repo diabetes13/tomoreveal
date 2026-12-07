@@ -7,7 +7,7 @@ import numpy as np
 from .animations import closeup_animation, steady_framing
 from .frame_passes import (  # noqa: F401 (used from here)
     LOOK_BLEND, OUTLINE_ONLY, OVERVIEW, PART_LOOK, caption_fades, depth_ranges, part_look, part_looks)
-from . import orient
+from . import moves, orient
 from .common import UserError
 from .parts import removed_keys, structure_order  # noqa: F401 (5.1 / 5.3, used from here)
 from .parts import (  # most of them are used from here by other modules and tests
@@ -551,19 +551,31 @@ def build_plan(spec, ds):
             t = part.get("transition"); t = (CLOSEUP_TRANSITION if st["e"] > 0 else OTHER_TRANSITION) if t is None else float(t)
             back = st["e"] > 0
             auto_t = part.get("transition") is None and part.get("auto_flight") and not back
-            m, ang = part.get("motion", "rock"), float(part.get("angle", 25))
-            turn = (lambda u, m=m, ang=ang: ang * math.sin(2 * math.pi * u) if m == "rock" else 360.0 * u if m == "spin" else 0.0)
-            axis = part.get("spin_axis", "z") if m in ("rock", "spin") else "z"
+            mv, new = moves.move_of(part), moves.is_new(part)  # Phase 9: a camera move (older parts: their own keys, as before)
+            if new:
+                m, ang = mv["kind"], moves.angle_of(part, mv["kind"])
+                turn = moves.angle_fn(mv, ang) or (lambda u: 0.0)
+                axis = mv["axis"] if m != "none" else "z"
+            else:
+                m, ang = part.get("motion", "rock"), float(part.get("angle", 25))
+                turn = (lambda u, m=m, ang=ang: ang * math.sin(2 * math.pi * u) if m == "rock" else 360.0 * u if m == "spin" else 0.0)
+                axis = part.get("spin_axis", "z") if m in ("rock", "spin") else "z"
             # 3.6: turn around the middle of what is shown (also when the view is not fitted to the clip box)
-            oc = shown_c if part.get("centre") == "shown" and shown_c is not None else None
-            if axis in ("x", "y", "screen"):  # turning around another axis (3.5; the screen's vertical 3.6): poses worked out once
+            oc = shown_c if part.get("centre") == "shown" and shown_c is not None else moves.centre_point(part.get("centre"))
+            if new and (m == "wobble" or axis != "z"):  # Phase 9: any axis, at one distance for every turn reached
+                p0 = ov(0.0, vw, oc)
+                rot = moves.rotation_fn(mv, ang, moves.axis_vector(axis, *orient.pose_axes(fr, p0)))
+                rr = moves.Rotator(fr, p0, rot, lo, hi, oc)
+                main = (lambda u, rr=rr: dict(pose=rr(u)))
+                start_pose = rr(0.0)
+            elif axis in ("x", "y", "screen"):  # turning around another axis (3.5; the screen's vertical 3.6): poses worked out once
                 uu = [i / (n - 1) if n > 1 else 1.0 for i in range(n)]
                 tp = axis_turn_poses(fr, ov(0.0, vw, oc), axis, [turn(u) for u in uu], lo, hi, oc)
                 main = (lambda u, tp=tp, n=n: dict(pose=tp[int(round(min(1.0, max(0.0, u)) * (n - 1)))]))
                 start_pose = tp[0]
             else:
                 steady = None; ku = bool(part.get("keep_upright"))  # free rotation: a Z spin with the roll taken out
-                if part.get("steady_zoom") and m in ("rock", "spin"):  # 3.6: one size for every angle of the turn
+                if part.get("steady_zoom") and m in ("rock", "spin", "turn"):  # 3.6: one size for every angle of the turn
                     if free_axes(vw) is not None:
                         fits = [fr.fit_dir(lo, hi, *free_axes(vw, turn(k / 72), ku), 1.07, oc) for k in range(73)]
                         steady = (max(f[1] for f in fits), max(f[2] for f in fits))
@@ -575,7 +587,7 @@ def build_plan(spec, ds):
                 main = (lambda u, turn=turn, vw=vw, oc=oc, steady=steady, ku=ku: dict(pose=ov(turn(u), vw, oc, steady, ku)))
                 start_pose = ov(0.0, vw, oc, steady, ku)
             main = with_start_ease(main, part)  # 3.6: a rock or spin starts gently
-            ep = part if m == "spin" else None  # "slow down at the end" suits a spin, not a rock (it already ends at rest)
+            ep = part if m in ("spin", "turn") else None  # "slow down at the end" suits a spin, not a rock (it already ends at rest)
             main_w = with_end_ease(main, ep)
             if auto_t:  # 3.6: a larger turn gets a longer flight (it was always 0.5 s)
                 t = auto_flight_seconds(pose[0], start_pose)
@@ -587,7 +599,7 @@ def build_plan(spec, ds):
                 start_fade(part, fade=0)  # the flight back from the close-up already faded the tomogram
             st["caption"] = part.get("caption", "")
             emit_main(n, main, _mark_label(part), skip, ep)
-            pose[0] = start_pose
+            pose[0] = frames[-1]["pose"] if m == "turn" and frames else start_pose  # (a Turn stays turned)
         elif typ == "focus":
             tgt = part.get("target") or {}
             try:
@@ -611,13 +623,28 @@ def build_plan(spec, ds):
 
             m, ang = part.get("motion", "orbit"), float(part.get("angle", 30))
             frot = orient.view_rot(part.get("view"))  # free rotation: a close-up starting from a whole orientation
+            mv, new = moves.move_of(part), moves.is_new(part)  # Phase 9: a camera move around any axis
+            ccen = moves.centre_point(part.get("centre"))  # a clicked turning centre (None: the middle of the objects)
+            if new:
+                ang = moves.angle_of(part, mv["kind"])
 
             def faxes(d=0.0, frot=frot):
                 b, u = orient.axes(frot)
                 if d:
                     R = _turn("z", d); b, u = R @ b, R @ u
                 return b, u
-            if frot is None:
+            zturn = new and mv["kind"] in ("none", "turn", "spin", "rock") and mv["axis"] == "z"  # (refit per angle, as before)
+            if new and zturn and part.get("steady_zoom"):  # every angle the move reaches, around the tomogram's Z
+                f_ = moves.angle_fn(mv, ang); ds_ = [f_(k / 72) for k in range(73)]
+                if frot is None:
+                    fits = [fr.fit(blo, bhi, ft, faz + d_, 1.0, ccen) for d_ in ds_]
+                    steady = (max(f["dist"] for f in fits), max(f["scale"] for f in fits))
+                else:
+                    fits = [fr.fit_dir(blo, bhi, *faxes(d_), 1.0, ccen) for d_ in ds_]
+                    steady = (max(f[1] for f in fits), max(f[2] for f in fits))
+            elif new:
+                steady = None
+            elif frot is None:
                 steady = steady_framing(part, fr, blo, bhi, ft, faz, m, ang) if part.get("steady_zoom") else None
             elif part.get("steady_zoom"):  # the angles its orbit or rock reaches, around the tomogram's Z
                 ds_ = [360.0 * k / 36 if m == "orbit" else ang * math.sin(2 * math.pi * k / 36) if m == "rock" else 0.0 for k in range(36)]
@@ -626,11 +653,11 @@ def build_plan(spec, ds):
             else:
                 steady = None
 
-            def fp(d=0.0, blo=blo, bhi=bhi, ft=ft, fz=fz, steady=steady, faz=faz, frot=frot):
+            def fp(d=0.0, blo=blo, bhi=bhi, ft=ft, fz=fz, steady=steady, faz=faz, frot=frot, ccen=ccen):
                 if frot is None:
-                    p = fr.fit(blo, bhi, ft, faz + d, 1.0)
+                    p = fr.fit(blo, bhi, ft, faz + d, 1.0, ccen)
                 else:
-                    b, u = faxes(d); c, dist, scale = fr.fit_dir(blo, bhi, b, u, 1.0)
+                    b, u = faxes(d); c, dist, scale = fr.fit_dir(blo, bhi, b, u, 1.0, ccen)
                     t_, a_ = orient.to_tilt_az(fr, orient.from_axes(b, u))
                     p = dict(c=c, tilt=t_, az=a_, dist=dist, scale=scale, up=u, wdir=b, free=True)
                 if steady is not None:  # the same distance at every angle: the object does not grow and shrink (3.5)
@@ -640,14 +667,26 @@ def build_plan(spec, ds):
                     p["pos"] = p["c"] + p["dist"] * p["wdir"]
                 return p
 
-            anim = closeup_animation(part, ds, fr, fp, n, fps, k0=k0, nz=nz)
-            if anim is None:  # orbit / rock / still without effects: exactly as in 3.3
+            tpose = None  # Phase 9: u -> pose of the move (None: the older keys, drawn as before)
+            if new:
+                eu = with_start_ease(lambda u: u, part)
+                if zturn:
+                    tpose = (lambda u, f_=moves.angle_fn(mv, ang), fp=fp, eu=eu: fp(f_(eu(u))))
+                else:  # any other axis, and wobbles: one distance for every turn reached
+                    p0_ = fp(); oax = ds.main_axis(tgt) if mv["axis"] == "object" and target_items(tgt) else None
+                    rot = moves.rotation_fn(mv, ang, moves.axis_vector(mv["axis"], *orient.pose_axes(fr, p0_), oax))
+                    rr = moves.Rotator(fr, p0_, rot, blo, bhi, ccen, margin=1.0, free=True)
+                    tpose = (lambda u, rr=rr, eu=eu: rr(eu(u)))
+            anim = closeup_animation(part, ds, fr, fp, n, fps, k0=k0, nz=nz, turn=tpose)
+            if anim is None and tpose is not None:
+                anim = (lambda u, tpose=tpose: dict(pose=tpose(u)))
+            elif anim is None:  # orbit / rock / still without effects: exactly as in 3.3
                 anim = (lambda u, fp=fp, m=m, ang=ang: dict(pose=fp(360.0 * u if m == "orbit" else ang * math.sin(2 * math.pi * u) if m == "rock" else 0.0)))
-            ep = part if m == "orbit" else None  # wiggle and rock have their own calm ends
+            ep = part if (mv["kind"] in ("spin", "turn") if new else m == "orbit") else None  # wiggle and rock have their own calm ends
             anim_w = with_end_ease(anim, ep)
             nxt = (lambda j, f=anim_w, n=n: f(j / (n - 1) if n > 1 else 1.0))
             m2 = min(round(fps * tr["overlap_next"]), nt, n - 1) if tr["kind"] == "flight" else 0
-            p0, p1, e0, old, oldmode, s0 = pose[0], fp(), st["e"], st["target"], st["others"], st["slice"]
+            p0, p1, e0, old, oldmode, s0 = pose[0], fp() if tpose is None else tpose(0.0), st["e"], st["target"], st["others"], st["slice"]
             s1 = ramp["s1"]  # the fly-in is this part's tomogram fade
             mode, cap = closeup_others(part), part.get("caption", "")
             ra = owner() if rown[0] is None else rown[0]
@@ -678,7 +717,7 @@ def build_plan(spec, ds):
             rown[0] = owner()
             start_fade(part, fade=0)  # the fly-in already faded the tomogram
             emit_main(n, anim, label, m2, ep)
-            pose[0] = fp()
+            pose[0] = fp() if tpose is None else frames[-1]["pose"] if mv["kind"] == "turn" and frames else tpose(0.0)
         elif typ == "hold":
             vw = part.get("view") or None; A = []
             if vw:  # a view of its own (3.5): the camera flies there first

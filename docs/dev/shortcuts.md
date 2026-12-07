@@ -35,7 +35,7 @@ here in the same commit.
 | `Home` / `End` | timeline | Playhead to the start / end | `gui_timeline.TimelineCanvas.keyPressEvent` |
 | `Ctrl+-` (`Ctrl+_`) / `Ctrl+=` (`Ctrl++`) | timeline | Zoom the timeline out / in | `gui_timeline.TimelineCanvas.keyPressEvent` |
 | `Ctrl+0`, `Shift+Z` | timeline | Fit the whole movie in the timeline | `gui_timeline.TimelineCanvas.keyPressEvent` |
-| `S` | timeline | Split the part at the playhead | `gui_timeline.TimelineCanvas.keyPressEvent` → `command("split")` |
+| `S` | timeline | Split the part at the playhead (inside a camera flight: go to its nearest end first) | `gui_timeline.TimelineCanvas.keyPressEvent` → `command("split")` |
 | `Delete` / `Backspace` | timeline | Delete the selected part (or the selected arrow or label bar) | `gui_timeline.TimelineCanvas.keyPressEvent` |
 | `Ctrl+D` | timeline | Duplicate the part | `gui_timeline.TimelineCanvas.keyPressEvent` |
 | `Ctrl+Z` | timeline | Undo | `gui_timeline.TimelineCanvas.keyPressEvent` |

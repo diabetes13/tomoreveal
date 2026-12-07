@@ -180,7 +180,7 @@ def build_gui(args):
             from .gui_prefs import open_preferences
             self.act_prefs = em.addAction("Preferences…", lambda: open_preferences(self))
             for a, tip in ((self.act_prefs, "Settings of this computer: the picture while you move things"), (self.act_undo, "Undo the last change: a part, a structure, the look, a label or the view"),
-                           (self.act_redo, "Redo what was undone"), (self.act_split, "Cut the slide or hold under the playhead in two"),
+                           (self.act_redo, "Redo what was undone"), (self.act_split, "Cut the part under the playhead in two: together the two play as the part did"),
                            (self.act_dup, "Copy the selected part"), (self.act_del, "Remove the selected part (Undo brings it back)"),
                            (self.act_lock_all, "Lock every part, so nothing in them changes by accident (movie-wide settings still apply)"),
                            (self.act_unlock_all, "Unlock every part and everything locked in the picture")):

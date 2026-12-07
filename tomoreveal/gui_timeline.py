@@ -49,6 +49,7 @@ class TimelineCanvas(QtW.QWidget):
     annotation_changed = QtC.Signal(str, str, float, float)  # annotation id, part id, start, end seconds (on release)
     annotation_selected = QtC.Signal(str)
     lock_clicked = QtC.Signal(str)        # Phase 6: a part's padlock clicked
+    ann_context = QtC.Signal(str, str, QtC.QPoint)  # Phase 7: right-click on an arrow / text bar (id, part id)
 
     def __init__(self):
         super().__init__()
@@ -502,6 +503,10 @@ class TimelineCanvas(QtW.QWidget):
         if e.button() == QtC.Qt.MiddleButton:  # drag to scroll
             self._drag = dict(kind="pan", x0=pos.x(), off=self.offset); self.setCursor(QtC.Qt.ClosedHandCursor); return
         if e.button() == QtC.Qt.RightButton:
+            ab = self.ann_at(pos)
+            if ab is not None:  # Phase 7: an arrow's or text box's bar
+                self.selected_ann = ab[0][0]; self.annotation_selected.emit(ab[0][0]); self.update()
+                self.ann_context.emit(ab[0][0], ab[0][1], e.globalPosition().toPoint()); return
             pid = self.part_at(pos)
             if pid is not None:
                 self.selected = pid; self.part_selected.emit(pid); self.update()
@@ -841,7 +846,7 @@ class Timeline(QtW.QWidget):
         c.part_selected.connect(self.part_selected); c.part_activated.connect(self.part_activated)
         c.zoomed.connect(self._sync_scroll); c.part_selected.connect(lambda pid: self.part_btn.setEnabled(True))
         for name in ("resizing", "resized", "moved", "command", "context_requested", "add_requested", "transition_changed",
-                     "annotation_changed", "annotation_selected", "lock_clicked"):
+                     "annotation_changed", "annotation_selected", "lock_clicked", "ann_context"):
             setattr(self, name, getattr(c, name))
         self.scroll.valueChanged.connect(self._scrolled)
 

@@ -1,10 +1,10 @@
 # Change log
 
-## Not released yet (PLAN-3.7 Phase 6)
+## Not released yet (PLAN-3.7 Phases 6 and 7)
 
 ### What older projects notice
 
-Nothing: no project has locks yet, and locks never change a movie. Older versions open a project with locks and simply ignore them.
+Nothing: no project has locks or split parts yet, and both play as before. Older versions open a project with locks and simply ignore them. A project with split parts can't be opened by TomoReveal 3.9.0 or older (they say it needs a newer TomoReveal) instead of playing each piece as the whole part.
 
 ### Locking
 
@@ -12,6 +12,14 @@ Nothing: no project has locks yet, and locks never change a movie. Older version
 - **Lock an arrow, text box, shape or label** (right-click ▸ Lock): it can be selected but not moved or changed; a small padlock beside it in the preview.
 - **Edit ▸ Lock all parts / Unlock all.**
 - Locking and unlocking are undo steps, and undoing an older change never changes a part that is still locked.
+
+### Splitting
+
+- **Split anything, anywhere**: slides, holds, overviews (still, rocking, spinning around any axis) and close-ups (orbit, rock, wiggle, push in, effects) split at the playhead (S, or right-click ▸ Split at the playhead). The two pieces play exactly as the whole part did; the second carries on with no flight or pause. Before, only slides and holds could be split, and the first half stopped abruptly at the cut.
+- A piece can be made longer or shorter; changing how it moves asks: Change both halves, or Make this a part of its own.
+- **Join with the next part** (right-click) makes two pieces one part again, with their arrows and text.
+- During a camera flight, Split first moves the playhead to the nearest end of the flight.
+- **Split an arrow's or text box's bar** on the timeline: right-click ▸ Split here.
 
 ## 3.9.0 (2026-12-07)
 

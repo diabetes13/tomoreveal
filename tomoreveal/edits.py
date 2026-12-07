@@ -198,7 +198,7 @@ def remove_part(spec, part_id):
 
 def duplicate_part(spec, part_id):
     i = _index(spec, part_id)
-    p = copy.deepcopy(spec["shots"][i]); p["id"] = new_id(); p.pop("lock", None)  # the copy can be changed
+    p = copy.deepcopy(spec["shots"][i]); p["id"] = new_id(); p.pop("lock", None); p.pop("split_from", None)  # the copy can be changed
     spec["shots"].insert(i + 1, p)
     return spec
 
@@ -216,34 +216,125 @@ def set_part(spec, part_id, **fields):
     return spec
 
 
+SPLITTABLE = ("slide", "hold", "overview", "focus")
+
+
+def piece_of(part):
+    """The id of the original part a piece of a split part belongs to (its own id for the first piece), or None."""
+    if not part or not (part.get("split_from") or isinstance(part.get("span"), dict)):
+        return None
+    return part.get("split_from") or part.get("id")
+
+
 def split_part(spec, ds, part_id, frame):
-    """Split a slide or a hold at a frame of its main phase into two parts, joined at that frame. Its arrows and text
-    go on in the second half (see _split_annotations)."""
+    """Split a part at a frame of its main phase into two pieces joined at that frame (PLAN-3.7 Phase 7,
+    docs/dev/split.md). Slides, overviews and close-ups: each piece plays its stretch of the original's frames
+    (part["span"]), so the two play exactly as the whole did; holds simply share the length. The second piece carries
+    on (no flight or pause) and keeps the original's id in "split_from". Arrows and text go on in the second piece."""
     ensure_editable(spec, part_id)
     i = _index(spec, part_id); p = spec["shots"][i]
-    if p.get("type") not in ("slide", "hold"):
-        raise UserError("This kind of part cannot be split.")
+    if p.get("type") not in SPLITTABLE:
+        raise UserError("This kind of part can't be split yet.")
     plan = build_plan(spec, ds); rng = main_range(plan, part_id)
     if rng is None or not (rng[0] < frame < rng[0] + rng[1]):
         raise UserError("Put the playhead inside the part (not at its very start or end) to split it.")
     start, count = rng; secs = float(p.get("seconds", 5))
     sg = next(sg for sg in plan.segments if sg["part"] == part_id and sg["phase"] == "main")
-    n = max(1, round(plan.fps * max(0.1, secs)))  # all its frames: transitions may overlap its start (skip) or end
-    f = (frame - start + sg.get("skip", 0)) / n
+    m = max(1, round(plan.fps * max(0.1, secs)))  # its own frames: transitions may overlap its start (skip) or end
+    j = frame - start + sg.get("skip", 0)
     first, second = copy.deepcopy(p), copy.deepcopy(p)
-    second["id"] = new_id()
-    first["seconds"] = secs * f; second["seconds"] = secs * (1 - f)
+    second["id"] = new_id(); second["split_from"] = p.get("split_from") or p["id"]
     first["pause_after"] = 0.0; second["pause_before"] = 0.0; second["transition"] = 0
-    if "ease_end" in first:  # the first half carries on into the second without slowing down at the join
-        first["ease_end"] = "sudden"
-    if p["type"] == "slide":
-        k = int(plan.frames[frame]["k"])
-        first["to"] = k; second["from"] = "current"
-        if second.get("structures") in ("none", "above", "all"):
-            second["structures"] = "keep"
+    if p["type"] == "hold":  # nothing moves: the length is shared
+        f = j / m; first["seconds"] = secs * f; second["seconds"] = secs * (1 - f)
+    else:
+        sp = p.get("span") if isinstance(p.get("span"), dict) else dict(of=m, **{"from": 0, "to": m - 1})
+        of, i0, i1 = int(sp["of"]), int(sp["from"]), int(sp["to"])
+        cut = int(round(i0 + j * (i1 - i0) / max(1, m - 1)))  # the original's frame the second piece starts on
+        cut = min(i1, max(i0 + 1, cut))
+        first["span"] = dict(of=of, **{"from": i0, "to": cut - 1}); second["span"] = dict(of=of, **{"from": cut, "to": i1})
+        whole = i1 - i0 + 1
+        first["seconds"] = secs * (cut - i0) / whole; second["seconds"] = secs * (i1 - cut + 1) / whole
     spec["shots"][i:i + 1] = [first, second]
     _split_annotations(spec, part_id, second["id"], plan.frames[frame].get("tp"))
     return spec
+
+
+def can_join(spec, part_id):
+    """The part after this one is its next piece (same original, the stretch right after), with nothing between."""
+    ids = [q.get("id") for q in spec.get("shots") or []]
+    if part_id not in ids or ids.index(part_id) + 1 >= len(ids):
+        return False
+    p, q = spec["shots"][ids.index(part_id)], spec["shots"][ids.index(part_id) + 1]
+    if q.get("split_from") is None or q.get("split_from") != (p.get("split_from") or p.get("id")) or p.get("type") != q.get("type"):
+        return False
+    if p.get("type") == "hold":
+        return True
+    a, b = p.get("span"), q.get("span")
+    return isinstance(a, dict) and isinstance(b, dict) and a.get("of") == b.get("of") and int(a["to"]) + 1 == int(b["from"])
+
+
+def join_parts(spec, part_id):
+    """Join a piece with the next piece of the same split part (one part again; arrows and text merged back)."""
+    if not can_join(spec, part_id):
+        raise UserError("Only two pieces of the same split part that follow each other can be joined.")
+    i = _index(spec, part_id); p, q = spec["shots"][i], spec["shots"][i + 1]
+    ensure_editable(spec, part_id); ensure_editable(spec, q["id"])
+    T = float(p.get("pause_before") or 0) + float(p.get("seconds", 5))  # q's clock starts this late in p's
+    p["seconds"] = float(p.get("seconds", 5)) + float(q.get("seconds", 5)); p["pause_after"] = q.get("pause_after", 0.0)
+    if p.get("type") != "hold":
+        p["span"] = dict(p["span"], to=q["span"]["to"])
+        if int(p["span"]["from"]) == 0 and int(p["span"]["to"]) == int(p["span"]["of"]) - 1:
+            p.pop("span")  # the whole part again
+    if not p.get("span") and not any(x.get("split_from") == (p.get("split_from") or p["id"]) for x in spec["shots"] if x is not q):
+        p.pop("split_from", None)
+    del spec["shots"][i + 1]
+    _join_annotations(spec, p["id"], q["id"], T)
+    return spec
+
+
+def _join_annotations(spec, pid, qid, T):
+    """The arrows and text of the second piece go back into the first, their times later by T; a copy made by the split
+    (the same item in both) is dropped."""
+    out = []
+    for a in spec.get("annotations") or []:
+        sh = a.get("show") or {}; parts = sh.get("parts", "all")
+        if isinstance(parts, list) and qid in parts:
+            parts = [x for x in parts if x != qid]
+            if not parts:  # only in the second piece: into the first, on its clock
+                b = copy.deepcopy(a); b["show"]["parts"] = [pid]
+                for key in ("start", "end"):
+                    if b["show"].get(key) is not None:
+                        b["show"][key] = round(float(b["show"][key]) + T, 4)
+                twin = [x for x in out if pid in ((x.get("show") or {}).get("parts") or []) and _same_but_show(x, b)]
+                if twin:  # the copy of an item that went on across the join
+                    for t in twin:
+                        if t["show"].get("end") is not None and b["show"].get("end") is None:
+                            t["show"]["end"] = None
+                    continue
+                out.append(b); continue
+            a = copy.deepcopy(a); a["show"]["parts"] = parts
+        out.append(a)
+    spec["annotations"] = out
+
+
+def _same_but_show(a, b):
+    strip = lambda x: {k: v for k, v in x.items() if k not in ("id", "show")}
+    return strip(a) == strip(b)
+
+
+def split_annotation(spec, aid, T):
+    """Cut an arrow or text bar at T seconds of its part's clock: it ends there and a copy starts there."""
+    ensure_editable(spec, item_id=aid)
+    from . import annotations as an
+    a = next(x for x in spec.get("annotations") or [] if x["id"] == aid)
+    s0, s1 = an.show_times(a)
+    if not (s0 < T and (s1 is None or T < s1)):
+        raise UserError("Put the playhead inside the bar to split it there.")
+    b = copy.deepcopy(a); b["id"] = new_id(); b.pop("lock", None)
+    a.setdefault("show", {})["end"] = round(T, 4); b["show"]["start"] = round(T, 4)
+    i = spec["annotations"].index(a); spec["annotations"].insert(i + 1, b)
+    return b["id"]
 
 
 def _split_annotations(spec, pid, new, T):

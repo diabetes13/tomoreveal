@@ -125,14 +125,13 @@ def test_split_a_slide_and_pause_in_the_middle(st):
     halves = [f["k"] for f in plan2.frames if f["part"] in (a["id"], b["id"]) and f["phase"] == "main"]
     assert set(halves) == set(whole) and halves[0] == whole[0] and halves[-1] == whole[-1]
     assert abs(len(plan2.frames) - len(plan.frames)) <= 1
-    assert a["id"] == up and a["to"] == k_mid and b["from"] == "current"
+    assert a["id"] == up and b["split_from"] == up and a["span"]["to"] + 1 == b["span"]["from"]  # (Phase 7: stretches)
+    assert [f["k"] for f in plan2.frames] == [f["k"] for f in plan.frames]
     hold = sb.new_part("hold", seconds=2)
     edits.insert_part(spec, hold, after=a["id"])
     plan3 = sb.build_plan(spec, ds)
     ks = {f["k"] for f in plan3.frames if f["part"] == hold["id"]}
-    assert ks == {k_mid}  # the movie pauses at the middle slice
-    with pytest.raises(UserError):
-        edits.split_part(spec, ds, spec["shots"][-1]["id"], len(plan3.frames) - 5)  # an overview cannot be split
+    assert len(ks) == 1 and abs(ks.pop() - k_mid) <= 1  # the movie pauses at the middle slice
     with pytest.raises(UserError):
         edits.split_part(spec, ds, hold["id"], 0)  # the playhead is not inside it
 

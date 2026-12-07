@@ -33,6 +33,28 @@ def _mouse_held(win):
                 or (pen is not None and pen.stroke is not None))
 
 
+def exec_menu(menu, pos):
+    """Show a menu (tests replace this so nothing waits for a click)."""
+    menu.exec(pos)
+
+
+# Phase 7: settings of a piece of a split part that change its motion (asked: both pieces, or a part of its own)
+MOTION_KEYS = ("motion", "angle", "spin_axis", "centre", "steady_zoom", "ease_start", "ease_end", "keep_upright", "zoom",
+               "tilt", "wiggle", "push", "highlight", "effect", "target", "view", "from", "to", "structures", "region")
+
+
+def ask_split_change(win, part):
+    """"both", "own" or None (Cancel). Tests replace this."""
+    box = QtW.QMessageBox(win); box.setWindowTitle("A split part"); box.setIcon(QtW.QMessageBox.Question)
+    box.setText("This part was split from a longer part.")
+    box.setInformativeText("Change both halves, so they still play as one part, or make this one a part of its own "
+                           "(it then plays its movement over its own length).")
+    both = box.addButton("Change both halves", QtW.QMessageBox.AcceptRole)
+    own = box.addButton("Make this a part of its own", QtW.QMessageBox.DestructiveRole)
+    box.addButton(QtW.QMessageBox.Cancel); box.setDefaultButton(both); box.exec()
+    return "both" if box.clickedButton() is both else "own" if box.clickedButton() is own else None
+
+
 class MovieEditor(QtC.QObject):
     """Every change to the parts goes through here: one storyboard edit function, then one undo step."""
 
@@ -43,7 +65,7 @@ class MovieEditor(QtC.QObject):
         self.add_btn = QtW.QPushButton("+ Add part"); self.add_menu = QtW.QMenu(self.add_btn)
         self.add_menu.aboutToShow.connect(lambda: self.fill_add_menu(self.add_menu)); self.add_btn.setMenu(self.add_menu)
         self.add_btn.setToolTip("Add a part after the one under the playhead")
-        self.split_btn = self._btn("Split", "Cut the slide or hold under the playhead in two (key S)", self.split)
+        self.split_btn = self._btn("Split", "Cut the part under the playhead in two (key S): together the two play as the part did", self.split)
         self.dup_btn = self._btn("Duplicate", "Copy the selected part (Ctrl+D)", lambda: self.duplicate())
         self.del_btn = self._btn("Delete", "Remove the selected part (Delete). Undo brings it back.", lambda: self.delete())
         self.undo_btn = self._btn("Undo", "Undo the last change (Ctrl+Z)", self.undo)
@@ -51,6 +73,7 @@ class MovieEditor(QtC.QObject):
         for i, b in enumerate((self.add_btn, self.split_btn, self.dup_btn, self.del_btn, self.undo_btn, self.redo_btn)):
             tl.buttons.insertWidget(i, b)
         tl.resizing.connect(self.resizing); tl.resized.connect(self.resized); tl.moved.connect(self.moved)
+        tl.ann_context.connect(self.ann_menu)
         tl.lock_clicked.connect(lambda pid: self.set_lock(pid, on=not edits.part_locked(self.win.parts_panel.part(pid))))
         tl.command.connect(self.command); tl.context_requested.connect(self.context_menu)
         tl.add_requested.connect(lambda pos: self.fill_add_menu(self.add_menu) or self.add_menu.exec(pos))
@@ -202,7 +225,9 @@ class MovieEditor(QtC.QObject):
         f = self.win.timeline.frame
         for sg in plan.segments:
             if sg["start"] <= f < sg["start"] + sg["count"]:
-                return (sg["phase"] == "main" and sg["type"] in ("slide", "hold") and sg["start"] < f
+                if sg["phase"] == "transition":  # Phase 7: the playhead goes to the nearest end of the flight
+                    return bool(sg.get("transition"))
+                return (sg["phase"] == "main" and sg["type"] in edits.SPLITTABLE and sg["start"] < f
                         and not edits.part_locked(self.win.parts_panel.part(sg["part"])))
         return False
 
@@ -305,9 +330,17 @@ class MovieEditor(QtC.QObject):
 
     def split(self):
         f = self.win.timeline.frame; pid = sb.part_at_frame(self.plan, f) if self.plan else None
+        sg = next((g for g in (self.plan.segments if self.plan else []) if g["start"] <= f < g["start"] + g["count"]), None)
+        if sg is not None and sg["phase"] == "transition" and sg.get("transition"):  # never inside a camera flight
+            nxt = sg["start"] + sg["count"]; to = nxt if nxt - f <= f - sg["start"] + 1 else max(0, sg["start"] - 1)
+            n = [p["id"] for p in self.spec["shots"]].index(sg["part"]) + 1 if sg["part"] in [p["id"] for p in self.spec["shots"]] else 0
+            self.win.timeline.set_frame(to); self.win.req = {"frame": to}; self.win.frame = to; self.win.schedule(0); self.refresh_buttons()
+            where = f"the start of part {n}" if to == nxt else f"the end of part {n - 1}"
+            self.win.say(f"Moved to {where}: a part can't be split during a camera flight. Press Split again to split there.")
+            return
         try:
             if pid is None:
-                raise UserError("Put the playhead inside a slide or a hold to split it.")
+                raise UserError("Put the playhead inside a part to split it.")
             if self.is_locked(pid):
                 return
             edits.split_part(self.spec, self.win.st.ds, pid, f)
@@ -316,7 +349,41 @@ class MovieEditor(QtC.QObject):
         # the first half stays selected with the playhead at its end, so + Add part goes between the halves
         self.win.req = {"at": {"part": pid, "u": 0.999}}
         self.commit(select=pid)
-        self.win.say("Split in two. Use + Add part to put something between the halves.", "ok")
+        self.win.say("Split in two: together the two parts play as before. Use + Add part to put something between them, "
+                     "or right-click ▸ Join with the next part to make them one again.", "ok")
+
+    def join(self, pid):
+        """Join a piece of a split part with the next piece (one undo step)."""
+        if self.spec is None or self.is_locked(pid):
+            return
+        ids = [p["id"] for p in self.spec["shots"]]
+        if pid in ids and ids.index(pid) + 1 < len(ids) and self.is_locked(ids[ids.index(pid) + 1]):
+            return
+        try:
+            edits.join_parts(self.spec, pid)
+        except UserError as exc:
+            self.win.say(str(exc), "err"); return
+        self.commit(select=pid); self.win.say("Joined into one part again.", "ok")
+
+    def ann_menu(self, aid, pid, pos):
+        """Right-click on an arrow's or text box's bar: Split here (at the playhead)."""
+        m = QtW.QMenu(self.win); plan = self.plan; f = self.win.timeline.frame
+        T = plan.frames[f].get("tp") if plan is not None and 0 <= f < len(plan.frames) and plan.frames[f].get("part") == pid else None
+        from .annotations import find, show_times
+        a = find(self.spec, aid); ok = a is not None and T is not None
+        if ok:
+            s0, s1 = show_times(a); ok = s0 < T and (s1 is None or T < s1)
+        act = m.addAction("Split here", lambda: self.split_bar(aid, T)); act.setEnabled(ok)
+        act.setToolTip("Cut this bar at the playhead: the item ends there and a copy goes on (put the playhead inside the bar)")
+        m.setToolTipsVisible(True); exec_menu(m, pos)
+
+    def split_bar(self, aid, T):
+        try:
+            new = edits.split_annotation(self.spec, aid, T)
+        except UserError as exc:
+            self.win.say(str(exc), "err"); return
+        self.commit(); self.win.ann_panel.rebuild(); self.win.say("Split in two at the playhead.", "ok")
+        return new
 
     def split_closeup(self, pid):
         """One close-up per object in focus, in a row (a quick tour); undo brings the single close-up back."""
@@ -466,7 +533,8 @@ class MovieEditor(QtC.QObject):
         if pid:
             ids = [p["id"] for p in self.spec["shots"]]; i = ids.index(pid); part = self.spec["shots"][i]
             m.addAction("Duplicate", lambda: self.duplicate(pid))
-            sp = m.addAction("Split here", self.split); sp.setEnabled(self.can_split() and sb.part_at_frame(self.plan, self.win.timeline.frame) == pid)
+            sp = m.addAction("Split at the playhead", self.split); sp.setEnabled(self.can_split() and sb.part_at_frame(self.plan, self.win.timeline.frame) == pid)
+            jn = m.addAction("Join with the next part", lambda: self.join(pid)); jn.setEnabled(edits.can_join(self.spec, pid))
             ml = m.addAction("Move left", lambda: self.move_by(pid, -1)); ml.setEnabled(i > 0)
             mr = m.addAction("Move right", lambda: self.move_by(pid, 1)); mr.setEnabled(i < len(ids) - 1)
             m.addAction("Switch on" if not part.get("on", True) else "Switch off", lambda: self.toggle(pid))
@@ -662,6 +730,8 @@ class PartsPanel(QtW.QWidget):
         menu = QtW.QMenu(self); locked = edits.part_locked(p)
         menu.addAction("Unlock" if locked else "Lock", lambda: self.win.editor.set_lock(pid, on=not locked))
         menu.addAction("Duplicate", lambda: self.win.editor.duplicate(pid))
+        if edits.can_join(self.win.spec, pid):  # Phase 7
+            menu.addAction("Join with the next part", lambda: self.win.editor.join(pid)).setEnabled(not locked)
         menu.addAction("Move up", lambda: self.win.editor.move_by(pid, -1)).setEnabled(i > 0 and not locked)
         menu.addAction("Move down", lambda: self.win.editor.move_by(pid, 1)).setEnabled(i < len(ids) - 1 and not locked)
         if p["type"] == "focus" and len(sb.target_items(p.get("target"))) > 1:
@@ -756,10 +826,22 @@ class PartsPanel(QtW.QWidget):
         p = self.part(pid)
         if p is None or self.win.editor.is_locked(pid):
             return
-        if value is None:
-            p.pop(key, None)
-        else:
-            p[key] = value
+        targets = [p]
+        if key in MOTION_KEYS and edits.piece_of(p) is not None and p.get(key) != value:  # Phase 7: a piece of a split part
+            import tomoreveal.gui_movie as me
+            how = me.ask_split_change(self.win, p)
+            if how is None:
+                self.fill_details(pid); return  # (the box shows the old value again)
+            org = edits.piece_of(p)
+            if how == "both":
+                targets = [q for q in self.win.spec["shots"] if edits.piece_of(q) == org and not edits.part_locked(q)]
+            else:
+                p.pop("span", None); p.pop("split_from", None); rebuild = True  # (the other pieces keep their stretches)
+        for q in targets:
+            if value is None:
+                q.pop(key, None)
+            else:
+                q[key] = copy.deepcopy(value)
         self.refresh_line(pid); self.win.editor.changed(); self.win._sweep_hint(); self.win.schedule()
         if rebuild:
             self.fill_details(pid)

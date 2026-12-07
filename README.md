@@ -299,7 +299,8 @@ The default movie has three parts: **Slide up through the slices**, **Slide back
 - **Remove a part** with **Delete** (or the Delete key). Any part can be removed, also the default ones. **Undo** brings it back. **Reset to the default movie** (the ⋮ beside **Add a part**, Movie step) starts again from the three default parts.
 - **Make a part longer or shorter**: drag the right edge of its block.
 - **Move a part**: drag its block to another place.
-- **Split** cuts a slide or a hold in two at the playhead. Its arrows and text go on in the second half. Then **+ Add part** puts something between the halves, for example a hold to stop the slice in the middle, or a close-up.
+- **Split** cuts the part under the playhead in two: slides, holds, overviews (still, rocking or spinning) and close-ups (orbit, rock, wiggle, push in, effects). The two pieces play exactly as the whole part did: the second carries on from the first, with no flight or pause between them, and the arrows and text go on in it. Then **+ Add part** puts something between them, for example a hold to stop a spin in the middle, or a close-up. A piece can be made longer or shorter (its stretch plays slower or faster). Changing how a piece moves (camera movement, angle, zoom, wiggle ...) asks first: **Change both halves**, or **Make this a part of its own** (it then plays its movement from the start over its own length). Right-click ▸ **Join with the next part** makes two pieces one part again. During a camera flight the playhead first moves to the nearest end of the flight. Camera paths and cards can't be split yet.
+- **Split an arrow's or text box's bar**: right-click the bar ▸ **Split here** (at the playhead): it ends there and a copy goes on.
 - Switch a part off in the Movie step's outline to leave it out without removing it.
 - Right-click a block for the same actions.
 
@@ -310,7 +311,7 @@ The default movie has three parts: **Slide up through the slices**, **Slide back
 | Double-click a block | Opens the Movie step with the part's settings |
 | Drag the right edge of a block | Changes its duration (0.1 s steps; with Shift 0.5 s) |
 | Drag a block sideways | Moves it; Esc cancels |
-| Right-click a block | Add part after, Duplicate, Split here, Move left, Move right, Switch off, Delete |
+| Right-click a block | Add part after, Duplicate, Split at the playhead, Join with the next part, Move left, Move right, Switch off, Delete |
 | Ctrl + mouse wheel, touchpad pinch, Ctrl + plus / minus | Zooms in time, around the mouse |
 | Mouse wheel, Shift + wheel, two-finger swipe, middle drag | Scrolls |
 | Ctrl + 0, or Shift + Z | Shows the whole movie (**Fit all**) |

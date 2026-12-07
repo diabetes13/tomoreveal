@@ -21,7 +21,7 @@ It reads this file first in every new session, to see where things stand.
 | Release 3.7.0 (as 3.8.0) | done (version 3.8.0 on `plan-3.7-work`; tag and merge into `main` when the user asks) | 7 Dec 2026 | Numbered 3.8.0 (3.7.0/3.7.1 already exist); user's checklist passed |
 | [5](phase-05-structure-order-legend.md) Structure order, legend, remove | waiting for the User check | 7 Dec 2026 | 5.1–5.3 done on `plan-3.7-phase5` (worktree `../TomoReveal-phase5`); answers: menu only, select rows first, every label |
 | [6](phase-06-locking.md) Locking | waiting for the User check | 7 Dec 2026 | Mock-ups approved ("go ahead"); parts, items, Lock all; one guard where undo steps are recorded; on `free-rotation` |
-| [7](phase-07-split-anywhere.md) Split anywhere | not started | | |
+| [7](phase-07-split-anywhere.md) Split anywhere | waiting for the User check | 7 Dec 2026 | Design note and mock-ups approved ("go ahead"); `span`, join, bar split; on `free-rotation` |
 | [8](phase-08-methods-paragraph.md) Methods paragraph | not started | | |
 | Release 3.8.0 | not started | | |
 | [9](phase-09-camera-moves.md) Camera moves, points | not started | | |
@@ -57,6 +57,16 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-07: Phase 7: split anything, anywhere
+- Design note `docs/dev/split.md` and mock-ups approved ("go ahead").
+- Done: `part["span"]` / `split_from`; `build_plan` works a piece's motion out over its original (frame count and length) and emits its stretch, the next piece carries on (cut, no fade, original's depth range, slice where it began); split for slides, holds, overviews, close-ups; join; snap out of flights; Change both halves / Make this a part of its own; arrow bar Split here; `requires` "span".
+- Commits: this entry's commit (on `free-rotation`).
+- Tests: `tests/test_split_anywhere.py` (16): every frame identical before and after a split (10 kinds, Soft look), drawn frames equal, split twice + join = original, window split / ask / undo / join, flight snap.
+- Changed for old projects: none (golden plan, motion, frames unchanged).
+- Not done / moved: camera paths and cards stay unsplittable (Stretch, as planned). "Make this a part of its own" plays its motion from the start over its own length rather than keeping the exact view it started on.
+- User check: waiting.
+- Next: Phase 8 (methods paragraph), then release (the plan's "3.8.0").
 
 ### 2026-12-07: Phase 6: locking
 - Mock-ups: a padlock on the timeline block and above the part's settings, greyed settings, a padlock beside a locked label, the "Part 3 is locked" message; the user said "go ahead".

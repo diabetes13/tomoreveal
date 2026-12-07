@@ -324,11 +324,20 @@ def build_plan(spec, ds):
     cur = dict(id=None, index=-1, type=None); shown = {}  # shown: the last part that drew frames
     tbase, ended = {}, []  # the first pause or main frame of each part (for "tp"); set once the flight back has begun
     rown = [None]  # whose depth range the frames show now (a part id, or OVERVIEW); see "rng" in emit and depth_ranges
+    split = dict(span=None, cont=False)  # PLAN-3.7 Phase 7: the stretch of its original a split part plays (see docs/dev/split.md)
+    begun = {}  # per original part: where it began (the slice, a slide's range), for its later pieces
+
+    def owner():
+        """Whose depth range a part shows: a piece of a split part shows its original's."""
+        return cur.get("owner") or cur["id"]
 
     def start_fade(part, fade=None):
+        if split["cont"] and split["same_tomo"]:  # the next piece of a split part: the fade begun before carries on
+            return
         t = shot_tomogram(part); f = t["fade"] if fade is None else fade
         if fade is None and t.get("whole"):  # fade gently over the whole part (for example while the segmentation is revealed)
-            f = float(part.get("seconds", 5)) + float(part.get("pause_before") or 0)
+            secs = split["own"] / fps if split["span"] is not None else float(part.get("seconds", 5))  # (a piece: its own length)
+            f = secs + float(part.get("pause_before") or 0)
         ramp.clear(); ramp.update(made=0, s0=st["slice"], s1=target_of(part), n=max(1, round(fps * max(0.0, float(f)))))
 
     last = {}   # pending dissolve / fade, waiting for the next part's first frames
@@ -375,6 +384,16 @@ def build_plan(spec, ds):
         """A part's own motion: slowed down at its end when asked (3.5), and starting `skip` frames in when the
         transition into it overlapped its start."""
         fn = with_end_ease(fn, part)
+        sp = split["span"]
+        if sp is not None:  # a split part: frames i0 .. i1 of its original's n (resampled when its length changed)
+            m, i0, i1 = split["own"], int(sp["from"]), int(sp["to"])
+            skip = int(min(max(0, skip), m - 1)); a = i0 + skip * (i1 - i0) / max(1, m - 1)
+            def at(u, fn=fn, a=a, i1=i1):
+                x = a + u * (i1 - a); r = round(x)
+                return fn((r if abs(x - r) < 1e-6 else x) / (n - 1) if n > 1 else 1.0)  # (whole frames: exactly the original's u)
+            emit(m - skip, at, "main", label)
+            segments[-1]["skip"] = skip
+            return
         skip = int(min(max(0, skip), n - 1))
         if skip:
             emit(n - skip, lambda u, fn=fn: fn((skip + u * (n - skip - 1)) / (n - 1) if n > 1 else 1.0), "main", label)
@@ -448,21 +467,21 @@ def build_plan(spec, ds):
         n = round(fps * max(0.0, seconds))
         m1 = round(fps * tr["overlap_prev"]); m2 = min(round(fps * tr["overlap_next"]), n, max(0, nn - 1)) if nxt else 0
         if n <= 0 or tr["kind"] == "cut":  # a hard cut
-            st.update(k=k1, e=0.0, target=None, caption=""); pose[0] = p1; rown[0] = cur["id"]
+            st.update(k=k1, e=0.0, target=None, caption=""); pose[0] = p1; rown[0] = owner()
             if slice_to is not None:
                 st["slice"] = slice_to
             return 0
         if tr["kind"] in ("dissolve", "black", "white"):  # blended in 2D with the next part's first frames
             src = list(A) if A else ([frames[-1]] if frames else [None])  # the frames themselves: the passes below dress them
-            st.update(k=k1, e=0.0, target=None, caption=""); pose[0] = p1; rown[0] = cur["id"]
+            st.update(k=k1, e=0.0, target=None, caption=""); pose[0] = p1; rown[0] = owner()
             if slice_to is not None:
                 st["slice"] = slice_to
             last["blend"] = dict(n=n, m2=m2, src=src, via=tr["kind"])
             return 0
         if same_pose(p0, p1) and k0 == k1 and e0 <= 0 and not m1 and not m2:
-            rown[0] = cur["id"]
+            rown[0] = owner()
             return 0
-        ra = cur["id"] if rown[0] is None else rown[0]
+        ra = owner() if rown[0] is None else rown[0]
 
         def fn(u):
             i = int(round(u * (n - 1))) if n > 1 else 0
@@ -470,12 +489,12 @@ def build_plan(spec, ds):
             ka = A[i]["k"] if i < len(A) else (A[-1]["k"] if A else k0)
             kb = nxt((m2 - 1) * (i / (n - 1)) ** ((n - 1) / (m2 - 1))).get("k", k1) if m2 > 1 else k1
             d = dict(pose=flight_pose(i, n, q, p0, p1, A, m2, nxt, tr), k=int(round(ka + (kb - ka) * q)), e=e0 * (1 - q), caption="",
-                     rng=(ra, cur["id"], q))
+                     rng=(ra, owner(), q))
             if slice_to is not None:
                 d["slice"] = s0 + (slice_to - s0) * q
             return d
         emit(n, fn, "transition", label)
-        st.update(target=None, e=0.0); pose[0] = p1; rown[0] = cur["id"]
+        st.update(target=None, e=0.0); pose[0] = p1; rown[0] = owner()
         return m2
 
     calm_out = [False]  # 3.6: the part before was a camera path with calm flights (the flight out of it is calm too)
@@ -485,13 +504,24 @@ def build_plan(spec, ds):
         if not part.get("on", True):
             continue
         typ = part.get("type"); n = max(1, round(fps * max(0.1, float(part.get("seconds", 5)))))
-        cur.update(id=part.get("id"), index=si, type=typ)
+        cur.update(id=part.get("id"), index=si, type=typ, owner=part.get("split_from") or part.get("id"))
+        sp = part.get("span") if isinstance(part.get("span"), dict) and typ in ("slide", "overview", "focus") else None
+        split.update(span=sp, cont=bool(sp and int(sp.get("from", 0)) > 0 and part.get("split_from")), own=n)
+        if sp is not None:  # its motion is worked out over the whole original (its frame count and length)
+            n = max(1, int(sp.get("of", n))); part = dict(part, seconds=n / fps)
+        if split["cont"]:  # the next piece of a split part carries on: no flight, pause or fade into it
+            part = dict(part, transition=0.0, auto_flight=False, pause_before=0.0, transition_in=dict(kind="cut"))
+        org = begun.setdefault(cur["owner"], {}) if sp is not None else {}
+        split["same_tomo"] = org.get("tomo") == shot_tomogram(part); org["tomo"] = shot_tomogram(part)
         tr = transition_of(part)
         if typ == "slide":
             show = part.get("structures", "keep")
             if (not has_tomo and show == "none") or (not has_seg and show in ("above", "all")):
                 continue  # nothing to see: no tomogram to slide through, or no segmentation to reveal
             a, b = slice_no(part.get("from"), st["k"]), slice_no(part.get("to"), st["k"])  # (from where the part before ends)
+            if split["cont"] and "ab" in org:
+                a, b = org["ab"]
+            org.setdefault("ab", (a, b))
             t = part.get("transition"); back = st["e"] > 0; t = (CLOSEUP_TRANSITION if back else OTHER_TRANSITION) if t is None else float(t)
             A = overlap(tr, t); start_fade(part)
             slide = (lambda u, a=a, b=b: dict(k=a + int(round(u * (b - a)))))
@@ -572,7 +602,7 @@ def build_plan(spec, ds):
                                             "structure switched off in the Structures step")
                 continue
             t = part.get("transition"); t = CLOSEUP_TRANSITION if t is None else float(t)
-            nt = round(fps * max(0.0, t)); k0 = st["k"]
+            nt = round(fps * max(0.0, t)); k0 = org.get("k0", st["k"]) if split["cont"] else st["k"]; org.setdefault("k0", k0)
             A = overlap(tr, t) if tr["kind"] == "flight" else []  # (a close-up flown into goes on from the rewound slice)
             start_fade(part)
             need_structures()
@@ -620,10 +650,10 @@ def build_plan(spec, ds):
             p0, p1, e0, old, oldmode, s0 = pose[0], fp(), st["e"], st["target"], st["others"], st["slice"]
             s1 = ramp["s1"]  # the fly-in is this part's tomogram fade
             mode, cap = closeup_others(part), part.get("caption", "")
-            ra = cur["id"] if rown[0] is None else rown[0]
+            ra = owner() if rown[0] is None else rown[0]
 
             def fly(u, p0=p0, p1=p1, e0=e0, old=old, oldmode=oldmode, s0=s0, s1=s1, tgt=tgt, mode=mode, cap=cap, A=A, m2=m2, nt=nt, nxt=nxt, tr=tr,
-                    ra=ra, rb=cur["id"]):
+                    ra=ra, rb=owner()):
                 q = ease_curve(u, tr["ease_out_prev"], tr["ease_in_next"]); i = int(round(u * (nt - 1))) if nt > 1 else 0
                 d = dict(pose=flight_pose(i, nt, q, p0, p1, A, m2, nxt, tr), slice=s0 + (s1 - s0) * q, rng=(ra, rb, q))
                 if e0 > 0 and old is not None:  # hand over from the previous close-up
@@ -645,7 +675,7 @@ def build_plan(spec, ds):
                     last["blend"] = dict(n=nt, m2=0, src=[frames[-1]] if frames else [None], via=tr["kind"])
                 st.update({k: v for k, v in fly(1.0).items() if k in st}); pose[0] = p1; label = cap or "Focus"  # (not "fx", nor the pose)
                 m2 = 0
-            rown[0] = cur["id"]
+            rown[0] = owner()
             start_fade(part, fade=0)  # the fly-in already faded the tomogram
             emit_main(n, anim, label, m2, ep)
             pose[0] = fp()
@@ -658,7 +688,7 @@ def build_plan(spec, ds):
             if vw:
                 go_to(ov(0.0, vw), k1, t, tr=tr, A=A)
             elif rown[0] is None:  # (without a view of its own it shows the depth range of what came before)
-                rown[0] = cur["id"]
+                rown[0] = owner()
             st["caption"] = part.get("caption", "")
             emit(n, lambda u: {}, "main", _mark_label(part))
         elif typ == "path":

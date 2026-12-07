@@ -2,6 +2,30 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 7: split anything, anywhere (2026-12-07)
+
+**What was done.** Design: `docs/dev/split.md`. A split piece plays a stretch of its original's frames
+(`part["span"] = {of, from, to}`, the second piece's `split_from` = the original id): its motion (spin, rock, X/Y
+turns, orbit, wiggle, push, easing, steady framing) is worked out over the original's frame count and length, and the
+next piece carries on with no flight, pause or tomogram fade, the original's depth-fade range and the slice where the
+original began. Split works for slides, holds, overviews and close-ups (S, the Split button, right-click ▸ Split at the
+playhead); inside a camera flight the playhead first moves to its nearest end. Right-click ▸ Join with the next part.
+A motion setting of a piece asks Change both halves / Make this a part of its own. Arrow and text bars: right-click ▸
+Split here. A project with pieces requires "span" (3.9.0 refuses it by name).
+
+**Checked.** For slide, hold, still / spin / rock / X-spin overviews and orbit / rock / wiggle / push close-ups (Soft
+look): every frame's state is the same before and after a split and after splitting the second piece again; drawn
+frames equal; split twice + join twice = the original part and its arrows; cards refused; window: split a spin, ask
+both / own, undo, join, flight snap. Golden plan / motion / frames unchanged. Not checked: splitting in a movie with
+overlapping transitions by eye (the tests cover a transition overlapping a piece's start through the window's own
+overviews only).
+
+**User check.** 1. Add a close-up and make the overview spin. 2. Put the playhead in the middle of the close-up, press
+S; then in the middle of the spin, press S. 3. Play: the movie looks the same as before. 4. Change the second spin
+piece's angle: answer Change both halves. 5. Right-click the first piece ▸ Join with the next part. 6. Undo.
+
+**Send back.** Any jump at a join; anything that played differently after a split.
+
 ## Phase 6: locking (2026-12-07)
 
 **What was done.** A part, an arrow / text box / shape, or a label can be locked. A locked part: padlock above its

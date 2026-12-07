@@ -20,7 +20,8 @@ def split_slide(ds, mode="faded", whole=False):
 
 def test_split_keeps_moving_through_the_join(studio):
     spec, mid = split_slide(studio.ds)
-    assert spec["shots"][0]["ease_end"] == "sudden"
+    assert spec["shots"][0]["ease_end"] == "gentle" and spec["shots"][0]["span"]["to"] + 1 == spec["shots"][1]["span"]["from"]
+    # (PLAN-3.7 Phase 7: the pieces play the original's frames, so its end ease no longer has to be switched off)
     ks = [f["k"] for f in sb.build_plan(spec, studio.ds).frames]
     steps = np.diff(ks[mid - 12: mid + 12])
     assert max(np.convolve(steps == 0, np.ones(4), "valid")) < 4  # never four frames in a row without moving on

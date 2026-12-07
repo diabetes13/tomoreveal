@@ -150,12 +150,14 @@ def depth_ranges(spec, ds, frames, segments, fr, box, overview):
     frame, and the overview's (pose `overview`) after the flight back. A frame's "rng" says whose it shows; a flight
     glides from one to the other. box: (lo, hi) of what the main view frames."""
     mlo, mhi = box; first = {}
+    owners = {q.get("id"): q.get("split_from") or q.get("id") for q in spec.get("shots", [])}  # Phase 7: a piece shows its original's
     for sg in segments:
-        if sg["phase"] == "main" and sg["part"] is not None and sg["part"] not in first:
-            first[sg["part"]] = sg["start"]
+        if sg["phase"] == "main" and sg["part"] is not None:
+            first.setdefault(owners.get(sg["part"], sg["part"]), sg["start"])
     ranges = {OVERVIEW: _range_of(fr, overview, mlo, mhi)}
     for pid, j in first.items():
-        part = next((q for q in spec.get("shots", []) if q.get("id") == pid), {})
+        part = next((q for q in spec.get("shots", []) if q.get("id") == pid), None) or \
+            next((q for q in spec.get("shots", []) if q.get("split_from") == pid), {})  # (its first piece was deleted)
         try:
             lo_, hi_ = focus_box(part, ds) if part.get("type") == "focus" else (mlo, mhi)
         except (KeyError, IndexError, TypeError, ValueError):

@@ -23,6 +23,8 @@ FEATURES = {
     "part_flat_sheet": ("flat sheets in a part",  # Phase 3: a part's Smoother membranes "flat sheet"
                         lambda spec: any(((p.get("look") or {}).get("soften") == 4) for p in spec.get("shots") or []
                                          if isinstance(p, dict))),
+    "span": ("parts split in two",  # PLAN-3.7 Phase 7: an older version would play each piece as the whole part
+             lambda spec: any(isinstance(p, dict) and isinstance(p.get("span"), dict) for p in spec.get("shots") or [])),
     "removed_structures": ("structures removed from the project",  # 5.3: an older version would bring them back
                            lambda spec: bool(spec.get("removed"))),
     "structure_order": ("an order of the structures",  # 5.1: the legend would be in another order

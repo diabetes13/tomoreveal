@@ -92,6 +92,23 @@ push-in fit and a section facing the viewer use `orient.pose_axes` for free pose
 orientation stays, as tilt and az always did). Path points from the view keep position and look-at (a roll is not
 kept: paths make their own up).
 
+In a close-up (`Navigator.closeup_here`: the playhead's part is a focus part and a change would go to the main view)
+the wheel, `+` / `-` and Ctrl + right drag do not zoom (it changed the main view, and the preview jumped back to it);
+`refuse_zoom` says the close-up's zoom is in its settings.
+
+### Checks (Phase 6)
+
+`tests/test_free_checks.py` on a movie seen from below and rolled (still overview, close-up, spin):
+- a 1 s flight between opposite free views turns 180° the shortest way, eased like `smooth01` (peak 1.5 times the
+  average, the speed changing by at most 6/n² of the turn per frame). The plan's "at most 3° per frame" cannot hold
+  for 180° in 30 frames (6° on average): the test checks smoothness instead;
+- VTK's camera projects a point where `annotations.project` does (free poses), the arrow's tip sits on its anchor and
+  the 50 nm scale bar is 50 nm at the focal point, every 7th frame;
+- the movie's frames (PNG) equal the preview pictures (`draw(..., preview=True)`), mean difference under 1.
+By eye (demo, window off screen): upside down, rolled, from below, a centre double-clicked on a structure, three wheel
+steps towards the mouse over the slice: the centre stays the same point and does not move on screen (0.0 px) in a 45°
+turn or roll afterwards. The suite runs on software rendering (OSMesa / llvmpipe) whenever `DISPLAY` is unset.
+
 ## Computing poses
 
 | Where | What | Repeats? |

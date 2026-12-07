@@ -38,6 +38,9 @@ FEATURES = {
     "turn_centre_point": ("turns around a clicked point",  # Phase 9: an older version would turn around the middle
                           lambda spec: any(isinstance(p, dict) and isinstance(p.get("centre"), list)
                                            for p in spec.get("shots") or [])),
+    "fade_near": ("structures that fade while the camera passes them",  # Phase 9.4: an older version would fly
+                  lambda spec: any(isinstance(p, dict) and p.get("fade_near")    # straight through them
+                                   for p in spec.get("shots") or [])),
     "label_places": ("labels in places of their own in some parts",  # 5.2: an older version would draw them elsewhere
                      lambda spec: any(isinstance(p, dict) and isinstance(p.get("overlay_place"), dict) and p["overlay_place"]
                                       for p in spec.get("shots") or [])),

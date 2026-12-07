@@ -199,6 +199,11 @@ def path_rows(panel, pid, p, form):
         click.setToolTip("Click a structure or the slice; the camera will pass near it, looking at it. Esc ends.")
         click.toggled.connect(lambda on: win.clicks.start(PathPoints(pid)) if on else win.clicks.end())
         form.addRow("", _row(click))
+        fade = QtW.QCheckBox("Fade structures the camera passes through"); fade.setChecked(bool(p.get("fade_near")))
+        fade.setToolTip("A structure fades out as the camera comes close to it, and comes back once the camera has passed "
+                        "(for flights into the tomogram)")
+        fade.toggled.connect(lambda on: panel.set(pid, "fade_near", bool(on) or None))
+        form.addRow("", fade)
         click.setToolTip(click.toolTip() + " In the preview, drag a numbered point to move it (facing you; hold X, Y or Z to move "
                          "along that axis, Alt to move it nearer or further); Ctrl+click selects several; click the line "
                          "between two points to insert one; right-click a point to delete it.")

@@ -1,0 +1,172 @@
+"""Fly-through camera paths (PLAN-3.7 Phase 9.4, R4): a flight from outside into the volume through the widest gap
+between the structures, made as an ordinary path through points (edited like any other, 9.3), and structures that
+fade while the camera passes close to or through them (`part["fade_near"]`, frames "vis", the 3.6 / 1.4 fades).
+
+Directions: "front" flies along +Y from the low-Y face, "side" along +X from the low-X face, "top" down along −Z
+from above. The gap is the line along that direction that keeps the most room to every shown structure over the
+stretch it flies (a distance map of the structures on a coarse grid), in the middle 60 % of the box across it."""
+import math
+
+import numpy as np
+
+STARTS = (("outside, in front", "front"), ("outside, at the side", "side"), ("above", "top"))
+THROUGH = (("the widest gap", "gap"), ("the middle", "middle"))
+ENDS = (("inside, at the middle", "middle"), ("out the other side", "out"))
+PATHS = (("gentle curve", "curve"), ("straight", "straight"))
+DIRS = {"front": np.array([0.0, 1.0, 0.0]), "side": np.array([1.0, 0.0, 0.0]), "top": np.array([0.0, 0.0, -1.0])}
+AXIS = {"front": 1, "side": 0, "top": 2}  # (x, y, z index of the direction)
+FADE_FAR = 0.06   # a structure starts to fade this far from the camera (share of the box diagonal) ...
+FADE_NEAR = 0.3   # ... and is gone at this share of that distance
+GRID_MAX = 2.0e6  # voxels of the coarse grid
+
+
+def _step(shape):
+    nz, ny, nx = shape
+    return max(2, int(math.ceil((nz * ny * nx / GRID_MAX) ** (1 / 3))))
+
+
+def _coarse(mask, b):
+    """Block maximum of a (z, y, x) mask with blocks of b voxels."""
+    nz, ny, nx = mask.shape
+    pz, py, px = -nz % b, -ny % b, -nx % b
+    if pz or py or px:
+        mask = np.pad(mask, ((0, pz), (0, py), (0, px)))
+    Z, Y, X = mask.shape
+    return mask.reshape(Z // b, b, Y // b, b, X // b, b).any(axis=(1, 3, 5))
+
+
+def structure_field(ds, k, b=None):
+    """Distance (voxels) from every coarse cell to structure k, cached on the dataset: (field, b)."""
+    from scipy import ndimage
+    b = b or _step(ds.shape)
+    cache = ds.__dict__.setdefault("_fly_fields", {})
+    src = ds.scores[k] if k in getattr(ds, "scores", {}) else (getattr(ds, "_labels", {}) or {}).get(k)
+    hit = cache.get((k, b))
+    if hit is not None and hit[0] is src and hit[1] == ds.bbox.get(k):  # (the same data: not after a flip, a new threshold)
+        return hit[2], b
+    sl = ds.bbox.get(k)
+    occ = np.zeros(tuple(-(-n // b) for n in ds.shape), bool)
+    if sl is not None:
+        m = ds.mask(k, sl)
+        z0, y0, x0 = sl[0].start // b, sl[1].start // b, sl[2].start // b
+        # (the box's own start is not on the coarse grid: pad the front so blocks line up)
+        fz, fy, fx = sl[0].start - z0 * b, sl[1].start - y0 * b, sl[2].start - x0 * b
+        m = np.pad(m, ((fz, 0), (fy, 0), (fx, 0)))
+        c = _coarse(m, b)
+        occ[z0:z0 + c.shape[0], y0:y0 + c.shape[1], x0:x0 + c.shape[2]] |= c[:occ.shape[0] - z0, :occ.shape[1] - y0, :occ.shape[2] - x0]
+    f = ndimage.distance_transform_edt(~occ).astype(np.float32) * b if occ.any() else np.full(occ.shape, 1e6, np.float32)
+    cache[(k, b)] = (src, ds.bbox.get(k), f)
+    return f, b
+
+
+def shown_keys(spec, ds):
+    from .parts import class_spec
+    return [k for k in sorted(ds.meshes) if class_spec(spec, ds, k).get("show", True)]
+
+
+def distance_at(field, b, P):
+    """Distance from point P (x, y, z voxels) to the structure, from its coarse field (outside the grid: plus the
+    way to the grid)."""
+    nz, ny, nx = field.shape
+    q = np.array([P[2], P[1], P[0]], float) / b
+    c = np.clip(np.round(q).astype(int), 0, [nz - 1, ny - 1, nx - 1])
+    out = float(np.linalg.norm((q - c) * b))
+    return float(field[tuple(c)]) + out
+
+
+def widest_gap(spec, ds, lo, hi, start="front", end="middle"):
+    """(x, y, z) where the flight enters the box on its start face: the line along the direction that keeps the most
+    room to the shown structures over the stretch it flies."""
+    keys = shown_keys(spec, ds); e = AXIS[start]
+    if not keys:
+        return (lo + hi) / 2
+    b = _step(ds.shape)
+    room = None
+    for k in keys:
+        f, _ = structure_field(ds, k, b)
+        room = f if room is None else np.minimum(room, f)
+    lo_c = np.floor(np.asarray(lo) / b).astype(int); hi_c = np.ceil(np.asarray(hi) / b).astype(int)
+    lo_c = np.maximum(lo_c, 0); hi_c = np.minimum(hi_c, np.array(room.shape[::-1]) - 1)
+    sub = room[lo_c[2]:hi_c[2] + 1, lo_c[1]:hi_c[1] + 1, lo_c[0]:hi_c[0] + 1]  # (z, y, x)
+    ax = {0: 2, 1: 1, 2: 0}[e]  # the array axis of the direction
+    n = sub.shape[ax]
+    span = slice(0, max(1, n // 2 + 1)) if end == "middle" else slice(0, n)
+    if start == "top":  # from above: the stretch flown is the top half
+        span = slice(n - max(1, n // 2 + 1), n) if end == "middle" else slice(0, n)
+    taken = np.take(sub, range(n)[span], axis=ax).min(axis=ax)  # the least room along each line
+    # keep to the middle 60 % across the flight (the edges of the box are empty, not a gap)
+    sh = taken.shape; mask = np.zeros(sh, bool)
+    s0, s1 = [slice(int(0.2 * m), max(int(0.2 * m) + 1, int(np.ceil(0.8 * m)))) for m in sh]
+    mask[s0, s1] = True
+    score = np.where(mask, taken, -1.0)
+    i, j = np.unravel_index(int(np.argmax(score)), sh)
+    cell = [None, None, None]  # (z, y, x) of the coarse sub-box, without the direction's axis
+    others = [a for a in range(3) if a != ax]
+    cell[others[0]], cell[others[1]] = i, j
+    P = np.zeros(3)
+    for a in range(3):
+        xyz = {2: 0, 1: 1, 0: 2}[a]
+        if a == ax:
+            P[xyz] = lo[xyz] if start != "top" else hi[xyz]
+        else:
+            P[xyz] = min(hi[xyz], max(lo[xyz], (lo_c[xyz] + cell[a] + 0.5) * b))
+    return P
+
+
+def flight_points(spec, ds, lo, hi, start="front", through="gap", end="middle", path="curve"):
+    """Waypoints (stored views looking ahead) of a fly-through."""
+    lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+    e = DIRS[start]; a = AXIS[start]; L = float(hi[a] - lo[a]); out = max(40.0, 0.8 * L)
+    if through == "gap":
+        G = widest_gap(spec, ds, lo, hi, start, end)
+    else:
+        G = (lo + hi) / 2; G[a] = hi[a] if start == "top" else lo[a]
+    up = np.array([0.0, 1.0, 0.0]) if start == "top" else np.array([0.0, 0.0, 1.0])
+    S = G - e * out
+    if path == "curve":
+        S = S + up * 0.35 * out
+    cams = [S, G - e * 0.3 * out, G]
+    if end == "middle":
+        cams.append(G + e * 0.5 * L)
+    else:
+        cams += [G + e * 0.5 * L, G + e * L, G + e * (L + 0.6 * out)]
+    if path == "straight":  # every point on one line
+        cams = [G + e * float((c - G) @ e) for c in cams]
+    look = 0.35 * max(L, 40.0)
+    wps = []
+    for i, c in enumerate(cams):
+        nxt = cams[i + 1] if i + 1 < len(cams) else c + e * look
+        d = nxt - c; d = d / (np.linalg.norm(d) or 1.0)
+        F = c + d * look
+        wps.append(dict(pos=[round(float(v), 2) for v in c], focal=[round(float(v), 2) for v in F], pause=0.0))
+    return wps
+
+
+def fade_frames(spec, ds, frames):
+    """Frames of parts with "fade_near": each shown structure is hidden (frames "vis", 0..1) as the camera comes
+    close to it or goes through it, and comes back once it has passed. Nothing for other parts."""
+    parts = {p["id"]: p for p in spec.get("shots", []) if p.get("on", True) and p.get("fade_near")}
+    if not parts or ds is None or not getattr(ds, "meshes", None):
+        return
+    keys = shown_keys(spec, ds)
+    if not keys:
+        return
+    shape = ds.shape; diag = float(np.linalg.norm(np.array(shape[::-1], float)))
+    far = FADE_FAR * diag; near = FADE_NEAR * far; b = _step(shape)
+    fields = {k: structure_field(ds, k, b)[0] for k in keys}
+    for f in frames:
+        if f.get("part") not in parts or f.get("phase") not in ("main", "pause", "transition") or f.get("card"):
+            continue
+        P = (f.get("pose") or {}).get("pos")
+        if P is None:
+            continue
+        vis = dict(f.get("vis") or {})
+        for k in keys:
+            d = distance_at(fields[k], b, P)
+            x = min(1.0, max(0.0, (d - near) / max(1e-6, far - near)))
+            hide = 1.0 - x * x * (3 - 2 * x)
+            if hide > 1e-4:
+                key = ds.key_of(k)
+                vis[key] = round(max(float(vis.get(key, 0.0)), hide), 4)
+        if vis:
+            f["vis"] = vis

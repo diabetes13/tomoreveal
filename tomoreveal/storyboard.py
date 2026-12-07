@@ -814,6 +814,9 @@ def build_plan(spec, ds):
     if any(isinstance(p.get("look"), dict) and p["look"] for p in spec.get("shots", [])):
         part_looks(spec, frames, fps)  # effects only in some parts (3.5)
     part_visibility(spec, frames, fps)  # structures hidden in some parts (3.6)
+    if any(p.get("fade_near") for p in shots):  # PLAN-3.7 9.4: structures fade while the camera passes them
+        from .flythrough import fade_frames
+        fade_frames(spec, ds, frames)
     if any(isinstance(p.get("overlay_place"), dict) and p["overlay_place"] for p in spec.get("shots", [])):
         from .frame_passes import overlay_places
         overlay_places(spec, frames)  # labels in a place of their own in some parts (5.2)

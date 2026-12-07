@@ -43,6 +43,34 @@ MOTION_KEYS = ("motion", "move", "angle", "spin_axis", "centre", "steady_zoom", 
                "tilt", "wiggle", "push", "highlight", "effect", "target", "view", "from", "to", "structures", "region")
 
 
+def ask_flythrough(win):
+    """The fly-through settings (start, through, end, path, seconds, fade), or None for Cancel. Tests replace this."""
+    from . import flythrough as fl
+    d = QtW.QDialog(win); d.setWindowTitle("Fly-through"); form = QtW.QFormLayout(d)
+    boxes = {}
+    for key, label, items, tip in (("start", "Start", fl.STARTS, "Where the camera starts, outside the tomogram"),
+                                   ("through", "Through", fl.THROUGH, "The widest gap: TomoReveal finds the line with the most "
+                                    "room between the structures. The middle: straight through the middle."),
+                                   ("end", "End", fl.ENDS, "Stop inside, at the middle, or fly on and out the other side"),
+                                   ("path", "Path", fl.PATHS, "A gentle curve comes down into the tomogram; straight flies in a line")):
+        cb = QtW.QComboBox()
+        for t, v in items:
+            cb.addItem(t, v)
+        cb.setToolTip(tip); form.addRow(label, cb); boxes[key] = cb
+    secs = QtW.QDoubleSpinBox(); secs.setRange(2, 60); secs.setValue(8); secs.setSuffix(" s"); secs.setDecimals(1)
+    secs.setToolTip("How long the flight takes"); form.addRow("Length", secs)
+    fade = QtW.QCheckBox("Fade structures the camera passes through"); fade.setChecked(True)
+    fade.setToolTip("A structure fades out as the camera comes close to it, and comes back once the camera has passed")
+    form.addRow("", fade)
+    bb = QtW.QDialogButtonBox(QtW.QDialogButtonBox.Ok | QtW.QDialogButtonBox.Cancel); bb.accepted.connect(d.accept); bb.rejected.connect(d.reject)
+    bb.button(QtW.QDialogButtonBox.Ok).setText("Add"); form.addRow(bb)
+    if d.exec() != QtW.QDialog.Accepted:
+        return None
+    out = {k: cb.currentData() for k, cb in boxes.items()}
+    out.update(seconds=float(secs.value()), fade=fade.isChecked())
+    return out
+
+
 def ask_split_change(win, part):
     """"both", "own" or None (Cancel). Tests replace this."""
     box = QtW.QMessageBox(win); box.setWindowTitle("A split part"); box.setIcon(QtW.QMessageBox.Question)
@@ -510,6 +538,28 @@ class MovieEditor(QtC.QObject):
                           lambda key=c["key"]: self.insert(sb.new_part("path", source=dict(kind="follow", items=[{"structure": key, "component": None}])), after))
         a = menu.addAction("Camera path through points", lambda: self.insert(sb.new_part("path", source=dict(kind="points", items=[])), after))
         a.setToolTip("The camera flies through points you set")
+        a = menu.addAction("Fly-through...", lambda: self.add_flythrough(after))  # PLAN-3.7 9.4
+        a.setToolTip("The camera flies from outside into the tomogram, through the widest gap between the structures. "
+                     "It becomes a path through points you can change.")
+
+    def add_flythrough(self, after=None):
+        """+ Add part ▸ Fly-through...: asks for its settings, then adds a path through points (one Undo step)."""
+        if self.spec is None or self.win.st.ds is None:
+            return
+        import tomoreveal.gui_movie as me
+        from . import flythrough as fl
+        got = me.ask_flythrough(self.win)
+        if not got:
+            return
+        ds = self.win.st.ds; lo, hi = sb.main_box(self.spec, ds.shape)
+        wps = fl.flight_points(self.spec, ds, lo, hi, got["start"], got["through"], got["end"], got["path"])
+        part = sb.new_part("path", source=dict(kind="points", items=[]), interp=2, seconds=float(got.get("seconds", 8.0)),
+                           waypoints=wps, auto_flight=True,
+                           fly={k: got[k] for k in ("start", "through", "end", "path")}, caption="")
+        if got.get("fade"):
+            part["fade_near"] = True
+        self.insert(part, after)
+        self.win.say("Added a fly-through. Its points can be changed like any camera path.", "ok")
 
     def _fill_closeups(self, sub, after):
         structs = self.win.listed_structures(mesh_only=True)

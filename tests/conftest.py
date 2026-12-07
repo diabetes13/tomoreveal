@@ -108,4 +108,5 @@ def private_data_dir(tmp_path_factory):
     ProjectManager.ask_flat_size = lambda self, name, need, free, half: "anyway"
     import tomoreveal.gui_movie as gm
     gm.ask_split_change = lambda win, part: "both"  # PLAN-3.7 Phase 7 (tests set their own answer)
+    gm.ask_flythrough = lambda win: None  # PLAN-3.7 9.4 (tests set their own answer)
     gm.exec_menu = lambda menu, pos: None

@@ -24,7 +24,7 @@ It reads this file first in every new session, to see where things stand.
 | [7](phase-07-split-anywhere.md) Split anywhere | done (user check: "both work") | 7 Dec 2026 | Design note and mock-ups approved ("go ahead"); `span`, join, bar split; on `free-rotation` |
 | [8](phase-08-methods-paragraph.md) Methods paragraph | not started | | |
 | Release 3.8.0 | not started | | |
-| [9](phase-09-camera-moves.md) Camera moves, points | stopped at a Stop (waiting for the user) | 7 Dec 2026 | Branch `plan-3.7-phase9` (worktree `../TomoReveal-phase9`); mock-ups approved ("Yes, as proposed"); 9.1–9.3 done; the user asked to go on without stopping and test later |
+| [9](phase-09-camera-moves.md) Camera moves, points | stopped at a Stop (waiting for the user) | 7 Dec 2026 | Branch `plan-3.7-phase9` (worktree `../TomoReveal-phase9`); mock-ups approved ("Yes, as proposed"); 9.1–9.4 done; the user asked to go on without stopping and test later |
 | [10](phase-10-cuts-and-reveals.md) Cuts and reveals | not started | | |
 | [11](phase-11-object-turns.md) Object turns | not started | | |
 | Release 3.9.0 | not started | | |
@@ -57,6 +57,14 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-08: Phase 9.4: fly-through
+- Done: `flythrough.py` (widest gap from coarse distance maps of the shown structures, `flight_points`, `fade_frames`); + Add part ▸ Camera path ▸ Fly-through... (`MovieEditor.add_flythrough`, dialog `gui_movie.ask_flythrough`, replaced in `conftest.py`); "Fade structures the camera passes through" on every path through points (`part["fade_near"]`, requires `fade_near`).
+- Commits: this entry's commit.
+- Tests: new `test_flythrough.py` (8); full suite 1084 passed, 7 skipped.
+- Changed for old projects: none.
+- Not done / moved: "a point I click" for start / through / end (the points can be dragged afterwards); Fly mode with the keys stays a Stretch.
+- Next: 9.5 (the rotation axis drawn for every part).
 
 ### 2026-12-08: Phase 9.3: editing camera path points
 - The user asked (through the other session) to carry on with 9.3–9.5 without stopping; checks later, all in one list.

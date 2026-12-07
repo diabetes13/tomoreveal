@@ -396,6 +396,8 @@ They can be combined:
 
 For both: **Camera** sets the distance and the side the camera looks from, **Looks** whether it looks at the path or a little ahead and whether it moves at even speed or slows down at the ends. The path is drawn in the preview while the part is selected, never in the movie.
 
+**Fly-through** (+ Add part ▸ Camera path ▸ **Fly-through...**): choose where the camera starts (outside, in front; at the side; above), what it flies through (**the widest gap**, which TomoReveal finds between the structures, or the middle), where it ends (inside, at the middle, or out the other side), a gentle curve or a straight line, and its length. It becomes a path through points that you can change like any other. **Fade structures the camera passes through** (also a tick box of every path through points) fades each structure out as the camera comes close and back in once it has passed.
+
 **Following a structure calmly**: **Steadiness** chooses close (follows the bends), steady (the default) or very steady, with a slider for fine control. The camera glides on a smoothed rail at a constant height, keeps the picture upright and turns at most 20° per second. **Edit as points** turns the path into a path through points you can adjust.
 
 **Calm ends**: the flights into and out of a camera path take as long as a gentle turn needs (**Ends ▸ calm flights in and out**, on for new paths), and **hold at start / at end** keeps the camera still at the first and last point. Projects with paths from older versions offer once to make them smoother (Undo brings the old path back).

@@ -18,6 +18,22 @@ One dict per frame, `frame["pose"]`:
 | `fov` | own field of view (path points) | `paths.points_poses` |
 | `wdir` | wiggle direction | `animations.turned_pose` |
 
+## The view
+
+`spec["view"]` (the main view) and `part["view"]` (a part's own view) are what the window edits; `build_plan` turns them
+into poses.
+
+| Key | Meaning | Missing means |
+|---|---|---|
+| `tilt`, `az` | turntable angles (°); with `rot`, the nearest turntable view (`orient.to_tilt_az`) for older readers | — |
+| `zoom` | 0.3–8, relative to the fitted framing | 1 |
+| `pan` | look-at offset (x, y, z voxels) | none |
+| `rot` | free rotation: the orientation itself, quaternion `[w, x, y, z]` (`orient.stored`) | the turntable view of tilt and az (projects before 3.9.0) |
+| `pivot` | free rotation: the turning centre the user set (double-click a structure), voxels; window only, the movie ignores it | the middle of the drawn structures in the clip box (`gui_turn.shown_middle`), or the picture's middle with `spec["pivot_mode"] == "picture"` |
+
+Project keys: `spec["view_mode"]` "free" (new window projects; missing = upright turning at the old speeds) and
+`spec["pivot_mode"]` "picture" (missing = turn around the middle of the segmentation).
+
 ## Views with a free orientation (free rotation, Phase 1)
 
 `spec["view"]` and `part["view"]` may hold `rot`, a unit quaternion `[w, x, y, z]` (`tomoreveal/orient.py`) that turns the
@@ -126,7 +142,8 @@ turn or roll afterwards. The suite runs on software rendering (OSMesa / llvmpipe
 | `paths._pose` | path camera → pose (`tilt_az`) | sets `scale = dist·tan(fov/2)`: differs from `fit_dir`'s rule; only matters for **orthographic path parts** |
 | `paths.path_poses`, `steady_follow_poses`, `points_poses` | camera paths | use the movie's Framer |
 | `transitions.lerp_pose` | between two poses; az the short way unless `d_az` | the one blend |
-| `gui_navigate.Navigator` | mouse drag / pan / wheel / centre / fit box: edits `spec["view"]` (tilt, az, zoom, pan) or `part["view"]` | changes the **view**, never a pose; `_lerp_view` for gliding |
+| `transitions.lerp_camera` | between poses with `pos` (free views, X/Y spins, paths): the orientation slerps the short way | free flights |
+| `gui_navigate.Navigator` | mouse drag / pan / wheel / centre / fit box: edits `spec["view"]` (tilt, az, zoom, pan, rot, pivot) or `part["view"]`; turns go through `gui_turn.turned` and `about` (the pivot keeps its place on screen) | changes the **view**, never a pose; `_lerp_view` for gliding |
 | `gui_paths` (line 47) | camera of the frame shown, for adding path points | movie's shape: OK |
 
 ## Writing the VTK camera

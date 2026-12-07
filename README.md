@@ -12,7 +12,7 @@ TomoReveal reads these segmentations:
 
 The application is read-only for your data. It does not edit, rename or move tomograms, sessions or segmentations. It writes only the movies, in the folder that you select. It runs on your computer and does not send data to the internet.
 
-This is version 3.8.0. The [change log](CHANGELOG.md) lists the changes in each release.
+This is version 3.9.0. The [change log](CHANGELOG.md) lists the changes in each release.
 
 ## Supported platforms
 
@@ -246,28 +246,36 @@ Three buttons pass what you found to the movie: **Start the slice sweep here**, 
 
 ### Step 3: Movie
 
-The **Movie** step has the kinds of part you can add, as small pictures: **Slide up**, **Reveal**, **Overview**, **Close-up**, **Close-up of what I click**, **View from here**, **One slice**, **Camera path**, **Hold** and **Card**. A click adds that part after the part under the playhead and selects it; a tile that can't be used now says why (for example "Needs a segmentation"). Under them, **Parts of the movie** lists the parts in order, one line each with its colour, number, name, length and a switch; click a line for its settings on the right, right-click it to duplicate, move or delete it. **Return to the overview at the end** and the eyes of the selected part follow.
+The **Movie** step's **+ Add a part** button opens a menu of the kinds of part, each with a small picture: **Slide up**, **Reveal**, **Overview**, **Close-up**, **Close-up of what I click**, **View from here**, **One slice**, **Camera path**, **Hold** and **Card**. Choosing one adds that part after the part under the playhead and selects it; a kind that can't be used now is greyed out and says why (for example "Needs a segmentation"). Close-up, Camera path and Card have a submenu. Under them, **Parts of the movie** lists the parts in order, one line each with its colour, number, name, length and a switch; click a line for its settings on the right, right-click it to duplicate, move or delete it. **Return to the overview at the end** and the eyes of the selected part follow.
 
 #### The view
 **Main view**, folded at the foot of the Movie step, sets the main view: click a view button, or use the **Tilt**, **Rotate** and **Zoom** bars. Or move around in the preview with the mouse:
 
 | In the preview | Does |
 |---|---|
-| Left drag | Rotates |
+| Left drag | Turns the view like a ball: drag down past the side and you see the tomogram from below |
+| Left drag near the edge of the picture | Rolls the picture (a ring shows while you roll) |
+| Hold X, Y or Z while dragging | Turns only around the tomogram's X, Y or Z axis (R: roll only; Ctrl: 15° steps) |
 | Right drag (or middle drag, or Shift + left drag) | Moves the view sideways and up and down; the spot under the mouse stays under it |
-| Mouse wheel | Zooms towards the spot under the mouse |
+| Mouse wheel | Zooms towards the spot under the mouse (in a close-up it says to set the close-up's zoom in its settings instead) |
 | Ctrl + right drag up or down | Zooms smoothly |
-| Double-click a structure | The view turns around that spot from now on |
+| Double-click a structure | The view turns around that spot from now on; **C** goes back to the middle of the segmentation (Alt + double-click: a point on the slice) |
 | Right click (without moving) | A menu: centre here, look from above / the side / the front, fit everything, fit the clip box, zoom to / hide / show only / close-up of the structure under the mouse, add an arrow or text here, use this view for the selected part, undo or redo |
-| Arrow keys, Shift + arrow keys | Move, rotate (click the preview first) |
+| Arrow keys, Shift + arrow keys, Ctrl + Shift + ← → | Move, turn 15°, roll 15° (click the preview first) |
 | + and −, F, Home | Zoom in and out, fit everything, back to the main view |
-| 1, 3, 7 | Front, side, top view |
+| 1, 3, 7 | Front, side, top view; with Ctrl: back, other side, bottom; 5: from the other side |
+
+**Turning freely.** New projects turn like a ball: you can turn the tomogram upside down, look from below and roll the picture. The view turns around the middle of the segmentation you see (a small marker shows the centre while you turn), or around a structure you double-clicked; **View ▸ Turn around** can also choose the middle of the picture, as in earlier versions. **View ▸ Turning** switches between **Free** and **Upright** (the tomogram's Z stays up, as in projects from earlier versions), and **View ▸ Straighten** puts Z upright again after a messy turn, keeping where you look from.
+
+![Free turning with the view cube (demo data)](docs/images/28-free-rotation.png)
+
+**The view cube** in the corner of the preview shows where you look from. Click a face, an edge or a corner to look from there; the arrows beside it turn by 90° and the round arrows roll; drag the cube to turn the view. A small X / Y / Z marker (red, green, blue) shows the tomogram's axes, and the axis you hold while dragging lights up. **View ▸ View cube** hides it; it never goes into the movie. Under **Main view**, **X**, **Y**, **Z** and **Roll** boxes take typed angles. **View ▸ Show the box while turning** draws the outline of the tomogram during a turn.
 
 Every bar has a number box beside it: type 30 for Tilt and press Enter (Esc cancels, the arrow keys step, Shift ten at a time). Right-click a structure ▸ **Rotate around this** makes it the centre of the turns; **View ▸ Show rotation axis** draws the axis in the preview (never in the movie).
 
 The **?** in the corner of the preview lists these. **View ▸ Moving around in the preview** can swap the left and right buttons or turn the mouse wheel the other way.
 
-Moving around changes the view you see: in a part with a view of its own, that part's view (the preview says "Changing the view of part 4"), else the main view. Where the main view is not on screen (a close-up, a camera path, a card), changing it shows the overview. **Edit ▸ Undo** takes back view changes too: there is one history for every change.
+Moving around changes the view you see: in a part with a view of its own, that part's view (the preview says "Changing the view of part 4"), else the main view. Where the main view is not on screen (a close-up, a camera path, a card), turning or moving changes the main view and shows the overview; zooming in a close-up does nothing and says where the close-up's zoom is set. **Edit ▸ Undo** takes back view changes too: there is one history for every change.
 
 Some buttons wait for a click in the preview (a banner at the top of the picture says what for): a structure for a close-up, objects, path points, a region, a spot for an arrow. Only one waits at a time. Esc or the same button ends it, and so do another one, New, Open, loading data and Make movie; one that belongs to a part or an arrow also ends when you select another part.
 
@@ -277,7 +285,7 @@ The strip under the preview is the **timeline**. Each part of the movie is a col
 
 The default movie has three parts: **Slide up through the slices**, **Slide back, revealing the segmentation**, and **Overview**. You can change all of it:
 
-- **Add a part** with the tiles of the Movie step, **+ Add part** under the timeline, or the small **+** on the playhead. The new part goes directly after the part under the playhead. Choose from: Slide up through the slices, Slide back revealing the segmentation, Overview, View from here, **Close-up of** a structure (or of "an object I click in the preview"), Hold (a pause), **Camera path along** a structure or **through points**, and **Title card**, **End card** or **Blank card**.
+- **Add a part** with the **+ Add a part** menu of the Movie step, **+ Add part** under the timeline, or the small **+** on the playhead. The new part goes directly after the part under the playhead. Choose from: Slide up through the slices, Slide back revealing the segmentation, Overview, View from here, **Close-up of** a structure (or of "an object I click in the preview"), Hold (a pause), **Camera path along** a structure or **through points**, and **Title card**, **End card** or **Blank card**.
 - **Remove a part** with **Delete** (or the Delete key). Any part can be removed, also the default ones. **Undo** brings it back. **Reset to the default movie** (the ⋮ beside **Add a part**, Movie step) starts again from the three default parts.
 - **Make a part longer or shorter**: drag the right edge of its block.
 - **Move a part**: drag its block to another place.
@@ -342,8 +350,8 @@ Slides, spins and orbits also have **Slow down at the end**.
 
 #### Close-ups
 
-- Click a structure in the **Structures** step and press **Add close-up** on the right, or use the **Close-up** tile (or **+ Add part > Close-up of**), to add a close-up of all of that structure.
-- Click the **Close-up of what I click** tile (or choose "an object I click in the preview"), then click one object (one vesicle, one filament) to add a close-up of that object only.
+- Click a structure in the **Structures** step and press **Add close-up** on the right, or use **+ Add a part ▸ Close-up** (or **+ Add part > Close-up of** under the timeline), to add a close-up of all of that structure.
+- Choose **+ Add a part ▸ Close-up of what I click** (or choose "an object I click in the preview"), then click one object (one vesicle, one filament) to add a close-up of that object only.
 - To change what a close-up shows, open it and choose another **Structure** or **Object** from the lists. The caption follows the structure unless you typed your own.
 - A close-up of a structure that you switched off in the Data step stays in the list, marked "structure not loaded", and is left out of the movie until the structure is back.
 - **Several objects together**: open the close-up, tick whole structures under **Structures in focus**, or click **+ Click objects in the preview** and click objects one by one (click again to take one out, Shift-click for the whole structure, Esc when done). The camera frames all of them; each keeps its colour. **Make a close-up for each** (right-click the part in the outline) turns them into one close-up each, a quick tour.
@@ -405,7 +413,7 @@ The change happens at the start of the part, over the **fade** time (0.5 s unles
 
 #### Title and end cards
 
-The **Card** tile (or **+ Add part > Title card**) puts a card with the tomogram's name at the start; **End card (thank you)** puts one at the end; **Blank card** puts one at the playhead. Select the card (its settings are on the right) to set its **background** (a colour, a gradient, a picture, or see-through), its **blocks** of text (with line breaks, size, colour, bold) and pictures (logos with their transparency), and its **fades**: fade in from black, fade out, or dissolve into the next part. Drag the blocks in the preview to place them. Cards hide the legend, slice number and scale bar unless you switch them on for the card.
+**+ Add a part ▸ Card** (or **+ Add part > Title card**) puts a card with the tomogram's name at the start; **End card (thank you)** puts one at the end; **Blank card** puts one at the playhead. Select the card (its settings are on the right) to set its **background** (a colour, a gradient, a picture, or see-through), its **blocks** of text (with line breaks, size, colour, bold) and pictures (logos with their transparency), and its **fades**: fade in from black, fade out, or dissolve into the next part. Drag the blocks in the preview to place them. Cards hide the legend, slice number and scale bar unless you switch them on for the card.
 
 ### Step 4: Look
 
@@ -648,7 +656,7 @@ The source code is in the `tomoreveal` folder:
 | `gui_widgets.py` | The preview widget, the worker thread and other small widgets of the window |
 | `gui_data.py` | The Data step |
 | `gui_explore.py`, `explore.py` | The Slices view and its slice drawing |
-| `gui_gallery.py`, `gui_presets.py`, `gui_preflight.py` | Picture tiles (kinds of part, looks, what the movie is for); the check list before the movie |
+| `gui_gallery.py`, `gui_presets.py`, `gui_preflight.py` | The Add a part menu, picture tiles (looks, what the movie is for); the check list before the movie |
 | `gui_guide.py` | Messages, the click banner, coach cards, the empty start, the rail's ticks |
 | `gui_tokens.py`, `gui_theme.py`, `gui_icons.py`, `gui_motion.py` | The design's colours and sizes; light and dark themes and the style sheet; drawn icons; switches, progress and motion |
 | `gui_timeline.py` | The timeline under the preview |

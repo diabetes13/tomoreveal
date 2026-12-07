@@ -1,10 +1,26 @@
 # Change log
 
-## Not released yet (PLAN-3.7 Phase 5)
+## 3.9.0 (2026-12-07)
 
 ### What older projects notice
 
-Nothing: older projects play exactly as before. A project that uses one of the features below (an order of the structures, removed structures, a legend order of its own, labels in places of their own) can't be opened by TomoReveal 3.8.0 or older: they say it was saved by a newer TomoReveal, instead of playing it wrongly. From now on, a project that needs something this version doesn't know says which feature.
+- **Nothing in their movies**: older projects play exactly as before.
+- **In the window they turn upright, as before**, until you choose **View ▸ Turning ▸ Free**. Two things change for them while you move around: the view now turns around the middle of the segmentation you see, not around the point in the middle of the picture (**View ▸ Turn around ▸ the middle of the picture** brings back the old way), and the Tilt bar goes to 180° (from below). Zooming with the mouse or the keys while a close-up is on screen no longer jumps to the overview.
+- TomoReveal 3.8.0 and older open a project with free views and show the nearest upright view instead (no roll, never from below).
+- A project that uses one of the new features (an order of the structures, removed structures, a legend order of its own, labels in places of their own) can't be opened by TomoReveal 3.8.0 or older: they say it was saved by a newer TomoReveal, instead of playing it wrongly. From now on, a project that needs something this version doesn't know says which feature.
+
+### Turning freely
+
+- **Turn like a ball** (new projects): drag down past the side to see the tomogram from below, drag near the edge of the picture to roll it. Hold **X**, **Y** or **Z** while dragging to turn around one of the tomogram's axes only, **R** to roll only, **Ctrl** for 15° steps. Keys: Shift + arrows turn 15°, Ctrl + Shift + ← / → roll, Ctrl + 1 / 3 / 7 look from the back, the other side and below, 5 from the other side.
+- **The turning centre** is the middle of the segmentation you see, so zooming over the slice and then turning no longer swings everything around a point on the bottom slice. Double-click a structure to turn around it; **C** goes back to the middle. A marker shows the centre while you turn.
+- **The view cube** in the corner of the preview: click a face, edge or corner to look from there, use its arrows to turn by 90° and roll, or drag it. A small X / Y / Z marker shows the tomogram's axes and lights up the one you hold. Typed angles (**X**, **Y**, **Z**, **Roll**) under Main view and in a part's own view.
+- **View ▸ Turning** (Free / Upright), **View ▸ Straighten** (Z upright again, keeping where you look from), **View ▸ View cube**, **View ▸ Show the box while turning**.
+- Every place that takes the current view keeps the whole turn: Use this view, View from here, Lock the view, a close-up's view. The movie follows free views exactly (overviews, rocks and spins, close-ups, flights between parts).
+- **No zooming in a close-up**: the wheel, + / − and Ctrl + right drag say that a close-up's zoom is set in its settings (with **Open settings**), instead of changing the main view and jumping back to the overview.
+
+### The Movie step
+
+- **+ Add a part** is one drop-down menu with a small picture for each kind of part, instead of the gallery of tiles. Close-up, Camera path and Card have submenus; a kind that can't be used now is greyed out and says why.
 
 ### The default movie
 

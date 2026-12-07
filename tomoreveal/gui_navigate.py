@@ -22,7 +22,7 @@ HELP = ("Left drag: rotate · Right drag: move · Wheel: zoom · Right click: me
         "R: roll only, Ctrl: 15° steps · Middle drag or Shift + left drag: move · Ctrl + right drag: zoom smoothly\n"
         "Double-click a structure: turn around that point (C: the middle of the segmentation again)\n"
         "Keys (click the preview first): arrows move, Shift + arrows turn 15°, Ctrl + Shift + ← / →: roll 15°,\n"
-        "+ and − zoom, F fits everything, Home goes back to the main view,\n"
+        "+ and − zoom (a close-up's zoom is in its settings), F fits everything, Home goes back to the main view,\n"
         "1 / 3 / 7: front / side / top view, Ctrl + 1 / 3 / 7: back / other side / bottom, 5: from the other side")
 HINT = "Left drag: rotate · Right drag: move · Wheel: zoom · Right click: menu"
 

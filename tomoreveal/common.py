@@ -1,7 +1,7 @@
 """Shared constants and small helpers."""
 import os
 
-__version__ = "3.8.0"
+__version__ = "3.9.0"
 
 
 ZMAGIC = b"\x28\xb5\x2f\xfd"

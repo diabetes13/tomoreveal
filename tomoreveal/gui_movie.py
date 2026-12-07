@@ -168,7 +168,7 @@ class MovieEditor(QtC.QObject):
             self.insert(sb.new_part("end_card"), self.spec["shots"][-1]["id"] if self.spec["shots"] else "start")
         elif kind == "view":  # the camera position of the main view as it is now
             v = self.spec["view"]
-            self.insert(sb.new_part("view", view=dict(tilt=float(v["tilt"]), az=float(v["az"]), zoom=float(v["zoom"]))), after)
+            self.insert(sb.new_part("view", view=dict(tilt=float(v["tilt"]), az=float(v["az"]), zoom=float(v["zoom"]), **orient.free_keys(v))), after)
         elif kind == "slice_close":  # the slice at the playhead, seen from the top, as a view of its own (3.5)
             v = self.spec["view"]; plan = self.win.timeline.canvas.plan; f = self.win.frame
             k = int(plan.frames[f]["k"]) if plan is not None and 0 <= f < len(plan.frames) else "current"
@@ -884,7 +884,7 @@ class PartsPanel(QtW.QWidget):
         if on:
             if p["type"] in ("overview", "slide", "hold") and not p.get("view"):
                 p["view"] = dict(tilt=float(main["tilt"]), az=float(main["az"]), zoom=float(main.get("zoom", 1.0)),
-                                 **({"pan": list(main["pan"])} if main.get("pan") else {}))
+                                 **({"pan": list(main["pan"])} if main.get("pan") else {}), **orient.free_keys(main))
             elif p["type"] == "focus":
                 v = p.get("view") if isinstance(p.get("view"), dict) else {}
                 p["view"] = dict(v, az=float(v.get("az", main["az"])))  # the angle it is seen from stays
@@ -902,7 +902,8 @@ class PartsPanel(QtW.QWidget):
         main = self.win.spec["view"]
 
         def choose(v):
-            self.set(pid, "view", dict(tilt=float(main["tilt"]), az=float(main["az"]), zoom=float(main["zoom"])) if v == "own" else None,
+            self.set(pid, "view", dict(tilt=float(main["tilt"]), az=float(main["az"]), zoom=float(main["zoom"]), **orient.free_keys(main))
+                     if v == "own" else None,
                      rebuild=True)
         vc = _combo((("main view", "main"), ("own view", "own")), "own" if own else "main", choose)
         vc.setToolTip("The main view, or a camera position of this part's own (for example one slice seen from the top and "

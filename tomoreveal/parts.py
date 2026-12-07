@@ -95,6 +95,8 @@ def flip_spec(spec, shape, axes):
     for v in [spec.get("view")] + [p.get("view") for p in spec.get("shots", [])]:
         if isinstance(v, dict) and v.get("pan") is not None:
             v["pan"] = offset(v["pan"])
+        if isinstance(v, dict) and v.get("pivot") is not None:  # a turning centre set by the user (free rotation): the
+            v["pivot"] = pt(v["pivot"])                         # same place (the orientation, like tilt and az, stays)
     for p in spec.get("shots", []):
         r = p.get("region")
         if isinstance(r, dict) and r.get("lo") is not None and r.get("hi") is not None:
@@ -143,6 +145,8 @@ def bin_spec(spec, r, shape=None):
     for v in [spec.get("view")] + [p.get("view") for p in spec.get("shots", [])]:
         if isinstance(v, dict) and v.get("pan") is not None:
             v["pan"] = pt(v["pan"])
+        if isinstance(v, dict) and v.get("pivot") is not None:  # (free rotation)
+            v["pivot"] = pt(v["pivot"])
     for p in spec.get("shots", []):
         reg = p.get("region")
         if isinstance(reg, dict) and reg.get("lo") is not None and reg.get("hi") is not None:

@@ -580,13 +580,35 @@ def build_plan(spec, ds):
             faz = float(part["view"]["az"]) if isinstance(part.get("view"), dict) and part["view"].get("az") is not None else az
 
             m, ang = part.get("motion", "orbit"), float(part.get("angle", 30))
-            steady = steady_framing(part, fr, blo, bhi, ft, faz, m, ang) if part.get("steady_zoom") else None
+            frot = orient.view_rot(part.get("view"))  # free rotation: a close-up starting from a whole orientation
 
-            def fp(d=0.0, blo=blo, bhi=bhi, ft=ft, fz=fz, steady=steady, faz=faz):
-                p = fr.fit(blo, bhi, ft, faz + d, 1.0)
+            def faxes(d=0.0, frot=frot):
+                b, u = orient.axes(frot)
+                if d:
+                    R = _turn("z", d); b, u = R @ b, R @ u
+                return b, u
+            if frot is None:
+                steady = steady_framing(part, fr, blo, bhi, ft, faz, m, ang) if part.get("steady_zoom") else None
+            elif part.get("steady_zoom"):  # the angles its orbit or rock reaches, around the tomogram's Z
+                ds_ = [360.0 * k / 36 if m == "orbit" else ang * math.sin(2 * math.pi * k / 36) if m == "rock" else 0.0 for k in range(36)]
+                fits = [fr.fit_dir(blo, bhi, *faxes(d_), 1.0) for d_ in ds_]
+                steady = (max(f[1] for f in fits), max(f[2] for f in fits))
+            else:
+                steady = None
+
+            def fp(d=0.0, blo=blo, bhi=bhi, ft=ft, fz=fz, steady=steady, faz=faz, frot=frot):
+                if frot is None:
+                    p = fr.fit(blo, bhi, ft, faz + d, 1.0)
+                else:
+                    b, u = faxes(d); c, dist, scale = fr.fit_dir(blo, bhi, b, u, 1.0)
+                    t_, a_ = orient.to_tilt_az(fr, orient.from_axes(b, u))
+                    p = dict(c=c, tilt=t_, az=a_, dist=dist, scale=scale, up=u, wdir=b, free=True)
                 if steady is not None:  # the same distance at every angle: the object does not grow and shrink (3.5)
                     p["dist"], p["scale"] = steady
-                return zoomed(p, fz)
+                p = zoomed(p, fz)
+                if frot is not None:
+                    p["pos"] = p["c"] + p["dist"] * p["wdir"]
+                return p
 
             anim = closeup_animation(part, ds, fr, fp, n, fps, k0=k0, nz=nz)
             if anim is None:  # orbit / rock / still without effects: exactly as in 3.3

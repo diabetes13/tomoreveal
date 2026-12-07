@@ -80,6 +80,18 @@ tomogram (`box_edges`) while a turn's marker shows (`Navigator.last_turn`). Type
 `gui_viewcube.AngleRow` in Main view and in a part's own view writes through `gui_turn.write_view`, turning around the
 turning centre. QSettings `nav/view_cube`, `nav/box_turning` (View menu).
 
+### Everything that copies a view (Phase 5)
+
+`orient.free_keys(view)` = the `rot` and `pivot` to copy along with tilt, az and zoom: Use this view for the selected
+part (`Navigator.use_view`: overviews, slides, holds; a close-up gets `part["view"]["rot"]`), + Add part ▸ View from
+here (`MovieEditor.add("view")`), Lock the view (`PartsPanel.lock`), "own view" (`_view_rows`). Close-ups with
+`view["rot"]`: `fp` frames along the free axes turned by the orbit / rock angle around Z (steady: fitted over 36
+angles), poses carry `free`, `up` and `wdir` (so a push-in moves the camera along it); `animations.turned_pose`, the
+push-in fit and a section facing the viewer use `orient.pose_axes` for free poses. `Navigator.fit_box` →
+`view_framing(..., rot=)`; `home` keeps the orientation. `flip_spec` / `bin_spec` move `pivot` like a point (the
+orientation stays, as tilt and az always did). Path points from the view keep position and look-at (a roll is not
+kept: paths make their own up).
+
 ## Computing poses
 
 | Where | What | Repeats? |

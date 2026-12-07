@@ -10,7 +10,7 @@ import time
 import numpy as np
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
-from . import gui_turn as gt, storyboard as sb
+from . import gui_turn as gt, orient, storyboard as sb
 
 CLICK_PX = 4          # a right press that moves less than this is a click (menu), more is a drag (move the view)
 HISTORY = 20          # view changes kept for nav.undo (3.7: the window's Undo is the one history of every change)
@@ -212,7 +212,7 @@ class Navigator:
         return v
 
     def fit_box(self, lo, hi):
-        v = self.view(); z, pan = sb.view_framing(self.win.spec_for(), self.win.st.ds.shape, lo, hi, v["tilt"], v["az"])
+        v = self.view(); z, pan = sb.view_framing(self.win.spec_for(), self.win.st.ds.shape, lo, hi, v["tilt"], v["az"], rot=orient.view_rot(v))
         v["zoom"], v["pan"] = z, pan
         return v
 
@@ -578,9 +578,11 @@ class Navigator:
         v = self.view(); pos, foc, _, _, _ = w.st.ren.camera_frame()
         if part["type"] in ("overview", "slide", "hold"):
             part["view"] = dict(tilt=float(v["tilt"]), az=float(v["az"]), zoom=float(v["zoom"]),
-                                **({"pan": v["pan"]} if any(abs(x) > 1e-9 for x in v["pan"]) else {}))
+                                **({"pan": v["pan"]} if any(abs(x) > 1e-9 for x in v["pan"]) else {}), **orient.free_keys(v))
         elif part["type"] == "focus":  # the angle it is seen from (3.5: also the turn, which used to follow the main view)
             part["tilt"] = float(v["tilt"]); part["view"] = dict(az=float(v["az"]))
+            if orient.view_rot(v) is not None:  # free rotation: the close-up starts from this whole orientation
+                part["view"]["rot"] = orient.stored(orient.view_rot(v))
         elif part["type"] == "path":
             ws = list(part.get("waypoints") or []); ws.append(dict(pos=[float(x) for x in pos], focal=[float(x) for x in foc], pause=0.0))
             part["waypoints"] = ws; part["source"] = dict(part.get("source") or {}, kind="points")

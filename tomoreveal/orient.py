@@ -152,3 +152,15 @@ def view_axes(fr, view, tilt=42.0, az=0.0):
     v = view or {}
     d, u = fr.axes(float(v.get("tilt", tilt)), float(v.get("az", az)))
     return np.asarray(d, float), np.asarray(u, float)
+
+
+def free_keys(view):
+    """The free-rotation keys of a view to copy with its tilt, az and zoom: its orientation and its turning centre."""
+    v = view if isinstance(view, dict) else {}
+    out = {}
+    if view_rot(v) is not None:
+        out["rot"] = stored(view_rot(v))
+    p = v.get("pivot")
+    if isinstance(p, (list, tuple)) and len(p) == 3:
+        out["pivot"] = [float(x) for x in p]
+    return out

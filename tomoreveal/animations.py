@@ -62,7 +62,12 @@ def turned_pose(fr, base, dx, dy):
     """The pose with its viewing direction turned by dx degrees sideways and dy degrees up/down around the centre,
     keeping the picture upright (no roll). Gives pos and up, so it also works when looking straight down."""
     from .paths import tilt_az
-    d0, up0 = fr.axes(base["tilt"], base["az"]); d0, up0 = np.asarray(d0, float), np.asarray(up0, float)
+    if base.get("free"):  # free rotation: the close-up's own orientation
+        from .orient import pose_axes
+        d0, up0 = pose_axes(fr, base)
+    else:
+        d0, up0 = fr.axes(base["tilt"], base["az"])
+    d0, up0 = np.asarray(d0, float), np.asarray(up0, float)
     right = np.cross(up0, d0)
     a, b = math.radians(dx), math.radians(dy)
     d = d0 * math.cos(a) * math.cos(b) + right * math.sin(a) * math.cos(b) + up0 * math.sin(b)
@@ -106,7 +111,11 @@ def closeup_animation(part, ds, fr, fp, n, fps, k0=0, nz=1):
             p = fp(360.0 * u if m == "orbit" else ang * math.sin(2 * math.pi * u) if m == "rock" else 0.0)
         if push.get("on"):
             z = float(push["start"]) + (float(push["end"]) - float(push["start"])) * smooth01(u)
-            need = fr.fit(lo, hi, p["tilt"], p["az"], 1.02)  # never so close that the objects leave the frame
+            if p.get("free"):  # (free rotation)
+                from .orient import pose_axes
+                _, nd, ns = fr.fit_dir(lo, hi, *pose_axes(fr, p), 1.02); need = dict(dist=nd, scale=ns)
+            else:
+                need = fr.fit(lo, hi, p["tilt"], p["az"], 1.02)  # never so close that the objects leave the frame
             p = dict(p, dist=max(p["dist"] / z, need["dist"]), scale=max(p["scale"] / z, need["scale"]))
             fx["push"] = round(z, 4)
         if p.get("wdir") is not None:  # a turned (wiggle) pose: the camera position follows the distance
@@ -120,7 +129,9 @@ def closeup_animation(part, ds, fr, fp, n, fps, k0=0, nz=1):
             q = smooth01(min(1.0, u / 0.6)) * 0.5 if eff.get("sweep") == "half" else u
             direc = eff.get("direction", "slices")
             if direc == "viewer":
-                cam = fr.axes(p["tilt"], p["az"])[0]; nrm = -np.asarray(cam)  # keep the far side; the cut faces the camera
+                from .orient import pose_axes
+                cam = pose_axes(fr, p)[0] if p.get("free") else fr.axes(p["tilt"], p["az"])[0]
+                nrm = -np.asarray(cam)  # keep the far side; the cut faces the camera
                 o = centre + nrm * (-radius + 2 * radius * q)
             elif direc == "axis":
                 nrm = -axis; o = centre + axis * (radius - 2 * radius * q)

@@ -12,7 +12,30 @@ import os
 from .common import UserError, __version__, norm_path
 
 FORMAT = "tomoreveal-project"
-SCHEMA = 2
+SCHEMA = 3  # the highest schema this version opens; projects that need no new feature are still written as PLAIN
+PLAIN = 2   # 3.6.2 / 3.7 / 3.8.0 open it
+
+# PLAN-3.7 rules ("Older versions must not play a newer project wrongly"): a project lists the features it uses that an
+# older version would play wrong (`"requires"`), and gets schema 3 only then. Every version refuses a project that needs
+# a feature it doesn't know, and names it. Each entry: name -> (plain words for the message, test on the spec).
+# New features add themselves here (their phase says so); names are never reused.
+FEATURES = {
+    "part_flat_sheet": ("flat sheets in a part",  # Phase 3: a part's Smoother membranes "flat sheet"
+                        lambda spec: any(((p.get("look") or {}).get("soften") == 4) for p in spec.get("shots") or []
+                                         if isinstance(p, dict))),
+}
+
+
+def requires_of(spec):
+    """The features of FEATURES this spec uses, sorted (empty: any version from 3.6.2 plays it as it should)."""
+    if not isinstance(spec, dict):
+        return []
+    return sorted(name for name, (_, used) in FEATURES.items() if used(spec))
+
+
+def feature_words(name):
+    """Plain words for a feature in messages (a feature of a newer version: its own name, underscores as spaces)."""
+    return FEATURES[name][0] if name in FEATURES else str(name).replace("_", " ")
 EXT = ".tomoreveal"
 KEY_PREFIXES = ("file:", "session:", "dragonfly:", "labels:", "scores:")
 
@@ -88,6 +111,13 @@ def migrate_project(data):
         raise UserError("This project file is damaged (no schema number).")
     if s > SCHEMA:
         raise UserError(f"This project was saved by a newer TomoReveal (schema {s}). Please update TomoReveal.")
+    need = data.get("requires") or []
+    unknown = [str(n) for n in (need if isinstance(need, list) else [need]) if n not in FEATURES]
+    if unknown:
+        words = [feature_words(n) for n in unknown]
+        what = words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+        raise UserError(f"This project uses {what}, which {'needs' if len(words) == 1 else 'need'} a newer TomoReveal. "
+                        "Please update TomoReveal.")
     if s == 1:  # 3.5: say so explicitly: projects saved before 3.5 keep the Classic look (new projects start Soft)
         sp = data.get("spec")
         if isinstance(sp, dict):
@@ -156,9 +186,13 @@ def make_project(state, spec, ui=None, extra=None):
         thr = ((spec or {}).get("classes") or {}).get(f"{e['key']}#1", {}).get("threshold") if e["kind"] == "scores" else None
         if isinstance(thr, (int, float)):
             e["threshold"] = float(thr)
-    data.update(state, format=FORMAT, schema=SCHEMA, app_version=__version__,
+    need = requires_of(spec)
+    data.pop("requires", None)  # (kept from the file read: worked out again from what the settings use now)
+    data.update(state, format=FORMAT, schema=SCHEMA if need else PLAIN, app_version=__version__,
                 saved=datetime.datetime.now().astimezone().isoformat(timespec="seconds"), sources=sources + pictures,
                 spec=json.loads(json.dumps(spec, default=float)), ui=dict(ui or {}))
+    if need:
+        data["requires"] = need
     return data
 
 

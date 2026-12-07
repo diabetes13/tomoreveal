@@ -2,6 +2,25 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 5 Stop: mock-ups (2026-12-07)
+
+**What was done.** The worktree `../TomoReveal-phase5` (branch `plan-3.7-phase5`) was brought up to 3.8.0. Then the
+phase's first step, which needs no mock-up: project files list the features they need (`"requires"`, schema 3 only
+then); a project that needs a feature this version doesn't know is refused by name ("This project uses cuts, which
+needs a newer TomoReveal."). Projects that use no new feature are written exactly as before (schema 2, open in 3.6.2).
+The first feature listed: a part's flat sheets (Phase 3). Then the mock-ups.
+
+**1. Checks.** New `tests/test_requires.py`; full suite (see the commit).
+
+**2. Pictures (in `handoff/`):** `phase5-mockups.md` (the right-click menu, the Removed row, the removal dialog, the
+legend's settings with Changes apply to, Place and Order, the 9 places, the steps for one part's own place),
+`phase5-mockup-legend-place.png` (part 3 with its own legend place), `phase5-now-structures.png`,
+`phase5-now-legend.png` (today's window).
+
+**3. User check:** read the mock-ups and answer their three questions.
+
+**4. What to send back:** yes, or what to change.
+
 ## Release step: 3.8.0 (PLAN-3.7's first release, "3.7.0" in the plan) — Stop (2026-12-07)
 
 **Numbering.** The plan calls this release 3.7.0, but 3.7.0 and 3.7.1 are already out (the redesign and its fixes),

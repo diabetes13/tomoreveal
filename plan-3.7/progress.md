@@ -19,7 +19,7 @@ It reads this file first in every new session, to see where things stand.
 | [3](phase-03-long-jobs-flat-membranes.md) Long jobs, flat membranes | waiting for the User check | 7 Dec 2026 | 3.1–3.3 done; flat sheets 1.7–2.1× faster, in a helper process; question 3.2.4 (three freezes left) asked |
 | [4](phase-04-smoother-window.md) Smoother window | waiting for the User check | 7 Dec 2026 | 4.1, 4.2, 4.4, 4.5b done; 4.3 and 4.5 measured and left out; question 16: part A done (effects on the NVIDIA card, outline pass fix), part B not needed |
 | Release 3.7.0 (as 3.8.0) | done (version 3.8.0 on `plan-3.7-work`; tag and merge into `main` when the user asks) | 7 Dec 2026 | Numbered 3.8.0 (3.7.0/3.7.1 already exist); user's checklist passed |
-| [5](phase-05-structure-order-legend.md) Structure order, legend, remove | not started (worktree `../TomoReveal-phase5`, branch `plan-3.7-phase5`, ready for its own session) | 7 Dec 2026 | |
+| [5](phase-05-structure-order-legend.md) Structure order, legend, remove | waiting for mock-up approval | 7 Dec 2026 | Worktree `../TomoReveal-phase5` (branch `plan-3.7-phase5`) on 3.8.0; `requires` list done; mock-ups in `handoff/phase5-mockups.md` |
 | [6](phase-06-locking.md) Locking | not started | | |
 | [7](phase-07-split-anywhere.md) Split anywhere | not started | | |
 | [8](phase-08-methods-paragraph.md) Methods paragraph | not started | | |
@@ -57,6 +57,14 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-07: Phase 5 Stop: requires list, mock-ups
+- Done: worktree brought up to 3.8.0; project files list needed features (`requires`, schema 3 only then; unknown ones refused by name); first feature `part_flat_sheet`.
+- Commits: this entry's commit.
+- Tests: full suite (see the commit); new `tests/test_requires.py`.
+- Changed for old projects: none (written as schema 2 unless a part uses flat sheets).
+- User check: waiting (mock-ups and three questions in `handoff/phase5-mockups.md`).
+- Next: build 5.1–5.3 on the user's answer.
 
 ### 2026-12-07: Release 3.8.0 (the plan's 3.7.0)
 - Done: the user went through the checklist ("All good, release"); version 3.8.0 in `common.py`, README and change log.

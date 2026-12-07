@@ -53,7 +53,7 @@ def test_schema_0_is_migrated_and_newer_schemas_are_refused(demo, tmp_path):
     p = tmp_path / "old.json"; p.write_text(json.dumps(old))
     data = pj.read_project(str(p))
     expect = json.loads(json.dumps(old)); expect.setdefault("look", {})["style35"] = {"preset": "classic"}  # 3.5: old = Classic
-    assert data["schema"] == pj.SCHEMA and data["spec"] == expect and data["sources"] == []
+    assert data["schema"] == pj.PLAIN and data["spec"] == expect and data["sources"] == []
     p.write_text(json.dumps(dict(format=pj.FORMAT, schema=99, spec=old)))
     with pytest.raises(UserError, match=r"newer TomoReveal \(schema 99\)\. Please update TomoReveal"):
         pj.read_project(str(p))

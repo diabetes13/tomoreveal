@@ -2,6 +2,22 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 9 Stop: mock-ups (2026-12-07)
+
+**What was done.** Mock-ups only, on branch `plan-3.7-phase9` (worktree `../TomoReveal-phase9`): `handoff/phase9-mockups.md`
+(text layouts: Camera movement with Axis and Centre for overviews and close-ups; the kinds Turn / Spin / Rock / Wobble /
+Bank; the points section following the answer to question 3 (draw on a slice, then lift); + Point from this view (P),
+Update from this view (U), insert on the line, X/Y/Z/Alt drags; the fly-through settings) and
+`handoff/phase9-moves-mockup.png` (the five kinds and the axis choices drawn over a demo frame). No code changed.
+
+**Checked.** Keys P and U are free (`docs/dev/shortcuts.md`); X/Y/Z held keep their turning meaning except while a
+point is dragged.
+
+**User check.** Read the mock-ups; answer the three questions at the end (close-up "orbit" → Spin; narrow points table;
+default angles).
+
+**Send back.** "Yes" or changes.
+
 ## Phase 7: split anything, anywhere (2026-12-07)
 
 **What was done.** Design: `docs/dev/split.md`. A split piece plays a stretch of its original's frames

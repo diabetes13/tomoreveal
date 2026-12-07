@@ -24,7 +24,7 @@ It reads this file first in every new session, to see where things stand.
 | [7](phase-07-split-anywhere.md) Split anywhere | done (user check: "both work") | 7 Dec 2026 | Design note and mock-ups approved ("go ahead"); `span`, join, bar split; on `free-rotation` |
 | [8](phase-08-methods-paragraph.md) Methods paragraph | not started | | |
 | Release 3.8.0 | not started | | |
-| [9](phase-09-camera-moves.md) Camera moves, points | not started | | |
+| [9](phase-09-camera-moves.md) Camera moves, points | waiting for mock-up approval | 7 Dec 2026 | Branch `plan-3.7-phase9` (worktree `../TomoReveal-phase9`); mock-ups in `handoff/phase9-mockups.md` |
 | [10](phase-10-cuts-and-reveals.md) Cuts and reveals | not started | | |
 | [11](phase-11-object-turns.md) Object turns | not started | | |
 | Release 3.9.0 | not started | | |
@@ -57,6 +57,14 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-07: Phase 9 Stop: mock-ups
+- Done: text mock-ups (Camera movement with Axis / Centre, five kinds, points table and buttons, fly-through) and a demo picture of the kinds, in `handoff/`.
+- Commits: this entry's commit (branch `plan-3.7-phase9`).
+- Tests: none needed (no code changed).
+- Changed for old projects: none.
+- User check: waiting (three questions at the end of `handoff/phase9-mockups.md`).
+- Next: 9.1 and 9.2 on the user's yes, then Stop.
 
 ### 2026-12-07: Phase 7: split anything, anywhere
 - Design note `docs/dev/split.md` and mock-ups approved ("go ahead").

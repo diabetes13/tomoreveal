@@ -1,6 +1,6 @@
 # Change log
 
-## 3.8.0 (draft, not released yet)
+## 3.8.0 (2026-12-07)
 
 ### What older projects notice
 

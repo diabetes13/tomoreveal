@@ -18,7 +18,7 @@ It reads this file first in every new session, to see where things stand.
 | [2](phase-02-quick-speed-fixes.md) Quick speed fixes | waiting for the User check | 6 Dec 2026 | 2.1–2.3 done; largest session opens in 6.4 s (was 10.0 s) |
 | [3](phase-03-long-jobs-flat-membranes.md) Long jobs, flat membranes | waiting for the User check | 7 Dec 2026 | 3.1–3.3 done; flat sheets 1.7–2.1× faster, in a helper process; question 3.2.4 (three freezes left) asked |
 | [4](phase-04-smoother-window.md) Smoother window | waiting for the User check | 7 Dec 2026 | 4.1, 4.2, 4.4, 4.5b done; 4.3 and 4.5 measured and left out; question 16: part A done (effects on the NVIDIA card, outline pass fix), part B not needed |
-| Release 3.7.0 (as 3.8.0) | stopped at a Stop (waiting for the user) | 7 Dec 2026 | Steps 1–5 and 7 done; numbered 3.8.0 (3.7.0/3.7.1 already exist); checklist in `docs/dev/handoff.md` |
+| Release 3.7.0 (as 3.8.0) | done (version 3.8.0 on `plan-3.7-work`; tag and merge into `main` when the user asks) | 7 Dec 2026 | Numbered 3.8.0 (3.7.0/3.7.1 already exist); user's checklist passed |
 | [5](phase-05-structure-order-legend.md) Structure order, legend, remove | not started (worktree `../TomoReveal-phase5`, branch `plan-3.7-phase5`, ready for its own session) | 7 Dec 2026 | |
 | [6](phase-06-locking.md) Locking | not started | | |
 | [7](phase-07-split-anywhere.md) Split anywhere | not started | | |
@@ -57,6 +57,12 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-07: Release 3.8.0 (the plan's 3.7.0)
+- Done: the user went through the checklist ("All good, release"); version 3.8.0 in `common.py`, README and change log.
+- Commits: this entry's commit.
+- Not done: tag `v3.8.0` and the merge into `main` wait for the user's request; nothing pushed.
+- Next: Phase 5 (worktree `../TomoReveal-phase5`, branch `plan-3.7-phase5`, made from an older commit: bring it up to date first).
 
 ### 2026-12-07: Release step for 3.7.0 (drafted as 3.8.0): Stop
 - Done: README (Faster window, measured numbers, Preferences picture), draft change log, `--diagnose` effects line, Linux installer run in a temporary home, benchmark jobs 3.7.1 vs this branch (`benchmarks/compare_checkouts.py`: nothing slower).

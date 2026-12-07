@@ -12,6 +12,7 @@ import numpy as np
 from .common import UserError, VIEWS
 from .flat_membrane import key as flat_key
 from .demo import make_demo
+from . import edits
 from .edits import whole_structure
 from .movie import poster_path
 from .paths import missing_paths, work_out
@@ -172,12 +173,17 @@ def build_gui(args):
             self.act_dup = em.addAction("Duplicate the selected part", lambda: self._edit("duplicate"))
             self.act_dup.setShortcut(QtG.QKeySequence("Ctrl+D"))
             self.act_del = em.addAction("Delete the selected part", lambda: self._edit("delete"))
+            em.addSeparator()  # Phase 6
+            self.act_lock_all = em.addAction("Lock all parts", lambda: self.editor.lock_all(True))
+            self.act_unlock_all = em.addAction("Unlock all", lambda: self.editor.lock_all(False))
             em.addSeparator()
             from .gui_prefs import open_preferences
             self.act_prefs = em.addAction("Preferences…", lambda: open_preferences(self))
             for a, tip in ((self.act_prefs, "Settings of this computer: the picture while you move things"), (self.act_undo, "Undo the last change: a part, a structure, the look, a label or the view"),
                            (self.act_redo, "Redo what was undone"), (self.act_split, "Cut the slide or hold under the playhead in two"),
-                           (self.act_dup, "Copy the selected part"), (self.act_del, "Remove the selected part (Undo brings it back)")):
+                           (self.act_dup, "Copy the selected part"), (self.act_del, "Remove the selected part (Undo brings it back)"),
+                           (self.act_lock_all, "Lock every part, so nothing in them changes by accident (movie-wide settings still apply)"),
+                           (self.act_unlock_all, "Unlock every part and everything locked in the picture")):
                 a.setToolTip(tip); a.setStatusTip(tip)
             em.setToolTipsVisible(True); em.aboutToShow.connect(self.sync_edit_menu)
             view = self.menuBar().addMenu("View"); tm = view.addMenu("Theme")
@@ -780,7 +786,11 @@ def build_gui(args):
                 return
             ok = self._can_edit(); sel = ed.target() if ok else None
             self.act_undo.setEnabled(ok and ed.history.can_undo); self.act_redo.setEnabled(ok and ed.history.can_redo)
-            self.act_split.setEnabled(ok and ed.can_split()); self.act_dup.setEnabled(bool(sel)); self.act_del.setEnabled(bool(sel))
+            self.act_split.setEnabled(ok and ed.can_split()); self.act_dup.setEnabled(bool(sel))
+            self.act_del.setEnabled(bool(sel) and not edits.part_locked(self.parts_panel.part(sel)))
+            shots = (self.spec or {}).get("shots") or []
+            self.act_lock_all.setEnabled(ok and any(not edits.part_locked(p) for p in shots))
+            self.act_unlock_all.setEnabled(ok and bool(edits.locked_things(self.spec or {})))
 
         # ---------- guidance (3.7 phase 4) ----------
         def spec_key(self):
@@ -2254,7 +2264,7 @@ def build_gui(args):
         def view_part(self):
             """The part whose own view is on screen, selected or not (6-D1): dragging, the wheel and keys change it."""
             part = self.view_source()
-            return part if part and part["type"] in ("overview", "slide", "hold") and part.get("view") and not part.get("locked") else None
+            return part if part and part["type"] in ("overview", "slide", "hold") and part.get("view") and not edits.view_locked(part) else None
 
         def locked_part(self, say=True):
             """The part at the playhead when its view is locked (3.5): moving around in the preview leaves it alone."""
@@ -2265,10 +2275,12 @@ def build_gui(args):
                         self.prev.set_note("Seen from above while the path is edited. Press Esc or click 'Edit from above' to move the camera again.")
                     return part
             part = self.view_source()
-            if part is None or not part.get("locked"):
+            if part is None or not edits.view_locked(part):
                 return None
             if say:
                 n = self.spec["shots"].index(part) + 1
+                if edits.part_locked(part):
+                    self.prev.set_note(edits.locked_message(self.spec, "part", part["id"])); return part
                 self.prev.set_note(f"Part {n} has a locked view. Untick 'Lock the view of this part' (Movie step) to change it.")
             return part
 

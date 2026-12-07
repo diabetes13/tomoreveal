@@ -5,7 +5,7 @@ a view (Turn around X / Y / Z, Roll)."""
 import numpy as np
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
-from . import gui_turn as gt
+from . import edits, gui_turn as gt
 from . import gui_tokens as tk
 
 SIZE = 128          # the widget (pixels); the cube is drawn about half of it
@@ -260,7 +260,7 @@ class AngleRow(QtW.QWidget):
 
     def typed(self, key, val):
         part, v = self.view()
-        if v is None or self.win.st.ren is None or (part is not None and part.get("locked")):
+        if v is None or self.win.st.ren is None or (part is not None and edits.view_locked(part)):
             return
         if self.pid is None and self.win.locked_part() is not None:
             return

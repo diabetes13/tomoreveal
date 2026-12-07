@@ -1,5 +1,18 @@
 # Change log
 
+## Not released yet (PLAN-3.7 Phase 6)
+
+### What older projects notice
+
+Nothing: no project has locks yet, and locks never change a movie. Older versions open a project with locks and simply ignore them.
+
+### Locking
+
+- **Lock a part**: the padlock above its settings, on its timeline block, or right-click its line ▸ Lock. Its settings, timing and length, its view, and the arrows and text shown only in it stay as they are; it can't be moved, trimmed, split or deleted. Structure colours, the look and the order still apply to it, and the window says so when they do.
+- **Lock an arrow, text box, shape or label** (right-click ▸ Lock): it can be selected but not moved or changed; a small padlock beside it in the preview.
+- **Edit ▸ Lock all parts / Unlock all.**
+- Locking and unlocking are undo steps, and undoing an older change never changes a part that is still locked.
+
 ## 3.9.0 (2026-12-07)
 
 ### What older projects notice

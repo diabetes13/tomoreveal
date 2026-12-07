@@ -4,7 +4,7 @@ import numpy as np
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
 from .gui_numbers import NumberEdit
-from . import overlays as ov
+from . import edits, overlays as ov
 from .gui_clicks import PathPoints
 from .gui_theme import DIM
 
@@ -538,6 +538,8 @@ class OverlayDrag(QtC.QObject):
         box = self.rects()[name][0]; item = self.item(name)
         if item is None:
             return False
+        if name in edits.LABEL_NAMES and edits.label_locked(w.spec, name):  # Phase 6: selected, not moved
+            self.drag = dict(name=name, mode="locked", f0=f, said=False); return True
         x, y, place = item.get("x"), item.get("y"), {}
         if mode == "resize" and (x is None or y is None):  # at its default place: the first move gives it an explicit one
             sz = self.image_size()
@@ -583,6 +585,10 @@ class OverlayDrag(QtC.QObject):
             return
         if d["mode"] == "ann":
             w.ann_mouse.move(self, f, mods); return
+        if d["mode"] == "locked":
+            if not d["said"]:
+                d["said"] = True; w.editor.is_locked(item=d["name"])
+            return
         if d["mode"] == "marker":
             p = self.path_part(); look = d["name"].startswith("look:"); i = int(d["name"].split(":")[1])
             if p is None or i >= len(p.get("waypoints") or []):
@@ -652,6 +658,8 @@ class OverlayDrag(QtC.QObject):
         if self.drag is None:
             return
         d = self.drag; name = d["name"]; self.drag = None; self.guides = []
+        if d["mode"] == "locked":
+            return
         if self._end_ghost():
             w = self.win; w.req = {"frame": w.frame}; w.do_preview(); w.prev.update()  # drawn in its new place, at once
         if d["mode"] == "ann":
@@ -708,6 +716,12 @@ class OverlayDrag(QtC.QObject):
             if w.parts_panel.open_id == c["id"]:
                 w.parts_panel.fill_details(c["id"])
             return True
+        if name in edits.LABEL_NAMES:  # Phase 6
+            locked = edits.label_locked(w.spec, name)
+            m.addAction("Unlock" if locked else "Lock", lambda: w.editor.set_lock(item=name, on=not locked))
+            if locked:
+                m.exec(gpos); return True
+            m.addSeparator()
         pid = label_part(w)  # 5.2: the part's own place, when Changes apply to: this part
         m.addAction("Hide", lambda: act(lambda: ov.set_show(w.spec, name, False)))
         m.addAction("Reset position", lambda: act(lambda: ov.reset_place(w.spec, name, pid)))
@@ -745,6 +759,29 @@ class OverlayDrag(QtC.QObject):
         return True
 
     # ---- painting on the preview ----
+    def paint_locks(self, p, to_widget, rects):
+        """Phase 6: a small padlock on every locked label, arrow, text box and shape (in the preview only)."""
+        spec = self.win.spec
+        if spec is None:
+            return
+        from .gui_icons import pixmap
+        boxes = []
+        for n in edits.LABEL_NAMES:
+            if edits.label_locked(spec, n) and n in rects and rects[n][1]:
+                boxes.append(rects[n][0])
+        for a in spec.get("annotations") or []:
+            if edits.ann_locked(spec, a):
+                for key in (f"ann:{a['id']}", f"anntail:{a['id']}", f"anntip:{a['id']}"):
+                    if key in rects and rects[key][1]:
+                        boxes.append(rects[key][0]); break
+        pm = pixmap("lock", 14, "#2b2f36")
+        for box in boxes:
+            c, a = to_widget(box[2], box[1]), to_widget(box[0], box[1])  # beside the box: right, or left at the picture's edge
+            x = c.x() + 2 if c.x() + 20 <= to_widget(1, 0).x() else a.x() - 20
+            r = QtC.QRectF(x, c.y(), 18, 18)
+            p.setPen(QtC.Qt.NoPen); p.setBrush(QtG.QColor(255, 255, 255, 215)); p.drawRoundedRect(r, 4, 4)
+            p.drawPixmap(r.adjusted(2, 2, -2, -2).toRect(), pm)
+
     def paint(self, p, to_widget):
         """Dashed boxes (hovered item, or all items with Layout boxes), the resize handle and snap guides."""
         rects = self.rects(); show_all = self.win.toolbar.boxes.isChecked()
@@ -771,6 +808,7 @@ class OverlayDrag(QtC.QObject):
                 if hp:
                     c = to_widget(*hp); p.setBrush(pal.highlight()); p.setPen(QtC.Qt.NoPen)
                     p.drawRect(QtC.QRectF(c.x() - 4, c.y() - 4, 8, 8))
+        self.paint_locks(p, to_widget, rects)
         for axis, pos in self.guides:
             p.setPen(QtG.QPen(QtG.QColor(255, 80, 200), 1))
             if axis == "x":

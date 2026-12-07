@@ -4,6 +4,7 @@ import math
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
 from .storyboard import part_name
+from .edits import ann_locked, part_locked
 
 from .gui_theme import TYPE_COLOURS  # noqa: E402 (readable in both themes; also used by the Movie step)
 PLAYHEAD = "#ff9f1c"  # (before 3.7; the playhead now takes the design's token "playhead" of the theme)
@@ -47,6 +48,7 @@ class TimelineCanvas(QtW.QWidget):
     transition_changed = QtC.Signal(str, str, float)  # part id, "overlap_prev" / "overlap_next", seconds (on release)
     annotation_changed = QtC.Signal(str, str, float, float)  # annotation id, part id, start, end seconds (on release)
     annotation_selected = QtC.Signal(str)
+    lock_clicked = QtC.Signal(str)        # Phase 6: a part's padlock clicked
 
     def __init__(self):
         super().__init__()
@@ -285,6 +287,20 @@ class TimelineCanvas(QtW.QWidget):
                 return ids
         return []
 
+    def locked(self, pid):
+        return part_locked(self.part(pid))
+
+    def lock_rect(self, pid):
+        """Phase 6: the padlock at the start of a locked part's block (None when locked parts are too narrow for it)."""
+        d = self.parts.get(pid)
+        if not d or not d["main"] or not self.locked(pid):
+            return None
+        x0, x1 = self.x_of(d["main"][0]), self.x_of(d["main"][0] + d["main"][1])
+        if x1 - x0 < 22:
+            return None
+        s = min(14.0, self.row_h - 4)
+        return QtC.QRectF(x0 + 3, ROW_TOP + (self.row_h - s) / 2, s, s)
+
     def block_rect(self, pid):
         d = self.parts.get(pid)
         if not d:
@@ -363,11 +379,21 @@ class TimelineCanvas(QtW.QWidget):
                 r = QtC.QRectF(x0, ROW_TOP, x1 - x0, self.row_h)
                 p.setPen(QtC.Qt.NoPen); p.setBrush(QtG.QColor(SEVERAL)); p.drawRect(r)
                 p.setBrush(QtG.QBrush(QtG.QColor("#6a6a6a"), QtC.Qt.Dense6Pattern)); p.drawRect(r)
+        from .gui_icons import pixmap
+        for pid in self.parts:  # Phase 6: locked parts are striped and carry a padlock
+            if pid in merged or not self.locked(pid) or not self.parts[pid]["main"]:
+                continue
+            d = self.parts[pid]; x0, x1 = self.x_of(d["main"][0]), self.x_of(d["main"][0] + d["main"][1])
+            p.setPen(QtC.Qt.NoPen); p.setBrush(QtG.QBrush(QtG.QColor(255, 255, 255, 70), QtC.Qt.BDiagPattern))
+            p.drawRect(QtC.QRectF(x0, ROW_TOP, x1 - x0, self.row_h))
+            lr = self.lock_rect(pid)
+            if lr is not None:
+                p.drawPixmap(lr.toRect(), pixmap("lock", int(lr.width()), "#ffffff"))
         p.setPen(QtG.QColor("#ffffff")); fm = p.fontMetrics()
         for pid, d in self.parts.items():
             if not d["main"] or pid in merged:
                 continue
-            x0, x1 = self.x_of(d["main"][0]), self.x_of(d["main"][0] + d["main"][1])
+            x0, x1 = self.x_of(d["main"][0]) + (16 if self.lock_rect(pid) is not None else 0), self.x_of(d["main"][0] + d["main"][1])
             if x1 - x0 < 14 or x1 < 0 or x0 > self.width():
                 continue  # too narrow for any text (the tooltip still names it)
             part = self.part(pid)
@@ -485,17 +511,27 @@ class TimelineCanvas(QtW.QWidget):
             return
         if self.on_handle(pos):
             self.add_requested.emit(e.globalPosition().toPoint()); return
+        pid = self.part_at(pos); lr = self.lock_rect(pid) if pid is not None else None
+        if lr is not None and lr.adjusted(-2, -2, 2, 2).contains(pos):  # Phase 6: the padlock unlocks
+            self.selected = pid; self.part_selected.emit(pid); self.lock_clicked.emit(pid); self.update(); return
         ab = self.ann_at(pos)
         if ab is not None:
             b, how = ab; self.selected_ann = b[0]; self.annotation_selected.emit(b[0])
+            a = next((x for x in (self.spec or {}).get("annotations") or [] if x.get("id") == b[0]), None)
+            if a is not None and ann_locked(self.spec, a):  # selected, not moved
+                self.update(); return
             self._drag = dict(kind="ann", bar=b, how=how, x0=pos.x(), s0=b[5], s1=b[6], new=(b[5], b[6])); self.update(); return
         te = self.transition_edge_at(pos)
         if te is not None:
             pid, key, sg = te; part = self.part(pid) or {}
+            if self.locked(pid):
+                self.selected = pid; self.part_selected.emit(pid); self.update(); return
             from .transitions import transition_of
             self._drag = dict(kind="tedge", pid=pid, key=key, x0=pos.x(), base=float(transition_of(part)[key]), last=None, sg=sg)
             self.selected = pid; self.part_selected.emit(pid); self.update(); return
         edge = self.edge_at(pos)
+        if edge is not None and self.locked(edge):  # a locked part keeps its length: just selected
+            self.selected = edge; self.part_selected.emit(edge); self.update(); return
         if edge is not None:
             part = self.part(edge)
             self._drag = dict(kind="resize", pid=edge, x0=pos.x(), secs=float(part.get("seconds", 5)), last=None)
@@ -544,7 +580,7 @@ class TimelineCanvas(QtW.QWidget):
             if secs != d["last"]:
                 d["last"] = secs; self.resizing.emit(d["pid"], secs)  # only the timeline redraws while dragging
         elif d["kind"] == "block":
-            if not d["moving"] and abs(pos.x() - d["x0"]) >= self.MOVE_START:
+            if not d["moving"] and abs(pos.x() - d["x0"]) >= self.MOVE_START and not self.locked(d["pid"]):
                 d["moving"] = True; self.setCursor(QtC.Qt.ClosedHandCursor)
             if d["moving"]:
                 d["target"] = self.drop_index(pos.x()); self.update()
@@ -805,7 +841,7 @@ class Timeline(QtW.QWidget):
         c.part_selected.connect(self.part_selected); c.part_activated.connect(self.part_activated)
         c.zoomed.connect(self._sync_scroll); c.part_selected.connect(lambda pid: self.part_btn.setEnabled(True))
         for name in ("resizing", "resized", "moved", "command", "context_requested", "add_requested", "transition_changed",
-                     "annotation_changed", "annotation_selected"):
+                     "annotation_changed", "annotation_selected", "lock_clicked"):
             setattr(self, name, getattr(c, name))
         self.scroll.valueChanged.connect(self._scrolled)
 

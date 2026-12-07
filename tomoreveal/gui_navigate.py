@@ -10,7 +10,7 @@ import time
 import numpy as np
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
-from . import gui_turn as gt, orient, storyboard as sb
+from . import edits, gui_turn as gt, orient, storyboard as sb
 
 CLICK_PX = 4          # a right press that moves less than this is a click (menu), more is a drag (move the view)
 HISTORY = 20          # view changes kept for nav.undo (3.7: the window's Undo is the one history of every change)
@@ -97,7 +97,7 @@ class Navigator:
     def _part(self, target):
         """The part of a target, or None when it is gone, locked or has no view of its own (or the target is the main view)."""
         p = self.win.parts_panel.part(target) if target else None
-        return p if p is not None and p.get("view") and not p.get("locked") else None
+        return p if p is not None and p.get("view") and not edits.view_locked(p) else None
 
     def view(self, target=_NOW):
         target = self.target() if target is _NOW else target; part = self._part(target)
@@ -570,7 +570,7 @@ class Navigator:
         sel = w.parts_panel.part(w.selected_part) if w.selected_part else None
         if sel is not None and sel.get("type") == "path" and (sel.get("source") or {}).get("kind") == "points":
             act("Add path point here", lambda: self.add_path_point(sel["id"], P), P is not None)
-        act("Use this view for the selected part", lambda: self.use_view(sel), sel is not None and sel.get("type") in ("overview", "slide", "hold", "focus", "path") and not sel.get("locked"),
+        act("Use this view for the selected part", lambda: self.use_view(sel), sel is not None and sel.get("type") in ("overview", "slide", "hold", "focus", "path") and not edits.view_locked(sel),
             "Store this camera view in the selected overview, close-up or camera path")
         for extra in getattr(w, "preview_menu_extras", []):  # arrows and text boxes (phase 6) add their entries here
             extra(m, f, P)
@@ -603,7 +603,9 @@ class Navigator:
         w = self.win
         if part is None:
             return
-        if part.get("locked"):
+        if edits.part_locked(part):
+            w.say(edits.locked_message(w.spec, "part", part["id"]), "err", ("Unlock", lambda: w.editor.set_lock(part["id"], False))); return
+        if edits.view_locked(part):
             w.say("The view of this part is locked. Untick 'Lock the view of this part' in the Movie step first.", "err"); return
         v = self.view(); pos, foc, _, _, _ = w.st.ren.camera_frame()
         if part["type"] in ("overview", "slide", "hold"):

@@ -2,6 +2,32 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 6: locking (2026-12-07)
+
+**What was done.** A part, an arrow / text box / shape, or a label can be locked. A locked part: padlock above its
+settings (settings greyed), on its timeline block (striped; click to unlock) and in its list line; right-click ▸
+Lock / Unlock; it can't be moved, trimmed, split, deleted or switched off, its view is locked, and arrows shown only in
+it are locked with it. Items: right-click ▸ Lock / Unlock; selected but never dragged; a padlock beside them in the
+preview only. Edit ▸ Lock all parts / Unlock all. One guard: `MovieEditor._push` (record and commit) compares with
+the last undo step and puts back anything locked that changed (`edits.locked_changes` / `put_back`), with "Part 3 is
+locked. Click its padlock to change it." and Unlock. Undo / redo keep what is locked both now and in the step
+(`edits.keep_locked`). Movie-wide changes still apply and say "This also changes locked part 3."
+
+**Checked.** `tests/test_locks.py`: every edit function refuses a locked part; the guard puts back parts, own and
+part-locked arrows, labels, deleted parts in their place; undo keeps locked settings, undoing a lock unlocks; in the
+window the part setter, switch, delete, move, resize (live and release), timeline edge drag, arrow drag and legend drag
+leave locked things unchanged; Lock all / undo / redo. Looked at the window off screen (demo): padlocks, greyed
+settings, the message. Not checked: every one of the many settings rows by hand (the guard catches what the greying
+misses).
+
+**User check.** 1. Select part 3, click **Lock this part**: its settings grey out, its block is striped with a padlock.
+2. Try to drag its block, its right edge, press Delete, Split, change its tomogram or caption: nothing changes, a
+message says it is locked. 3. Change a structure's colour (Structures step): part 3 follows and the window says so.
+4. Right-click an arrow ▸ Lock, try to drag it. 5. Edit ▸ Unlock all. 6. Edit ▸ Undo a few times: the locks come and go
+with their steps.
+
+**Send back.** What felt wrong or surprising; anything that still changed in a locked part.
+
 ## Phase 5: structure order, legend places, removing structures (2026-12-07)
 
 **What was done** (with the user's answers to the mock-ups: right-click menu only; select rows first; every label).

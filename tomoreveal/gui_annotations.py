@@ -6,7 +6,7 @@ import numpy as np
 
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
-from . import annotations as an
+from . import annotations as an, edits
 from .gui_theme import DIM
 
 COLOURS = (("automatic (white or black)", "auto"), ("white", "#ffffff"), ("black", "#000000"), ("yellow", "#ffd23f"),
@@ -89,6 +89,8 @@ class AnnotationMouse:
         self.drag = dict(aid=aid, kind=kind, f0=f, moved=False, more=j, tip0=self.tip_at(a), pinned=not an.is_2d(a),
                          shown0=shown_fracs(w, a), under=None, t_pick=0.0,
                          start={x: (dict(an.find(w.spec, x).get("pos") or {}) if an.find(w.spec, x) else {}) for x in self.selected})
+        if any(edits.ann_locked(w.spec, an.find(w.spec, x)) for x in {aid, *self.selected} if an.find(w.spec, x)):
+            self.drag["locked"] = next(x for x in [aid, *self.selected] if an.find(w.spec, x) and edits.ann_locked(w.spec, an.find(w.spec, x)))
         _sync_bar(w)
         return True
 
@@ -142,6 +144,10 @@ class AnnotationMouse:
     def move(self, od, f, mods):
         d = self.drag; w = self.win
         if d is None or f is None:
+            return
+        if d.get("locked"):  # Phase 6: selected, never moved; the message once per drag
+            if not d.get("said"):
+                d["said"] = True; w.editor.is_locked(item=d["locked"])
             return
         a = an.find(w.spec, d["aid"])
         if a is None:
@@ -443,6 +449,16 @@ def item_menu(win, aid, gpos, pointer=None):
     if a is None:
         return
     m = QtW.QMenu(win); arrow = a["kind"] == "arrow"; drawn = an.is_drawn(a)
+    if edits.ann_locked(win.spec, a):  # Phase 6: a locked one only unlocks
+        if a.get("lock"):
+            m.addAction("Unlock", lambda: win.editor.set_lock(item=aid, on=False))
+        else:
+            pid = next(q for q in edits._parts_of(a) if edits.part_locked(win.parts_panel.part(q)))
+            n = [p["id"] for p in win.spec["shots"]].index(pid) + 1
+            m.addAction(f"Unlock part {n} (this belongs to it)", lambda: win.editor.set_lock(pid, on=False))
+        exec_menu(m, gpos); return
+    m.addAction("Lock", lambda: win.editor.set_lock(item=aid, on=True))
+    m.addSeparator()
     m.addAction("Edit text..." if a["kind"] == "text" else "Edit label...", lambda: edit_label(win, aid))
     if a["kind"] != "text":
         m.addAction("Move tip..." if a["kind"] not in ("ellipse", "rect") else "Move to...", lambda: start_move_tip(win, aid))
@@ -529,7 +545,7 @@ def commit(win, select=None):
 
 def change(win, aid, fn, from_row=False):
     a = an.find(win.spec, aid)
-    if a is not None:
+    if a is not None and not win.editor.is_locked(item=aid):
         fn(a)
         if from_row and hasattr(win, "ann_panel"):
             win.ann_panel.mark(aid)  # its own row already shows the change: the row is not made again
@@ -542,6 +558,8 @@ def change_here(win, aid, fn):
 
 
 def delete(win, aid):
+    if win.editor.is_locked(item=aid):
+        return
     win.spec["annotations"] = [a for a in an.items(win.spec) if a["id"] != aid]
     win.ann_mouse.selected = [x for x in win.ann_mouse.selected if x != aid]; commit(win)
 

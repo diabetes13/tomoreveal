@@ -87,6 +87,13 @@ def _draw(p, name, col, filled):
         p.setBrush(col); p.setPen(QtC.Qt.NoPen)
         for y in (6, 12, 18):
             p.drawEllipse(QtC.QPointF(12, y), 1.9, 1.9)
+    elif name in ("lock", "lock_open"):  # PLAN-3.7 Phase 6: a padlock, closed or open
+        p.drawRoundedRect(QtC.QRectF(5, 11, 14, 10), 2, 2)
+        if name == "lock":
+            p.drawPath(_P((8, 11), (8, 8))); p.drawArc(QtC.QRectF(8, 4, 8, 8), 0, 180 * 16); p.drawPath(_P((16, 8), (16, 11)))
+        else:
+            p.drawPath(_P((8, 11), (8, 8))); p.drawArc(QtC.QRectF(8, 4, 8, 8), 0, 180 * 16); p.drawPath(_P((16, 8), (16, 9)))
+        p.setBrush(col); p.setPen(QtC.Qt.NoPen); p.drawEllipse(QtC.QPointF(12, 16), 1.5, 1.5)
     elif name == "add":
         p.drawLine(QtC.QPointF(12, 5), QtC.QPointF(12, 19)); p.drawLine(QtC.QPointF(5, 12), QtC.QPointF(19, 12))
     elif name == "check":

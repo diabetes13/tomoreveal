@@ -114,7 +114,7 @@ def duplicate(spec, aid):
     a = find(spec, aid)
     if a is None:
         return None
-    b = copy.deepcopy(a); b["id"] = new_id()
+    b = copy.deepcopy(a); b["id"] = new_id(); b.pop("lock", None)  # (a copy can be changed)
     if b["kind"] == "text":
         b["pos"]["x"] = min(0.97, b["pos"]["x"] + 0.03); b["pos"]["y"] = min(0.97, b["pos"]["y"] + 0.03)
     elif b["kind"] in DRAWN:

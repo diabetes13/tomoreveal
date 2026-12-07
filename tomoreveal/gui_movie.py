@@ -51,6 +51,7 @@ class MovieEditor(QtC.QObject):
         for i, b in enumerate((self.add_btn, self.split_btn, self.dup_btn, self.del_btn, self.undo_btn, self.redo_btn)):
             tl.buttons.insertWidget(i, b)
         tl.resizing.connect(self.resizing); tl.resized.connect(self.resized); tl.moved.connect(self.moved)
+        tl.lock_clicked.connect(lambda pid: self.set_lock(pid, on=not edits.part_locked(self.win.parts_panel.part(pid))))
         tl.command.connect(self.command); tl.context_requested.connect(self.context_menu)
         tl.add_requested.connect(lambda pos: self.fill_add_menu(self.add_menu) or self.add_menu.exec(pos))
         self.hist_timer = QtC.QTimer(self); self.hist_timer.setSingleShot(True); self.hist_timer.setInterval(600)
@@ -79,17 +80,111 @@ class MovieEditor(QtC.QObject):
         if _mouse_held(self.win):  # 3.6: a drag still going on is one step, at its end
             self.hist_timer.start(); return
         if self.spec is not None:
-            self.history.push(self.spec)
+            self._push()
         self.refresh_buttons()
 
     def changed(self):
         """A setting changed (slider, tick box ...): store it once things settle."""
         self.hist_timer.start()
 
+    # ---- locks (PLAN-3.7 Phase 6) ----
+    MOVIE_WIDE = ("shots", "annotations", "overlays", "view", "output", "view_mode", "pivot_mode")  # (not movie-wide looks)
+
+    def _push(self):
+        """One undo step, after the lock guard: what changed in a locked part or item is put back, with a message."""
+        old = self.history.current
+        if old is not None:
+            bad = edits.locked_changes(old, self.spec)
+            if bad:
+                edits.put_back(old, self.spec, bad); self.refused(*bad[0])
+                self.win.build_controls(); self.win.schedule(0)
+            else:
+                self._note_locked(old)
+        self.history.push(self.spec)
+
+    def _note_locked(self, old):
+        """A movie-wide change (structures, the look, the order ...) changes locked parts too: say so."""
+        nums = [i + 1 for i, p in enumerate(self.spec.get("shots") or []) if edits.part_locked(p)]
+        if not nums:
+            return
+        a = {k: v for k, v in old.items() if k not in self.MOVIE_WIDE}; b = {k: v for k, v in self.spec.items() if k not in self.MOVIE_WIDE}
+        if a != b:
+            which = f"locked part {nums[0]}" if len(nums) == 1 else "locked parts " + ", ".join(map(str, nums[:-1])) + f" and {nums[-1]}"
+            self.win.say(f"This also changes {which}.")
+
+    def refused(self, kind, ident):
+        """Say that a locked part or item can't be changed, with Unlock."""
+        if kind == "part":
+            fn = lambda: self.set_lock(ident, on=False)
+        else:
+            a = next((x for x in self.spec.get("annotations") or [] if x["id"] == ident), None)
+            if kind == "ann" and a is not None and not a.get("lock"):  # locked through its part
+                pid = next(q for q in edits._parts_of(a) if edits.part_locked(self.win.parts_panel.part(q)))
+                fn = lambda: self.set_lock(pid, on=False)
+            else:
+                fn = lambda: self.set_lock(item=ident, on=False)
+        self.win.say(edits.locked_message(self.spec, kind, ident), "err", ("Unlock", fn))
+
+    def is_locked(self, pid=None, item=None, say=True):
+        """True (and the message) when that part or item is locked."""
+        if self.spec is None:
+            return False
+        try:
+            edits.ensure_editable(self.spec, pid, item)
+        except UserError:
+            if say:
+                if pid is not None and edits.part_locked(self.win.parts_panel.part(pid)):
+                    self.refused("part", pid)
+                else:
+                    self.refused("label" if item in edits.LABEL_NAMES else "ann", item)
+            return True
+        return False
+
+    def set_lock(self, pid=None, item=None, on=True):
+        """Lock or unlock a part (with its view: a part that follows the main view gets it as its own first) or an
+        arrow, text box, shape or label. One undo step."""
+        if self.spec is None or not self.free():
+            return
+        self.record_pending()
+        if pid is not None:
+            p = self.win.parts_panel.part(pid)
+            if p is None:
+                return
+            if on:
+                self.win.parts_panel.own_view(p)
+            edits.set_lock(self.spec, part_id=pid, on=on); self.commit(select=pid)
+            n = [q["id"] for q in self.spec["shots"]].index(pid) + 1
+            self.win.say(f"Part {n} is locked: its settings, timing, arrows and text stay as they are." if on
+                         else f"Part {n} can be changed again.", "ok")
+        else:
+            edits.set_lock(self.spec, item_id=item, on=on); self.commit()
+            who = edits.what_is(self.spec, "label" if item in edits.LABEL_NAMES else "ann", item)
+            self.win.say(f"{who} is locked." if on else f"{who} can be changed again.", "ok")
+
+    def lock_all(self, on=True):
+        """Edit ▸ Lock all parts / Unlock all (one undo step)."""
+        if self.spec is None or not self.free() or not self.spec["shots"]:
+            return
+        self.record_pending()
+        for p in self.spec["shots"]:
+            if on:
+                self.win.parts_panel.own_view(p); p["lock"] = True
+            else:
+                p.pop("lock", None)
+        if not on:  # Unlock all: the arrows, text and labels too
+            for a in self.spec.get("annotations") or []:
+                a.pop("lock", None)
+            for it in (self.spec.get("overlays") or {}).values():
+                if isinstance(it, dict):
+                    it.pop("lock", None)
+        self.commit()
+        self.win.say("Every part is locked." if on else "Every part can be changed again.", "ok")
+
     def refresh_buttons(self):
         has = self.spec is not None
         sel = self.target() if has else None
-        self.add_btn.setEnabled(has); self.dup_btn.setEnabled(bool(sel)); self.del_btn.setEnabled(bool(sel))
+        locked = bool(sel) and edits.part_locked(self.win.parts_panel.part(sel))
+        self.add_btn.setEnabled(has); self.dup_btn.setEnabled(bool(sel)); self.del_btn.setEnabled(bool(sel) and not locked)
         free = has and self.free()
         undo, redo = free and self.history.can_undo, free and self.history.can_redo
         self.undo_btn.setEnabled(undo); self.redo_btn.setEnabled(redo)
@@ -107,12 +202,13 @@ class MovieEditor(QtC.QObject):
         f = self.win.timeline.frame
         for sg in plan.segments:
             if sg["start"] <= f < sg["start"] + sg["count"]:
-                return sg["phase"] == "main" and sg["type"] in ("slide", "hold") and sg["start"] < f
+                return (sg["phase"] == "main" and sg["type"] in ("slide", "hold") and sg["start"] < f
+                        and not edits.part_locked(self.win.parts_panel.part(sg["part"])))
         return False
 
     def commit(self, select=None, show=None):
         """After an edit: one undo step, rebuild the Movie step, redraw; optionally select a part and show its start."""
-        self.hist_timer.stop(); self.history.push(self.spec)
+        self.hist_timer.stop(); self._push()
         if select is not None:
             self.win.clicks.end_for(select); self.win.selected_part = select
         if show is not None:
@@ -190,7 +286,7 @@ class MovieEditor(QtC.QObject):
 
     def delete(self, pid=None):
         pid = self.target(pid)
-        if pid is None:
+        if pid is None or self.is_locked(pid):
             return
         ids = [p["id"] for p in self.spec["shots"]]; i = ids.index(pid)
         edits.remove_part(self.spec, pid)
@@ -212,6 +308,8 @@ class MovieEditor(QtC.QObject):
         try:
             if pid is None:
                 raise UserError("Put the playhead inside a slide or a hold to split it.")
+            if self.is_locked(pid):
+                return
             edits.split_part(self.spec, self.win.st.ds, pid, f)
         except UserError as exc:
             self.win.say(str(exc), "err"); return
@@ -222,6 +320,8 @@ class MovieEditor(QtC.QObject):
 
     def split_closeup(self, pid):
         """One close-up per object in focus, in a row (a quick tour); undo brings the single close-up back."""
+        if self.is_locked(pid):
+            return
         i = [p["id"] for p in self.spec["shots"]].index(pid); p = self.spec["shots"][i]
         items = sb.target_items(p.get("target"))
         if len(items) < 2:
@@ -235,11 +335,15 @@ class MovieEditor(QtC.QObject):
         self.win.say(f"{len(new)} close-ups, one for each object. Undo brings the single close-up back.", "ok")
 
     def move_by(self, pid, delta):
+        if self.is_locked(pid):
+            return
         ids = [p["id"] for p in self.spec["shots"]]; i = ids.index(pid)
         if 0 <= i + delta < len(ids):
             edits.move_part(self.spec, pid, i + delta); self.commit(select=pid)
 
     def toggle(self, pid):
+        if self.is_locked(pid):
+            return
         p = self.spec["shots"][[q["id"] for q in self.spec["shots"]].index(pid)]
         p["on"] = not p.get("on", True); self.commit(select=pid)
 
@@ -269,20 +373,25 @@ class MovieEditor(QtC.QObject):
     def _restore(self, spec):
         if spec is None:
             return
+        spec = edits.keep_locked(self.win.spec, spec); self.history.replace_current(spec)  # (still locked: kept as it is)
         self.hist_timer.stop(); self.win.spec = spec; self.win._sync_thresholds()
         self.win.build_controls(); self.win.schedule(0); self.refresh_buttons()
 
     # ---- timeline gestures ----
     def resizing(self, pid, secs):
+        if self.is_locked(pid, say=False):
+            return
         edits.set_part(self.spec, pid, seconds=secs)
         self.win.timeline.set_plan(sb.build_plan(self.spec, self.win.st.ds), self.spec, self.win.st.ds)  # the preview waits for the release
 
     def resized(self, pid, secs):
+        if self.is_locked(pid):
+            return
         edits.set_part(self.spec, pid, seconds=secs); self.commit(select=pid)
 
     def moved(self, pid, pos):
         shots = self.spec["shots"]; visible = [p["id"] for p in shots if p["id"] in self.win.timeline.canvas.parts]
-        if pid not in visible:
+        if pid not in visible or self.is_locked(pid):
             return
         j = visible.index(pid)
         if pos > j:
@@ -447,6 +556,12 @@ class PartsPanel(QtW.QWidget):
         super().__init__(); self.win = win; self.rows = {}; self.open_id = None; self._sig = None; self._filled = None
         self.lay = QtW.QVBoxLayout(self); self.lay.setContentsMargins(0, 0, 0, 0); self.lay.setSpacing(3)
         # 3.7: one form for the settings of the selected part, in the inspector right of the picture (was inside its line)
+        # Phase 6: the padlock of the selected part, above its settings
+        self.lock_btn = QtW.QPushButton("Lock this part"); self.lock_btn.setCheckable(True); self.lock_btn.setVisible(False)
+        self.lock_btn.setToolTip("Lock this part: its settings, timing and length, and its own arrows and text can't be "
+                                 "changed by accident. Settings for the whole movie (structure colours, the look) still apply.")
+        self.lock_btn.clicked.connect(lambda on: self.open_id and self.win.editor.set_lock(self.open_id, on=bool(on)))
+        win.inspector.put("part", self.lock_btn)
         self.details = QtW.QWidget(); self.details.setVisible(False); self.form = QtW.QFormLayout(self.details)
         self.form.setContentsMargins(0, 0, 0, 0); self.form.setRowWrapPolicy(QtW.QFormLayout.WrapLongRows)
         win.inspector.put("part", self.details)
@@ -522,14 +637,17 @@ class PartsPanel(QtW.QWidget):
             stripe = QtW.QFrame(); stripe.setFixedWidth(5); stripe.setObjectName("stripe")  # 3.6: as on the timeline
             stripe.setStyleSheet(f"QFrame#stripe {{ background: {part_colour(p)}; border-radius: 2px }}")
             stripe.setToolTip(f"All {TYPE_NAMES.get(p['type'], 'parts of this kind')} have this colour, here and on the timeline")
-            for w, stretch in ((stripe, 0), (num, 0), (name, 1), (dur, 0), (tick, 0)):
+            pad = QtW.QLabel(); pad.setToolTip("This part is locked. Select it and click its padlock to change it.")
+            from .gui_icons import pixmap
+            pad.setPixmap(pixmap("lock", 16)); pad.setVisible(False)
+            for w, stretch in ((stripe, 0), (num, 0), (name, 1), (pad, 0), (dur, 0), (tick, 0)):
                 h.addWidget(w, stretch)
             head.clicked.connect(lambda pid=pid: self.toggle(pid))
             tick.toggled.connect(lambda on, pid=pid: self.set_on(pid, on))
             note = QtW.QLabel(""); note.setStyleSheet(DIM); note.setWordWrap(True); note.setContentsMargins(28, 0, 0, 0)
             v.addWidget(head); v.addWidget(note)
             self.lay.addWidget(box)
-            self.rows[pid] = dict(box=box, head=head, stripe=stripe, on=tick, num=num, name=name, dur=dur, note=note,
+            self.rows[pid] = dict(box=box, head=head, stripe=stripe, on=tick, num=num, name=name, dur=dur, note=note, pad=pad,
                                   details=self.details, form=self.form)
             self.refresh_line(pid)
         if not self.win.spec["shots"]:
@@ -541,13 +659,14 @@ class PartsPanel(QtW.QWidget):
     def row_menu(self, pid):
         """Duplicate, move or delete one part (the outline's right-click menu)."""
         ids = [q["id"] for q in self.win.spec["shots"]]; i = ids.index(pid); p = self.part(pid)
-        menu = QtW.QMenu(self)
+        menu = QtW.QMenu(self); locked = edits.part_locked(p)
+        menu.addAction("Unlock" if locked else "Lock", lambda: self.win.editor.set_lock(pid, on=not locked))
         menu.addAction("Duplicate", lambda: self.win.editor.duplicate(pid))
-        menu.addAction("Move up", lambda: self.win.editor.move_by(pid, -1)).setEnabled(i > 0)
-        menu.addAction("Move down", lambda: self.win.editor.move_by(pid, 1)).setEnabled(i < len(ids) - 1)
+        menu.addAction("Move up", lambda: self.win.editor.move_by(pid, -1)).setEnabled(i > 0 and not locked)
+        menu.addAction("Move down", lambda: self.win.editor.move_by(pid, 1)).setEnabled(i < len(ids) - 1 and not locked)
         if p["type"] == "focus" and len(sb.target_items(p.get("target"))) > 1:
             menu.addAction("Make a close-up for each", lambda: self.win.editor.split_closeup(pid))
-        menu.addSeparator(); menu.addAction("Delete", lambda: self.win.editor.delete(pid))
+        menu.addSeparator(); menu.addAction("Delete", lambda: self.win.editor.delete(pid)).setEnabled(not locked)
         return menu
 
     def refresh_lines(self):
@@ -560,6 +679,7 @@ class PartsPanel(QtW.QWidget):
         if p is None:
             return
         r["on"].blockSignals(True); r["on"].setChecked(bool(p.get("on", True))); r["on"].blockSignals(False)
+        r["pad"].setVisible(edits.part_locked(p)); r["on"].setEnabled(not edits.part_locked(p))
         r["name"].setText(sb.part_name(p, self.win.spec, self.win.st.ds)); r["dur"].setText(f"{float(p.get('seconds', 5)):.1f} s")
         why = self._reason(p)
         r["note"].setText(why); r["note"].setVisible(bool(why))
@@ -573,6 +693,15 @@ class PartsPanel(QtW.QWidget):
         why = self._reason(p)
         sub = f"{TYPE_NAMES.get(p['type'], p['type'] + 's')[:-1].capitalize()} · {float(p.get('seconds', 5)):.1f} s" + (f" · {why}" if why else "")
         self.win.inspector.title("part", f"Part {n}: {sb.part_name(p, self.win.spec, self.win.st.ds)}", sub, part_colour(p))
+        self.sync_lock(pid)
+
+    def sync_lock(self, pid):
+        """The padlock above the settings, and the settings greyed out while the part is locked."""
+        from .gui_icons import set_icon
+        p = self.part(pid); on = edits.part_locked(p); b = self.lock_btn
+        b.blockSignals(True); b.setChecked(on); b.blockSignals(False); b.setVisible(p is not None)
+        b.setText("Locked: click to unlock" if on else "Lock this part"); set_icon(b, "lock" if on else "lock_open", 18)
+        self.details.setEnabled(not on)
 
     # ---- opening and closing ----
     def toggle(self, pid):
@@ -587,7 +716,7 @@ class PartsPanel(QtW.QWidget):
         if r:
             clear_layout(r["form"]); r["details"].setVisible(False)
             r["box"].setStyleSheet("")
-        self.open_id = None
+        self.open_id = None; self.lock_btn.setVisible(False)
         if sync:
             self.win.inspector.sync()
 
@@ -618,12 +747,14 @@ class PartsPanel(QtW.QWidget):
 
     # ---- settings ----
     def set_on(self, pid, on):
+        if self.win.editor.is_locked(pid):
+            self.refresh_line(pid); return
         # 3.6: ticking a part no longer opens it (the open part's settings stayed put only when it was that part)
         edits.set_part(self.win.spec, pid, on=bool(on)); self.win.editor.commit()
 
     def set(self, pid, key, value, rebuild=False):
         p = self.part(pid)
-        if p is None:
+        if p is None or self.win.editor.is_locked(pid):
             return
         if value is None:
             p.pop(key, None)
@@ -880,25 +1011,30 @@ class PartsPanel(QtW.QWidget):
         p = self.part(pid)
         if p is None:
             return
-        main = self.win.spec["view"]
+        if self.win.editor.is_locked(pid):
+            return
         if on:
-            if p["type"] in ("overview", "slide", "hold") and not p.get("view"):
-                p["view"] = dict(tilt=float(main["tilt"]), az=float(main["az"]), zoom=float(main.get("zoom", 1.0)),
-                                 **({"pan": list(main["pan"])} if main.get("pan") else {}), **orient.free_keys(main))
-            elif p["type"] == "focus":
-                v = p.get("view") if isinstance(p.get("view"), dict) else {}
-                p["view"] = dict(v, az=float(v.get("az", main["az"])))  # the angle it is seen from stays
-                if p.get("tilt") is None:
-                    p["tilt"] = float(max(float(main.get("tilt", 42)), 50))
-            p["locked"] = True
+            self.own_view(p); p["locked"] = True
         else:
             p.pop("locked", None)
         self.win.editor.commit(select=pid)  # (its settings are made again by sync: the part changed)
         self.win.say("The view of this part is locked." if on else "The view of this part can be changed again.", "ok")
 
+    def own_view(self, p):
+        """A part that follows the main view gets that view as its own (locking keeps it as it looks now)."""
+        main = self.win.spec["view"]
+        if p["type"] in ("overview", "slide", "hold") and not p.get("view"):
+            p["view"] = dict(tilt=float(main["tilt"]), az=float(main["az"]), zoom=float(main.get("zoom", 1.0)),
+                             **({"pan": list(main["pan"])} if main.get("pan") else {}), **orient.free_keys(main))
+        elif p["type"] == "focus":
+            v = p.get("view") if isinstance(p.get("view"), dict) else {}
+            p["view"] = dict(v, az=float(v.get("az", main["az"])))  # the angle it is seen from stays
+            if p.get("tilt") is None:
+                p["tilt"] = float(max(float(main.get("tilt", 42)), 50))
+
     def _view_rows(self, pid, p, form):
         """View: the main view, or this part's own camera position (Tilt, Rotate, Zoom), and the lock."""
-        own = bool(p.get("view")); locked = bool(p.get("locked"))
+        own = bool(p.get("view")); locked = edits.view_locked(p)
         main = self.win.spec["view"]
 
         def choose(v):

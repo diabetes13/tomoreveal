@@ -20,7 +20,7 @@ It reads this file first in every new session, to see where things stand.
 | [4](phase-04-smoother-window.md) Smoother window | waiting for the User check | 7 Dec 2026 | 4.1, 4.2, 4.4, 4.5b done; 4.3 and 4.5 measured and left out; question 16: part A done (effects on the NVIDIA card, outline pass fix), part B not needed |
 | Release 3.7.0 (as 3.8.0) | done (version 3.8.0 on `plan-3.7-work`; tag and merge into `main` when the user asks) | 7 Dec 2026 | Numbered 3.8.0 (3.7.0/3.7.1 already exist); user's checklist passed |
 | [5](phase-05-structure-order-legend.md) Structure order, legend, remove | waiting for the User check | 7 Dec 2026 | 5.1–5.3 done on `plan-3.7-phase5` (worktree `../TomoReveal-phase5`); answers: menu only, select rows first, every label |
-| [6](phase-06-locking.md) Locking | not started | | |
+| [6](phase-06-locking.md) Locking | waiting for the User check | 7 Dec 2026 | Mock-ups approved ("go ahead"); parts, items, Lock all; one guard where undo steps are recorded; on `free-rotation` |
 | [7](phase-07-split-anywhere.md) Split anywhere | not started | | |
 | [8](phase-08-methods-paragraph.md) Methods paragraph | not started | | |
 | Release 3.8.0 | not started | | |
@@ -57,6 +57,16 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-07: Phase 6: locking
+- Mock-ups: a padlock on the timeline block and above the part's settings, greyed settings, a padlock beside a locked label, the "Part 3 is locked" message; the user said "go ahead".
+- Done: `part["lock"]`, `a["lock"]`, `spec["overlays"][name]["lock"]`; `edits.locked_changes` / `put_back` in `MovieEditor._push` (record and commit, the only two places that push undo steps); `keep_locked` on undo / redo; `ensure_editable` in remove / move / set / split; timeline, part list, arrows, labels, Edit ▸ Lock all / Unlock all; "This also changes locked part N" for movie-wide edits.
+- Commits: this entry's commit (on `free-rotation`, after release 3.9.0's commit).
+- Tests: `tests/test_locks.py` (9); full suite at the commit.
+- Changed for old projects: none (no locks; older versions ignore the keys, which never change a movie, so no `requires`).
+- Not done / moved: nothing. Locking an overview gives it its own view (as "Lock the view" did), so its name becomes "View from here".
+- User check: waiting.
+- Next: Phase 7 (split anywhere) on the user's go-ahead.
 
 ### 2026-12-07: Phase 5: structure order, legend places, removing structures
 - Done: one order for the structures (menu, Alt+↑/↓, Sort); legend order of its own and left-out names; a part's own place for every label, gliding over transitions; remove structures (several selected) and Bring back; four new `requires` features.

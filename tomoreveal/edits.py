@@ -13,6 +13,171 @@ def _index(spec, part_id):
     raise UserError("That part is no longer in the movie.")
 
 
+# ---- locks (PLAN-3.7 Phase 6, R9) ----
+# A locked part (part["lock"]) keeps its own settings, its timing and length, and its arrows and text (arrows shown only
+# in some parts, one of them locked). A locked item: an arrow, text box or shape (a["lock"]) or a label on the picture
+# (spec["overlays"][name]["lock"]). Movie-wide settings (structures, the look, the order) still apply to locked parts.
+# part["locked"] stays "the view is locked"; a locked part has its view locked too (view_locked).
+LABEL_NAMES = {"legend": "The legend", "slice_label": "The slice number", "scale_bar": "The scale bar", "title": "The title",
+               "caption": "The caption", "axes": "The orientation marker"}
+
+
+def view_locked(part):
+    """The view of this part can't be changed: its view is locked, or the whole part is."""
+    return bool(part and (part.get("locked") or part.get("lock")))
+
+
+def part_locked(part):
+    return bool(part and part.get("lock"))
+
+
+def _parts_of(a):
+    ps = (a.get("show") or {}).get("parts", "all")
+    return ps if isinstance(ps, list) else []
+
+
+def ann_locked(spec, a):
+    """An arrow, text box or shape is locked itself, or belongs to a locked part (shown in some parts, one locked)."""
+    if a.get("lock"):
+        return True
+    locked = {p.get("id") for p in spec.get("shots") or [] if part_locked(p)}
+    return bool(locked) and any(pid in locked for pid in _parts_of(a))
+
+
+def _labels(spec):
+    from .overlays import overlay_settings
+    return overlay_settings(spec)
+
+
+def label_locked(spec, name):
+    return bool(((spec.get("overlays") or {}).get(name) or {}).get("lock"))
+
+
+def locked_things(spec):
+    """{("part" | "ann" | "label", id): its settings} for everything locked in spec."""
+    out = {}
+    for p in spec.get("shots") or []:
+        if part_locked(p):
+            out[("part", p["id"])] = p
+    for a in spec.get("annotations") or []:
+        if ann_locked(spec, a):
+            out[("ann", a["id"])] = a
+    labels = _labels(spec)
+    for n in LABEL_NAMES:
+        if label_locked(spec, n):
+            out[("label", n)] = labels[n]
+    return out
+
+
+def locked_changes(old, new):
+    """The things locked both before and after an edit whose settings differ, or that are gone, in the order found:
+    [("part" | "ann" | "label", id)]. Locking or unlocking something is not a change of a locked thing."""
+    before, after = locked_things(old), locked_things(new)
+    ids_new = {("part", p["id"]) for p in new.get("shots") or []} | {("ann", a["id"]) for a in new.get("annotations") or []}
+    out = []
+    for k, v in before.items():
+        if k in after:
+            if after[k] != v:
+                out.append(k)
+        elif k[0] != "label" and k not in ids_new:  # deleted (still locked when it went)
+            out.append(k)
+    return out
+
+
+def put_back(old, new, changes):
+    """Undo the changes to locked things in new (in place: the window's widgets keep pointing at the same dicts)."""
+    for kind, ident in changes:
+        if kind == "label":
+            from .overlays import ensure
+            from .overlays import STYLE_SHOW
+            was = _labels(old)[ident]; labels = ensure(new); labels[ident].clear(); labels[ident].update(copy.deepcopy(was))
+            if ident in STYLE_SHOW:  # (the legend and slice number are switched on and off in the style)
+                new.setdefault("style", {})[STYLE_SHOW[ident]] = bool(was.get("show"))
+            continue
+        key = "shots" if kind == "part" else "annotations"
+        src = [x for x in old.get(key) or [] if x["id"] == ident][0]; dst = new.setdefault(key, [])
+        cur = next((x for x in dst if x["id"] == ident), None)
+        if cur is not None:
+            cur.clear(); cur.update(copy.deepcopy(src))
+        else:  # deleted: back where it was (after the thing that was before it)
+            ids = [x["id"] for x in old[key]]; i = ids.index(ident)
+            before = [x for x in ids[:i] if x in {y["id"] for y in dst}]
+            at = [y["id"] for y in dst].index(before[-1]) + 1 if before else 0
+            dst.insert(at, copy.deepcopy(src))
+    return new
+
+
+def keep_locked(current, snap):
+    """Undo / redo: snap with every thing locked both now and in snap keeping its current settings (an older edit can't
+    be taken back from something still locked). The lock itself always comes from snap."""
+    now = locked_things(current); then = locked_things(snap)
+    for k in now:
+        if k in then and now[k] != then[k]:
+            put_back(current, snap, [k])
+    return snap
+
+
+def what_is(spec, kind, ident):
+    if kind == "part":
+        ids = [p["id"] for p in spec.get("shots") or []]
+        return f"Part {ids.index(ident) + 1}" if ident in ids else "That part"
+    if kind == "label":
+        return LABEL_NAMES.get(ident, "That label")
+    a = next((x for x in spec.get("annotations") or [] if x["id"] == ident), None)
+    if a is not None and not a.get("lock"):  # locked through its part
+        pid = next((q for q in _parts_of(a) if part_locked(next((p for p in spec["shots"] if p["id"] == q), None))), None)
+        if pid is not None:
+            return what_is(spec, "part", pid)
+    return {"arrow": "This arrow", "text": "This text box"}.get((a or {}).get("kind"), "This shape")
+
+
+def locked_message(spec, kind, ident):
+    who = what_is(spec, kind, ident)
+    if who.startswith("Part") or who == "That part":
+        return f"{who} is locked. Click its padlock to change it."
+    return f"{who} is locked. Right-click it and choose Unlock to change it."
+
+
+def ensure_editable(spec, part_id=None, item_id=None):
+    """Raise UserError when that part (or arrow / text / shape, or label name) is locked."""
+    if part_id is not None:
+        p = next((q for q in spec.get("shots") or [] if q.get("id") == part_id), None)
+        if part_locked(p):
+            raise UserError(locked_message(spec, "part", part_id))
+    if item_id is not None:
+        if item_id in LABEL_NAMES:
+            if label_locked(spec, item_id):
+                raise UserError(locked_message(spec, "label", item_id))
+            return
+        a = next((x for x in spec.get("annotations") or [] if x.get("id") == item_id), None)
+        if a is not None and ann_locked(spec, a):
+            raise UserError(locked_message(spec, "ann", item_id))
+
+
+def set_lock(spec, part_id=None, item_id=None, on=True):
+    """Lock or unlock a part, an arrow / text / shape, or a label (by name)."""
+    if part_id is not None:
+        p = spec["shots"][_index(spec, part_id)]
+        if on:
+            p["lock"] = True
+        else:
+            p.pop("lock", None)
+    elif item_id in LABEL_NAMES:
+        from .overlays import ensure
+        it = ensure(spec)[item_id]
+        if on:
+            it["lock"] = True
+        else:
+            it.pop("lock", None)
+    else:
+        a = next(x for x in spec.get("annotations") or [] if x["id"] == item_id)
+        if on:
+            a["lock"] = True
+        else:
+            a.pop("lock", None)
+    return spec
+
+
 def insert_part(spec, part, after=None):
     """Insert after the part with id `after`; at the end when after is None; at the start when after == "start"."""
     migrate_spec(spec)
@@ -26,24 +191,27 @@ def insert_part(spec, part, after=None):
 
 
 def remove_part(spec, part_id):
+    ensure_editable(spec, part_id)
     del spec["shots"][_index(spec, part_id)]
     return spec
 
 
 def duplicate_part(spec, part_id):
     i = _index(spec, part_id)
-    p = copy.deepcopy(spec["shots"][i]); p["id"] = new_id()
+    p = copy.deepcopy(spec["shots"][i]); p["id"] = new_id(); p.pop("lock", None)  # the copy can be changed
     spec["shots"].insert(i + 1, p)
     return spec
 
 
 def move_part(spec, part_id, new_index):
+    ensure_editable(spec, part_id)
     i = _index(spec, part_id); p = spec["shots"].pop(i)
     spec["shots"].insert(int(min(len(spec["shots"]), max(0, new_index))), p)
     return spec
 
 
 def set_part(spec, part_id, **fields):
+    ensure_editable(spec, part_id)
     spec["shots"][_index(spec, part_id)].update(fields)
     return spec
 
@@ -51,6 +219,7 @@ def set_part(spec, part_id, **fields):
 def split_part(spec, ds, part_id, frame):
     """Split a slide or a hold at a frame of its main phase into two parts, joined at that frame. Its arrows and text
     go on in the second half (see _split_annotations)."""
+    ensure_editable(spec, part_id)
     i = _index(spec, part_id); p = spec["shots"][i]
     if p.get("type") not in ("slide", "hold"):
         raise UserError("This kind of part cannot be split.")
@@ -141,6 +310,15 @@ class History:
         if len(self.states) > self.limit:
             del self.states[0]
         self.pos = len(self.states) - 1
+
+    def replace_current(self, spec):
+        """The state shown now differs from the stored one (locked parts kept their settings over an undo): store that."""
+        if self.pos >= 0:
+            self.states[self.pos] = copy.deepcopy(spec)
+
+    @property
+    def current(self):
+        return self.states[self.pos] if self.pos >= 0 else None
 
     def merge(self, new):
         """What is loaded has changed (new: default_spec() of it): every stored state knows the structures that came, as

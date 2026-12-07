@@ -279,6 +279,16 @@ Moving around changes the view you see: in a part with a view of its own, that p
 
 Some buttons wait for a click in the preview (a banner at the top of the picture says what for): a structure for a close-up, objects, path points, a region, a spot for an arrow. Only one waits at a time. Esc or the same button ends it, and so do another one, New, Open, loading data and Make movie; one that belongs to a part or an arrow also ends when you select another part.
 
+#### Locking
+
+Lock what is finished, so it can't change by accident:
+
+- **A part**: select it and click **Lock this part** above its settings (or right-click its line ▸ **Lock**). Its settings are greyed out; on the timeline it is striped, with a padlock, and can't be moved, trimmed, split or deleted. Its view is locked too, and arrows and text shown only in that part can't be changed. Playing it and moving the playhead through it work as usual. Click the padlock (on the timeline or above its settings) to unlock it.
+- **An arrow, text box, drawn shape or label** (legend, slice number, scale bar, title, caption, orientation marker): right-click it ▸ **Lock**. It can still be selected, but not dragged or changed. A small padlock shows beside it in the preview, never in the movie.
+- **Edit ▸ Lock all parts** and **Edit ▸ Unlock all** (which also unlocks arrows, text and labels).
+
+Settings for the whole movie still apply to locked parts, as a master style applies to every slide: structure colours and styles, the Look step, the order of the structures. When such a change reaches a locked part, the window says so ("This also changes locked part 3."). Trying to change something locked does nothing and says "Part 3 is locked. Click its padlock to change it.", with **Unlock**. Locking and unlocking are undo steps; undoing an older change never changes a part that is still locked.
+
 #### The timeline
 
 The strip under the preview is the **timeline**. Each part of the movie is a coloured block, in the order in which it plays; its width is its duration. Hatched stretches are the automatic camera flights and pauses between parts. The orange line is the **playhead**: the preview shows the frame under it.

@@ -2,6 +2,42 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 9.1 + 9.2 Stop: camera moves around any axis (2026-12-07)
+
+**What was done.** Branch `plan-3.7-phase9` (worktree `../TomoReveal-phase9`). Overviews and close-ups have the same
+Camera movement: still, Turn (by an angle, then stop), Spin (whole turns, either way), Rock, Wobble, Bank (close-ups
+also Wiggle; their orbit is Spin around Z). Axis: Z, X, Y, the screen's up-down or side-to-side line, the viewing
+direction, the close-up object's own long axis, or a direction of your own (x / y / z, or Click two points). Centre:
+the middle of what is shown, the whole tomogram, the close-up's objects, or a point you click. How far, How many,
+Start gently (close-ups too). Model: `tomoreveal/moves.py`, `docs/dev/camera-and-transforms.md` ("Camera moves").
+
+**Checked.** `tests/test_moves.py`: older keys read as moves and written back with the older keys (frames identical);
+a turn ends at its angle around Y, X, the side line and a direction of one's own (exact rotation), and a Z turn's next
+part starts there; spin (2 turns, the other way), rock (2 swings), wobble (Z, view, 3 cycles) and bank end where they
+began; bank keeps the camera and rolls exactly 15°; wobble leans exactly 10° and starts calmly; one distance off Z,
+steady Z turns; a clicked centre; close-up spin around X (direction's x part fixed, one distance, a whole turn), turn
+around the object's axis, rock with push-in, Z turn with a gentle start; flips / half size / new grid; frame key;
+`requires`. `tests/test_split_anywhere.py`: seven new kinds play identically split in three. Window
+(`tests/test_moves_window.py`): one Undo step for a kind (with its angle and easing), Axis, spin written with the
+older keys, close-up axis X, wiggle, clicked centre, a locked part refuses. Golden plan / motion / frames unchanged.
+Not checked: how the moves look over a long time on real data (by eye only on the demo, `handoff/phase9-moves.mp4`);
+the axis line in the preview (9.5).
+
+**Pictures.** `handoff/phase9-moves.png` (five frames each: close-up spin around X, overview turn 90° around Y, rock
+around the side line, bank 15°, wobble 10°), `handoff/phase9-moves.mp4` (the same, played), `handoff/phase9-window-closeup.png`
+(the new rows of a close-up with a direction of its own and a clicked centre).
+
+**User check.** `PYTHONPATH=. python -m tomoreveal demo` in `TomoReveal-phase9`:
+1. Movie step, Add a part ▸ close-up of a vesicle. Camera movement **spin (orbit around it)**, Axis **X**: play it; the
+   camera goes over and under the vesicle and comes back.
+2. Select the Overview: Camera movement **turn by an angle, then stop**, Axis **Y**, How far 90°. Play: it turns over
+   and stops; the next part starts from there.
+3. Overview: **rock**, then **bank** (How far 15°): the picture tilts and comes back. Then **wobble**.
+4. Centre ▸ **a point I click…**, click a vesicle: the spin goes around it.
+5. Ctrl+Z after each: one step back each time.
+
+**Send back.** "Yes" (then 9.3, points), or what looks wrong (a screen recording helps).
+
 ## Phase 9 Stop: mock-ups (2026-12-07)
 
 **What was done.** Mock-ups only, on branch `plan-3.7-phase9` (worktree `../TomoReveal-phase9`): `handoff/phase9-mockups.md`

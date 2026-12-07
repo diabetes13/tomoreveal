@@ -26,6 +26,14 @@ def cases(ds):
         "rock": sb.new_part("overview", motion="rock", seconds=4), "x spin": sb.new_part("overview", motion="spin", spin_axis="x", seconds=4),
         "orbit": focus(), "close-up rock": focus(motion="rock"), "wiggle": focus(motion="wiggle"),
         "push": focus(push=dict(on=True, start=1.0, end=1.6)),
+        # Phase 9: camera moves around any axis
+        "turn y": sb.new_part("overview", move=dict(kind="turn", axis="y"), angle=90, seconds=4),
+        "turn z": sb.new_part("overview", move=dict(kind="turn", axis="z"), angle=90, seconds=4, steady_zoom=True),
+        "wobble": sb.new_part("overview", move=dict(kind="wobble", axis="z", cycles=2), angle=10, seconds=4),
+        "bank": sb.new_part("overview", move=dict(kind="bank"), angle=15, seconds=4),
+        "close-up spin x": focus(move=dict(kind="spin", axis="x"), push=dict(on=True, start=1.0, end=1.3)),
+        "close-up turn z": focus(move=dict(kind="turn", axis="z"), angle=90, ease_start="gentle"),
+        "close-up wobble": focus(move=dict(kind="wobble", axis="view"), angle=10),
     }
 
 
@@ -60,7 +68,8 @@ def split_at(spec, ds, pid, frac):
     return spec
 
 
-@pytest.mark.parametrize("kind", ["slide", "hold", "still", "spin", "rock", "x spin", "orbit", "close-up rock", "wiggle", "push"])
+@pytest.mark.parametrize("kind", ["slide", "hold", "still", "spin", "rock", "x spin", "orbit", "close-up rock", "wiggle", "push",
+                                  "turn y", "turn z", "wobble", "bank", "close-up spin x", "close-up turn z", "close-up wobble"])
 def test_the_pieces_play_exactly_as_the_whole_part(ds, kind):
     spec, pid = movie(ds, cases(ds)[kind])
     before = keys(sb.build_plan(copy.deepcopy(spec), ds))

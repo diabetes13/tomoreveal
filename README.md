@@ -340,8 +340,8 @@ Click a part, on the timeline or in the outline of the Movie step, and its setti
 | Part | Settings |
 |---|---|
 | Slide | From (first slice, last slice, where the slice is, a slice number), To, Structures (hidden, above the slice, all, leave as they are), Pause before, Pause after |
-| Overview | Camera movement (rock, full spin, still), Rock angle, **Turn around** (Z, X, Y, or the screen's up-down line), **Centre of the turn** (the middle of what is shown, so a clipped tomogram turns around itself), **Keep the size steady**, **Start gently**, View (main view or own view) |
-| Close-up | Structure and Object (or Objects in focus), Other structures (colour and opacity), Camera movement (orbit, rock, wiggle, still), Camera push-in, Highlight, Object effect, Zoom, Tilt, Vignette |
+| Overview | **Camera movement** (still, turn by an angle, spin, rock, wobble, bank), **Axis** (Z, X, Y, the screen's up-down or side-to-side line, the viewing direction, or your own direction), **Centre** (the middle of what is shown, so a clipped tomogram turns around itself; the whole tomogram; or a point you click), **How far**, **How many**, **Keep the size steady**, **Start gently**, View (main view or own view) |
+| Close-up | Structure and Object (or Objects in focus), Other structures (colour and opacity), **Camera movement** (as overviews, plus wiggle; spin around Z is the orbit), **Axis** (also the object's own long axis), **Centre** (the objects or a point you click), Camera push-in, Highlight, Object effect, Zoom, Tilt, Vignette |
 | Hold | only the common settings |
 | Card | Background, text and picture blocks, Fades (see [Title and end cards](#title-and-end-cards)) |
 | Camera path | What the camera follows, or its points; Camera, Looks, Other structures (see [Camera paths](#camera-paths)) |
@@ -357,7 +357,9 @@ Each line has a stripe in its part's timeline colour (blue slides, green overvie
 - **Overlap**: start the transition before the previous part ends, or let this part's own motion start before the transition ends (also by dragging the ends of the transition on the timeline).
 - **Flight path**: straight, or an arc a little higher in the middle.
 
-Slides, spins and orbits also have **Slow down at the end**.
+Slides, spins, turns and orbits also have **Slow down at the end**.
+
+**Camera movements.** **Turn** turns by the angle under How far and stops there; the next part starts from the turned view (Turn starts and ends gently; untick to change). **Spin** makes whole turns (How many, and the other way round). **Rock** swings back and forth, **Bank** tilts the picture around the viewing direction and back, and **Wobble** lets the axis circle slowly, leaning by How far; all three end where they began. Turns around any axis but Z keep one distance, so nothing leaves the picture; with Bank the picture is a little smaller for that reason. **Centre ▸ a point I click…** asks for a click on a structure or the slice; **Axis ▸ my own direction…** shows x, y and z boxes and **Click two points** (the camera turns around the line through them).
 
 #### Close-ups
 

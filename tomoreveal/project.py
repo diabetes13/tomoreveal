@@ -32,6 +32,12 @@ FEATURES = {
     "legend_order": ("a legend order of its own",  # 5.2
                      lambda spec: (((spec.get("overlays") or {}).get("legend") or {}).get("own_order") is not None
                                    or bool(((spec.get("overlays") or {}).get("legend") or {}).get("left_out")))),
+    "camera_moves": ("camera moves around other axes (turn, wobble, bank)",  # Phase 9: an older version would play
+                     lambda spec: any(isinstance(p, dict) and isinstance(p.get("move"), dict)  # a plain spin or rock instead
+                                      for p in spec.get("shots") or [])),
+    "turn_centre_point": ("turns around a clicked point",  # Phase 9: an older version would turn around the middle
+                          lambda spec: any(isinstance(p, dict) and isinstance(p.get("centre"), list)
+                                           for p in spec.get("shots") or [])),
     "label_places": ("labels in places of their own in some parts",  # 5.2: an older version would draw them elsewhere
                      lambda spec: any(isinstance(p, dict) and isinstance(p.get("overlay_place"), dict) and p["overlay_place"]
                                       for p in spec.get("shots") or [])),

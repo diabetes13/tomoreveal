@@ -1,10 +1,18 @@
 # Change log
 
-## Not released yet (PLAN-3.7 Phases 6 and 7)
+## Not released yet (PLAN-3.7 Phases 6, 7 and 9)
 
 ### What older projects notice
 
-Nothing: no project has locks or split parts yet, and both play as before. Older versions open a project with locks and simply ignore them. A project with split parts can't be opened by TomoReveal 3.9.0 or older (they say it needs a newer TomoReveal) instead of playing each piece as the whole part.
+Nothing: no project has locks, split parts or the new camera moves yet, and all play as before. Older versions open a project with locks and simply ignore them. A project with split parts, a camera move older versions don't know (Turn, Wobble, Bank, a close-up turning around another axis, more than one turn or swing) or a clicked turning centre can't be opened by TomoReveal 3.9.0 or older (they say it needs a newer TomoReveal) instead of playing it wrong. A spin or rock around Z, X, Y or the screen's up-down line is written as before, so older versions still play it.
+
+### Camera moves (Phase 9)
+
+- **Overviews and close-ups have the same Camera movement choices**: still, **Turn** (by an angle, then stop: the next part starts from the turned view), **Spin** (one or more whole turns, either way round), **Rock** (back and forth, once or more), **Wobble** (the axis circles slowly, like a coin settling) and **Bank** (the picture tilts around the viewing direction and comes back). Close-ups keep Wiggle; their "orbit around it" is now Spin around Z (it plays as before).
+- **Axis**: the tomogram's Z, X or Y, the screen's up-down or side-to-side line, the viewing direction, the close-up object's own long axis, or a direction of your own (typed, or two clicks on the picture).
+- **Centre**: the middle of what is shown, the whole tomogram, the close-up's objects, or a point you click.
+- Turns around any axis but Z keep one distance, so nothing leaves the picture and the size stays steady; Z turns keep "Keep the size steady" as before. Close-ups can start gently.
+- Fixed: the second piece of a split part chose its own scale bar length; it now keeps the whole part's.
 
 ### Locking
 

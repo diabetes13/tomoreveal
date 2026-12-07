@@ -24,7 +24,7 @@ It reads this file first in every new session, to see where things stand.
 | [7](phase-07-split-anywhere.md) Split anywhere | done (user check: "both work") | 7 Dec 2026 | Design note and mock-ups approved ("go ahead"); `span`, join, bar split; on `free-rotation` |
 | [8](phase-08-methods-paragraph.md) Methods paragraph | not started | | |
 | Release 3.8.0 | not started | | |
-| [9](phase-09-camera-moves.md) Camera moves, points | waiting for mock-up approval | 7 Dec 2026 | Branch `plan-3.7-phase9` (worktree `../TomoReveal-phase9`); mock-ups in `handoff/phase9-mockups.md` |
+| [9](phase-09-camera-moves.md) Camera moves, points | stopped at a Stop (waiting for the user) | 7 Dec 2026 | Branch `plan-3.7-phase9` (worktree `../TomoReveal-phase9`); mock-ups approved ("Yes, as proposed"); 9.1 + 9.2 done, check after 9.2 |
 | [10](phase-10-cuts-and-reveals.md) Cuts and reveals | not started | | |
 | [11](phase-11-object-turns.md) Object turns | not started | | |
 | Release 3.9.0 | not started | | |
@@ -57,6 +57,17 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-07: Phase 9.1 + 9.2 Stop: camera moves around any axis
+- Mock-ups approved: "Yes, as proposed" (close-up orbit shown as Spin around Z; narrow points table; defaults Turn 90°, Rock 25°/30°, Bank 15°, Wobble 10°, 1 cycle).
+- Done: `moves.py` (Turn, Spin, Rock, Wobble, Bank; any axis; clicked centre; one distance off Z); overviews and close-ups use it; window rows Camera movement / Axis / Centre / How far / How many (`gui_moves.py`), `PartsPanel.set_many` (one Undo step); requires `camera_moves`, `turn_centre_point`; flips, half size, new grid.
+- Fixed in passing: a split part's second piece chose its own scale bar length (Phase 7).
+- Commits: this entry's commit (branch `plan-3.7-phase9`).
+- Tests: new `test_moves.py` (27), `test_moves_window.py` (4), split test + 7 kinds; full suite 1058 passed, 7 skipped.
+- Changed for old projects: none (golden plan, motion, frames unchanged; older keys drawn by the old code).
+- Not done / moved: View ▸ Show rotation axis for the new axes is 9.5.
+- User check: waiting (steps in `docs/dev/handoff.md`).
+- Next: 9.3 (points editing) on the user's yes.
 
 ### 2026-12-07: Phase 9 Stop: mock-ups
 - Done: text mock-ups (Camera movement with Axis / Centre, five kinds, points table and buttons, fly-through) and a demo picture of the kinds, in `handoff/`.

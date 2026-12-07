@@ -27,6 +27,14 @@ def needs_3d():
         pytest.skip(f"3D rendering is not available here: {exc}")
 
 
+@pytest.fixture(scope="session")
+def needs_cuda():
+    """The only place a test may skip for lack of an NVIDIA card with CuPy (picture effects on the card, 3.7 4.6)."""
+    from tomoreveal import gpu_effects
+    if not gpu_effects.check():
+        pytest.skip(f"no CUDA card with CuPy here: {gpu_effects.status()[1]}")
+
+
 def load_demo_studio(demo):
     """The demo data loaded and drawn once. Any error is raised, so a broken load fails the test."""
     import tomoreveal as tr

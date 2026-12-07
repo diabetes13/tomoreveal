@@ -35,6 +35,8 @@ The numbers and the gates are shown to the user before anything is built.
 
 ## Part A: picture effects on the graphics card (R40; about 2–3 days)
 
+**Done 2026-12-07** (`performance.md`, "Part A done"). Measuring first found the outline pass re-sending the surfaces to the card, which cost more than the NumPy work; both are fixed. On `fili_5_seg` a full Soft picture takes 14 ms (was 163 ms) and dragging reaches 62 pictures a second, so part B is not needed.
+
 **What:** the work done on the finished picture (outlines from the object-id picture and the depth buffer, depth fade,
 background blur, vignette) runs on the NVIDIA card instead of NumPy, for the preview only. Movies keep NumPy, so
 they stay exactly as they are; without an NVIDIA card nothing changes.

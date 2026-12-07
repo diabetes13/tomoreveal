@@ -573,7 +573,7 @@ def build_gui(args):
                     if hit is not None:  # 3.7 4.4: played before
                         img = hit["img"]; adopt(ren, hit["shown"])
                     else:
-                        ren.shadows_async = True
+                        ren.shadows_async = True; self.sync_effects()
                         img = ren.show(p["frames"][f], p["spec"], p["size"], aa=aa)
                         self.frame_store.put(key, img, ren, shown_state(ren))
                 except Exception as exc:
@@ -1710,6 +1710,42 @@ def build_gui(args):
             return (mode if mode in ("same", "classic", "full") else "same", num("preview/full_after_ms", 150, 0, 5000),
                     num("preview/frames_mb", 500, 0, 64000))
 
+        def effects_pref(self):
+            """Preferences ▸ Picture effects (3.7 4.6): "gpu" (the NVIDIA card, when there is one) or "cpu"."""
+            v = str(self.settings.value("preview/effects", "gpu"))
+            return v if v in ("gpu", "cpu") else "gpu"
+
+        def card_effects_possible(self):
+            """True when the window draws on an NVIDIA card, so the picture effects may use it too (3.7 4.6)."""
+            ren = self.st.ren
+            if ren is None or self.st.headless:
+                return False
+            if getattr(ren, "_nvidia", None) is None:
+                from .diagnose import renderer_string
+                rs = renderer_string(ren.pl.ren_win)
+                if not rs:  # (known once the window has drawn)
+                    return False
+                ren._nvidia = "nvidia" in rs.lower()
+            return ren._nvidia
+
+        def sync_effects(self):
+            """Before a picture for the screen: the effects on the card or the processor, as Preferences says. The
+            card is made ready in the background the first time (CuPy loads, its kernels compile); the processor
+            draws them until then."""
+            ren = self.st.ren
+            if ren is None:
+                return
+            on = self.effects_pref() == "gpu" and self.card_effects_possible()
+            if on:
+                from . import gpu_effects
+                gpu_effects.warm()
+            ren.effects_on = "gpu" if on else "cpu"; ren.effects_failed = self._effects_failed
+
+        def _effects_failed(self, why):
+            print("Picture effects on the graphics card failed:", why, file=sys.stderr)
+            self.say("The graphics card could not draw the outlines and blur, so the processor draws them now. "
+                     "Restart TomoReveal to use the card again.", "err")
+
         def moving(self):
             """True while a mouse button is held (a drag on the picture, the timeline or a slider)."""
             from .gui_movie import _mouse_held
@@ -1808,7 +1844,7 @@ def build_gui(args):
                 if hit is not None:
                     img = hit["img"]; adopt(ren, hit["shown"])
                 else:
-                    ren.rough = look; ren.shadows_async = True
+                    ren.rough = look; ren.shadows_async = True; self.sync_effects()
                     img = ren.show(state, dspec, size, aa="off" if look else aa_full, preview=True)
                     if full_key is not None and not quick:
                         store.put(full_key, img, ren, shown_state(ren))

@@ -63,7 +63,8 @@ class Framer:
         c = (lo + hi) / 2 if centre is None else np.asarray(centre, float)
         corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]) - c
         th = math.tan(math.radians(self.fov) / 2)
-        right = np.cross(up, p)
+        u0, u1, u2 = (float(v) for v in up); p0, p1, p2 = (float(v) for v in p)
+        right = np.array([u1 * p2 - u2 * p1, u2 * p0 - u0 * p2, u0 * p1 - u1 * p0])  # np.cross, without its overhead
         xc, yc, zc = np.abs(corners @ right), np.abs(corners @ up), corners @ p
         dist = float(np.max(zc + np.maximum(yc / th, xc / (th * self.aspect)))) * margin
         scale = float(np.max(np.maximum(yc, xc / self.aspect))) * margin

@@ -88,6 +88,9 @@ class Renderer(PreviewPicking, PictureLooks):
         self.surface_async, self.surfaces_pending, self._soften_now = False, set(), {}  # smoother membranes per part (3.5)
         self.shadows_async, self.shadows_wanted = False, None  # 3.7 4.5b: soft shadows worked out by the window's worker
         self.rough_direct = False  # (the Slices view's 3D picture, drawn without preview helpers)
+        # 3.7 4.6 (R40): picture effects on the NVIDIA card for the preview ("gpu", set by the window from Preferences);
+        # effects_failed(reason): called once when the card fails and the effects go back to the processor
+        self.effects_on, self.effects_failed = "cpu", None
         self.rough = None  # 3.7 4.1: "same" / "classic" while the window draws a rough picture (preview only)
         self.pieces_pending = set()  # 3.7 1.2: (structure, objects, kind, level) of flat sheets, made by the window in a worker
         self.surfaces_failed = set()  # 3.7 3.3: (structure, level) the window could not make: the usual surface is drawn
@@ -227,6 +230,38 @@ class Renderer(PreviewPicking, PictureLooks):
 
     def _part(self, spec, pid):
         return next((p for p in spec.get("shots", []) if p.get("id") == pid), None)
+
+    def _effects(self, fr_img, s, spec, size, L35, transparent, preview):
+        """The work on the finished picture: outlines and depth fade, background blur, vignette. On the NVIDIA card
+        (CuPy) for pictures on the screen (preview, playback: drawn through `show`) when `effects_on` is "gpu" and the
+        card is ready (3.7 4.6, R40), else with NumPy; movies, estimates and thumbnails (plain `draw`) always with NumPy,
+        so they never change. A failure on the card moves the effects back to
+        the processor for the session and calls `effects_failed(reason)` once."""
+        from . import gpu_effects
+        screen = preview or getattr(self, "_screen_draw", False)
+        self._fx_gpu = bool(screen and self.effects_on == "gpu" and gpu_effects.ready())
+        try:
+            return self._effects_with(fr_img, s, spec, size, L35, transparent)
+        except Exception as e:  # out of card memory, a driver error: the processor from now on
+            if not self._fx_gpu:
+                raise
+            gpu_effects.fail(f"{type(e).__name__}: {e}"); self._fx_gpu = False
+            if self.effects_failed is not None:
+                self.effects_failed(str(e))
+            return self._effects_with(fr_img, s, spec, size, L35, transparent)
+        finally:
+            self._fx_gpu = False
+
+    def _effects_with(self, fr_img, s, spec, size, L35, transparent):
+        from .gpu_effects import to_host
+        blur_zb = self.scene_depth() if self._vig is not None and self._vig["blur"] > 0.001 else None
+        if L35["outline"] != "off" or L35["depth_fade"] != "off":  # 3.5 looks: outlines and depth fade, from the depth buffer
+            fr_img = self._outlines_and_fade(fr_img, s, spec, size, L35, transparent)
+        if blur_zb is not None:
+            fr_img = self._background_blur(fr_img, self._vig, blur_zb, size)
+        if self._vig is not None and self._vig["a"] > 0.001:
+            fr_img = self._apply_vignette(fr_img, self._vig, transparent)
+        return to_host(fr_img)
 
     def draw_card(self, s, spec, size, aa=False, transparent=False, annotate=True):
         """A card frame: the card image (cached per part and size), faded, or dissolving into the next frame, which is
@@ -417,13 +452,7 @@ class Renderer(PreviewPicking, PictureLooks):
         finally:
             restore_unlit(lit)
         self._depth_ok = True  # scene_depth() may be asked from now on
-        blur_zb = self.scene_depth() if self._vig is not None and self._vig["blur"] > 0.001 else None
-        if L35["outline"] != "off" or L35["depth_fade"] != "off":  # 3.5 looks: outlines and depth fade, from the depth buffer
-            fr_img = self._outlines_and_fade(fr_img, s, spec, size, L35, transparent)
-        if blur_zb is not None:
-            fr_img = self._background_blur(fr_img, self._vig, blur_zb, size)
-        if self._vig is not None and self._vig["a"] > 0.001:
-            fr_img = self._apply_vignette(fr_img, self._vig, transparent)
+        fr_img = self._effects(fr_img, s, spec, size, L35, transparent, preview)
         if not annotate:
             return fr_img
         img = self.annotate(fr_img, s, spec, size, show_slice, transparent)

@@ -494,16 +494,17 @@ class BakedShadows:
         return self._factor[key][1]
 
 
-def outline_edges(lin, bg, ids=None, thr=0.02):
+def outline_edges(lin, bg, ids=None, thr=0.02, xp=np):
     """Outline pixels (H, W bool): where the log of the depth jumps by more than thr to a neighbour (the nearer pixel
-    gets the outline), and, with an object-id picture, wherever the object changes (touching structures)."""
-    lg = np.log(np.maximum(lin, 1e-6)); H, W = lin.shape; edge = np.zeros((H, W), bool)
-    idf = ids.astype(np.int32) if ids is not None else None
+    gets the outline), and, with an object-id picture, wherever the object changes (touching structures).
+    xp: the array module (NumPy, or CuPy on the graphics card for the preview, 3.7 4.6)."""
+    lg = xp.log(xp.maximum(lin, 1e-6)); H, W = lin.shape; edge = xp.zeros((H, W), bool)
+    idf = ids.astype(xp.int32) if ids is not None else None
     for ax in (0, 1):
         a = [slice(None)] * 2; b = [slice(None)] * 2; a[ax] = slice(0, -1); b[ax] = slice(1, None); a, b = tuple(a), tuple(b)
-        jump = np.abs(lg[a] - lg[b]) > thr
+        jump = xp.abs(lg[a] - lg[b]) > thr
         if idf is not None:
-            jump |= np.abs(idf[a] - idf[b]).sum(-1) > 30
+            jump |= xp.abs(idf[a] - idf[b]).sum(-1) > 30
         jump &= ~(bg[a] & bg[b])
         nearer_a = lin[a] <= lin[b]
         edge[a] |= jump & nearer_a; edge[b] |= jump & ~nearer_a

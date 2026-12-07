@@ -135,6 +135,30 @@ class PictureLooks:
             self._depth = vtk_to_numpy(arr).reshape(H, W)[::-1].copy()
         return self._depth
 
+    def _id_look(self, a):
+        """The mapper and property an actor is drawn with in the id pass: unlit, opaque, no colour array, on the same
+        surface and clipping planes. Kept on the actor, so the surfaces are not sent to the graphics card again: switching
+        the actor's own colour array off and back on did that twice a picture (about 60 ms each with 9 million
+        triangles on the NVIDIA card)."""
+        src = a.GetMapper(); mesh = src.GetInput()
+        m = getattr(a, "_id_mapper", None)
+        if m is None:
+            m = self.vtk.vtkPolyDataMapper(); m.ScalarVisibilityOff(); m.SetClippingPlanes(src.GetClippingPlanes())
+            m.SetResolveCoincidentTopology(src.GetResolveCoincidentTopology())
+            fu = (self.vtk.reference(0.0), self.vtk.reference(0.0))
+            src.GetRelativeCoincidentTopologyPolygonOffsetParameters(*fu)
+            m.SetRelativeCoincidentTopologyPolygonOffsetParameters(float(fu[0]), float(fu[1]))
+            pr = self.vtk.vtkProperty(); pr.SetLighting(False); pr.SetOpacity(1.0)
+            pr.SetAmbient(1.0); pr.SetDiffuse(0.0); pr.SetSpecular(0.0); pr.SetFrontfaceCulling(False)
+            a._id_mapper, a._id_prop = m, pr
+        if src.GetClippingPlanes() is not m.GetClippingPlanes():
+            m.SetClippingPlanes(src.GetClippingPlanes())
+        if m.GetInput() is not mesh:
+            m.SetInputData(mesh)
+        own = a.GetProperty(); pr = a._id_prop
+        pr.SetRepresentation(own.GetRepresentation()); pr.SetBackfaceCulling(own.GetBackfaceCulling())
+        return m, pr
+
     def _id_pass(self, size, skip=()):
         """Draw every shown structure in a flat colour of its own, opaque, without the slice: (RGB image, depth buffer
         (rows from the top), {id colour: structure id}). For outlines between touching structures and of see-through ones."""
@@ -150,13 +174,11 @@ class PictureLooks:
             if a is not None:
                 saved.append(("vis", a, a.GetVisibility())); a.SetVisibility(False)
         for i, (kk, a) in enumerate(objs, start=1):
-            pr = a.GetProperty()
-            saved.append(("prop", a, (pr.GetColor(), pr.GetLighting(), pr.GetOpacity(), a.mapper.GetScalarVisibility(), pr.GetAmbient(),
-                                      pr.GetDiffuse(), pr.GetSpecular(), pr.GetFrontfaceCulling(), pr.GetRepresentation())))
             c = (40 * (i % 6) + 30, 40 * ((i // 6) % 6) + 30, 40 * ((i // 36) % 6) + 30)  # well apart, so edges are clear
             ids[c] = kk; self._id_actors[c] = a
-            pr.SetColor(c[0] / 255, c[1] / 255, c[2] / 255); pr.SetLighting(False); pr.SetOpacity(1.0); a.mapper.ScalarVisibilityOff()
-            pr.SetAmbient(1.0); pr.SetDiffuse(0.0); pr.SetSpecular(0.0); pr.SetFrontfaceCulling(False)
+            m, pr = self._id_look(a)
+            pr.SetColor(c[0] / 255, c[1] / 255, c[2] / 255)
+            saved.append(("look", a, (a.GetMapper(), a.GetProperty()))); a.SetMapper(m); a.SetProperty(pr)
         peel = self.peeling; self._set_peeling(False)
         self.pl.set_background((0, 0, 0)); self.bg = None  # set again by the next frame
         # Plain drawing for this pass (_flat_pass): real shadows with these unlit flat colours gave "Could not set shader
@@ -172,32 +194,36 @@ class PictureLooks:
                 if kind == "vis":
                     a.SetVisibility(v)
                 else:
-                    pr = a.GetProperty(); col, lit, op, sv, amb, dif, spc, cull, rep = v
-                    pr.SetColor(*col); pr.SetLighting(lit); pr.SetOpacity(op); a.mapper.SetScalarVisibility(sv)
-                    pr.SetAmbient(amb); pr.SetDiffuse(dif); pr.SetSpecular(spc); pr.SetFrontfaceCulling(cull); pr.SetRepresentation(rep)
+                    a.SetMapper(v[0]); a.SetProperty(v[1])
             self._set_peeling(peel)
         self._last_id = (img[..., :3], zb)
         return img[..., :3], zb, ids
 
+    def _fx_mods(self):
+        """(array module, ndimage module) for the picture effects of this frame: CuPy's on the NVIDIA card for the
+        preview when chosen and ready (`draw` sets `_fx_gpu`, 3.7 4.6), else NumPy's and SciPy's (always for movies)."""
+        from .gpu_effects import modules
+        return modules(getattr(self, "_fx_gpu", False))
+
     def _outlines_and_fade(self, img, s, spec, size, L35, transparent):
-        from scipy import ndimage
+        xp, nd = self._fx_mods()
         from .look import FADE_AMOUNT, OUTLINE_PX
-        W, H = size; out = img.astype(np.float32)
+        W, H = size; out = xp.asarray(img).astype(xp.float32)
         cam = self.pl.renderer.GetActiveCamera(); n, f = cam.GetClippingRange(); ortho = cam.GetParallelProjection()
 
         def linear(zb):
             if ortho:
                 return n + zb * (f - n)
             zn = 2.0 * zb - 1.0
-            return 2.0 * n * f / np.maximum(1e-9, f + n - zn * (f - n))
-        bgc = np.array(hex2rgb(spec.get("style", {}).get("bg", "#000000"))) * 255
+            return 2.0 * n * f / xp.maximum(1e-9, f + n - zn * (f - n))
+        bgc = xp.asarray(hex2rgb(spec.get("style", {}).get("bg", "#000000"))) * 255
         if L35["depth_fade"] != "off":  # far things fade towards the background (towards white over the slice)
-            zb = self.scene_depth(); fg = zb < 0.99999; lin = linear(zb)
+            zb = xp.asarray(self.scene_depth()); fg = zb < 0.99999; lin = linear(zb)
             amount = FADE_AMOUNT[L35["depth_fade"]]
 
             def fade_of(lin, fg):
-                near, far = s.get("dr") or (float(np.min(lin[fg])) if fg.any() else n, float(np.max(lin[fg])) if fg.any() else f)
-                t = np.clip((lin - (near + 0.4 * (far - near))) / max(1e-6, 0.6 * (far - near)), 0, 1) * amount
+                near, far = s.get("dr") or (float(xp.min(lin[fg])) if fg.any() else n, float(xp.max(lin[fg])) if fg.any() else f)
+                t = xp.clip((lin - (near + 0.4 * (far - near))) / max(1e-6, 0.6 * (far - near)), 0, 1) * amount
                 t[~fg] = 0
                 return t
             op = float(s.get("slice", 0)) if self.slice_actor.GetVisibility() else 0.0
@@ -205,13 +231,13 @@ class PictureLooks:
                 # A see-through slice is not in the depth buffer: without this the far slice lost its fade (and the picture
                 # jumped) the moment the slice began to fade out. Its depth is worked out here instead, and the fade
                 # goes smoothly from "with the slice" (opaque) to "without it" (gone).
-                sd = self._slice_depth(W, H)
-                ok = np.isfinite(sd) & (~fg | (sd < lin))
-                t = op * fade_of(np.where(ok, sd, lin), fg | ok) + (1 - op) * fade_of(lin, fg)
+                sd = xp.asarray(self._slice_depth(W, H))
+                ok = xp.isfinite(sd) & (~fg | (sd < lin))
+                t = op * fade_of(xp.where(ok, sd, lin), fg | ok) + (1 - op) * fade_of(lin, fg)
             else:
                 t = fade_of(lin, fg)
             m = t > 0.002
-            to = np.array([255.0, 255.0, 255.0]) if L35["background"] == "tomogram" else bgc
+            to = xp.asarray([255.0, 255.0, 255.0]) if L35["background"] == "tomogram" else bgc
             out[..., :3][m] = out[..., :3][m] * (1 - t[m][:, None]) + to * t[m][:, None]
         if L35["outline"] != "off":
             going = {kk: w for kk, w in getattr(self, "_presence", {}).items()}
@@ -222,19 +248,19 @@ class PictureLooks:
                 out = (1.0 - w) * without + w * full
             else:
                 out = self._outlines(out, s, spec, size, L35, transparent, linear, f)
-        return np.clip(np.round(out), 0, 255).astype(np.uint8)
+        return xp.clip(xp.round(out), 0, 255).astype(xp.uint8)
 
     def _outlines(self, out, s, spec, size, L35, transparent, linear, f, skip=()):
         """The outlines drawn over `out` (float, changed and returned); skip: structures left out of them."""
-        from scipy import ndimage
+        xp, nd = self._fx_mods(); bf = {} if xp is np else {"brute_force": True}  # (CuPy: more than one iteration)
         from .look import OUTLINE_PX
         W, H = size
         if True:
-            idimg, zb, ids = self._id_pass(size, skip)
-            bg = zb >= 0.99999; lin = np.where(bg, f * 4.0, linear(zb))
+            idimg, zb, ids = self._id_pass(size, skip); idimg, zb = xp.asarray(idimg), xp.asarray(zb)
+            bg = zb >= 0.99999; lin = xp.where(bg, f * 4.0, linear(zb))
             thr = 0.012 if float(s.get("e", 0)) > 0.5 else 0.02
             from .look import outline_edges
-            edge = outline_edges(lin, bg, idimg if L35["between"] else None, thr)
+            edge = outline_edges(lin, bg, idimg if L35["between"] else None, thr, xp=xp)
             only = (s.get("lk") or {}).get("outline_only")  # this part outlines these structures only
             only = None if only is None else set(only)
 
@@ -244,53 +270,53 @@ class PictureLooks:
                 return class_spec(spec, self.ds, kk).get("no_outline")
             plain = [c[0] * 65536 + c[1] * 256 + c[2] for c, kk in ids.items() if plain_one(kk)]
             if plain:  # structures drawn without an outline (Structures step, or this part's list): no edge on them
-                code = idimg[..., 0].astype(np.int64) * 65536 + idimg[..., 1].astype(np.int64) * 256 + idimg[..., 2]
-                edge &= ~np.isin(code, plain)
+                code = idimg[..., 0].astype(xp.int64) * 65536 + idimg[..., 1].astype(xp.int64) * 256 + idimg[..., 2]
+                edge &= ~xp.isin(code, xp.asarray(plain))
             w = OUTLINE_PX[L35["outline"]] * H / 1080.0
             it = int(max(0, round((w - 1.0) / 2)))
             if it:
-                edge = ndimage.binary_dilation(edge, iterations=it)
+                edge = nd.binary_dilation(edge, iterations=it, **bf)
             if L35["glass"] and L35["glass_outline"] != "all":  # see-through membranes: only their outer edge, or none
-                key0 = idimg[..., 0].astype(np.int64) * 65536 + idimg[..., 1].astype(np.int64) * 256 + idimg[..., 2]
+                key0 = idimg[..., 0].astype(xp.int64) * 65536 + idimg[..., 1].astype(xp.int64) * 256 + idimg[..., 2]
                 glass_ids = [c[0] * 65536 + c[1] * 256 + c[2] for c, kk in ids.items() if self._membrane(spec, kk)]
                 if glass_ids:
-                    gm = np.isin(key0, glass_ids) & ~bg
+                    gm = xp.isin(key0, xp.asarray(glass_ids)) & ~bg
                     if L35["glass_outline"] == "none":
-                        edge &= ~ndimage.binary_dilation(gm, iterations=2)
+                        edge &= ~nd.binary_dilation(gm, iterations=2, **bf)
                     else:  # keep the edge where a membrane meets something else; drop its folds and inner walls
-                        edge &= ~ndimage.binary_erosion(gm, iterations=2)
-            alpha = np.clip(ndimage.gaussian_filter(edge.astype(np.float32), 0.5) * 1.6, 0, 1) * 0.9
+                        edge &= ~nd.binary_erosion(gm, iterations=2, **bf)
+            alpha = xp.clip(nd.gaussian_filter(edge.astype(xp.float32), 0.5) * 1.6, 0, 1) * 0.9
             glow = L35["outline_colour"] == "glow"
-            col = np.zeros((H, W, 3), np.float32) + {"black": 0.0, "glow": 190.0}.get(L35["outline_colour"], 40.0)
+            col = xp.zeros((H, W, 3), xp.float32) + {"black": 0.0, "glow": 190.0}.get(L35["outline_colour"], 40.0)
             if L35["outline_colour"] in ("shade", "glow") or L35["glass"]:
-                key = idimg[..., 0].astype(np.int64) * 65536 + idimg[..., 1].astype(np.int64) * 256 + idimg[..., 2]
+                key = idimg[..., 0].astype(xp.int64) * 65536 + idimg[..., 1].astype(xp.int64) * 256 + idimg[..., 2]
                 lut = {c[0] * 65536 + c[1] * 256 + c[2]: kk for c, kk in ids.items()}
-                near_id = ndimage.grey_dilation(np.where(bg, 0, key), size=3)  # the structure next to each outline pixel
+                near_id = nd.grey_dilation(xp.where(bg, 0, key), size=3)  # the structure next to each outline pixel
                 for code, kk in lut.items():
                     m = near_id == code
                     if not m.any():
                         continue
                     if L35["glass"] and self._membrane(spec, kk):  # see-through membranes: a lighter, warm outline
-                        alpha[m] *= 0.55; col[m] = (110, 100, 85)
+                        alpha[m] *= 0.55; col[m] = xp.asarray((110.0, 100.0, 85.0), xp.float32)
                     elif L35["outline_colour"] == "shade":
                         c = class_spec(spec, self.ds, kk).get("color", self.ds.classes[kk]["color"])
-                        col[m] = np.array(hex2rgb(c)) * 255 * 0.45
+                        col[m] = xp.asarray(hex2rgb(c)) * 255 * 0.45
                     elif glow:  # the structure's own colour, lighter, so the edge seems to shine
-                        c = np.array(hex2rgb(class_spec(spec, self.ds, kk).get("color", self.ds.classes[kk]["color"])))
+                        c = xp.asarray(hex2rgb(class_spec(spec, self.ds, kk).get("color", self.ds.classes[kk]["color"])))
                         col[m] = (c + (1.0 - c) * 0.2) * 255
             if glow:
-                alpha = np.minimum(1.0, alpha / 0.9)
+                alpha = xp.minimum(1.0, alpha / 0.9)
             m = alpha > 0.004  # only where there is an outline
             a3 = alpha[m][:, None]
             out[..., :3][m] = out[..., :3][m] * (1 - a3) + col[m] * a3
             if transparent and out.shape[2] == 4:
-                out[..., 3][m] = np.maximum(out[..., 3][m], alpha[m] * 255 / 0.9)
+                out[..., 3][m] = xp.maximum(out[..., 3][m], alpha[m] * 255 / 0.9)
             if glow:  # a soft halo around each edge, added on top (light adds up, as on an X-ray screen)
                 sg = 4.0 * H / 1080.0
-                halo = np.stack([ndimage.gaussian_filter(alpha * col[..., i], sg) for i in range(3)], axis=-1) * 0.9
+                halo = xp.stack([nd.gaussian_filter(alpha * col[..., i], sg) for i in range(3)], axis=-1) * 0.9
                 out[..., :3] = out[..., :3] + halo
                 if transparent and out.shape[2] == 4:
-                    out[..., 3] = np.maximum(out[..., 3], np.clip(halo.max(axis=-1), 0, 255))
+                    out[..., 3] = xp.maximum(out[..., 3], xp.clip(halo.max(axis=-1), 0, 255))
         return out
 
     def _vignette_state(self, s, spec, lk, size):
@@ -331,17 +357,19 @@ class PictureLooks:
 
     def _apply_vignette(self, img, v, transparent):
         from .look import vignette_weight
-        H, W = img.shape[:2]
+        xp, _ = self._fx_mods(); img = xp.asarray(img); H, W = img.shape[:2]
         key = (W, H, round(v["cx"]), round(v["cy"]), v["size"], v["soft"], v["shape"])
         if getattr(self, "_vig_w", (None,))[0] != key:
             self._vig_w = (key, vignette_weight(W, H, v["cx"], v["cy"], v["size"], v["soft"], v["shape"]))
-        w = self._vig_w[1] * v["a"]
-        out = img.astype(np.float32)
+        if xp is not np and getattr(self, "_vig_w_card", (None,))[0] is not self._vig_w:  # a copy on the card, made once
+            self._vig_w_card = (self._vig_w, xp.asarray(self._vig_w[1]))
+        w = (self._vig_w[1] if xp is np else self._vig_w_card[1]) * v["a"]
+        out = img.astype(xp.float32)
         if transparent and img.shape[2] == 4:
             out[..., 3] *= 1 - w
         else:
-            out[..., :3] = out[..., :3] * (1 - w[..., None]) + np.array(v["colour"], np.float32) * w[..., None]
-        return out.astype(np.uint8)
+            out[..., :3] = out[..., :3] * (1 - w[..., None]) + xp.asarray(v["colour"], xp.float32) * w[..., None]
+        return out.astype(xp.uint8)
 
     def _apply_blur(self, v):
         """Before drawing: VTK's own depth of field is never used (it kept only a thin slab sharp, so it blurred
@@ -354,14 +382,14 @@ class PictureLooks:
         other structures, the background) is blurred: a little where it is as far from the camera as the objects, fully
         where it is clearly in front of them or behind them. Sharp pixels are left out of the blur, so no halo spreads
         around the objects."""
-        from scipy import ndimage
+        xp, nd = self._fx_mods(); img, zb = xp.asarray(img), xp.asarray(zb)
         H, W = img.shape[:2]
         cam = self.pl.renderer.GetActiveCamera(); n, f = cam.GetClippingRange(); ortho = cam.GetParallelProjection()
         if ortho:
             lin = n + zb * (f - n)
         else:
-            lin = 2.0 * n * f / np.maximum(1e-9, f + n - (2.0 * zb - 1.0) * (f - n))
-        lin = np.where(zb >= 0.99999, np.inf, lin)
+            lin = 2.0 * n * f / xp.maximum(1e-9, f + n - (2.0 * zb - 1.0) * (f - n))
+        lin = xp.where(zb >= 0.99999, xp.inf, lin)
         pos = np.array(cam.GetPosition()); d = np.array(cam.GetDirectionOfProjection())
         try:
             lo, hi = self.ds.targets_box(v["target"], pad=False)
@@ -370,26 +398,26 @@ class PictureLooks:
         except (KeyError, IndexError, TypeError, ValueError):
             near = far = float(np.linalg.norm(np.array(cam.GetFocalPoint()) - pos))
         span = max(0.25 * (far - near), 0.03 * max(far, 1e-6))
-        wd = np.clip(np.maximum(lin - far, near - lin) / span, 0, 1)  # 0 at the objects' depth .. 1 well away from it
+        wd = xp.clip(xp.maximum(lin - far, near - lin) / span, 0, 1)  # 0 at the objects' depth .. 1 well away from it
         # the objects in focus: their pixels in the flat-colour pass (the outline pass may have drawn it already)
         if getattr(self, "_last_id", None) is None:
             self._id_pass(size)
-        idimg = self._last_id[0]
+        idimg = xp.asarray(self._last_id[0])
         want = set()
         for k, comp in self._focus_items(v["target"]):
             a = None if comp is None else self.comp_actors.get((k, int(comp)))
             if a is None or not a.GetVisibility():  # a whole structure, or its objects drawn by the structure itself ("keep")
                 a = self.actors.get(k)
             want.update(c for c, act in self._id_actors.items() if act is a)
-        sharp = np.zeros((H, W), bool)
+        sharp = xp.zeros((H, W), bool)
         for c in want:
             sharp |= (idimg[..., 0] == c[0]) & (idimg[..., 1] == c[1]) & (idimg[..., 2] == c[2])
-        w = np.where(sharp, 0.0, 0.55 + 0.45 * wd).astype(np.float32)
-        w = ndimage.gaussian_filter(w, 0.8 * H / 1080.0 + 0.4)
+        w = xp.where(sharp, 0.0, 0.55 + 0.45 * wd).astype(xp.float32)
+        w = nd.gaussian_filter(w, 0.8 * H / 1080.0 + 0.4)
         sigma = (2.0 + 16.0 * float(v["blur"])) * H / 1080.0
-        out = img.astype(np.float32)
-        keep = (~sharp).astype(np.float32); wt = ndimage.gaussian_filter(keep, sigma)
+        out = img.astype(xp.float32)
+        keep = (~sharp).astype(xp.float32); wt = nd.gaussian_filter(keep, sigma)
         for c in range(out.shape[2]):
-            bl = ndimage.gaussian_filter(out[..., c] * keep, sigma) / np.maximum(wt, 1e-4)
+            bl = nd.gaussian_filter(out[..., c] * keep, sigma) / xp.maximum(wt, 1e-4)
             out[..., c] = out[..., c] * (1 - w) + bl * w
-        return np.clip(np.round(out), 0, 255).astype(np.uint8)
+        return xp.clip(xp.round(out), 0, 255).astype(xp.uint8)

@@ -310,3 +310,33 @@ full picture.
 X-ray (Classic 62), above the 30 a second the plan set; the trail behind the mouse is 0.03 s. A rough picture itself
 takes 0.020–0.045 s; much of the rest of each drag step is the movie plan worked out again for every camera change
 (`storyboard.build_plan`, about 14 ms at demo ×2), which can be cached and is cheaper than a live view.
+
+
+## Part A done (2026-12-07): picture effects on the card, a cheaper outline pass, a cheaper plan
+
+Three changes, measured before and after on the card (`fili_5_seg`, 9 M triangles, preview 1008 × 567):
+
+1. **The outline pass re-sent every surface to the card.** Profiling one Soft picture: VTK's `Render` took 46 ms for
+   the picture and 41 ms for the flat-colour id pass, but the id pass alone took 2 ms. Switching each surface's colour
+   array off (for the pass) and back on made VTK send all 9 M triangles to the card again, twice a picture (about 60 ms
+   per switch; colour, opacity and lighting changes are cheap). The pass now swaps in a mapper and property of its own
+   per actor (`PictureLooks._id_look`: same surface, same clipping planes, made once). Both draws: about 2 ms. Pictures
+   identical, pixel by pixel, in all 9 looks (54 frames, software and the card).
+2. **The effects on the card (CuPy):** outlines, depth fade, background blur and vignette for pictures on the screen
+   (`gpu_effects.py`; Preferences ▸ Picture effects). Movies keep NumPy. On the demo the card's pictures equal NumPy's
+   exactly in every look and part; an HD Glass picture's effects: 0.137 s → 0.020 s.
+3. **The movie plan rebuilt for every camera change:** `build_plan` at demo ×2 7.2 ms → 3.6 ms (the Bezier ease kept per
+   exact input, `np.cross` written out in `Framer.fit_dir`; golden plan unchanged).
+
+One Soft picture, `fili_5_seg`, `Renderer.show`: 0.120 s → 0.034 s (outline pass) → 0.014 s (effects on the card).
+The window afterwards (`preview_moves.py --gpu --window 1900x1060`, same session; before: the table above):
+
+| Look | Frame (full) | of it NumPy | Quick (2/3) | Draft (Classic, no AA, 2/3) | Drag: frames / worst gap / trail / settle | Scrub | Zoom slider |
+|---|---|---|---|---|---|---|---|
+| classic | 0.009 s | 0.000 s | 0.007 s | 0.007 s | 62 / 0.03 / 0.01 / 0.02 s | 63 / 0.03 / 0.01 / 0.02 s | 51 / 0.10 / 0.01 / 0.16 s |
+| soft | 0.014 s | 0.004 s | 0.008 s | 0.008 s | 62 / 0.04 / 0.01 / 0.02 s | 49 / 0.11 / 0.01 / 0.06 s | 55 / 0.10 / 0.01 / 0.22 s |
+| glass | 0.015 s | 0.007 s | 0.008 s | 0.007 s | 62 / 0.04 / 0.01 / 0.02 s | 49 / 0.11 / 0.01 / 0.06 s | 55 / 0.10 / 0.01 / 0.21 s |
+| xray | 0.027 s | 0.006 s | 0.019 s | 0.007 s | 45 / 0.11 / 0.02 / 0.05 s | 46 / 0.05 / 0.02 / 0.05 s | 48 / 0.06 / 0.02 / 0.21 s |
+
+Dragging now gets a picture for nearly every mouse move (62 a second in Classic, Soft and Glass; X-ray 45), and the full
+picture after a drag takes 14–27 ms, so part B (a live 3D view) is not needed.

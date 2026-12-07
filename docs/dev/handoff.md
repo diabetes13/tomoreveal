@@ -2,6 +2,36 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Question 16, part A: picture effects on the graphics card (2026-12-07)
+
+**What was done.** After the restart, the full picture on the NVIDIA card was measured step by step. The biggest cost
+was not the NumPy work but the outline pass: it made VTK send every surface to the card again, twice a picture. It now
+has its own mappers (pictures identical, pixel by pixel). The outlines, depth fade, background blur and vignette of
+pictures on the screen (preview and playback) now run on the card with CuPy; movies keep NumPy. The movie plan worked
+out for every camera change takes half the time. New row in **Edit ▸ Preferences…**: *Picture effects: on the graphics
+card (NVIDIA) / on the processor*, shown only when the window draws on an NVIDIA card and CuPy is installed. If the card
+fails, the processor takes over for the session with one message.
+
+**Installed:** `cupy-core` 14.2 and `cuda-nvrtc` 13.5 from conda-forge in the `tomoreveal` environment (about 100 MB,
+not in `environment.yml`: optional). Without them nothing changes.
+
+**1. Checks.** Full suite (see the commit). New: `tests/test_gpu_effects_37.py` (the id pass leaves the surfaces' own
+mappers alone, a movie never uses the card, the card's pictures equal NumPy's within 2 levels in every look (they are
+equal), playback uses the card, a failure falls back once, the Preferences row). GPU tests skip without CUDA through
+the new `needs_cuda` fixture.
+
+**Numbers** (`fili_5_seg`, the card): a full Soft picture 0.163 s → 0.014 s; Glass 0.169 → 0.015 s; X-ray 0.112 →
+0.027 s; dragging 35 → 62 pictures a second (X-ray 45). Details: `docs/dev/performance.md`, "Part A done".
+
+**Differences from the plan.** Part B (a live 3D view while dragging) is not built: dragging already gets a picture
+for nearly every mouse move. The Slices view's 3D picture keeps NumPy.
+
+**3. User check:** open `fili_5_seg`, choose Soft and Glass, turn the view and let go: the full picture should come
+back almost at once. Edit ▸ Preferences ▸ Picture effects: switch to the processor and back, and compare.
+
+**4. What to send back:** whether the window now keeps up on your largest session, and anything that looks different
+between the two Picture effects choices.
+
 ## Phase 4: a smoother window (2026-12-07)
 
 **What was done.** 4.1 while you drag the view, scrub the timeline or move the camera sliders, the picture is a quick

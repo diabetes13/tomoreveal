@@ -17,7 +17,7 @@ It reads this file first in every new session, to see where things stand.
 | [1](phase-01-bug-fixes.md) Bug fixes | waiting for the User check | 6 Dec 2026 | 1.1–1.4 done; legend mock-up approved ("continue"); user check after a restart |
 | [2](phase-02-quick-speed-fixes.md) Quick speed fixes | waiting for the User check | 6 Dec 2026 | 2.1–2.3 done; largest session opens in 6.4 s (was 10.0 s) |
 | [3](phase-03-long-jobs-flat-membranes.md) Long jobs, flat membranes | waiting for the User check | 7 Dec 2026 | 3.1–3.3 done; flat sheets 1.7–2.1× faster, in a helper process; question 3.2.4 (three freezes left) asked |
-| [4](phase-04-smoother-window.md) Smoother window | waiting for the User check | 7 Dec 2026 | 4.1, 4.2, 4.4, 4.5b done; 4.3 and 4.5 measured and left out; question 16: plan in `docs/dev/plan-gpu-live-3d.md` (after the restart) |
+| [4](phase-04-smoother-window.md) Smoother window | waiting for the User check | 7 Dec 2026 | 4.1, 4.2, 4.4, 4.5b done; 4.3 and 4.5 measured and left out; question 16: part A done (effects on the NVIDIA card, outline pass fix), part B not needed |
 | Release 3.7.0 | not started | | |
 | [5](phase-05-structure-order-legend.md) Structure order, legend, remove | not started (worktree `../TomoReveal-phase5`, branch `plan-3.7-phase5`, ready for its own session) | 7 Dec 2026 | |
 | [6](phase-06-locking.md) Locking | not started | | |
@@ -57,6 +57,16 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-07: Question 16, part A: picture effects on the graphics card
+- Done: outline pass no longer re-sends the surfaces to the card (own mappers); outlines, depth fade, blur and vignette on the NVIDIA card with CuPy for the screen only (Preferences ▸ Picture effects); movie plan per camera change 2× faster.
+- Commits: this entry's commit.
+- Tests: full suite (see the commit); new `tests/test_gpu_effects_37.py`, `needs_cuda` fixture.
+- Changed for old projects: none (movies keep NumPy; all looks pixel-identical).
+- Numbers: `fili_5_seg` full Soft picture 0.163 → 0.014 s; dragging 35 → 62 pictures a second.
+- Not done / moved: part B (live 3D view) not needed; Slices 3D keeps NumPy.
+- User check: waiting (see `docs/dev/handoff.md`).
+- Next: the user's check, then the release of 3.7.0.
 
 ### 2026-12-07: Question 16, step 0 on the NVIDIA card
 - Done: measured after the restart; fixed the driver's wait for the screen refresh and the slice re-sent to the card every picture (pictures identical; Classic ×2 22 → 2.3 ms).

@@ -1,6 +1,8 @@
 """Easing and transitions between movie parts (3.5): how the camera moves between two poses, how gently a
 transition leaves one part and arrives at the next, and the settings of the transition into a part."""
 
+import functools
+
 
 def lerp_pose(a, b, u, d_az=None, fov=None):
     """Pose between a and b; the azimuth takes the shorter way round unless d_az (the turn from a to b) is given.
@@ -66,6 +68,13 @@ def ease_curve(u, leave="gentle", arrive="gentle"):
     leave = leave if leave in _EASE_START else "gentle"; arrive = arrive if arrive in _EASE_END else "gentle"
     if leave == "gentle" and arrive == "gentle":
         return smooth01(u)
+    return _bezier_ease(u, leave, arrive)
+
+
+@functools.lru_cache(maxsize=8192)
+def _bezier_ease(u, leave, arrive):
+    """The Bezier ease of ease_curve (40 halvings), kept per exact (u, leave, arrive): a plan rebuilt for every camera
+    change while dragging asks for the same values again (PLAN-3.7, after Phase 4)."""
     (x1, y1), (x2, y2) = _EASE_START[leave], _EASE_END[arrive]
     if (x1, y1, x2, y2) == (0.0, 0.0, 1.0, 1.0):
         return u

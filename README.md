@@ -83,6 +83,16 @@ conda install -n tomoreveal -c conda-forge mesalib
 
 Do not install this package on Windows. There it replaces the graphics driver with slow software rendering for the whole environment.
 
+### Optional: picture effects on an NVIDIA card (Linux)
+
+With an NVIDIA graphics card, the outlines, depth fade and blur of the preview can be worked out on the card, which makes large sessions much smoother. Install CuPy:
+
+~~~bash
+conda install -n tomoreveal -c conda-forge cupy-core cuda-nvrtc
+~~~
+
+TomoReveal then uses the card by itself (Edit ▸ Preferences ▸ Picture effects). Movies are the same either way.
+
 If `tomoreveal` is not found, this does the same:
 
 ~~~text

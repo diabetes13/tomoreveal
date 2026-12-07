@@ -10,7 +10,7 @@ import time
 import numpy as np
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
-from . import storyboard as sb
+from . import gui_turn as gt, storyboard as sb
 
 CLICK_PX = 4          # a right press that moves less than this is a click (menu), more is a drag (move the view)
 HISTORY = 20          # view changes kept for nav.undo (3.7: the window's Undo is the one history of every change)
@@ -18,10 +18,12 @@ GLIDE = 0.4           # seconds of the glide to a new rotation centre
 EASE = 0.15           # seconds over which wheel and key moves are applied
 MARKER_FADE = 0.5     # seconds the rotation-centre marker stays after a drag
 HELP = ("Left drag: rotate · Right drag: move · Wheel: zoom · Right click: menu\n"
-        "Middle drag or Shift + left drag: move · Ctrl + right drag: zoom smoothly\n"
+        "Left drag near the edge of the picture: roll · While dragging, hold X, Y or Z: turn around that axis only,\n"
+        "R: roll only, Ctrl: 15° steps · Middle drag or Shift + left drag: move · Ctrl + right drag: zoom smoothly\n"
         "Double-click a structure: turn around that point\n"
-        "Keys (click the preview first): arrows move, Shift + arrows rotate, + and − zoom,\n"
-        "F fits everything, Home goes back to the main view, 1 / 3 / 7: front / side / top view")
+        "Keys (click the preview first): arrows move, Shift + arrows turn 15°, Ctrl + Shift + ← / →: roll 15°,\n"
+        "+ and − zoom, F fits everything, Home goes back to the main view,\n"
+        "1 / 3 / 7: front / side / top view, Ctrl + 1 / 3 / 7: back / other side / bottom, 5: from the other side")
 HINT = "Left drag: rotate · Right drag: move · Wheel: zoom · Right click: menu"
 
 
@@ -101,7 +103,7 @@ class Navigator:
         else:
             target.pop("pan", None)
         free = v.get("rot")  # free rotation: the orientation itself; its tilt and az are only the nearest numbers
-        kw = dict(tilt=float(v["tilt"]) if free else min(85.0, max(0.0, float(v["tilt"]))),
+        kw = dict(tilt=float(v["tilt"]) if free else min(180.0, max(0.0, float(v["tilt"]))),
                   az=((float(v["az"]) + 180.0) % 360.0) - 180.0, zoom=min(8.0, max(0.3, float(v["zoom"]))), rot=free)
         if part:
             w.set_part_view(part, quick=quick, **kw)
@@ -153,7 +155,8 @@ class Navigator:
             seconds = 0
         who = self.target() if self._anim is None else self._anim["target"]  # the view it started on
         start = self.view(who) if self._anim is None else self._anim["now"]
-        self._anim = dict(a=start, b=target, t0=time.monotonic(), T=max(1e-3, seconds), now=start, target=who)
+        fa, fb = gt.filled(gt.framer(self.win), start, target)  # free rotation: a glide with a free view takes the short way
+        self._anim = dict(a=start, b=target, fa=fa, fb=fb, t0=time.monotonic(), T=max(1e-3, seconds), now=start, target=who)
         if seconds <= 0:
             self._anim = None; self.apply(target, quick=False, target=who); return
         self.anim.start()
@@ -169,7 +172,7 @@ class Navigator:
         if a is None:
             self.anim.stop(); return
         u = min(1.0, (time.monotonic() - a["t0"]) / a["T"]); q = u * u * (3 - 2 * u)
-        a["now"] = _lerp_view(a["a"], a["b"], q)
+        a["now"] = _lerp_view(a.get("fa", a["a"]), a.get("fb", a["b"]), q)
         if u >= 1.0:
             self.anim.stop(); self._anim = None; self.apply(a["b"], quick=False, target=a["target"])
         else:
@@ -223,6 +226,9 @@ class Navigator:
         if kind == "pan" and f is not None:  # pan speed matches the mouse at the depth of the point grabbed
             ren = self.win.st.ren; P, _ = ren.point_under(*f); cpos, _, _, _, d = ren.camera_frame(); depth = float((P - cpos) @ d)
         self.drag = dict(kind=kind, button=button, start=pos, last=pos, f=f, moved=False, depth=depth, pushed=False)
+        if kind == "rotate":  # free rotation: near the edge a drag rolls; X / Y / Z / R held choose one axis
+            self.drag["how"] = self.held or ("roll" if gt.edge_roll(self.win.prev, pos)[0] else None)
+            self.win.prev.update()
         return True
 
     def move(self, f, pos):
@@ -236,7 +242,9 @@ class Navigator:
             self.push(force=True); d["pushed"] = True; self.marker_on = True
         img = self.win.prev.image_px() or (1, 1)
         if d["kind"] == "rotate":
-            self.win.on_drag(pos.x() - d["start"].x(), pos.y() - d["start"].y())
+            how = d.get("how")
+            roll = gt.swept(self.win.prev, d["start"], pos) if how == "roll" else 0.0
+            self.win.on_drag(pos.x() - d["start"].x(), pos.y() - d["start"].y(), how=how, roll=roll)
         elif d["kind"] == "pan":
             dl = pos - d["last"]
             self.apply(self.pan_by(self.view(), dl.x() / img[0], dl.y() / img[1], d["depth"]))
@@ -249,11 +257,13 @@ class Navigator:
         d, self.drag = self.drag, None
         if d is None:
             return
+        self.win.prev.update()  # (the roll ring goes)
         if d["moved"]:
             if d["kind"] == "rotate":
                 self.win.on_release()
             else:
                 self.win.schedule(0)
+            self.win.editor.record_pending()  # one drag = one undo step, at once (a quick next drag is a step of its own)
             self.marker_until = time.monotonic() + MARKER_FADE; self.fade.start()
             return
         if d["button"] == QtC.Qt.RightButton:
@@ -301,16 +311,43 @@ class Navigator:
             self.fade.stop()
 
     # ---- keys ----
+    held = None  # free rotation: "x" / "y" / "z" / "roll" while that key is held
+
+    def hold(self, how):
+        """X / Y / Z / R pressed or let go: a drag going on starts again from where it is, with the new choice."""
+        if how == self.held:
+            return
+        self.held = how; d = self.drag
+        if d is not None and d["kind"] == "rotate":
+            d["how"] = how or ("roll" if gt.edge_roll(self.win.prev, d["start"])[0] else None)
+            d["start"] = d["last"]; self.win._drag0 = None; self.win.prev.update()
+
+    def key_up(self, e):
+        if e.isAutoRepeat() or e.key() not in gt.AXES:
+            return False
+        if gt.AXES[e.key()] == self.held:
+            self.hold(None)
+        return self.drag is not None
+
     def key(self, e):
         if not self.ready():
             return False
-        k, mods = e.key(), e.modifiers(); shift = bool(mods & QtC.Qt.ShiftModifier)
+        k, mods = e.key(), e.modifiers(); shift = bool(mods & QtC.Qt.ShiftModifier); ctrl = bool(mods & QtC.Qt.ControlModifier)
+        if k in gt.AXES and not (mods & (QtC.Qt.ControlModifier | QtC.Qt.AltModifier | QtC.Qt.MetaModifier)):
+            if not e.isAutoRepeat():
+                self.hold(gt.AXES[k])
+            return self.drag is not None  # (only while dragging: the letters stay free otherwise)
         v = self.target_view()
         arrows = {QtC.Qt.Key_Left: (-1, 0), QtC.Qt.Key_Right: (1, 0), QtC.Qt.Key_Up: (0, -1), QtC.Qt.Key_Down: (0, 1)}
         if k in arrows:
             dx, dy = arrows[k]; self.push()
-            if shift:
-                v = dict(v, az=v["az"] - 5 * dx, tilt=min(85.0, max(0.0, v["tilt"] + 5 * dy)))
+            fr, vm = gt.framer(self.win), gt.mode(self.win.spec)
+            if shift and ctrl:
+                if not dx:
+                    return False
+                v = gt.key_turn(fr, v, roll=-gt.SNAP * dx, view_mode=vm)  # → turns the picture clockwise
+            elif shift:
+                v = gt.key_turn(fr, v, gt.SNAP * dx, gt.SNAP * dy, view_mode=vm)
             else:
                 v = self.pan_by(v, -0.05 * dx * self.win.st.ren.shown_size[1] / self.win.st.ren.shown_size[0], -0.05 * dy)
             self.glide(v); return True
@@ -321,14 +358,23 @@ class Navigator:
         if k == QtC.Qt.Key_Home:
             self.push(force=True); self.glide(self.home(), GLIDE); return True
         if k in (QtC.Qt.Key_1, QtC.Qt.Key_3, QtC.Qt.Key_7):
-            self.push(force=True); self.glide(self.look(("front", "side", "top")[(QtC.Qt.Key_1, QtC.Qt.Key_3, QtC.Qt.Key_7).index(k)]), GLIDE)
+            i = (QtC.Qt.Key_1, QtC.Qt.Key_3, QtC.Qt.Key_7).index(k)
+            where = (("back", "other side", "bottom") if ctrl else ("front", "side", "top"))[i]
+            self.push(force=True); self.glide(self.look(where), GLIDE)
+            return True
+        if k == QtC.Qt.Key_5:
+            self.push(force=True); self.glide(gt.half_turn(gt.framer(self.win), self.target_view(), gt.mode(self.win.spec)), GLIDE)
             return True
         return False
 
     def look(self, where):
-        v = self.view()
-        v.update({"top": dict(tilt=0.0), "front": dict(tilt=85.0, az=0.0), "side": dict(tilt=85.0, az=90.0)}[where])
-        return v
+        """The view from the top, front, side, bottom, back or other side (free rotation: exact, 90° side views)."""
+        return gt.look_from(self.view(), where)
+
+    def straighten(self):
+        """View ▸ Straighten: the tomogram's Z up or down the screen again (or straight at the viewer)."""
+        if self.ready():
+            self.push(force=True); self.glide(gt.straightened(gt.framer(self.win), self.view()), GLIDE)
 
     def home(self):
         """Back to the main view (for a "View from here" part: the main view's values)."""
@@ -336,6 +382,9 @@ class Navigator:
         if part:
             m = self.win.spec["view"]
             v.update(tilt=float(m["tilt"]), az=float(m["az"]), zoom=float(m.get("zoom", 1.0)), pan=list(m.get("pan") or [0, 0, 0]))
+            v.pop("rot", None)
+            if m.get("rot") is not None:
+                v["rot"] = list(m["rot"])
         else:
             v.update(zoom=1.0, pan=[0.0, 0.0, 0.0])
         return v
@@ -375,8 +424,11 @@ class Navigator:
             return a
         act("Centre here", lambda: (self.push(force=True), self.glide(self.centre_on(P), GLIDE)), P is not None)
         lk = m.addMenu("Look from")
-        for t, where in (("above", "top"), ("the side", "side"), ("the front", "front")):
+        for t, where in (("above", "top"), ("the side", "side"), ("the front", "front"), ("below", "bottom"),
+                         ("the back", "back"), ("the other side", "other side")):
             lk.addAction(t, lambda where=where: (self.push(force=True), self.glide(self.look(where), GLIDE)))
+        act("Straighten", self.straighten, True, "Turn the view so the tomogram's Z points up the screen again, "
+            "changing the direction you look from as little as needed")
         act("Fit everything", lambda: (self.push(force=True), self.glide(self.home() if not w.view_part() else dict(self.view(), zoom=1.0, pan=[0, 0, 0]), GLIDE)))
         cb = sb.clip_box(w.spec_for(), w.st.ds.shape)
         act("Fit the clip box", lambda: (self.push(force=True), self.glide(self.fit_box(np.array(cb[0], float), np.array(cb[1], float)), GLIDE)),

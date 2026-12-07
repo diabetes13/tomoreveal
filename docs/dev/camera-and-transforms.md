@@ -41,6 +41,20 @@ from the pose's own camera. In the window, `set_view` / `set_part_view` take `ro
 sliders) ends the free orientation (`gui.keep_free`); `Navigator.apply` passes the view's `rot` through and
 `_lerp_view` slerps it.
 
+### Turning with the mouse and keys (Phase 2)
+
+`gui_turn.py` works on view dicts. `spec["view_mode"]` = "free" (new window projects) or missing = upright (older
+projects). `turned(fr, v0, how, dx, dy, roll, ctrl, mode)`: always from the view at the start of the drag (no drift):
+free = camera turned by `rotation(up, -0.4·dx) @ rotation(right, 0.4·dy)` (the screen's axes at the start); upright =
+tilt + 0.25·dy (0..180, no stop at the side) and az − 0.35·dx, plain numbers. `how` "x" / "y" / "z" (key held) turns
+around that axis of the tomogram by the mouse's movement across its picture; "roll" (a drag starting outside the ring
+of `EDGE` = 0.4 picture heights, or R held) turns around the viewing direction by the angle the mouse sweeps around
+the middle (`swept`). Ctrl snaps every angle to 15°. `free_view` stores the result as plain tilt and az when that is
+the same view, else as `rot` plus the nearest tilt and az. Keys: `key_turn` (Shift+arrows, Ctrl+Shift+←/→),
+`look_from` (`LOOKS`: 1 / 3 / 7, Ctrl+1 / 3 / 7), `half_turn` (5), `straightened` (View ▸ Straighten, right-click
+menu). Glides: `Navigator.glide` gives both ends `rot` when one has it (`filled`), so `_lerp_view` slerps. A drag's
+undo step is recorded at its release (`editor.record_pending` in `Navigator.release`).
+
 ## Computing poses
 
 | Where | What | Repeats? |

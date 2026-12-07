@@ -242,7 +242,9 @@ class Preview(QtW.QLabel):
             if self.pen is not None and self.pen.stroke is not None:
                 p = QtG.QPainter(self); self.pen.paint(p, self); p.end()
             from .gui_navigate import paint_axis, paint_marker
-            p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing); paint_axis(p, self, self.nav); paint_marker(p, self, self.nav); p.end()
+            from .gui_turn import paint_ring
+            p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing); paint_axis(p, self, self.nav); paint_marker(p, self, self.nav)
+            paint_ring(p, self, self.nav); p.end()
 
     def mousePressEvent(self, e):
         if self.box_mode and e.button() == QtC.Qt.LeftButton:
@@ -307,6 +309,11 @@ class Preview(QtW.QLabel):
         if self.nav is not None and self.nav.key(e):
             return
         super().keyPressEvent(e)
+
+    def keyReleaseEvent(self, e):
+        if self.nav is not None and self.nav.key_up(e):
+            return
+        super().keyReleaseEvent(e)
 
     def mouseReleaseEvent(self, e):
         if self._pen:

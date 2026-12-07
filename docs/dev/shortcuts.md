@@ -16,13 +16,18 @@ here in the same commit.
 | `Alt+Up` `Alt+Down` | Structures step, not in a text field (PLAN-3.7 5.1) | Move the selected structures up / down in the order | `gui_structures.install` |
 | `Esc` | main window | Ends, in this order, the first that is on: a click mode; editing from above; a drawing tool (back to Select); editing a camera path | `gui.Main.keyPressEvent` |
 | `←` `→` `↑` `↓` | preview | Move the view (pan) | `gui_navigate.Navigator.key` |
-| `Shift` + `←` `→` | preview | Turn around the vertical (5° a press) | `gui_navigate.Navigator.key` |
-| `Shift` + `↑` `↓` | preview | Tilt (5° a press, 0–85°) | `gui_navigate.Navigator.key` |
+| `Shift` + `←` `→` | preview | Turn 15° around the screen's up-down line (upright turning: around the tomogram's Z) | `gui_navigate.Navigator.key` → `gui_turn.key_turn` |
+| `Shift` + `↑` `↓` | preview | Turn 15° around the screen's side-to-side line (upright: tilt, 0–180°) | `gui_navigate.Navigator.key` → `gui_turn.key_turn` |
+| `Ctrl+Shift` + `←` `→` | preview | Roll the picture 15° | `gui_navigate.Navigator.key` → `gui_turn.key_turn` |
+| `X` / `Y` / `Z` held | preview, while left-dragging | Turn only around the tomogram's X / Y / Z axis | `gui_navigate.Navigator.key` / `key_up` → `hold` (`gui_turn.AXES`) |
+| `R` held | preview, while left-dragging | Roll only | `gui_navigate.Navigator.key` / `key_up` → `hold` (`gui_turn.AXES`) |
 | `+` / `=` | preview | Zoom in | `gui_navigate.Navigator.key` |
 | `-` / `_` | preview | Zoom out | `gui_navigate.Navigator.key` |
 | `F` | preview | Fit the selected structure or object | `gui_navigate.Navigator.key` |
 | `Home` | preview | Back to the main view | `gui_navigate.Navigator.key` |
 | `1` / `3` / `7` | preview | Look from the front / side / top | `gui_navigate.Navigator.key` |
+| `Ctrl+1` / `Ctrl+3` / `Ctrl+7` | preview | Look from the back / other side / below | `gui_navigate.Navigator.key` |
+| `5` | preview | Look from the other side (half a turn) | `gui_navigate.Navigator.key` → `gui_turn.half_turn` |
 | `←` `→` | timeline | Playhead one frame back / on | `gui_timeline.TimelineCanvas.keyPressEvent` |
 | `Shift` + `←` `→` | timeline | Playhead one second back / on | `gui_timeline.TimelineCanvas.keyPressEvent` |
 | `↑` `↓` | timeline | Previous / next part | `gui_timeline.TimelineCanvas.keyPressEvent` |

@@ -926,7 +926,7 @@ class PartsPanel(QtW.QWidget):
             s.valueChanged.connect(moved); h.addWidget(s, 1); h.addWidget(val)
             self.view_sliders[key] = (s, val, scale, fmt)
             return row
-        form.addRow("Tilt", slider("tilt", 0, 85, 1, lambda x: f"{x}\u00b0"))
+        form.addRow("Tilt", slider("tilt", 0, 180, 1, lambda x: f"{x}\u00b0"))
         form.addRow("Rotate", slider("az", -180, 180, 1, lambda x: f"{x}\u00b0"))
         form.addRow("Zoom", slider("zoom", 30, 800, 100, lambda x: f"{x / 100:.2f}x"))
         for s, val, _, _ in self.view_sliders.values():

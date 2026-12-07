@@ -108,9 +108,10 @@ def test_double_click_centres_and_undo_view_change(window):
 
 def test_keys_and_fit(window):
     app, win, errors = window
+    win.spec.pop("view_mode", None)  # upright turning, as projects before free rotation (15° a press since then)
     win.prev.setFocus(); v0 = dict(win.spec["view"])
     QtTest.QTest.keyClick(win.prev, QtCore.Qt.Key_Right, QtCore.Qt.ShiftModifier); finish(app, win)
-    assert win.spec["view"]["az"] == pytest.approx(((v0["az"] - 5 + 180) % 360) - 180)
+    assert win.spec["view"]["az"] == pytest.approx(((v0["az"] - 15 + 180) % 360) - 180)
     QtTest.QTest.keyClick(win.prev, QtCore.Qt.Key_7); finish(app, win)
     assert win.spec["view"]["tilt"] == 0.0
     QtTest.QTest.keyClick(win.prev, QtCore.Qt.Key_Plus); finish(app, win)

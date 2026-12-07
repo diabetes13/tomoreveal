@@ -48,7 +48,6 @@ def drag(app, win, start, steps, button=QtCore.Qt.LeftButton):
     finish(app, win)
 
 
-@stuck
 def test_a_long_drag_down_turns_the_tomogram_over(window):
     app, win, errors = window
     win.nav.apply(win.nav.look("top"), quick=False); finish(app, win)
@@ -60,7 +59,6 @@ def test_a_long_drag_down_turns_the_tomogram_over(window):
     assert float(now @ above) < -0.5, "the drag stopped at the side view: the tomogram cannot be seen from below"
 
 
-@stuck
 def test_a_drag_near_the_edge_rolls_the_picture(window):
     app, win, errors = window
     _, _, _, up0, d0 = win.st.ren.camera_frame()

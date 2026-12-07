@@ -199,6 +199,19 @@ def build_gui(args):
             a.setToolTip("Draw the axis a spin or rock turns around in the preview (never in the movie)")
             a.toggled.connect(lambda on: (self.settings.setValue("nav/show_axis", bool(on)), self.prev.update())); view.addAction(a)
             self.axis_act = a
+            from .gui_turn import MODES
+            tu = view.addMenu("Turning"); self.turn_group = QtG.QActionGroup(self); self.turn_group.setExclusive(True); self.turn_acts = {}
+            tips = {"free": "A left drag turns the tomogram freely, like a ball in your hand: from below, upside down, rolled",
+                    "upright": "A left drag turns around the tomogram's Z axis and tips it; Z stays up on the screen"}
+            for key, text in MODES:
+                a = QtG.QAction(text, self, checkable=True); a.setToolTip(tips[key]); a.setStatusTip(tips[key])
+                a.triggered.connect(lambda _=False, key=key: self.set_turning(key)); self.turn_group.addAction(a); tu.addAction(a)
+                self.turn_acts[key] = a
+            tu.setToolTipsVisible(True)
+            a = QtG.QAction("Straighten", self); a.setToolTip("Turn the view so the tomogram's Z points up the screen again, "
+                                                              "changing the direction you look from as little as needed")
+            a.setStatusTip(a.toolTip()); a.triggered.connect(lambda: self.nav.straighten()); view.addAction(a); self.straighten_act = a
+            view.setToolTipsVisible(True); view.aboutToShow.connect(self.sync_turning)
 
         @property
         def theme(self):
@@ -207,6 +220,22 @@ def build_gui(args):
 
         def _sync_theme(self):
             self.theme_acts[self.theme].setChecked(True)
+
+        def sync_turning(self):
+            from .gui_turn import mode
+            self.turn_acts[mode(self.spec)].setChecked(True)
+            for a in list(self.turn_acts.values()) + [self.straighten_act]:
+                a.setEnabled(bool(self.spec))
+
+        def set_turning(self, key):
+            """View ▸ Turning: free or upright, stored in the project (one undo step)."""
+            if not self.spec:
+                return
+            if key == "free":
+                self.spec["view_mode"] = "free"
+            else:
+                self.spec.pop("view_mode", None)  # (upright is what a project without the setting does)
+            self.editor.record(); self.sync_turning()
 
         def set_theme(self, choice):
             """Change the window theme now and remember it (QSettings key "theme")."""
@@ -304,7 +333,7 @@ def build_gui(args):
             for i, (name, (tilt, az)) in enumerate(VIEWS.items()):
                 b = QtW.QPushButton(name); b.clicked.connect(lambda _=False, t=tilt, a=az: self.set_view(tilt=t, az=a)); pg.addWidget(b, i // 4, i % 4)
             vl.addLayout(pg)
-            self.tilt_s = self._slider(vl, "Tilt", 0, 85, lambda v: self.set_view(tilt=v), lambda v: f"{v}\u00b0")
+            self.tilt_s = self._slider(vl, "Tilt", 0, 180, lambda v: self.set_view(tilt=v), lambda v: f"{v}\u00b0")
             self.az_s = self._slider(vl, "Rotate", -180, 180, lambda v: self.set_view(az=v), lambda v: f"{v}\u00b0")
             self.zoom_s = self._slider(vl, "Zoom", 50, 300, lambda v: self.set_view(zoom=v / 100), lambda v: f"{v / 100:.2f}x")
             # clip
@@ -1087,6 +1116,7 @@ def build_gui(args):
                     from .overlays import set_item
                     apply_look(self.spec, "soft")
                     set_item(self.spec, "legend", fixed=True, empty_rows="close")  # 3.6: one box size; rows that leave fade (legend_fixed); 3.7: hidden rows close up
+                    self.spec["view_mode"] = "free"  # free rotation: new projects turn like a ball (the user's answer)
                     for part in self.spec.get("shots", []):  # and still overviews (3.5: the user's choice)
                         if part.get("type") == "overview" and part.get("motion") == "rock" and part.get("view") is None:
                             part["motion"] = "none"
@@ -2186,7 +2216,9 @@ def build_gui(args):
             else:
                 self.schedule(rough=True)
 
-        def on_drag(self, dx, dy):
+        def on_drag(self, dx, dy, how=None, roll=0.0):
+            """A left drag of (dx, dy) pixels from where it started: turns the view freely or upright (View ▸
+            Turning); how: "x" / "y" / "z" (one axis), "roll" (roll degrees, the mouse's turn around the middle)."""
             if isinstance(self.clicks.mode, (NewCloseup, CloseupObject)) or not self.spec or self.gen is not None or self.busy or self.locked_part():
                 return
             if self._drag0 is None:  # the view it changes is taken when it starts
@@ -2194,11 +2226,12 @@ def build_gui(args):
             pid, v0 = self._drag0; part = self.parts_panel.part(pid) if pid else None
             if pid and part is None:
                 return
-            tilt, az = min(85.0, max(0.0, v0["tilt"] + dy * 0.25)), ((v0["az"] - dx * 0.35 + 180.0) % 360.0) - 180.0
+            from . import gui_turn as gt
+            v = gt.turned(gt.framer(self), v0, how, dx, dy, roll, gt.ctrl_held(), gt.mode(self.spec))
             if part:
-                self.set_part_view(part, quick=True, tilt=tilt, az=az)
+                self.set_part_view(part, quick=True, tilt=v["tilt"], az=v["az"], rot=v.get("rot"))
             else:
-                self.set_view(tilt=tilt, az=az, quick=True)
+                self.set_view(tilt=v["tilt"], az=v["az"], quick=True, rot=v.get("rot"))
 
         def on_release(self):
             self._drag0 = None; self.schedule(0)

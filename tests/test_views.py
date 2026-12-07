@@ -64,6 +64,7 @@ def window(tmp_path, demo, needs_3d):
 
 def test_dragging_changes_the_selected_view_part(window):
     app, win, errors = window
+    win.spec.pop("view_mode", None)  # upright turning, as projects before free rotation
     main = dict(win.spec["view"])
     win.selected_part = win.spec["shots"][2]["id"]
     win.editor.add("view"); win.do_preview()

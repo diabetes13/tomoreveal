@@ -112,3 +112,15 @@ def test_the_box_outline_has_twelve_edges_and_shows_while_turning(window):
     n = win.st.ren._draws; win.prev.repaint()
     assert win.st.ren._draws == n  # painting never draws
     assert not errors, errors
+
+
+def test_the_cube_shows_the_axes_and_lights_up_the_one_held(window):
+    app, win, errors = window
+    cube = win.view_cube; cube.place(); pump(app)
+    plain = cube.grab().toImage()
+    win.nav.hold("z"); pump(app)
+    held = cube.grab().toImage()
+    assert held != plain  # the Z arrow is drawn brighter and thicker
+    win.nav.hold(None); pump(app)
+    assert cube.grab().toImage() == plain and "Y (green)" in cube.toolTip()
+    assert not errors, errors

@@ -12,6 +12,7 @@ SIZE = 128          # the widget (pixels); the cube is drawn about half of it
 MARGIN = 8
 KEY = "nav/view_cube"
 EDGE = 0.55         # a click further than this from a face's middle (in half-widths) picks its edge or corner
+AXIS_COLOURS = {"x": "#d64545", "y": "#2e9a46", "z": "#3b6fd6"}  # X red, Y green, Z blue, as in most 3D programs
 BUTTONS = {"up": ("▲", "Turn the view 90° so the top comes towards you"),
            "down": ("▼", "Turn the view 90° so the bottom comes towards you"),
            "left": ("◀", "Turn the view 90° to the left"), "right": ("▶", "Turn the view 90° to the right"),
@@ -50,7 +51,9 @@ class ViewCube(QtW.QWidget):
         super().__init__(prev); self.prev, self.win = prev, win
         self.setFixedSize(SIZE, SIZE); self.setMouseTracking(True); self.setAttribute(QtC.Qt.WA_TranslucentBackground)
         self.setToolTip("View cube: click a face, edge or corner to look from there; drag it to turn the view; the arrows "
-                        "turn by 90°, ↺ ↻ roll. Only in the preview, never in the movie (View ▸ View cube hides it).")
+                        "turn by 90°, ↺ ↻ roll. The coloured arrows are the tomogram's X (red), Y (green) and Z (blue): "
+                        "hold that letter while dragging the picture to turn around it. Only in the preview, never in "
+                        "the movie (View ▸ View cube hides it).")
         self._press = None; self._drag = False; self._hover = None; self.setVisible(False)
 
     # ---- where it is and what it shows ----
@@ -177,6 +180,7 @@ class ViewCube(QtW.QWidget):
             if shade > 0.35:
                 c = self.to2d(g, n); tc = QtG.QColor(text); tc.setAlpha(int(255 * min(1.0, shade * 1.4)))
                 p.setPen(tc); p.drawText(QtC.QRectF(c.x() - 30, c.y() - 8, 60, 16), QtC.Qt.AlignCenter, name)
+        self.paint_axes(p, g)
         if self._hover is not None and not isinstance(self._hover, str):  # the spot a click goes to
             h = np.asarray(self._hover, float); spot = h / np.max(np.abs(h))
             if float(h @ g[4]) > 0:
@@ -186,6 +190,28 @@ class ViewCube(QtW.QWidget):
             col = QtG.QColor(text); col.setAlpha(230 if self._hover == name else 140); p.setPen(col)
             p.drawText(r, QtC.Qt.AlignCenter, BUTTONS[name][0])
         p.end()
+
+    def paint_axes(self, p, g):
+        """The tomogram's X, Y and Z as a small coloured marker in the panel's free corner (bottom left), turning with
+        the view; the axis held while dragging lights up."""
+        held = getattr(self.win.nav, "held", None) if self.win.nav is not None else None
+        right, up, back = g[2], g[3], g[4]; o = QtC.QPointF(24, SIZE - 24); L = 17.0
+        order = sorted("xyz", key=lambda a: float(np.eye(3)["xyz".index(a)] @ back))  # far arrows first
+        f = p.font(); f.setBold(True)
+        for a in order:
+            e = np.eye(3)["xyz".index(a)]; d = np.array([float(e @ right), -float(e @ up)])
+            on = held == a; col = QtG.QColor(AXIS_COLOURS[a]); col.setAlpha(255 if on or float(e @ back) > -0.3 else 150)
+            tip = o + QtC.QPointF(*(d * L)); pen = QtG.QPen(col, 3.0 if on else 2.0); pen.setCapStyle(QtC.Qt.RoundCap)
+            p.setPen(pen); p.drawLine(o, tip)
+            n = float(np.hypot(*d))
+            if n > 0.25:  # an arrowhead, when the axis is not pointing at the viewer
+                u = d / n; w = np.array([-u[1], u[0]]); s = 5.0 if on else 4.0
+                pts = [tip + QtC.QPointF(*(u * s)), tip + QtC.QPointF(*(w * s * 0.6)), tip - QtC.QPointF(*(w * s * 0.6))]
+                p.setPen(QtC.Qt.NoPen); p.setBrush(col); p.drawPolygon(QtG.QPolygonF(pts))
+            lab = o + QtC.QPointF(*(d * (L + 9))) if n > 0.25 else o + QtC.QPointF(7, -7)
+            f.setPointSizeF(10.0 if on else 8.0); p.setFont(f); p.setPen(col)
+            p.drawText(QtC.QRectF(lab.x() - 8, lab.y() - 8, 16, 16), QtC.Qt.AlignCenter, a.upper())
+        p.setPen(QtC.Qt.NoPen); p.setBrush(QtG.QColor(120, 120, 120)); p.drawEllipse(o, 2, 2)
 
     def event(self, e):
         if e.type() == QtC.QEvent.ToolTip:  # each button says what it does

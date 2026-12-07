@@ -340,6 +340,9 @@ class Navigator:
         if how == self.held:
             return
         self.held = how; d = self.drag
+        cube = getattr(self.win, "view_cube", None)
+        if cube is not None:
+            cube.update()  # (the held axis lights up)
         if d is not None and d["kind"] == "rotate":
             d["how"] = how or ("roll" if gt.edge_roll(self.win.prev, d["start"])[0] else None)
             d["start"] = d["last"]; self.win._drag0 = None; self.win.prev.update()

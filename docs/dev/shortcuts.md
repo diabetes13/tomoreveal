@@ -27,6 +27,7 @@ here in the same commit.
 | `Home` | preview | Back to the main view | `gui_navigate.Navigator.key` |
 | `1` / `3` / `7` | preview | Look from the front / side / top | `gui_navigate.Navigator.key` |
 | `Ctrl+1` / `Ctrl+3` / `Ctrl+7` | preview | Look from the back / other side / below | `gui_navigate.Navigator.key` |
+| `C` | preview | Turn around the middle of the segmentation again (forget the point set) | `gui_navigate.Navigator.key` → `reset_pivot` |
 | `5` | preview | Look from the other side (half a turn) | `gui_navigate.Navigator.key` → `gui_turn.half_turn` |
 | `←` `→` | timeline | Playhead one frame back / on | `gui_timeline.TimelineCanvas.keyPressEvent` |
 | `Shift` + `←` `→` | timeline | Playhead one second back / on | `gui_timeline.TimelineCanvas.keyPressEvent` |

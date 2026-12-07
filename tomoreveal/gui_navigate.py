@@ -20,7 +20,7 @@ MARKER_FADE = 0.5     # seconds the rotation-centre marker stays after a drag
 HELP = ("Left drag: rotate · Right drag: move · Wheel: zoom · Right click: menu\n"
         "Left drag near the edge of the picture: roll · While dragging, hold X, Y or Z: turn around that axis only,\n"
         "R: roll only, Ctrl: 15° steps · Middle drag or Shift + left drag: move · Ctrl + right drag: zoom smoothly\n"
-        "Double-click a structure: turn around that point\n"
+        "Double-click a structure: turn around that point (C: the middle of the segmentation again)\n"
         "Keys (click the preview first): arrows move, Shift + arrows turn 15°, Ctrl + Shift + ← / →: roll 15°,\n"
         "+ and − zoom, F fits everything, Home goes back to the main view,\n"
         "1 / 3 / 7: front / side / top view, Ctrl + 1 / 3 / 7: back / other side / bottom, 5: from the other side")
@@ -102,6 +102,10 @@ class Navigator:
             target["pan"] = pan
         else:
             target.pop("pan", None)
+        if gt.set_point(v) is not None:  # free rotation: a turning centre of its own
+            target["pivot"] = [float(x) for x in v["pivot"]]
+        else:
+            target.pop("pivot", None)
         free = v.get("rot")  # free rotation: the orientation itself; its tilt and az are only the nearest numbers
         kw = dict(tilt=float(v["tilt"]) if free else min(180.0, max(0.0, float(v["tilt"]))),
                   az=((float(v["az"]) + 180.0) % 360.0) - 180.0, zoom=min(8.0, max(0.3, float(v["zoom"]))), rot=free)
@@ -285,13 +289,20 @@ class Navigator:
         self.push()
         self.glide(self.zoom_at(self.target_view(), 1.15 ** (self.wheel_sign * delta / 120.0), f))
 
-    def double(self, f):
+    def double(self, f, alt=False):
+        """Double-click a structure: turn around that point (it comes to the middle of the picture). The slice never
+        sets the centre, unless Alt is held: then the point on the slice, at the middle of the kept slices' height."""
         if not self.ready() or f is None:
             return
-        P = self.win.st.ren.pick_point(*f)
-        if P is None:
-            return
-        self.push(force=True); self.glide(self.centre_on(P), GLIDE)
+        hit = self.win.st.ren.pick(*f)
+        if hit is not None:
+            self.set_pivot(np.asarray(hit[1], float), centre=True); return
+        if alt:
+            P = self.win.st.ren.pick_point(*f)
+            if P is not None:
+                lo, hi = sb.main_box(self.win.spec_for(), self.win.st.ds.shape)
+                P = np.asarray(P, float); P[2] = (float(lo[2]) + float(hi[2])) / 2
+                self.set_pivot(P, centre=True)
 
     # ---- the rotation-centre marker (preview only) ----
     def marker(self):
@@ -303,7 +314,13 @@ class Navigator:
             if left <= 0:
                 return None
             a = left / MARKER_FADE
-        return ((0.5, 0.5), a) if self.win.st.ren is not None else None  # the focal point is the middle of the picture
+        ren = self.win.st.ren
+        if ren is None:
+            return None
+        if gt.pivot_mode(self.win.spec) == "picture":
+            return (0.5, 0.5), a  # (the focal point is the middle of the picture)
+        f, ok = gt.on_picture(self.win, self.pivot_point())  # free rotation: the turning centre, wherever it is in the picture
+        return (f, a) if ok and -0.05 <= f[0] <= 1.05 and -0.05 <= f[1] <= 1.05 else None
 
     def _fade_step(self):
         self.win.prev.update()
@@ -345,9 +362,9 @@ class Navigator:
             if shift and ctrl:
                 if not dx:
                     return False
-                v = gt.key_turn(fr, v, roll=-gt.SNAP * dx, view_mode=vm)  # → turns the picture clockwise
+                v = self.around(v, gt.key_turn(fr, v, roll=-gt.SNAP * dx, view_mode=vm))  # → turns the picture clockwise
             elif shift:
-                v = gt.key_turn(fr, v, gt.SNAP * dx, gt.SNAP * dy, view_mode=vm)
+                v = self.around(v, gt.key_turn(fr, v, gt.SNAP * dx, gt.SNAP * dy, view_mode=vm))
             else:
                 v = self.pan_by(v, -0.05 * dx * self.win.st.ren.shown_size[1] / self.win.st.ren.shown_size[0], -0.05 * dy)
             self.glide(v); return True
@@ -362,19 +379,59 @@ class Navigator:
             where = (("back", "other side", "bottom") if ctrl else ("front", "side", "top"))[i]
             self.push(force=True); self.glide(self.look(where), GLIDE)
             return True
+        if k == QtC.Qt.Key_C and not (mods & (QtC.Qt.ControlModifier | QtC.Qt.AltModifier | QtC.Qt.MetaModifier)):
+            self.reset_pivot(); return True
         if k == QtC.Qt.Key_5:
-            self.push(force=True); self.glide(gt.half_turn(gt.framer(self.win), self.target_view(), gt.mode(self.win.spec)), GLIDE)
+            v = self.target_view(); self.push(force=True); self.glide(self.around(v, gt.half_turn(gt.framer(self.win), v, gt.mode(self.win.spec))), GLIDE)
             return True
         return False
 
     def look(self, where):
         """The view from the top, front, side, bottom, back or other side (free rotation: exact, 90° side views)."""
-        return gt.look_from(self.view(), where)
+        v = self.view()
+        return self.around(v, gt.look_from(v, where))
+
+    # ---- the turning centre (free rotation Phase 3) ----
+    def around(self, v0, v1):
+        """v1 (v0 turned) moved so that the turn goes around the turning centre."""
+        return gt.about(self.win, v0, v1, gt.pivot_of(self.win, v0))
+
+    def pivot_point(self, target=_NOW):
+        """The point the view on screen turns around (voxels)."""
+        return gt.pivot_of(self.win, self.view(target))
+
+    def set_pivot(self, P, centre=False):
+        """A point I set: the view turns around P from now on (centre: also glide it to the middle of the picture)."""
+        if not self.ready():
+            return
+        t = self.target(); part = self._part(t)
+        if t and part is None:
+            return
+        self.finish(); self.win.editor.record_pending()  # (a change still waiting is a step of its own)
+        self.push(force=True); v = dict(self.view())
+        if P is None:
+            v.pop("pivot", None)
+        else:
+            v["pivot"] = [float(x) for x in P]
+        if centre and P is not None:
+            _, c, _, _, _ = self.win.st.ren.camera_frame()
+            v["pan"] = [float(a + b) for a, b in zip(v["pan"], np.asarray(P, float) - c)]
+            self.glide(v, GLIDE)
+        else:
+            self.apply(v, quick=False)
+        self.win.editor.record_pending(); self.win.prev.update()
+        if P is None:
+            self.win.say("The view turns around the middle of the segmentation again.", "ok")
+
+    def reset_pivot(self):
+        """C: turn around the middle of the segmentation again."""
+        if gt.set_point(self.view()) is not None:
+            self.set_pivot(None)
 
     def straighten(self):
         """View ▸ Straighten: the tomogram's Z up or down the screen again (or straight at the viewer)."""
         if self.ready():
-            self.push(force=True); self.glide(gt.straightened(gt.framer(self.win), self.view()), GLIDE)
+            v = self.view(); self.push(force=True); self.glide(self.around(v, gt.straightened(gt.framer(self.win), v)), GLIDE)
 
     def home(self):
         """Back to the main view (for a "View from here" part: the main view's values)."""
@@ -427,6 +484,8 @@ class Navigator:
         for t, where in (("above", "top"), ("the side", "side"), ("the front", "front"), ("below", "bottom"),
                          ("the back", "back"), ("the other side", "other side")):
             lk.addAction(t, lambda where=where: (self.push(force=True), self.glide(self.look(where), GLIDE)))
+        act("Reset the centre\tC", self.reset_pivot, gt.set_point(self.view()) is not None,
+            "Turn around the middle of the segmentation again")
         act("Straighten", self.straighten, True, "Turn the view so the tomogram's Z points up the screen again, "
             "changing the direction you look from as little as needed")
         act("Fit everything", lambda: (self.push(force=True), self.glide(self.home() if not w.view_part() else dict(self.view(), zoom=1.0, pan=[0, 0, 0]), GLIDE)))
@@ -443,8 +502,10 @@ class Navigator:
             act(f"Zoom to this {name} object" if hit.get("component") is not None else f"Zoom to {name}",
                 lambda: (self.push(force=True), self.glide(self.fit_box(*lo_hi), GLIDE)), lo_hi is not None)
             act(f"Rotate around this {name}" if hit.get("component") is not None else f"Rotate around {name}",
-                lambda: (self.push(force=True), self.glide(self.centre_on((np.asarray(lo_hi[0], float) + np.asarray(lo_hi[1], float)) / 2), GLIDE)),
-                lo_hi is not None, "Make the middle of this the rotation centre: spins and rocks then turn around it")
+                lambda: self.set_pivot((np.asarray(lo_hi[0], float) + np.asarray(lo_hi[1], float)) / 2, centre=True),
+                lo_hi is not None, "Make the middle of this the turning centre: dragging, spins and rocks then turn around it")
+            act("Turn around here", lambda: self.set_pivot(P, centre=False), P is not None,
+                "Turn the view around this point of the structure (C goes back to the middle of the segmentation)")
             act(f"Hide {name}", lambda: self.set_shown(key, False))
             selp = w.parts_panel.part(w.selected_part) if w.selected_part else None
             if selp is not None:  # 3.6: hidden in the selected part only, faded at its edges

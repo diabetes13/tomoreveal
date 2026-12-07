@@ -114,8 +114,9 @@ def test_keys_and_fit(window):
     assert win.spec["view"]["az"] == pytest.approx(((v0["az"] - 15 + 180) % 360) - 180)
     QtTest.QTest.keyClick(win.prev, QtCore.Qt.Key_7); finish(app, win)
     assert win.spec["view"]["tilt"] == 0.0
+    z = win.spec["view"]["zoom"]  # (a turn keeps the camera's distance: the zoom makes up for the box's framing)
     QtTest.QTest.keyClick(win.prev, QtCore.Qt.Key_Plus); finish(app, win)
-    assert win.spec["view"]["zoom"] == pytest.approx(v0["zoom"] * 1.25, rel=1e-3)
+    assert win.spec["view"]["zoom"] == pytest.approx(z * 1.25, rel=1e-3)
     QtTest.QTest.keyClick(win.prev, QtCore.Qt.Key_Left); finish(app, win)
     assert "pan" in win.spec["view"]
     QtTest.QTest.keyClick(win.prev, QtCore.Qt.Key_F); finish(app, win)

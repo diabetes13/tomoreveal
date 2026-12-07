@@ -71,7 +71,6 @@ def test_a_drag_near_the_edge_rolls_the_picture(window):
     assert np.degrees(np.arccos(np.clip(float(up0 @ up1), -1, 1))) > 5, "no drag rolls the picture"
 
 
-@stuck
 def test_zoom_towards_the_mouse_over_the_slice_keeps_the_centre(window):
     app, win, errors = window
     f = slice_only(win); c0 = centre(win)
@@ -81,7 +80,6 @@ def test_zoom_towards_the_mouse_over_the_slice_keeps_the_centre(window):
     assert np.linalg.norm(centre(win) - c0) < 1.0, "zooming over the slice pulled the rotation centre towards the slice"
 
 
-@stuck
 def test_a_double_click_on_the_slice_keeps_the_centre(window):
     app, win, errors = window
     f = slice_only(win); c0 = centre(win)
@@ -90,7 +88,6 @@ def test_a_double_click_on_the_slice_keeps_the_centre(window):
     assert np.linalg.norm(centre(win) - c0) < 1.0, "a double-click on the slice moved the rotation centre onto it"
 
 
-@stuck
 def test_one_zoom_range(window):
     app, win, errors = window
     for _ in range(4):

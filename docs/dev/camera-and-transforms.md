@@ -55,6 +55,18 @@ the same view, else as `rot` plus the nearest tilt and az. Keys: `key_turn` (Shi
 menu). Glides: `Navigator.glide` gives both ends `rot` when one has it (`filled`), so `_lerp_view` slerps. A drag's
 undo step is recorded at its release (`editor.record_pending` in `Navigator.release`).
 
+### The turning centre (Phase 3)
+
+The camera still looks at `c` = middle of the framed box + `view["pan"]`; the point the view **turns around** is apart
+from it (`gui_turn.pivot_of`): `view["pivot"]` (voxels: a double-clicked structure, right-click ▸ Turn around here,
+Rotate around …; C / Reset the centre removes it), else the middle of the structures drawn (`shown_middle`: their
+`ds.bbox` inside the clip box; the clip box or tomogram without any). `spec["pivot_mode"]` = "picture" brings back
+the old way (the look-at point). A turn of the orientation by `M` moves the look-at so the centre keeps its place in the
+picture (`about`: pan += (I − M)(P − c0)) and keeps the camera's distance (the zoom makes up for the box's framing at
+the new angle). Zooming towards the mouse and panning move only `pan`. A double-click picks structures only
+(`ren.pick`); Alt + double-click on the slice uses the slice's point at the middle of the kept height. The movie does
+not use `pivot`: spins turn around `c`, as before (Rotate around … still moves `c` too).
+
 ## Computing poses
 
 | Where | What | Repeats? |

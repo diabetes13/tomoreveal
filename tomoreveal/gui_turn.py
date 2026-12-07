@@ -145,7 +145,100 @@ def paint_ring(p, prev, nav):
     col = QtG.QColor(prev.palette().color(QtG.QPalette.Text)); col.setAlpha(110 if d.get("how") == "roll" else 45)
     pen = QtG.QPen(col, 1.5); pen.setStyle(QtC.Qt.DashLine); p.setPen(pen); p.setBrush(QtC.Qt.NoBrush)
     p.drawEllipse(c0, r, r)
+    how, ren = d.get("how"), nav.win.st.ren
+    if how in ("x", "y", "z") and ren is not None:  # the axis it turns around, through the turning centre
+        P = nav.pivot_point(); L = 0.6 * max(nav.win.st.ds.shape); a = np.eye(3)[("x", "y", "z").index(how)]
+        (fa, oa), (fb, ob) = on_picture(nav.win, P - L * a), on_picture(nav.win, P + L * a)
+        if oa and ob:
+            col.setAlpha(150); pen = QtG.QPen(col, 1.5); pen.setStyle(QtC.Qt.DashDotLine); p.setPen(pen)
+            p.drawLine(prev.to_widget(*fa), prev.to_widget(*fb))
 
 
 def ctrl_held():
     return bool(QtW.QApplication.keyboardModifiers() & QtC.Qt.ControlModifier)
+
+
+# ---- the turning centre (Phase 3): the middle of the segmentation, a point you set, or the middle of the picture ----
+PIVOTS = (("shown", "The middle of the segmentation"), ("point", "A point I set (double-click a structure)"),
+          ("picture", "The middle of the picture"))
+
+
+def pivot_mode(spec):
+    """"picture" (the old way: the point in the middle of the picture) or "shown" (the default)."""
+    return "picture" if (spec or {}).get("pivot_mode") == "picture" else "shown"
+
+
+def box_middle(win):
+    """The middle of what the view frames (the clip box when the view is fitted to it, else the whole tomogram)."""
+    from .storyboard import main_box
+    lo, hi = main_box(win.spec_for(), win.st.ds.shape)
+    return (np.asarray(lo, float) + np.asarray(hi, float)) / 2
+
+
+def look_at(win, v):
+    """The point the camera looks at (the middle of the picture): the box's middle plus the view's pan."""
+    return box_middle(win) + np.asarray(v.get("pan") or [0.0, 0.0, 0.0], float)
+
+
+def shown_middle(win):
+    """The middle of the structures drawn now (inside the clip box), or of the clip box / tomogram without any."""
+    from .storyboard import class_spec, clip_box
+    ds, spec = win.st.ds, win.spec_for(); nz, ny, nx = ds.shape
+    cb = clip_box(spec, ds.shape)
+    blo, bhi = (np.array(cb[0], float), np.array(cb[1], float)) if cb else (np.zeros(3), np.array([nx - 1, ny - 1, nz - 1], float))
+    los, his = [], []
+    for k in list(ds.meshes):
+        sl = ds.bbox.get(k)
+        if sl is None or not class_spec(spec, ds, k).get("show", True):
+            continue
+        los.append([sl[2].start, sl[1].start, sl[0].start]); his.append([sl[2].stop - 1, sl[1].stop - 1, sl[0].stop - 1])
+    if los:
+        lo, hi = np.maximum(np.min(los, 0), blo), np.minimum(np.max(his, 0), bhi)
+        if np.all(hi >= lo):
+            return (lo + hi) / 2
+    return (blo + bhi) / 2
+
+
+def set_point(v):
+    p = (v or {}).get("pivot")
+    try:
+        p = np.asarray(p, float)
+    except (TypeError, ValueError):
+        return None
+    return p if p.shape == (3,) and np.all(np.isfinite(p)) else None
+
+
+def pivot_of(win, v):
+    """The point a view turns around."""
+    if pivot_mode(win.spec) == "picture":
+        return look_at(win, v)
+    p = set_point(v)
+    return p if p is not None else shown_middle(win)
+
+
+def about(win, v0, v1, P):
+    """v1 (turned from v0) moved so that the point P stays where it was in the picture: the turn goes around P. The
+    camera keeps its distance (the zoom makes up for the framing of the box changing with the angle), so the
+    tomogram does not grow and shrink while it turns."""
+    from .storyboard import main_box
+    fr = framer(win); q0, q1 = rot_of(fr, v0), rot_of(fr, v1)
+    M = orient.matrix(q1) @ orient.matrix(q0).T
+    pan0 = np.asarray(v0.get("pan") or [0.0, 0.0, 0.0], float)
+    P = np.asarray(P, float); c0 = box_middle(win) + pan0
+    pan1 = pan0 + (np.eye(3) - M) @ (P - c0)
+    lo, hi = main_box(win.spec_for(), win.st.ds.shape); i = 2 if fr.ortho else 1
+    f0, f1 = fr.fit_dir(lo, hi, *orient.axes(q0), 1.07)[i], fr.fit_dir(lo, hi, *orient.axes(q1), 1.07)[i]
+    z = float(v0.get("zoom", 1.0)) * f1 / max(1e-9, f0)
+    return dict(v1, pan=[float(x) for x in pan1], zoom=min(8.0, max(0.3, z)))
+
+
+def on_picture(win, P):
+    """(fractions of the picture, in front) of a 3D point in the picture on screen, worked out with NumPy from that
+    frame's camera: painting must never draw (a question to VTK would draw the picture again after other drawing)."""
+    from .camera import project
+    ren = win.st.ren; a = getattr(ren, "_shown_args", None) if ren is not None else None
+    if a is None or a[0].get("card") or a[0].get("pose") is None:
+        return (0.5, 0.5), False
+    s, spec, size = a[0], a[1], a[2]
+    fx, fy, ok = project(ren._framer(spec, size), s["pose"], P, size[0] / size[1])
+    return (fx, fy), ok

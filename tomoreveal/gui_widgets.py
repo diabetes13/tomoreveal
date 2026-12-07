@@ -303,7 +303,7 @@ class Preview(QtW.QLabel):
         if self.overlay is not None and f is not None and self.overlay.double(f):
             return
         if self.nav is not None and e.button() == QtC.Qt.LeftButton:
-            self.nav.double(f)
+            self.nav.double(f, alt=bool(e.modifiers() & QtC.Qt.AltModifier))
 
     def keyPressEvent(self, e):
         if self.nav is not None and self.nav.key(e):

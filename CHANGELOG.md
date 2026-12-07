@@ -1,6 +1,6 @@
 # Change log
 
-## Not released yet (PLAN-3.7 Phases 6 and 7)
+## Not released yet (PLAN-3.7 Phases 6, 7 and 8)
 
 ### What older projects notice
 
@@ -20,6 +20,11 @@ Nothing: no project has locks or split parts yet, and both play as before. Older
 - **Join with the next part** (right-click) makes two pieces one part again, with their arrows and text.
 - During a camera flight, Split first moves the playhead to the nearest end of the flight.
 - **Split an arrow's or text box's bar** on the timeline: right-click ▸ Split here.
+
+### A methods paragraph with every movie
+
+- Next to `name.mp4`, every movie (from the window, the command line and the browser) now writes `name_methods.txt`, a paragraph for a paper's methods section filled in from the project, and `name_settings.json`: every setting, the TomoReveal version and the input files with their size and checksum. A value that isn't known is left blank (`____`), never guessed; a sentence about something the movie doesn't use is left out.
+- The "Replace?" question before a movie lists these two files too when they are there already.
 
 ## 3.9.0 (2026-12-07)
 

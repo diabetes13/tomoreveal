@@ -2,6 +2,20 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 8: methods paragraph and settings file (2026-12-07)
+
+**1. What was done**
+- Every movie writes `name_methods.txt` and `name_settings.json` beside it (`tomoreveal/methods.py`, called from
+  `MovieJob._finish`). The paragraph follows the approved mock-up; unknown values are `____`.
+
+**2. Pictures:** none (text only).
+
+**3. User check**
+- Make a short movie of your own data (Make movie ▸ A quick look) and open `name_methods.txt` in the movie's folder:
+  is every value right (grid, voxel size, how the slice was shown, segmentation file, smoothing, size, frame rate, codec)?
+
+**4. What to send back:** any value that is wrong or missing, and any sentence you'd word differently.
+
 ## Phase 7: split anything, anywhere (2026-12-07)
 
 **What was done.** Design: `docs/dev/split.md`. A split piece plays a stretch of its original's frames

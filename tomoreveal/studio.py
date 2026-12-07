@@ -16,6 +16,7 @@ import traceback
 import numpy as np
 
 from .common import UserError, VIEWS, __version__, norm_path
+from . import methods
 from .dragonfly import OrsSession, guess_roi
 from .matching import apply_match, match_volume
 from .movie import render_movie
@@ -673,7 +674,8 @@ class Studio:
                 im = Image.fromarray(img[..., :3]); im.thumbnail((640, 640)); b = io.BytesIO(); im.save(b, "JPEG", quality=80)
                 self.thumb = b.getvalue()
         try:
-            res = render_movie(self.ren, spec, job["path"], progress=prog, cancelled=lambda: self._cancel)
+            res = render_movie(self.ren, spec, job["path"], progress=prog, cancelled=lambda: self._cancel,
+                                   sources=methods.sources(self))
             if res is None:  # the unfinished files are already gone, and the old movie is kept
                 job.update(state="cancelled", message="cancelled")
             else:

@@ -2373,7 +2373,9 @@ def build_gui(args):
                 resume = self.ask_resume(part, same)
                 if resume is None:
                     return
-            there = [os.path.basename(p) for p in list(outs.values()) + [poster_path(path)] if os.path.exists(p)]  # the poster is replaced too
+            from .methods import paths_for
+            there = [os.path.basename(p) for p in list(outs.values()) + [poster_path(path), *paths_for(next(iter(outs.values())))]
+                     if os.path.exists(p)]  # the poster, the settings and the methods paragraph are replaced too
             if there and not resume:  # asked once for all of them
                 r = QtW.QMessageBox.question(self, "TomoReveal", f"{', '.join(there)} already exist{'s' if len(there) == 1 else ''} in that "
                                              f"folder. Replace {'it' if len(there) == 1 else 'them'}?")
@@ -2470,7 +2472,9 @@ def build_gui(args):
             where = (f"saved as {os.path.basename(self.last_movie)} in " if job.note else "saved in ") + os.path.dirname(self.last_movie)
             self.status_lbl.setText(f"Finished in {fmt_time(el)} \u00b7 {secs:.1f} s movie \u00b7 {sizes} \u00b7 {where}")
             self.say(job.note or "Movie saved.", None if job.note else "ok"); self.schedule(0)
-            self.done_file.setText(f"{os.path.basename(self.last_movie)} \u00b7 {secs:.1f} s \u00b7 {sizes}\n{os.path.dirname(self.last_movie)}")
+            extra = (f"\nSettings and a methods paragraph for your paper: {os.path.basename(job.methods[1])}"
+                     if getattr(job, "methods", None) else "")  # (PLAN-3.7 Phase 8)
+            self.done_file.setText(f"{os.path.basename(self.last_movie)} \u00b7 {secs:.1f} s \u00b7 {sizes}\n{os.path.dirname(self.last_movie)}{extra}")
             self.saved_movie_spec = self.spec_key(); self.sync_guide(); self.show_done(True)
 
         def _open(self, path):

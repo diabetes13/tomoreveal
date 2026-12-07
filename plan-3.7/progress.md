@@ -58,6 +58,16 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-07: Phase 8: methods paragraph and settings file
+- Mock-up: the filled-in demo paragraph (text only); the user said "Yes, build it".
+- Done: `tomoreveal/methods.py` (`sources`, `paragraph`, `settings_record`, `write`); `MovieJob._finish` writes `name_settings.json` and `name_methods.txt` next to the first movie file (`sources=` from the window, the command line and the browser version); the window's Replace? question lists them; the done page names the methods file.
+- Commits: this entry's commit (on `free-rotation`).
+- Tests: `tests/test_methods.py` (5): the demo paragraph word for word, blanks for unknown values, the paragraph follows the movie (see-through slice, no slide, hidden tomogram, formats / codec / size), structures that differ named, flat sheets' thickness, removed structures left out, a real movie writes both files (checksums = `project.fingerprint`).
+- Changed for old projects: none (movies and golden files unchanged; two more files beside each movie).
+- Not done / moved: later phases add their sentences (slice averaging 10.6, colour by a measurement 12, models 14); the command line's own Phase 17 work.
+- User check: waiting (make a short movie and read `name_methods.txt`: is every value right?).
+- Next: the release step (the plan's "3.8.0"; the version number to agree with the user, since 3.9.0 is taken by free rotation).
+
 ### 2026-12-07: Phase 7: split anything, anywhere
 - Design note `docs/dev/split.md` and mock-ups approved ("go ahead").
 - Done: `part["span"]` / `split_from`; `build_plan` works a piece's motion out over its original (frame count and length) and emits its stretch, the next piece carries on (cut, no fade, original's depth range, slice where it began); split for slides, holds, overviews, close-ups; join; snap out of flights; Change both halves / Make this a part of its own; arrow bar Split here; `requires` "span".

@@ -35,7 +35,7 @@ def test_one_render_writes_four_formats(studio, tmp_path):
     n, _ = tr.render_movie(studio.ren, spec, out, poster=False)
     paths = encode.output_paths(out, spec["output"]["formats"])
     assert sorted(os.path.basename(p) for p in paths.values()) == ["m.mov", "m.mp4", "m_prores.mov", "m_transparent.mov"]
-    assert sorted(os.listdir(tmp_path)) == sorted(os.path.basename(p) for p in paths.values())
+    assert sorted(os.listdir(tmp_path)) == sorted([os.path.basename(p) for p in paths.values()] + ["m_methods.txt", "m_settings.json"])
     for p in paths.values():
         assert encode.count_frames(p) == n
     frames, _ = tr.build_timeline(spec, studio.ds)

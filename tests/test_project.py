@@ -100,7 +100,7 @@ def test_chunked_movie_joins_and_resumes(studio, tmp_path):
     out = str(tmp_path / "long.mp4")
     n, _ = tr.render_movie(studio.ren, spec, out, poster=False)
     assert n == 700 and count_frames(out) == 700
-    assert sorted(os.listdir(tmp_path)) == ["long.mp4"]  # no partial files left
+    assert sorted(os.listdir(tmp_path)) == ["long.mp4", "long_methods.txt", "long_settings.json"]  # no partial files left
     # interrupted after the first chunk (as a crash would leave it), then continued
     out2 = str(tmp_path / "again.mp4")
     job = tr.movie_frames(studio.ren, spec, out2, poster=False)

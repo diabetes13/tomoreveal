@@ -1,0 +1,199 @@
+"""A methods paragraph and a settings file with every movie (PLAN-3.7 Phase 8, R29).
+
+Next to `name.mp4` the movie writes `name_settings.json` (the project's settings, the TomoReveal version, the input
+files with their size and fingerprint) and `name_methods.txt`, a paragraph for a paper. Every value comes from the
+project: a value that is not known is left as a blank (____), never guessed, and a sentence about a feature the movie
+does not use is left out. Later phases add their own sentences here (slice averaging, colour by a measurement, models).
+"""
+import datetime
+import json
+import os
+
+from .common import __version__
+
+BLANK = "____"
+CODECS = {"h264": "H.264", "h265": "H.265"}
+CONTAINERS = {"mp4": "MP4", "mov": "QuickTime (MOV)", "mov-transparent": "QuickTime (MOV)", "mov-prores": "QuickTime (MOV)"}
+
+
+# ---- the input files ----
+def sources(st):
+    """[{kind, name, path}] of the files a Studio uses now: the tomogram and the segmentations that are switched on."""
+    out = []
+    src = getattr(st, "tomo_source", None) or ""
+    if src.startswith("file:"):
+        out.append(dict(kind="tomogram", path=src[5:]))
+    elif src.startswith("session:"):
+        path = src[len("session:"):].rsplit(":", 1)[0]
+        out.append(dict(kind="tomogram (Dragonfly session)", path=path))
+    for s in getattr(st, "seg_sources", None) or []:
+        if s.get("enabled") and s.get("usable", True):
+            kind = {"dragonfly": "segmentation (Dragonfly session)", "labels": "segmentation (labels)",
+                    "scores": "segmentation (scores)"}.get(s.get("kind"), "segmentation")
+            if not any(o["path"] == s["path"] and o["kind"] == kind for o in out):
+                out.append(dict(kind=kind, path=s["path"]))
+    for o in out:
+        o["name"] = os.path.basename(o["path"])
+    return out
+
+
+def _with_fingerprints(srcs):
+    from .project import fingerprint
+    out = []
+    for s in srcs or []:
+        d = dict(s)
+        try:
+            d["size"] = os.path.getsize(s["path"]); d["fingerprint"] = fingerprint(s["path"])
+        except OSError:
+            d["size"] = None; d["fingerprint"] = None  # (moved or gone since it was read)
+        out.append(d)
+    return out
+
+
+# ---- the values ----
+def _voxel(spec, ds):
+    from .overlays import voxel_size, suspicious_voxel
+    v = voxel_size(spec, ds)
+    return None if (v is None or ((spec.get("data") or {}).get("voxel_size_nm") is None and suspicious_voxel(v))) else float(v)
+
+
+def _num(x):
+    return f"{x:.1f}" if abs(x - round(x)) > 1e-9 else f"{int(round(x))}"
+
+
+def _angstrom(v):
+    """10.0, 13.48: at least one decimal, at most two (as a methods section writes a voxel size)."""
+    t = f"{v:.2f}".rstrip("0")
+    return t + "0" if t.endswith(".") else t
+
+
+def _shown_structures(spec, ds):
+    """[(id, name, key)] of the structures the movie draws."""
+    from .parts import class_spec
+    out = []
+    for k in sorted(getattr(ds, "meshes", {}) or {}):
+        c = class_spec(spec, ds, k)
+        if c.get("show", True):
+            out.append((k, c.get("name") or ds.classes[k]["name"], ds.classes[k]["key"]))
+    return out
+
+
+def _tomogram_words(spec, ds):
+    """How the tomogram was shown, from the movie's parts; None when there is no tomogram."""
+    if getattr(ds, "tomo", None) is None:
+        return None
+    from .parts import shot_tomogram
+    st = (spec.get("style") or {}).get("tomogram") or {}
+    if not st.get("show", True):
+        return "not shown"
+    op = float(st.get("opacity", 1.0))
+    words = "a single opaque slice" if op >= 0.999 else f"a single see-through slice ({round(100 * op)} % opaque)"
+    parts = [p for p in spec.get("shots") or [] if p.get("on", True)]
+    if any(p.get("type") == "slide" for p in parts):
+        words += " moving through the volume"
+    modes = {shot_tomogram(p)["mode"] for p in parts if p.get("type") != "card"}
+    if "hidden" in modes and len(modes) > 1:
+        words += ", faded out in some parts of the movie"
+    elif modes == {"hidden"}:
+        return "not shown"
+    return words
+
+
+def _surface_words(spec, ds):
+    """'with 15 smoothing steps and softening level 0' (+ exceptions per structure) and the flat-sheet clause."""
+    from collections import Counter
+    from .volumes import FLAT
+    shown = _shown_structures(spec, ds)
+    if not shown:
+        return None, None
+    sm = {k: ds.param(k, "smoothing") for k, _, _ in shown}
+    so = {k: ds.param(k, "soften") for k, _, _ in shown}
+    base_sm = Counter(sm.values()).most_common(1)[0][0]
+    plain = [so[k] for k in so if so[k] != FLAT] or [0]
+    base_so = Counter(plain).most_common(1)[0][0]
+    main = f"with {base_sm} smoothing step{'s' if base_sm != 1 else ''} and softening level {base_so}"
+    other = []
+    for k, name, _ in shown:
+        bits = []
+        if sm[k] != base_sm:
+            bits.append(f"{sm[k]} steps")
+        if so[k] != base_so and so[k] != FLAT:
+            bits.append(f"softening level {so[k]}")
+        if bits:
+            other.append(f"{name}: " + ", ".join(bits))
+    if other:
+        main += " (" + "; ".join(other) + ")"
+    flats = [(k, name) for k, name, _ in shown if so[k] == FLAT]
+    flat = None
+    if flats:
+        vox = _voxel(spec, ds); th = []
+        for k, name in flats:
+            m = ds.meshes.get(k); fd = getattr(m, "field_data", None)
+            t = float(fd["thickness"][0]) if fd is not None and "thickness" in fd else None
+            th.append(_num(t * vox / 10.0) if (t is not None and vox) else BLANK)
+        names = " and ".join(n for _, n in flats)
+        nm = th[0] if len(set(th)) == 1 else ", ".join(th)
+        flat = f"{names} {'was' if len(flats) == 1 else 'were'} drawn as flat sheets {nm} nm thick"
+    return main, flat
+
+
+def _encoding_words(spec):
+    from .encode import output_settings
+    o = spec.get("output") or {}
+    out = []
+    for f in output_settings(o):
+        if f == "mov-transparent":
+            out.append("ProRes 4444 with transparency (MOV)")
+        elif f == "mov-prores":
+            out.append("ProRes 422 HQ (MOV)")
+        else:
+            out.append(f"{CODECS.get(o.get('codec', 'h264'), BLANK)} ({CONTAINERS[f]})")
+    return " and ".join(dict.fromkeys(out)) or BLANK
+
+
+def paragraph(spec, ds, srcs=None):
+    """The methods paragraph for this movie (plain text, one paragraph)."""
+    s = [f"Movies were made with TomoReveal {__version__}."]
+    if getattr(ds, "shape", None) is not None:
+        nz, ny, nx = ds.shape; vox = _voxel(spec, ds)
+        grid = f"{nx} × {ny} × {nz} voxels, {(_angstrom(vox) if vox else BLANK)} Å per voxel"
+        tw = _tomogram_words(spec, ds)
+        if tw is not None:
+            s.append(f"The tomogram ({grid}) was shown as {tw}." if tw != "not shown" else f"The tomogram ({grid}) was not shown.")
+    main, flat = _surface_words(spec, ds)
+    if main is not None:
+        segs = [x["name"] for x in srcs or [] if x["kind"].startswith("segmentation")]
+        files = " and ".join(segs) if segs else BLANK
+        s.append(f"Surfaces were made from {files} by marching cubes, {main}" + (f"; {flat}." if flat else "."))
+    o = spec.get("output") or {}; size = o.get("size") or [None, None]
+    w, h = (int(size[0]) // 2 * 2, int(size[1]) // 2 * 2) if size[0] and size[1] else (BLANK, BLANK)
+    s.append(f"Movies were rendered at {w} × {h} pixels and {o.get('fps', BLANK)} frames per second and encoded as "
+             f"{_encoding_words(spec)}.")
+    return " ".join(s)
+
+
+def settings_record(spec, ds, srcs=None, movies=None):
+    """What goes into name_settings.json."""
+    vox = _voxel(spec, ds)
+    return dict(tomoreveal=__version__, made=datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+                movies=[os.path.basename(p) for p in (movies or [])],
+                data=dict(grid_xyz=list(ds.shape[::-1]) if getattr(ds, "shape", None) is not None else None, voxel_size_A=vox),
+                inputs=_with_fingerprints(srcs),
+                fingerprint="SHA-256 of the file size and its first and last MiB (as TomoReveal projects use to find files)",
+                settings=spec)
+
+
+def paths_for(movie):
+    base = os.path.splitext(movie)[0]
+    return base + "_settings.json", base + "_methods.txt"
+
+
+def write(movie, spec, ds, srcs=None, movies=None):
+    """Write name_settings.json and name_methods.txt next to the movie. Returns their paths (UTF-8, read by other
+    programs: 3.6.2 Windows rule)."""
+    js, txt = paths_for(movie)
+    with open(js, "w", encoding="utf-8") as f:
+        json.dump(settings_record(spec, ds, srcs, movies or [movie]), f, indent=1, default=str)
+    with open(txt, "w", encoding="utf-8") as f:
+        f.write(paragraph(spec, ds, srcs) + "\n")
+    return js, txt

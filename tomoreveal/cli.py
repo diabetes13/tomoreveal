@@ -27,6 +27,7 @@ import sys
 import numpy as np
 
 from .common import UserError, VIEWS, __version__, hex2rgb, read_json
+from . import methods
 from .dragonfly import OrsSession, describe_session, guess_roi
 from .gui import cmd_demo, cmd_gui, cmd_icon
 from .movie import render_movie
@@ -160,11 +161,13 @@ def cmd_movie(args):
         def prog(i, n, img, name=name):
             if i % 25 == 0 or i == n:
                 print(f"\r  {name}: {i}/{n} frames", end="", flush=True)
-        n, secs = render_movie(st.ren, spec, out, frames_dir=fdir, transparent=args.transparent_frames, progress=prog, poster=not args.no_poster)
+        n, secs = render_movie(st.ren, spec, out, frames_dir=fdir, transparent=args.transparent_frames, progress=prog, poster=not args.no_poster,
+                               sources=methods.sources(st))
         from .encode import output_paths
         print(f"\r  {n} frames, {secs:.1f} s" + " " * 40)
         for path in output_paths(out, spec["output"]["formats"]).values():
             print(f"  wrote {path}  ({os.path.getsize(path) / 1e6:.1f} MB)")
+        print(f"  settings and a methods paragraph: {os.path.basename(methods.paths_for(out)[1])}")
 
 
 def cmd_preview(args):

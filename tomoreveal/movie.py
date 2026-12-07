@@ -85,7 +85,9 @@ class MovieJob:
     interrupted movie with the same settings are kept and only the rest is rendered (see encode.py). plan: the plan of these
     settings, when it is there already."""
 
-    def __init__(self, ren, spec, out, frames_dir=None, transparent=False, poster=True, resume=False, chunk_frames=None, plan=None):
+    def __init__(self, ren, spec, out, frames_dir=None, transparent=False, poster=True, resume=False, chunk_frames=None, plan=None,
+                 sources=None):
+        self.sources = sources  # (the input files, for name_settings.json and name_methods.txt: methods.sources)
         with _plain(out):
             self._start(ren, spec, out, frames_dir, transparent, poster, resume, chunk_frames, plan)
 
@@ -205,6 +207,11 @@ class MovieJob:
                                  f"so the new poster is saved as {os.path.basename(self.poster)}.")
                 except OSError as exc:
                     _discard(pp); self.poster = None; notes.append(f"The poster could not be saved: {exc}")
+        from . import methods  # PLAN-3.7 Phase 8: the settings and a methods paragraph go with every movie
+        try:
+            self.methods = methods.write(first, self.spec, self.ren.ds, self.sources, list(self.paths.values()))
+        except OSError as exc:
+            self.methods = None; notes.append(f"The settings and methods files could not be saved: {exc}")
         self.note = " ".join(notes)
 
     def close(self, keep=False):
@@ -220,14 +227,16 @@ class MovieJob:
         return kept
 
 
-def movie_frames(ren, spec, out, frames_dir=None, transparent=False, poster=True, resume=False, chunk_frames=None, plan=None):
+def movie_frames(ren, spec, out, frames_dir=None, transparent=False, poster=True, resume=False, chunk_frames=None, plan=None,
+                 sources=None):
     """A MovieJob: iterate it to render the movie; yields (frames done, total, last image). close() cancels."""
-    return MovieJob(ren, spec, out, frames_dir, transparent, poster, resume, chunk_frames, plan)
+    return MovieJob(ren, spec, out, frames_dir, transparent, poster, resume, chunk_frames, plan, sources)
 
 
-def render_movie(ren, spec, out, frames_dir=None, transparent=False, progress=None, cancelled=None, poster=True, resume=False):
+def render_movie(ren, spec, out, frames_dir=None, transparent=False, progress=None, cancelled=None, poster=True, resume=False,
+                 sources=None):
     fps = int(spec.get("output", {}).get("fps", 30)); n = 0
-    gen = movie_frames(ren, spec, out, frames_dir, transparent, poster, resume); n = len(gen)
+    gen = movie_frames(ren, spec, out, frames_dir, transparent, poster, resume, sources=sources); n = len(gen)
     try:
         for i, n, img in gen:
             if progress:

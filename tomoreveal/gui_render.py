@@ -3,6 +3,7 @@ import time
 import traceback
 
 from .common import UserError
+from . import methods
 from .gui_widgets import Worker, while_alive
 from .movie import movie_frames
 from .paths import missing_paths
@@ -25,7 +26,7 @@ def movie_steps(win, spec, path, resume=False):
         raise UserError("No part of this movie can be drawn" + (f": {what}." if what else "."))
     if gone and not win.ask_left_out(f"{len(gone)} part{'s' if len(gone) > 1 else ''} will be left out: {what}. Make the movie anyway?"):
         return
-    job = win.job = movie_frames(win.st.ren, spec, path, resume=resume, plan=plan)
+    job = win.job = movie_frames(win.st.ren, spec, path, resume=resume, plan=plan, sources=methods.sources(win.st))
     win.t0 = time.time(); win.progress.setMaximum(len(job)); win.progress.setValue(job.start)
     win.status_lbl.setText(f"Continuing after frame {job.start} ..." if job.start else "Starting ...")
     try:

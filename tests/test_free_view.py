@@ -101,3 +101,38 @@ def test_one_zoom_range(window):
     z = win.spec["view"]["zoom"]
     assert z > 3.0  # the wheel goes past the slider's end today
     assert win.zoom_s.maximum() / 100 >= z, "the Zoom slider stops at 3x while the wheel goes to 8x"
+
+
+def test_the_preview_shows_a_stored_free_view_and_keeps_it(window):
+    """Phase 1: a view with a free orientation draws as stored; zooming keeps it; the Tilt slider ends it."""
+    from tomoreveal import orient
+    app, win, errors = window
+    fr = win.st.ren._framer(win.spec_for(), win.spec_for()["output"]["size"])
+    q = orient.turn(orient.from_tilt_az(fr, 0, 0), "x", 150)  # from below
+    win.spec["view"]["rot"] = orient.stored(q); win.schedule(0); finish(app, win)
+    pos, foc, _, _, _ = win.st.ren.camera_frame()
+    assert np.allclose((pos - foc) / np.linalg.norm(pos - foc), orient.axes(q)[0], atol=1e-6)
+    win.nav.wheel(240, (0.5, 0.5)); finish(app, win)
+    assert win.spec["view"]["zoom"] > 1.2 and win.spec["view"].get("rot") == orient.stored(q)
+    win.tilt_s.setValue(30); finish(app, win)
+    assert "rot" not in win.spec["view"] and win.spec["view"]["tilt"] == 30
+    assert not errors, errors
+
+
+def test_keep_upright_appears_for_a_free_view(window):
+    from PySide6 import QtWidgets
+    from tomoreveal import orient
+    app, win, errors = window
+    ov = next(p for p in win.spec["shots"] if p["type"] == "overview")
+    ov["motion"] = "spin"; ov.pop("spin_axis", None); ov.pop("view", None)
+
+    def box():
+        win.parts_panel._filled = None; win.select_part(ov["id"]); pump(app)
+        return [b for b in win.findChildren(QtWidgets.QCheckBox) if b.text().startswith("Keep the tomogram upright")]
+    assert not box()  # a turntable view is always upright
+    fr = win.st.ren._framer(win.spec_for(), win.spec_for()["output"]["size"])
+    win.spec["view"]["rot"] = orient.stored(orient.turn(orient.from_tilt_az(fr, 40, 0), "y", 30))
+    b = box(); assert len(b) == 1
+    b[0].setChecked(True); pump(app)
+    assert ov["keep_upright"] is True
+    assert not errors, errors

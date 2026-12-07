@@ -3,7 +3,7 @@ import copy
 
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
-from . import edits, gui_clicks as clk, storyboard as sb
+from . import edits, gui_clicks as clk, orient, storyboard as sb
 from .animations import fx_settings
 from .common import UserError
 from .gui_data import clear_layout
@@ -673,6 +673,14 @@ class PartsPanel(QtW.QWidget):
                 gentle.setToolTip("The turn starts slowly instead of at full speed")
                 gentle.toggled.connect(lambda on: self.set(pid, "ease_start", "gentle" if on else None))
                 add("", _hrow(steady, gentle))
+                own = p.get("view") or {}
+                free = orient.view_rot(own) if ("rot" in own or "tilt" in own or "az" in own) else orient.view_rot(self.win.spec.get("view"))
+                if free is not None and p.get("spin_axis", "z") == "z":  # free rotation: only a rolled or tipped view needs it
+                    up = QtW.QCheckBox("Keep the tomogram upright while it turns"); up.setChecked(bool(p.get("keep_upright")))
+                    up.setToolTip("This view is turned freely. Ticked, the turn first sets the tomogram's Z axis "
+                                  "upright on the screen (the roll is taken out); left empty, the view turns as it is")
+                    up.toggled.connect(lambda on: self.set(pid, "keep_upright", bool(on) or None))
+                    add("", up)
             self._view_rows(pid, p, form)
         elif t == "hold":
             self._view_rows(pid, p, form)

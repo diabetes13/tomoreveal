@@ -42,6 +42,9 @@ def _lerp_view(a, b, u):
         d = ((b["az"] - a["az"] + 180.0) % 360.0) - 180.0; out["az"] = ((a["az"] + d * u + 180.0) % 360.0) - 180.0
     pa, pb = np.asarray(a.get("pan") or [0, 0, 0], float), np.asarray(b.get("pan") or [0, 0, 0], float)
     out["pan"] = [float(v) for v in pa + (pb - pa) * u]
+    if a.get("rot") is not None and b.get("rot") is not None:  # free rotation: the short way round
+        from .orient import slerp, stored
+        out["rot"] = stored(slerp(a["rot"], b["rot"], u))
     return out
 
 
@@ -97,8 +100,9 @@ class Navigator:
             target["pan"] = pan
         else:
             target.pop("pan", None)
-        kw = dict(tilt=min(85.0, max(0.0, float(v["tilt"]))), az=((float(v["az"]) + 180.0) % 360.0) - 180.0,
-                  zoom=min(8.0, max(0.3, float(v["zoom"]))))
+        free = v.get("rot")  # free rotation: the orientation itself; its tilt and az are only the nearest numbers
+        kw = dict(tilt=float(v["tilt"]) if free else min(85.0, max(0.0, float(v["tilt"]))),
+                  az=((float(v["az"]) + 180.0) % 360.0) - 180.0, zoom=min(8.0, max(0.3, float(v["zoom"]))), rot=free)
         if part:
             w.set_part_view(part, quick=quick, **kw)
         else:

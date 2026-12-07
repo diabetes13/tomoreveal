@@ -7,6 +7,7 @@ import numpy as np
 from .animations import closeup_animation, steady_framing
 from .frame_passes import (  # noqa: F401 (used from here)
     LOOK_BLEND, OUTLINE_ONLY, OVERVIEW, PART_LOOK, caption_fades, depth_ranges, part_look, part_looks)
+from . import orient
 from .common import UserError
 from .parts import removed_keys, structure_order  # noqa: F401 (5.1 / 5.3, used from here)
 from .parts import (  # most of them are used from here by other modules and tests
@@ -94,10 +95,11 @@ def axis_turn_poses(fr, p0, axis, angles, lo, hi, centre=None):
     """Camera poses turned around the volume's x or y axis (through the rotation centre of p0) by each angle. The
     distance is the one that frames lo..hi at every angle reached, so nothing leaves the picture on the way round."""
     from .paths import _pose
-    d0, up0 = fr.axes(p0["tilt"], p0["az"]); c = np.asarray(p0["c"], float)
+    from .orient import pose_axes
+    d0, up0 = pose_axes(fr, p0); c = np.asarray(p0["c"], float)  # (a free view's own camera: free rotation)
     if isinstance(axis, str) and axis == "screen":  # the screen's vertical through the centre: turns "around itself" (3.6)
         axis = np.asarray(up0, float)
-    zoom = p0["dist"] / max(1e-9, fr.fit(lo, hi, p0["tilt"], p0["az"], 1.07, centre)["dist"])  # the view's own zoom (and pan)
+    zoom = p0["dist"] / max(1e-9, fr.fit_dir(lo, hi, d0, up0, 1.07, centre)[1])  # the view's own zoom (and pan)
     samples = np.linspace(min(angles), max(angles), 25) if len(angles) else [0.0]
     D = max(fr.fit_dir(lo, hi, _turn(axis, a) @ d0, _turn(axis, a) @ up0, 1.07, centre)[1] for a in samples) * zoom
     out = []
@@ -129,12 +131,19 @@ def main_box(spec, shape):
     return lo, hi
 
 
-def view_framing(spec, shape, lo, hi, tilt, az):
-    """(zoom, pan) of a view at (tilt, az) that frames the box lo..hi, as the main view frames its box at zoom 1."""
+def view_framing(spec, shape, lo, hi, tilt, az, rot=None):
+    """(zoom, pan) of a view at (tilt, az), or with the free orientation rot, that frames the box lo..hi, as the main
+    view frames its box at zoom 1."""
     out = spec.get("output", {}); w, h = out.get("size", [1920, 1080]); style = spec.get("style", {})
     fr = Framer(shape, w / h, float(style.get("fov", 30)), bool(style.get("ortho", False)))
     mlo, mhi = main_box(spec, shape)
-    base, want = fr.fit(mlo, mhi, tilt, az, 1.07), fr.fit(lo, hi, tilt, az, 1.07)
+    if rot is not None:
+        from .orient import axes
+        b, u = axes(rot)
+        (bc, bd, bs), (wc, wd, ws) = fr.fit_dir(mlo, mhi, b, u, 1.07), fr.fit_dir(lo, hi, b, u, 1.07)
+        base, want = dict(c=bc, dist=bd, scale=bs), dict(c=wc, dist=wd, scale=ws)
+    else:
+        base, want = fr.fit(mlo, mhi, tilt, az, 1.07), fr.fit(lo, hi, tilt, az, 1.07)
     z = base["scale"] / want["scale"] if fr.ortho else base["dist"] / want["dist"]
     return float(z), [float(v) for v in want["c"] - base["c"]]
 
@@ -253,18 +262,44 @@ def build_plan(spec, ds):
 
     shown_c = (np.array(cb[0], float) + np.array(cb[1], float)) / 2 if cb else None  # middle of the kept part
 
-    def ov(d=0.0, view=None, centre=None, steady=None):
+    main_rot = orient.view_rot(v)
+
+    def free_axes(view, d=0.0, keep_upright=False):
+        """(back, up) of a view with a free orientation (free rotation), turned d degrees around the volume's Z
+        (keep_upright: with the roll taken out first), or None for a turntable view of tilt and az."""
+        q = orient.view_rot(view) if view else None
+        if q is None and (not view or ("tilt" not in view and "az" not in view)):
+            q = main_rot  # a view without its own angles takes the main view's
+        if q is None:
+            return None
+        b, u = orient.axes(q)
+        if keep_upright:
+            u = orient.upright(b, u)
+        if d:
+            R = _turn("z", d); b, u = R @ b, R @ u
+        return b, u
+
+    def ov(d=0.0, view=None, centre=None, steady=None, keep_upright=False):
         """Overview pose. centre (3.6): rotation centre instead of the framing box's middle; steady: (dist, scale)
-        kept at every angle of a turn instead of refitting each frame."""
+        kept at every angle of a turn instead of refitting each frame. A view with a free orientation gives a camera
+        of its own (pos, up), its tilt and az the nearest turntable view."""
         t, a, zm = (tilt, az, zoom) if not view else (float(view.get("tilt", tilt)), float(view.get("az", az)),
                                                        max(0.05, float(view.get("zoom", zoom))))
-        p = fr.fit(lo, hi, t, a + d, 1.07, centre)
+        free = free_axes(view, d, keep_upright)
+        if free is None:
+            p = fr.fit(lo, hi, t, a + d, 1.07, centre)
+        else:
+            c, dist, scale = fr.fit_dir(lo, hi, free[0], free[1], 1.07, centre)
+            ft, fa = orient.to_tilt_az(fr, orient.from_axes(*free))
+            p = dict(c=c, tilt=ft, az=fa, dist=dist, scale=scale)
         if steady is not None:
             p["dist"], p["scale"] = steady
         p = zoomed(p, zm)
         pan = view_pan(view if view else v)  # the rotation centre moved in the preview (3.5)
         if pan is not None:
             p["c"] = p["c"] + pan
+        if free is not None:
+            p["pos"], p["up"], p["free"] = p["c"] + p["dist"] * free[0], np.asarray(free[1], float), True
         return p
 
     def target_of(part):
@@ -391,7 +426,8 @@ def build_plan(spec, ds):
         # turned on its own since (a spin can turn more than half a circle during the overlap)
         p = lerp_camera(fr, a, b, q, (((p1["az"] - a["az"] + 180.0) % 360.0) - 180.0) + (b["az"] - p1["az"]), a_end, p1)
         if tr["path"] == "arc":  # fly a little higher in the middle
-            da, ua = fr.axes(a["tilt"], a["az"]); db, _ = fr.axes(b["tilt"], b["az"])
+            da, ua = orient.pose_axes(fr, a) if a.get("free") else fr.axes(a["tilt"], a["az"])
+            db = (orient.pose_axes(fr, b) if b.get("free") else fr.axes(b["tilt"], b["az"]))[0]
             span = float(np.linalg.norm((a["c"] + a["dist"] * da) - (b["c"] + b["dist"] * db)))
             lift = np.asarray(ua) * 0.15 * span * math.sin(math.pi * q)
             p = dict(p, c=p["c"] + lift)
@@ -496,14 +532,18 @@ def build_plan(spec, ds):
                 main = (lambda u, tp=tp, n=n: dict(pose=tp[int(round(min(1.0, max(0.0, u)) * (n - 1)))]))
                 start_pose = tp[0]
             else:
-                steady = None
+                steady = None; ku = bool(part.get("keep_upright"))  # free rotation: a Z spin with the roll taken out
                 if part.get("steady_zoom") and m in ("rock", "spin"):  # 3.6: one size for every angle of the turn
-                    vt = float((vw or {}).get("tilt", tilt)); va = float((vw or {}).get("az", az))
-                    angles = [va + turn(k / 72) for k in range(73)]
-                    fits = [fr.fit(lo, hi, vt, a2, 1.07, oc) for a2 in angles]
-                    steady = (max(f["dist"] for f in fits), max(f["scale"] for f in fits))
-                main = (lambda u, turn=turn, vw=vw, oc=oc, steady=steady: dict(pose=ov(turn(u), vw, oc, steady)))
-                start_pose = ov(0.0, vw, oc, steady)
+                    if free_axes(vw) is not None:
+                        fits = [fr.fit_dir(lo, hi, *free_axes(vw, turn(k / 72), ku), 1.07, oc) for k in range(73)]
+                        steady = (max(f[1] for f in fits), max(f[2] for f in fits))
+                    else:
+                        vt = float((vw or {}).get("tilt", tilt)); va = float((vw or {}).get("az", az))
+                        angles = [va + turn(k / 72) for k in range(73)]
+                        fits = [fr.fit(lo, hi, vt, a2, 1.07, oc) for a2 in angles]
+                        steady = (max(f["dist"] for f in fits), max(f["scale"] for f in fits))
+                main = (lambda u, turn=turn, vw=vw, oc=oc, steady=steady, ku=ku: dict(pose=ov(turn(u), vw, oc, steady, ku)))
+                start_pose = ov(0.0, vw, oc, steady, ku)
             main = with_start_ease(main, part)  # 3.6: a rock or spin starts gently
             ep = part if m == "spin" else None  # "slow down at the end" suits a spin, not a rock (it already ends at rest)
             main_w = with_end_ease(main, ep)

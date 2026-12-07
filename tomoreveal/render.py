@@ -5,6 +5,7 @@ import sys
 
 import numpy as np
 
+from . import orient
 from .common import hex2rgb
 from .picking import PreviewPicking
 from .camera import pose_camera
@@ -496,7 +497,7 @@ class Renderer(PreviewPicking, PictureLooks):
                     line = line[::-1]
                 if line is not None and part.get("steadiness") is not None:
                     v = spec.get("view", {}); fr = self._framer(spec, spec.get("output", {}).get("size", [1920, 1080]))  # the movie's shape (3.6; was 16/9)
-                    md, _ = fr.axes(float(v.get("tilt", 42)), float(v.get("az", 0)))
+                    md, _ = orient.view_axes(fr, v)
                     crail, look = follow_rails(part, line, dict(PATH_CAMERA, **(part.get("camera") or {}), _main_dir=list(md)))
                     lines = [("rail", crail), ("look", look)]
                 elif line is not None:
@@ -504,7 +505,7 @@ class Renderer(PreviewPicking, PictureLooks):
             else:
                 wps = part.get("waypoints") or []
                 v = spec.get("view", {}); fr = self._framer(spec, spec.get("output", {}).get("size", [1920, 1080]))  # the movie's shape (3.6; was 16/9)
-                md, _ = fr.axes(float(v.get("tilt", 42)), float(v.get("az", 0)))
+                md, _ = orient.view_axes(fr, v)
                 D = 60.0 * float(dict(PATH_CAMERA, **(part.get("camera") or {}))["distance"])
                 zooms, _ = point_values(part, "zoom", 1.0) if part.get("interp") == 2 else ([1.0] * len(wps), None)
                 cams, looks, raws = [], [], []

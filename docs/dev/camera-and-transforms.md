@@ -13,9 +13,33 @@ One dict per frame, `frame["pose"]`:
 | `tilt`, `az` | turntable angles (°) around `Framer.u` and z | framings, `paths.tilt_az` for free cameras |
 | `dist` | camera distance (perspective) | `Framer.fit_dir` |
 | `scale` | half height of the picture in voxels (orthographic) | `Framer.fit_dir`: in-plane size only, **not** `dist·tan(fov/2)` |
-| `pos`, `up` | free camera (paths, 3.5 wiggle, X/Y spins) | `paths._pose`, `animations.turned_pose`, `storyboard.axis_turn_poses` |
+| `pos`, `up` | free camera (paths, 3.5 wiggle, X/Y spins, free views) | `paths._pose`, `animations.turned_pose`, `storyboard.axis_turn_poses`, `ov` for a view with `rot` |
+| `free` | the pose comes from a view with `rot` (free rotation): the arc of a flight lifts along its own up | `ov` |
 | `fov` | own field of view (path points) | `paths.points_poses` |
 | `wdir` | wiggle direction | `animations.turned_pose` |
+
+## Views with a free orientation (free rotation, Phase 1)
+
+`spec["view"]` and `part["view"]` may hold `rot`, a unit quaternion `[w, x, y, z]` (`tomoreveal/orient.py`) that turns the
+camera's right, up and back (centre → camera) into the volume. Without `rot` a view is the turntable view of `tilt` and
+`az`, exactly as before (golden plan, frames and motion unchanged). With it, `tilt` and `az` are still written as the
+nearest turntable view (`orient.to_tilt_az`) for older readers and the browser version.
+
+| Function | What |
+|---|---|
+| `orient.from_tilt_az(fr, t, a)` | exactly `Framer.axes(t, a)` as a quaternion |
+| `orient.axes(q)` | (back, up) |
+| `orient.turn(q, axis, deg)` | turned around the volume's "x" / "y" / "z" or any vector (`screen_axis(q, "right" / "up" / "back")` for the screen's) |
+| `orient.slerp`, `angle_between` | the short way round |
+| `orient.angles_xyz` / `from_angles_xyz` | the top view turned around X, then Y, then Z (for typed numbers) |
+| `orient.view_axes(fr, view)`, `pose_axes(fr, pose)` | (back, up) of a view / a frame's pose, free or not |
+| `orient.upright(back, up)` | the roll taken out (overview `keep_upright`: a Z spin of a rolled view) |
+
+In `build_plan`, `ov(d, view, centre, steady, keep_upright)` turns a free view by `d` around the volume's Z and frames it
+with `Framer.fit_dir`; a part view without its own `rot`, `tilt` or `az` takes the main view's. `axis_turn_poses` starts
+from the pose's own camera. In the window, `set_view` / `set_part_view` take `rot`; left out, a new tilt or az (the
+sliders) ends the free orientation (`gui.keep_free`); `Navigator.apply` passes the view's `rot` through and
+`_lerp_view` slerps it.
 
 ## Computing poses
 

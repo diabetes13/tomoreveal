@@ -46,6 +46,22 @@ SKIP_NOTE = "The preview skips frames; the movie will be smooth"
 PLAY_BLUR = 0.25  # playback shows the background blur at the light level (3.6)
 
 
+
+_KEEP_ROT = object()
+
+
+def keep_free(v, tilt, az, rot):
+    """Free rotation: store a view's free orientation (rot given), or end it when a new tilt or az is set without one
+    (a slider or an upright turn): the view is then the turntable view of those numbers."""
+    if rot is not _KEEP_ROT:
+        if rot is None:
+            v.pop("rot", None)
+        else:
+            v["rot"] = [float(x) for x in rot]
+    elif "rot" in v and ((tilt is not None and abs(float(tilt) - float(v.get("tilt", 42))) > 1e-6)
+                         or (az is not None and abs(float(az) - float(v.get("az", 0))) > 1e-6)):
+        v.pop("rot")
+
 def build_gui(args):
     from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
     from .gui_data import DataPanel, clear_layout
@@ -1693,10 +1709,12 @@ def build_gui(args):
             p = self.view_source()
             return self.spec is not None and (self.cur_type == "focus" or p is not None and (p["type"] in ("focus", "path", "card") or bool(p.get("view"))))
 
-        def set_view(self, tilt=None, az=None, zoom=None, quick=False):
+        def set_view(self, tilt=None, az=None, zoom=None, quick=False, rot=_KEEP_ROT):
+            """rot (free rotation): the view's free orientation (None: none); left out, a new tilt or az ends it."""
             if not self.spec:
                 return
             v = self.spec["view"]
+            keep_free(v, tilt, az, rot)
             if tilt is not None:
                 v["tilt"] = float(tilt)
             if az is not None:
@@ -2159,8 +2177,8 @@ def build_gui(args):
                 self.prev.set_note(f"Part {n} has a locked view. Untick 'Lock the view of this part' (Movie step) to change it.")
             return part
 
-        def set_part_view(self, part, quick=False, **kw):
-            vw = dict(part["view"])
+        def set_part_view(self, part, quick=False, rot=_KEEP_ROT, **kw):
+            vw = dict(part["view"]); keep_free(vw, kw.get("tilt"), kw.get("az"), rot)
             vw.update({k: float(v) for k, v in kw.items() if v is not None}); part["view"] = vw
             self.parts_panel.show_view(part["id"]); self.parts_panel.refresh_line(part["id"])
             if quick:

@@ -598,7 +598,8 @@ def points_poses(part, fr, cam, n, fps, main_dir, main_up):
 def path_poses(part, ds, fr, spec, n, fps, cb):
     """Camera poses of a path part: along the centre line of a structure ("follow"), or through waypoints ("points")."""
     src = part.get("source") or {}; cam = dict(PATH_CAMERA, **(part.get("camera") or {}))
-    v = spec.get("view", {}); main_dir, main_up = fr.axes(float(v.get("tilt", 42)), float(v.get("az", 0)))
+    from .orient import view_axes
+    main_dir, main_up = view_axes(fr, spec.get("view", {}))
     if src.get("kind", "follow") == "follow":
         items = path_items(part)
         if not items:

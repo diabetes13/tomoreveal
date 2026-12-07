@@ -295,6 +295,18 @@ Demo ×2 (8 × the voxels, 2.6 M triangles):
 
 **Gate A (picture effects on the card): passed.** The NumPy work is 26–52 ms of a 46–118 ms full picture (half or
 more in Soft, Glass and X-ray); VTK's own part is now a few milliseconds.
-**Gate B (live 3D view): waiting for the S-layer session** (its drive was not mounted). On the demo, rough pictures
-already reach 55–62 a second at ×1 and 31–63 at ×2; another 14 ms per drag step at ×2 is the movie plan worked out
-again for every camera change (`storyboard.build_plan`), which can be cached.
+The user's largest session (`fili_5_seg`, with the S-layer; all its structures), same window:
+
+| Look | Frame (full) | of it NumPy | Quick (2/3) | Draft (Classic, no AA, 2/3) | Drag: frames / worst gap / trail / settle | Scrub | Zoom slider |
+|---|---|---|---|---|---|---|---|
+| classic | 0.012 s | 0.000 s | 0.011 s | 0.011 s | 62 / 0.04 / 0.01 / 0.02 s | 61 / 0.05 / 0.01 / 0.03 s | 40 / 0.10 / 0.02 / 0.20 s |
+| soft | 0.163 s | 0.080 s | 0.020 s | 0.019 s | 35 / 0.19 / 0.03 / 0.12 s | 31 / 0.20 / 0.03 / 0.12 s | 39 / 0.10 / 0.02 / 0.00 s |
+| glass | 0.169 s | 0.086 s | 0.025 s | 0.020 s | 36 / 0.19 / 0.03 / 0.12 s | 31 / 0.19 / 0.03 / 0.09 s | 52 / 0.11 / 0.02 / 0.25 s |
+| xray | 0.112 s | 0.048 s | 0.045 s | 0.013 s | 37 / 0.10 / 0.03 / 0.09 s | 36 / 0.10 / 0.02 / 0.09 s | 40 / 0.11 / 0.02 / 0.24 s |
+
+**Gate A (picture effects on the card): passed**, more clearly on real data: the NumPy work is 48–86 ms of a 0.11–0.17 s
+full picture.
+**Gate B (live 3D view): not passed, so not built.** Rough pictures follow a drag at 35–37 a second in Soft, Glass and
+X-ray (Classic 62), above the 30 a second the plan set; the trail behind the mouse is 0.03 s. A rough picture itself
+takes 0.020–0.045 s; much of the rest of each drag step is the movie plan worked out again for every camera change
+(`storyboard.build_plan`, about 14 ms at demo ×2), which can be cached and is cheaper than a live view.

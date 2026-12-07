@@ -58,6 +58,13 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-07: Question 16, step 0 on the NVIDIA card
+- Done: measured after the restart; fixed the driver's wait for the screen refresh and the slice re-sent to the card every picture (pictures identical; Classic ×2 22 → 2.3 ms).
+- Commits: bca5d60 and this entry's commit.
+- Tests: 906 passed, 9 skipped (sessions' drive unmounted for that run).
+- Gates: A (effects on the card) passed; B (live 3D view) not passed: rough pictures 35–37 a second on `fili_5_seg`.
+- Next: the user's go-ahead for part A (CuPy, asked before installing) and for caching the plan per camera change; then the 3.7.0 release step.
+
 ### 2026-12-07: Phase 4: a smoother window
 - Done: rough picture while moving ("same look"), newest request only, Edit ▸ Preferences…, kept frames (scrubbing back is instant), soft shadows in the background, Slices 3D rough while stepping.
 - Commits: this entry's commit.

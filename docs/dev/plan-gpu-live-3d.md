@@ -19,6 +19,8 @@ change **the window only**: movies, golden frames and projects stay exactly as t
 
 ## Step 0 (both): measure on the graphics card (after the restart; about 1 hour)
 
+**Done 2026-12-07** (numbers in `performance.md`): two waits fixed on the way (the driver's wait for the screen refresh, the slice re-sent every picture). **Gate A passed** (NumPy 48–86 ms of a 0.11–0.17 s full picture on `fili_5_seg`). **Gate B not passed** (rough pictures 35–37 a second on `fili_5_seg`, Classic 62): part B is not built; caching the plan per camera change comes first.
+
 1. Restart, then check `nvidia-smi` and Help ▸ Performance (it must name the NVIDIA card).
 2. `python benchmarks/preview_moves.py` and `python benchmarks/preview_moves.py --size 2` on the demo, and the same
    moves on the user's largest session (S-layer in `fili_5_seg`) at the window's real preview size.

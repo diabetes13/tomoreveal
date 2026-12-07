@@ -224,6 +224,17 @@ def build_gui(args):
             a = QtG.QAction("Straighten", self); a.setToolTip("Turn the view so the tomogram's Z points up the screen again, "
                                                               "changing the direction you look from as little as needed")
             a.setStatusTip(a.toolTip()); a.triggered.connect(lambda: self.nav.straighten()); view.addAction(a); self.straighten_act = a
+            from .gui_viewcube import KEY as CUBE_KEY
+            for key, text, tip, fn in ((CUBE_KEY, "View cube", "A small cube in a corner of the preview: click a face to look "
+                                        "from that side, drag it to turn the view (never in the movie)", lambda: self.view_cube.place()),
+                                       ("nav/box_turning", "Show the box while turning", "A thin outline of the tomogram (or "
+                                        "the clip box) while you turn the view, so you see which way it lies (never in the movie)",
+                                        lambda: self.prev.update())):
+                a = QtG.QAction(text, self, checkable=True); a.setChecked(self.settings.value(key, True, type=bool))
+                a.setToolTip(tip); a.setStatusTip(tip)
+                a.toggled.connect(lambda on, key=key, fn=fn: (self.settings.setValue(key, bool(on)), fn())); view.addAction(a)
+                if key == CUBE_KEY:
+                    self.cube_act = a
             view.setToolTipsVisible(True); view.aboutToShow.connect(self.sync_turning)
 
         @property
@@ -369,6 +380,8 @@ def build_gui(args):
             self.tilt_s = self._slider(vl, "Tilt", 0, 180, lambda v: self.set_view(tilt=v), lambda v: f"{v}\u00b0")
             self.az_s = self._slider(vl, "Rotate", -180, 180, lambda v: self.set_view(az=v), lambda v: f"{v}\u00b0")
             self.zoom_s = self._slider(vl, "Zoom", 30, 800, lambda v: self.set_view(zoom=v / 100), lambda v: f"{v / 100:.2f}x")
+            from .gui_viewcube import AngleRow
+            self.angle_row = AngleRow(self); vl.addWidget(self.angle_row)  # typed angles (free rotation Phase 4)
             # clip
             self.clip_group, cl = self._group("Keep only a part", dpl, "clip", True,
                                               "Like the clip box in Dragonfly: drag the two handles of a bar to keep only that range. "
@@ -444,6 +457,8 @@ def build_gui(args):
             from .gui_navigate import Navigator
             from .gui_paths import PointPanel
             self.nav = Navigator(self); self.prev.nav = self.nav
+            from .gui_viewcube import ViewCube
+            self.view_cube = ViewCube(self.prev, self); self.prev.cube = self.view_cube  # (free rotation Phase 4)
             self._path_sel = None; self.path_edit_paused = None; self.point_panel = PointPanel(self)
             rl.addWidget(self.prev, 1)
             self.top_edit = None; self.prev_strip_layout = rl  # 3.6: editing a camera path from above (gui_topview)
@@ -1785,6 +1800,8 @@ def build_gui(args):
             if zoom is not None:
                 v["zoom"] = float(zoom)
             self._setv(self.tilt_s, v["tilt"]); self._setv(self.az_s, v["az"]); self._setv(self.zoom_s, v["zoom"] * 100)
+            if getattr(self, "angle_row", None) is not None:
+                self.angle_row.sync()
             if self._main_view_hidden() and self.req is None:
                 self.req = self._main_req()  # the main view is not visible during a close-up: jump to the overview
             if quick:

@@ -230,6 +230,7 @@ class Navigator:
         if kind == "pan" and f is not None:  # pan speed matches the mouse at the depth of the point grabbed
             ren = self.win.st.ren; P, _ = ren.point_under(*f); cpos, _, _, _, d = ren.camera_frame(); depth = float((P - cpos) @ d)
         self.drag = dict(kind=kind, button=button, start=pos, last=pos, f=f, moved=False, depth=depth, pushed=False)
+        self.last_turn = kind == "rotate"
         if kind == "rotate":  # free rotation: near the edge a drag rolls; X / Y / Z / R held choose one axis
             self.drag["how"] = self.held or ("roll" if gt.edge_roll(self.win.prev, pos)[0] else None)
             self.win.prev.update()
@@ -262,6 +263,7 @@ class Navigator:
         if d is None:
             return
         self.win.prev.update()  # (the roll ring goes)
+        self.last_turn = d["kind"] == "rotate" and d["moved"]  # (the box outline fades after a turn only)
         if d["moved"]:
             if d["kind"] == "rotate":
                 self.win.on_release()
@@ -329,6 +331,7 @@ class Navigator:
 
     # ---- keys ----
     held = None  # free rotation: "x" / "y" / "z" / "roll" while that key is held
+    last_turn = False  # the last drag turned the view (the box outline shows while it fades)
 
     def hold(self, how):
         """X / Y / Z / R pressed or let go: a drag going on starts again from where it is, with the new choice."""
@@ -422,6 +425,23 @@ class Navigator:
         self.win.editor.record_pending(); self.win.prev.update()
         if P is None:
             self.win.say("The view turns around the middle of the segmentation again.", "ok")
+
+    def turn_by(self, dx=0.0, dy=0.0, roll=0.0):
+        """Turn the view on screen as a drag of dx, dy degrees would (or roll, counter-clockwise positive), gliding."""
+        if not self.ready():
+            return
+        v = self.target_view(); fr = gt.framer(self.win)
+        self.push(force=True)
+        self.glide(self.around(v, gt.key_turn(fr, v, dx, dy, roll, view_mode="free" if roll else gt.mode(self.win.spec))), GLIDE)
+
+    def look_along(self, back):
+        """Look from the direction back (centre -> camera); a view from the top or bottom keeps its turn in the picture."""
+        if not self.ready():
+            return
+        from . import orient
+        v = self.target_view(); fr = gt.framer(self.win); b = np.asarray(back, float); b = b / np.linalg.norm(b)
+        up = orient.axes(gt.rot_of(fr, v))[1] if abs(b[2]) > 0.99 else orient.upright(b, [0, 0, 1.0])
+        self.push(force=True); self.glide(self.around(v, gt.free_view(fr, v, orient.from_axes(b, up))), GLIDE)
 
     def reset_pivot(self):
         """C: turn around the middle of the segmentation again."""

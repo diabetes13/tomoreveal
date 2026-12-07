@@ -922,13 +922,20 @@ class PartsPanel(QtW.QWidget):
 
             def moved(x, key=key):
                 val.setText(fmt(x)); cur = dict(self.part(pid).get("view") or {}); cur[key] = x / scale
+                if key in ("tilt", "az"):
+                    cur.pop("rot", None)  # (a new tilt or turn: the plain turntable view of those numbers)
                 self.set(pid, "view", cur)
+                if getattr(self, "angle_row", None) is not None:
+                    self.angle_row.sync()
             s.valueChanged.connect(moved); h.addWidget(s, 1); h.addWidget(val)
             self.view_sliders[key] = (s, val, scale, fmt)
             return row
         form.addRow("Tilt", slider("tilt", 0, 180, 1, lambda x: f"{x}\u00b0"))
         form.addRow("Rotate", slider("az", -180, 180, 1, lambda x: f"{x}\u00b0"))
         form.addRow("Zoom", slider("zoom", 30, 800, 100, lambda x: f"{x / 100:.2f}x"))
+        from .gui_viewcube import AngleRow
+        self.angle_row = AngleRow(self.win, pid); self.angle_row.setEnabled(not locked)
+        form.addRow("Turn", self.angle_row)  # typed angles (free rotation Phase 4)
         for s, val, _, _ in self.view_sliders.values():
             s.setEnabled(not locked)
 
@@ -937,6 +944,11 @@ class PartsPanel(QtW.QWidget):
         if pid != self.open_id or not getattr(self, "view_sliders", None):
             return
         vw = (self.part(pid) or {}).get("view") or {}
+        try:
+            if getattr(self, "angle_row", None) is not None and self.angle_row.pid == pid:
+                self.angle_row.sync()
+        except RuntimeError:  # rebuilt meanwhile
+            pass
         for key, (s, val, scale, fmt) in self.view_sliders.items():
             try:
                 s.blockSignals(True); s.setValue(int(round(float(vw.get(key, 0)) * scale))); val.setText(fmt(s.value()))

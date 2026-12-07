@@ -67,6 +67,19 @@ the new angle). Zooming towards the mouse and panning move only `pan`. A double-
 (`ren.pick`); Alt + double-click on the slice uses the slice's point at the middle of the kept height. The movie does
 not use `pivot`: spins turn around `c`, as before (Rotate around … still moves `c` too).
 
+### The view cube, the box outline and typed angles (Phase 4)
+
+`gui_viewcube.ViewCube` is a child widget of the preview (never drawn into a frame), placed by `Preview._rescale` in the
+first corner the legend, the orientation marker and the scale bar leave free (`corner`). It reads the shown frame's
+camera (`camera.frame_axes` of `ren._shown_args`), so painting never draws. Faces (`faces`): Top / Bottom = ±Z, Front /
+Back / Right / Left = the directions of `gui_turn.LOOKS` (keys 1, Ctrl+1, 3, Ctrl+3). A click picks a face, or an edge
+or corner beyond `EDGE` of the face's half width (26 directions) → `Navigator.look_along`; the buttons →
+`Navigator.turn_by` (±90°); a drag → `Main.on_drag` like the preview. `gui_turn.paint_box` draws the clip box or
+tomogram (`box_edges`) while a turn's marker shows (`Navigator.last_turn`). Typed angles: `gui_turn.angles_of` =
+(X, Y, Z) from `orient.angles_xyz` and the roll (clockwise from the tomogram's Z up); `with_angles` sets them;
+`gui_viewcube.AngleRow` in Main view and in a part's own view writes through `gui_turn.write_view`, turning around the
+turning centre. QSettings `nav/view_cube`, `nav/box_turning` (View menu).
+
 ## Computing poses
 
 | Where | What | Repeats? |

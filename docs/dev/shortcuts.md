@@ -47,6 +47,7 @@ here in the same commit.
 | `Home` / `End` | Explore | First / last slice | `gui_explore.ExplorePanel.key` |
 | `↑` `↓` (`Shift`: ×10) | a number box next to a slider | Step the value | `gui_numbers.NumberEdit.keyPressEvent` |
 | `Esc` | a number box next to a slider | Drop what was typed | `gui_numbers.NumberEdit.keyPressEvent` |
+| `Esc` | an angle box (Turn around X / Y / Z, Roll) | Give back the angle shown before typing | `gui_viewcube.AngleBox.keyPressEvent` |
 | `Esc` | the label editor over the preview | Drop what was typed and close it | `gui_annotations.LabelEditor` |
 | `Enter` | the label editor over the preview | Keep the text | `gui_annotations.LabelEditor` (Qt's own) |
 

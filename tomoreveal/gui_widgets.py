@@ -158,6 +158,7 @@ class Preview(QtW.QLabel):
         self._img = None; self._press = None; self._moved = False; self.overlay = None; self._ov = False
         self.box_mode = False; self._box = None  # drawing a frame for a close-up of a region
         self.nav = None; self._nav = False  # gui_navigate.Navigator: rotate, move, zoom, menu (3.5)
+        self.cube = None  # gui_viewcube.ViewCube (free rotation Phase 4)
         self.pen = None; self._pen = False  # gui_drawing.Pen: drawing an arrow or shape (3.6)
         self.setMouseTracking(True); self.setFocusPolicy(QtC.Qt.ClickFocus)
         self.help_btn = QtW.QToolButton(self); self.help_btn.setText("?"); self.help_btn.setAutoRaise(True)
@@ -184,10 +185,14 @@ class Preview(QtW.QLabel):
 
     def clear_image(self, text):
         self._img = None; self.clear(); self.setText(text)
+        if self.cube is not None:
+            self.cube.place()
 
     def _rescale(self):
         if self._img is not None:
             self.setPixmap(QtG.QPixmap.fromImage(self._img).scaled(self.size(), QtC.Qt.KeepAspectRatio, QtC.Qt.SmoothTransformation))
+        if self.cube is not None:
+            self.cube.place()
 
     def resizeEvent(self, e):
         super().resizeEvent(e); self._rescale(); self.help_btn.move(self.width() - 30, 8)
@@ -242,9 +247,9 @@ class Preview(QtW.QLabel):
             if self.pen is not None and self.pen.stroke is not None:
                 p = QtG.QPainter(self); self.pen.paint(p, self); p.end()
             from .gui_navigate import paint_axis, paint_marker
-            from .gui_turn import paint_ring
-            p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing); paint_axis(p, self, self.nav); paint_marker(p, self, self.nav)
-            paint_ring(p, self, self.nav); p.end()
+            from .gui_turn import paint_box, paint_ring
+            p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing); paint_box(p, self, self.nav); paint_axis(p, self, self.nav)
+            paint_marker(p, self, self.nav); paint_ring(p, self, self.nav); p.end()
 
     def mousePressEvent(self, e):
         if self.box_mode and e.button() == QtC.Qt.LeftButton:

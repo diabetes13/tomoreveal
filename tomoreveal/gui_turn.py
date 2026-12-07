@@ -242,3 +242,67 @@ def on_picture(win, P):
     s, spec, size = a[0], a[1], a[2]
     fx, fy, ok = project(ren._framer(spec, size), s["pose"], P, size[0] / size[1])
     return (fx, fy), ok
+
+
+# ---- typed angles (Phase 4) ----
+def angles_of(fr, v):
+    """(X, Y, Z, roll) degrees of a view: the top view turned around the tomogram's X, then Y, then Z (a turntable
+    view: its tilt and turn), and how far the picture is turned clockwise from the tomogram's Z pointing up."""
+    q = rot_of(fr, v); x, y, z = orient.angles_xyz(fr, q)
+    back, up = orient.axes(q); u0 = orient.upright(back, up)
+    if float(np.linalg.norm(u0 - up)) < 1e-12 or abs(float(back[2])) > 0.999999:
+        roll = 0.0
+    else:
+        r0 = np.cross(u0, back)
+        roll = math.degrees(math.atan2(-float(up @ r0), float(up @ u0)))
+    return x, y, z, roll
+
+
+def with_angles(fr, v, x=None, y=None, z=None, roll=None):
+    """v with typed angles (None: kept). X / Y / Z set the whole orientation; Roll then turns the picture to that roll."""
+    cx, cy, cz, cr = angles_of(fr, v)
+    q = rot_of(fr, v)
+    if any(a is not None for a in (x, y, z)):
+        q = orient.from_angles_xyz(fr, cx if x is None else x, cy if y is None else y, cz if z is None else z)
+    if roll is not None:
+        now = angles_of(fr, dict(v, rot=orient.stored(q)))[3]
+        q = orient.from_matrix(orient.rotation(orient.axes(q)[0], float(roll) - now) @ orient.matrix(q))
+    return free_view(fr, v, q)
+
+
+def write_view(win, part, v):
+    """Store a turned view (pan, zoom, angles; its own turning centre kept) in the main view or a part's own view."""
+    target = part["view"] if part else win.spec["view"]
+    if any(abs(x) > 1e-9 for x in v.get("pan") or [0, 0, 0]):
+        target["pan"] = [float(x) for x in v["pan"]]
+    else:
+        target.pop("pan", None)
+    kw = dict(tilt=v["tilt"], az=v["az"], zoom=v.get("zoom", target.get("zoom", 1.0)), rot=v.get("rot"))
+    if part:
+        win.set_part_view(part, quick=False, **kw)
+    else:
+        win.set_view(quick=False, **kw)
+
+
+def box_edges(win):
+    """The 12 edges (pairs of corners, voxels) of the clip box, or of the whole tomogram."""
+    from .storyboard import clip_box
+    nz, ny, nx = win.st.ds.shape; cb = clip_box(win.spec_for(), win.st.ds.shape)
+    lo, hi = (np.array(cb[0], float), np.array(cb[1], float)) if cb else (np.zeros(3), np.array([nx - 1, ny - 1, nz - 1], float))
+    c = [np.array([(lo, hi)[i][0], (lo, hi)[j][1], (lo, hi)[k][2]]) for i in (0, 1) for j in (0, 1) for k in (0, 1)]
+    return [(c[a], c[b]) for a in range(8) for b in range(a + 1, 8) if bin(a ^ b).count("1") == 1]
+
+
+def paint_box(p, prev, nav):
+    """A thin outline of the tomogram (or clip box) while the view turns and half a second after (preview only)."""
+    if not nav.win.settings.value("nav/box_turning", True, type=bool) or not getattr(nav, "last_turn", False):
+        return
+    m = nav.marker()
+    if m is None or nav.win.st.ds is None:
+        return
+    col = QtG.QColor(prev.palette().color(QtG.QPalette.Text)); col.setAlpha(int(150 * min(1.0, m[1])))
+    p.setPen(QtG.QPen(col, 1.2)); p.setBrush(QtC.Qt.NoBrush)
+    for a, b in box_edges(nav.win):
+        (fa, oa), (fb, ob) = on_picture(nav.win, a), on_picture(nav.win, b)
+        if oa and ob:
+            p.drawLine(prev.to_widget(*fa), prev.to_widget(*fb))

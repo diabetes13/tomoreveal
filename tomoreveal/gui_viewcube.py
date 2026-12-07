@@ -1,0 +1,254 @@
+"""The view cube (PLAN-free-rotation Phase 4): a small cube in a corner of the preview (never in a movie) that turns
+with the view. Click a face, edge or corner to glide to that view (26 views), drag it to turn the view, and use the
+buttons around it to roll by 90° (↺ ↻) or turn by 90° around the screen's lines (◀ ▶ ▲ ▼). Also the typed angles of
+a view (Turn around X / Y / Z, Roll)."""
+import numpy as np
+from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
+
+from . import gui_turn as gt
+from . import gui_tokens as tk
+
+SIZE = 128          # the widget (pixels); the cube is drawn about half of it
+MARGIN = 8
+KEY = "nav/view_cube"
+EDGE = 0.55         # a click further than this from a face's middle (in half-widths) picks its edge or corner
+BUTTONS = {"up": ("▲", "Turn the view 90° so the top comes towards you"),
+           "down": ("▼", "Turn the view 90° so the bottom comes towards you"),
+           "left": ("◀", "Turn the view 90° to the left"), "right": ("▶", "Turn the view 90° to the right"),
+           "ccw": ("↺", "Roll the picture 90° anticlockwise"), "cw": ("↻", "Roll the picture 90° clockwise")}
+
+
+def faces(fr):
+    """{name: (normal, tangent 1, tangent 2)}: Top / Bottom along Z; Front, Back, Right, Left as the 1 / 3 keys and
+    Ctrl+1 / 3 look from (Right = key 3's side)."""
+    out = {"Top": np.array([0, 0, 1.0]), "Bottom": np.array([0, 0, -1.0])}
+    for name, where in (("Front", "front"), ("Back", "back"), ("Right", "side"), ("Left", "other side")):
+        out[name] = np.round(np.asarray(fr.axes(*gt.LOOKS[where])[0], float), 6)
+    res = {}
+    for name, n in out.items():
+        i = int(np.argmax(np.abs(n))); others = [j for j in range(3) if j != i]
+        res[name] = (n, np.eye(3)[others[0]], np.eye(3)[others[1]])
+    return res
+
+
+def corner(win):
+    """The corner of the picture the legend, the orientation marker and the scale bar leave free (bottom-right first)."""
+    from .overlays import overlay_settings
+    try:
+        ov = overlay_settings(win.spec_for())
+    except Exception:
+        ov = {}
+    used = {(ov.get(n) or {}).get("anchor") for n in ("legend", "axes", "scale_bar") if (ov.get(n) or {}).get("show")}
+    for c in ("bottom-right", "top-left", "bottom-left", "top-right"):
+        if c not in used:
+            return c
+    return "bottom-right"
+
+
+class ViewCube(QtW.QWidget):
+    def __init__(self, prev, win):
+        super().__init__(prev); self.prev, self.win = prev, win
+        self.setFixedSize(SIZE, SIZE); self.setMouseTracking(True); self.setAttribute(QtC.Qt.WA_TranslucentBackground)
+        self.setToolTip("View cube: click a face, edge or corner to look from there; drag it to turn the view; the arrows "
+                        "turn by 90°, ↺ ↻ roll. Only in the preview, never in the movie (View ▸ View cube hides it).")
+        self._press = None; self._drag = False; self._hover = None; self.setVisible(False)
+
+    # ---- where it is and what it shows ----
+    def wanted(self):
+        w = self.win
+        return (w.settings.value(KEY, True, type=bool) and bool(w.spec) and w.nav is not None and w.gen is None
+                and self.prev.image_px() is not None and self.camera() is not None)
+
+    def place(self):
+        on = self.wanted(); self.setVisible(on)
+        if not on:
+            return
+        c = corner(self.win); a, b = self.prev.to_widget(0, 0), self.prev.to_widget(1, 1)
+        x = a.x() + MARGIN if c.endswith("left") else b.x() - SIZE - MARGIN
+        y = a.y() + MARGIN if c.startswith("top") else b.y() - SIZE - MARGIN
+        if c == "top-right":  # (the ? button sits there)
+            y += 24
+        self.move(int(x), int(y)); self.raise_(); self.update()
+
+    def camera(self):
+        """(right, up, back) of the picture on screen, or None (no picture, a card)."""
+        from .camera import frame_axes
+        ren = getattr(self.win.st, "ren", None); a = getattr(ren, "_shown_args", None) if ren is not None else None
+        if a is None or a[0].get("card") or a[0].get("pose") is None:
+            return None
+        _, d, up, right = frame_axes(ren._framer(a[1], a[2]), a[0]["pose"])
+        return right, up, -d
+
+    def geometry_now(self):
+        """(centre, scale, right, up, back, faces) of the drawing."""
+        right, up, back = self.camera()
+        return QtC.QPointF(SIZE / 2, SIZE / 2), SIZE * 0.22, right, up, back, faces(gt.framer(self.win))
+
+    def to2d(self, g, v):
+        c, s, right, up = g[0], g[1], g[2], g[3]
+        return QtC.QPointF(c.x() + s * float(v @ right), c.y() - s * float(v @ up))
+
+    def visible_faces(self, g):
+        back = g[4]
+        return sorted(((name, f) for name, f in g[5].items() if float(f[0] @ back) > 1e-6), key=lambda x: -float(x[1][0] @ back))
+
+    def buttons(self):
+        m, b = 14, 18
+        return {"up": QtC.QRectF(SIZE / 2 - b / 2, 2, b, b), "down": QtC.QRectF(SIZE / 2 - b / 2, SIZE - b - 2, b, b),
+                "left": QtC.QRectF(2, SIZE / 2 - b / 2, b, b), "right": QtC.QRectF(SIZE - b - 2, SIZE / 2 - b / 2, b, b),
+                "ccw": QtC.QRectF(2 + m * 0, 2, b, b), "cw": QtC.QRectF(SIZE - b - 2, 2, b, b)}
+
+    # ---- clicks ----
+    def hit(self, pos):
+        """("button", name) or ("dir", unit direction of the view) under a point, or None."""
+        for name, r in self.buttons().items():
+            if r.contains(pos):
+                return ("button", name)
+        if self.camera() is None:
+            return None
+        g = self.geometry_now()
+        for name, (n, e1, e2) in self.visible_faces(g):
+            c2, a2, b2 = self.to2d(g, n), self.to2d(g, n + e1), self.to2d(g, n + e2)
+            A = np.array([[a2.x() - c2.x(), b2.x() - c2.x()], [a2.y() - c2.y(), b2.y() - c2.y()]])
+            try:
+                s, t = np.linalg.solve(A, [pos.x() - c2.x(), pos.y() - c2.y()])
+            except np.linalg.LinAlgError:
+                continue
+            if abs(s) <= 1 and abs(t) <= 1:
+                d = n + (np.sign(s) * e1 if abs(s) > EDGE else 0) + (np.sign(t) * e2 if abs(t) > EDGE else 0)
+                return ("dir", d / np.linalg.norm(d), name)
+        return None
+
+    def mousePressEvent(self, e):
+        if e.button() == QtC.Qt.LeftButton:
+            self._press = e.position(); self._drag = False
+        e.accept()
+
+    def mouseMoveEvent(self, e):
+        pos = e.position()
+        if self._press is not None:
+            d = pos - self._press
+            if not self._drag and abs(d.x()) + abs(d.y()) > 3:
+                self._drag = True; nav = self.win.nav; nav.push(force=True); self.win._drag0 = None
+            if self._drag:
+                self.win.on_drag(d.x(), d.y()); self.update()
+            return
+        h = self.hit(pos); hv = None if h is None else (h[1] if h[0] == "button" else tuple(np.round(h[1], 3)))
+        if hv != self._hover:
+            self._hover = hv; self.update()
+
+    def mouseReleaseEvent(self, e):
+        if self._press is None:
+            return
+        press, drag, self._press, self._drag = self._press, self._drag, None, False
+        if drag:
+            self.win.on_release(); self.win.editor.record_pending(); return
+        h = self.hit(press)
+        if h is None:
+            return
+        nav = self.win.nav
+        if h[0] == "button":
+            dx, dy, roll = {"up": (0, -90, 0), "down": (0, 90, 0), "left": (-90, 0, 0), "right": (90, 0, 0),
+                            "ccw": (0, 0, 90), "cw": (0, 0, -90)}[h[1]]
+            nav.turn_by(dx, dy, roll)
+        else:
+            nav.look_along(h[1])
+
+    def leaveEvent(self, e):
+        self._hover = None; self.update()
+
+    # ---- drawing ----
+    def paintEvent(self, e):
+        if self.camera() is None:
+            return
+        from .gui_theme import is_dark
+        dark = is_dark(); p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing)
+        g = self.geometry_now()
+        panel = QtG.QColor(tk.colour("surface-container", dark)); panel.setAlpha(170)  # readable over any picture
+        p.setPen(QtC.Qt.NoPen); p.setBrush(panel); p.drawRoundedRect(QtC.QRectF(0.5, 0.5, SIZE - 1, SIZE - 1), 14, 14)
+        face_col = QtG.QColor(tk.colour("surface-container-high", dark)); face_col.setAlpha(225)
+        line = QtG.QColor(tk.colour("outline", dark)); text = QtG.QColor(tk.colour("on-surface", dark))
+        hl = QtG.QColor(tk.colour("primary", dark)); hl.setAlpha(110)
+        f = p.font(); f.setPointSizeF(7.5); f.setBold(True); p.setFont(f)
+        for name, (n, e1, e2) in reversed(self.visible_faces(g)):  # far faces first
+            pts = [self.to2d(g, n + a * e1 + b * e2) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            p.setPen(QtG.QPen(line, 1)); p.setBrush(face_col); p.drawPolygon(QtG.QPolygonF(pts))
+            shade = float(n @ g[4])  # faces seen at a slant are darker labels
+            if shade > 0.35:
+                c = self.to2d(g, n); tc = QtG.QColor(text); tc.setAlpha(int(255 * min(1.0, shade * 1.4)))
+                p.setPen(tc); p.drawText(QtC.QRectF(c.x() - 30, c.y() - 8, 60, 16), QtC.Qt.AlignCenter, name)
+        if self._hover is not None and not isinstance(self._hover, str):  # the spot a click goes to
+            h = np.asarray(self._hover, float); spot = h / np.max(np.abs(h))
+            if float(h @ g[4]) > 0:
+                p.setPen(QtC.Qt.NoPen); hl.setAlpha(200); p.setBrush(hl); p.drawEllipse(self.to2d(g, spot), 5, 5)
+        f.setPointSizeF(10); f.setBold(False); p.setFont(f)
+        for name, r in self.buttons().items():
+            col = QtG.QColor(text); col.setAlpha(230 if self._hover == name else 140); p.setPen(col)
+            p.drawText(r, QtC.Qt.AlignCenter, BUTTONS[name][0])
+        p.end()
+
+    def event(self, e):
+        if e.type() == QtC.QEvent.ToolTip:  # each button says what it does
+            h = self.hit(e.position() if hasattr(e, "position") else QtC.QPointF(e.pos()))
+            if h is not None and h[0] == "button":
+                QtW.QToolTip.showText(e.globalPos(), BUTTONS[h[1]][1], self); return True
+            if h is not None:
+                QtW.QToolTip.showText(e.globalPos(), "Click to look from here", self); return True
+        return super().event(e)
+
+
+class AngleRow(QtW.QWidget):
+    """Turn around X / Y / Z and Roll (degrees), typed: for the main view (part None) or a part's own view."""
+    def __init__(self, win, part_id=None):
+        super().__init__(); self.win, self.pid = win, part_id
+        from .gui_widgets import FlowLayout
+        lay = FlowLayout(self); self.boxes = {}
+        tips = {"x": "Turn around the tomogram's X axis (degrees). X, Y and Z are applied in that order to the view from the top.",
+                "y": "Turn around the tomogram's Y axis (degrees), after X",
+                "z": "Turn around the tomogram's Z axis (degrees), after X and Y. For an upright view this is its turn.",
+                "roll": "How far the picture is turned clockwise from the tomogram's Z pointing up (degrees)"}
+        for key, text in (("x", "X"), ("y", "Y"), ("z", "Z"), ("roll", "Roll")):
+            w = QtW.QWidget(); h = QtW.QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(4)
+            b = AngleBox(); b.setRange(-180.0, 180.0); b.setDecimals(1); b.setSuffix("°"); b.setKeyboardTracking(False)
+            b.setToolTip(tips[key]); b.valueChanged.connect(lambda val, key=key: self.typed(key, val))
+            lab = QtW.QLabel(text); lab.setToolTip(tips[key]); h.addWidget(lab); h.addWidget(b)
+            lay.addWidget(w); self.boxes[key] = b
+        self.sync()
+
+    def view(self):
+        if self.pid:
+            p = self.win.parts_panel.part(self.pid)
+            return (p, p.get("view")) if p is not None and p.get("view") else (None, None)
+        return None, self.win.spec.get("view") if self.win.spec else None
+
+    def sync(self):
+        part, v = self.view()
+        if v is None:
+            return
+        vals = gt.angles_of(gt.framer(self.win), v) if self.win.st.ren is not None else (0.0, 0.0, 0.0, 0.0)
+        for key, val in zip(("x", "y", "z", "roll"), vals):
+            b = self.boxes[key]
+            if not b.hasFocus():
+                b.blockSignals(True); b.setValue(round(((val + 180.0) % 360.0) - 180.0, 1)); b.blockSignals(False)
+            b.kept = b.value()
+
+    def typed(self, key, val):
+        part, v = self.view()
+        if v is None or self.win.st.ren is None or (part is not None and part.get("locked")):
+            return
+        if self.pid is None and self.win.locked_part() is not None:
+            return
+        fr = gt.framer(self.win); v0 = dict(v)
+        v1 = gt.with_angles(fr, v0, **{key: float(val)})
+        gt.write_view(self.win, part, gt.about(self.win, v0, v1, gt.pivot_of(self.win, v0)))
+        self.boxes[key].kept = float(val)
+
+
+class AngleBox(QtW.QDoubleSpinBox):
+    """A number box that gives back what it showed on Esc, as the other number boxes do."""
+    kept = 0.0
+
+    def keyPressEvent(self, e):
+        if e.key() == QtC.Qt.Key_Escape:
+            self.blockSignals(True); self.setValue(self.kept); self.blockSignals(False); self.clearFocus(); return
+        super().keyPressEvent(e)

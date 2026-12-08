@@ -28,6 +28,8 @@
 4. **Where:** text boxes, arrow labels, captions, the title, cards, the legend (its rows and title, so species names can be italic), the colour key (Phase 12) and the scale bar label.
 5. **Tests:** pieces round-trip through save and load; a missing font falls back without an error; old projects draw the same pixels (same default font); a `.ttc` file lists all its faces.
 
+**The user's answers (2026-12-09):** the font list is a short list of common fonts installed on the computer plus "More fonts…" (every font, with a search box); legend names get styled words in the structure's Name field; a block arrow is sized by the arrow's width and head size; filled curved arrows taper from tail to head.
+
 **User check:** a filled ellipse, a block arrow; a text box in another font, bold, with an italic species name; open the project on another computer without that font.
 
 ---

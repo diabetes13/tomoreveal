@@ -96,15 +96,27 @@ def card_rows(panel, pid, p, form):
             tb = QtW.QToolButton(); set_icon(tb, text, 18); tb.setToolTip(tip); tb.setAccessibleName(tip); tb.setAutoRaise(True)
             tb.clicked.connect(fn); head.addWidget(tb)
         if b.get("kind") == "text":
-            ed = QtW.QPlainTextEdit(b.get("text", "")); ed.setFixedHeight(54); ed.setPlaceholderText("text (line breaks are kept)")
-            ed.setToolTip("The text of this block. The preview follows as you type.")
+            from .gui_richtext import FontBox, RichText
+            rt = RichText(b.get("text", ""), b.get("runs"), single=False, placeholder="text (line breaks are kept)",
+                          tip="The text of this block. The preview follows as you type. Select words and use B, I, x² or x₂ "
+                              "to style them (13.2)")
+            ed = rt.edit
             timer = QtC.QTimer(ed); timer.setSingleShot(True); timer.setInterval(300)
 
-            def typed(i=i, ed=ed, timer=timer):  # into the settings at once; the preview follows when the typing stops
+            def typed(i=i, rt=rt, timer=timer):  # into the settings at once; the preview follows when the typing stops
                 q = part()
                 if q is not None and i < len(q["blocks"]):
-                    q["blocks"][i]["text"] = ed.toPlainText(); timer.start()
-            timer.timeout.connect(lambda: (changed(), panel.refresh_line(pid))); ed.textChanged.connect(typed); v.addWidget(ed)
+                    q["blocks"][i]["text"] = rt.text(); r = rt.runs()
+                    if r:
+                        q["blocks"][i]["runs"] = r
+                    else:
+                        q["blocks"][i].pop("runs", None)
+                    timer.start()
+            timer.timeout.connect(lambda: (changed(), panel.refresh_line(pid))); ed.textChanged.connect(typed)
+            rt.finished.connect(typed); v.addWidget(rt)
+            fb = FontBox(b.get("font"), tip="The font of this block")
+            fb.chosen.connect(lambda fam, i=i: (part()["blocks"][i].update(font=fam) if fam else part()["blocks"][i].pop("font", None), changed()))
+            v.addWidget(fb)
             size = QtW.QDoubleSpinBox(); size.setRange(0.3, 3.3); size.setSingleStep(0.1); size.setValue(float(b.get("size", 1.2)))
             size.setPrefix("size "); size.setToolTip("Text size (3.3 is the largest: 8 % of the picture height)")
             size.valueChanged.connect(lambda val, i=i: (part()["blocks"][i].update(size=float(val)), changed()))

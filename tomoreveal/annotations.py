@@ -31,7 +31,19 @@ import uuid
 
 import numpy as np
 
-SHAPES = (("Arrow", "arrow"), ("Thin arrow", "thin"), ("Pointer", "pointer"), ("Ring", "ring"), ("Bracket", "bracket"))
+SHAPES = (("Arrow", "arrow"), ("Thin arrow", "thin"), ("Pointer", "pointer"), ("Ring", "ring"), ("Bracket", "bracket"),
+          ("Block arrow", "block"))  # (block: PLAN-3.7 13.1)
+# PLAN-3.7 13.1 (R12), style keys with new names (fill, fill_opacity, outline and head already mean other things):
+#   head_shape (arrows, lines, curves, freehand), shape_fill + shape_fill_opacity (ellipses, rectangles: the line is
+#   "color" and "width" as before), outline_colour + outline_width (the edge of a block arrow or a filled body),
+#   body "line" | "filled" (curved and freehand arrows). Missing keys: drawn exactly as before.
+# PLAN-3.7 13.2 (R13), text style keys: font (family), italic, underline, strike, text_outline (colour) +
+# text_outline_width, shadow, letter_spacing (em), line_spacing (x the size, 1.25 as before), padding, corner (x as
+# before); "runs" beside "text" (and label["runs"]): styled pieces (textruns). None of them: drawn exactly as before.
+TEXT_KEYS = ("font", "italic", "underline", "strike", "text_outline", "shadow", "letter_spacing", "line_spacing", "padding", "corner")
+HEAD_SHAPES = (("triangle", "triangle"), ("open V", "open"), ("concave", "concave"), ("round dot", "dot"), ("bar", "bar"))
+BODIES = (("line", "line"), ("filled body", "filled"))
+SHAPE_FILL_OPACITY = 0.35
 BOXES = (("dark box", "dark"), ("light box", "light"), ("coloured box", "fill"), ("outline", "outline"), ("no box", "none"))
 PLACES = (("on the spot in 3D (moves with the camera)", "3d"), ("on the picture in 2D (stays put)", "2d"))
 SUPERSAMPLE = 3  # arrows and boxes are drawn this many times larger and scaled down: smooth edges
@@ -463,6 +475,73 @@ def _head(d, shape, tail, tip, grown, w, hl, hw, fill, oc, ow):
         d.ellipse([tip[0] - r, tip[1] - r, tip[0] + r, tip[1] + r], fill=fill, outline=oc, width=int(round(ow)) if oc else 0)
 
 
+def _edge(st, outline, A, w):
+    """13.1: (colour, width) of the edge round a block arrow or a filled body: its own, or the usual thin outline."""
+    oc = st.get("outline_colour")
+    if oc in (None, "auto"):
+        return (outline if st.get("outline", True) else None), (max(1.0, w * 0.45) * float(st.get("outline_width") or 1.0))
+    if oc == "none":
+        return None, 0
+    from .common import hex2rgb
+    return tuple(int(round(255 * v)) for v in hex2rgb(oc)) + (A,), max(1.0, w * 0.45) * float(st.get("outline_width") or 1.0)
+
+
+def _mark(d, kind, tip, u, hl, hw, w, fill, oc, ow):
+    """13.1: an arrowhead other than the triangle at tip, pointing along u: open V, concave, round dot or bar."""
+    ux, uy = u; nx, ny = -uy, ux
+    if kind == "open":
+        for sg in (1, -1):
+            _line(d, tip, (tip[0] - ux * hl + sg * nx * hw, tip[1] - uy * hl + sg * ny * hw), w, fill, oc, ow * 0.6)
+    elif kind == "concave":
+        back = (tip[0] - ux * hl * 0.55, tip[1] - uy * hl * 0.55)
+        pts = [tuple(tip), (tip[0] - ux * hl * 1.15 + nx * hw, tip[1] - uy * hl * 1.15 + ny * hw), back,
+               (tip[0] - ux * hl * 1.15 - nx * hw, tip[1] - uy * hl * 1.15 - ny * hw)]
+        d.polygon(pts, fill=fill, outline=oc, width=int(round(ow)) if oc else 1)
+    elif kind == "dot":
+        r = max(2.5, hw * 0.75)
+        d.ellipse([tip[0] - r, tip[1] - r, tip[0] + r, tip[1] + r], fill=fill, outline=oc, width=int(round(ow)) if oc else 0)
+    elif kind == "bar":
+        _line(d, (tip[0] + nx * hw, tip[1] + ny * hw), (tip[0] - nx * hw, tip[1] - ny * hw), w, fill, oc, ow)
+    else:
+        hp = [tuple(tip), (tip[0] - ux * hl + nx * hw, tip[1] - uy * hl + ny * hw), (tip[0] - ux * hl - nx * hw, tip[1] - uy * hl - ny * hw)]
+        d.polygon(hp, fill=fill, outline=oc, width=int(round(ow)) if oc else 1)
+
+
+def _head_back(kind, hl):
+    """How far back from the tip the shaft stops under a head of this kind."""
+    return {"open": 0.0, "dot": 0.0, "bar": 0.0, "concave": hl * 0.5}.get(kind, hl * 0.8)
+
+
+def _block_arrow(tail, tip, w, hl, hw):
+    """13.1: a block arrow: a wide body (as wide as 2.4 x the line) and a big head."""
+    L = max(1e-6, math.hypot(tip[0] - tail[0], tip[1] - tail[1])); ux, uy = (tip[0] - tail[0]) / L, (tip[1] - tail[1]) / L
+    nx, ny = -uy, ux; b = w * 2.4; hl = min(hl * 1.8, L * 0.6); hw = max(hw * 1.8, b * 1.9)
+    base = (tip[0] - ux * hl, tip[1] - uy * hl)
+    return [(tail[0] + nx * b, tail[1] + ny * b), (base[0] + nx * b, base[1] + ny * b), (base[0] + nx * hw, base[1] + ny * hw),
+            tuple(tip), (base[0] - nx * hw, base[1] - ny * hw), (base[0] - nx * b, base[1] - ny * b), (tail[0] - nx * b, tail[1] - ny * b)]
+
+
+def _filled_body(line, w, hl, hw, head):
+    """13.1: a curved or freehand arrow as one filled shape, tapering from the tail (thin) to a big head."""
+    from . import drawing
+    L = np.asarray(line, float); total = drawing.length(L)
+    hlen = min(hl * 1.6, total * 0.5) if head else 0.0
+    body = drawing.cut(L, max(0.05, 1 - hlen / max(1e-6, total))) if head else L
+    if len(body) < 2:
+        return None
+    seg = np.diff(body, axis=0); seg = np.vstack([seg, seg[-1:]]); n = seg / np.maximum(np.linalg.norm(seg, axis=1, keepdims=True), 1e-9)
+    nrm = np.column_stack([-n[:, 1], n[:, 0]]); t = np.linspace(0, 1, len(body))[:, None]
+    half = (w * 0.35 + t * w * 1.0)
+    left, right = body + nrm * half, body - nrm * half
+    pts = [tuple(p) for p in left]
+    if head:
+        u = drawing.end_direction(L, hl); tip = L[-1]; ux, uy = u; nx, ny = -uy, ux; hw2 = max(hw * 1.6, float(half[-1, 0]) * 2.2)
+        base = body[-1]
+        pts += [(base[0] + nx * hw2, base[1] + ny * hw2), tuple(tip), (base[0] - nx * hw2, base[1] - ny * hw2)]
+    pts += [tuple(p) for p in right[::-1]]
+    return pts
+
+
 def _arrow(d, a, tip, ang, grown, W, H, px, col, A, outline, st, P, placed, extra=()):
     t = a.get("tail") or {}; shape = st.get("shape", "arrow")
     angle = math.radians(float(ang if ang is not None else t.get("angle", 135)))
@@ -473,7 +552,18 @@ def _arrow(d, a, tip, ang, grown, W, H, px, col, A, outline, st, P, placed, extr
     ux, uy = (tip[0] - tail[0]) / max(1e-6, L), (tip[1] - tail[1]) / max(1e-6, L)
     end = (tail[0] + (tip[0] - tail[0]) * grown, tail[1] + (tip[1] - tail[1]) * grown)
     hl = H * 0.024 * float(st.get("head", 1.0)); hw = max(hl * 0.5, w * 1.7)
-    if shape == "ring":
+    hk = st.get("head_shape") or "triangle"  # 13.1: another arrowhead (the triangle is drawn as before)
+    if shape == "block":
+        e, ew = _edge(st, outline, A, w); pts = _block_arrow(tail, end, w, hl, hw)
+        if e is not None:
+            d.line(pts + [pts[0], pts[1]], fill=e, width=2 * ew, joint="curve")
+        d.polygon(pts, fill=fill)
+    elif shape in ("arrow", "thin") and hk != "triangle":
+        back = _head_back(hk, hl) if grown >= 0.999 else 0.0
+        _line(d, tail, (end[0] - ux * back, end[1] - uy * back), max(1.0, w * (0.45 if shape == "thin" else 1.0)), fill, oc, ow)
+        if grown >= 0.999:
+            _mark(d, hk, tip, (ux, uy), hl, hw, max(1.0, w * (0.45 if shape == "thin" else 1.0)), fill, oc, ow)
+    elif shape == "ring":
         r = float(st.get("radius", 0.03)) * H
         if oc:
             d.ellipse([tip[0] - r, tip[1] - r, tip[0] + r, tip[1] + r], outline=oc, width=int(round(w + 2 * ow)))
@@ -515,14 +605,22 @@ def _arrow(d, a, tip, ang, grown, W, H, px, col, A, outline, st, P, placed, extr
         box = [min(box[0], q[0] - 8), min(box[1], q[1] - 8), max(box[2], q[0] + 8), max(box[3], q[1] + 8)]
     lab = a.get("label") or {}
     if lab.get("text"):
-        f = P.font(max(9, round(px * float(lab.get("size", 1.0))))); l, tp, r, b = d.textbbox((0, 0), lab["text"], font=f)
-        tw, th = r - l, b - tp; gap = px * 0.35
+        rl = _label(d, lab, st, px, col, A, outline)  # 13.2: a font or styled words
+        if rl is None:
+            f = P.font(max(9, round(px * float(lab.get("size", 1.0))))); l, tp, r, b = d.textbbox((0, 0), lab["text"], font=f)
+            tw, th = r - l, b - tp
+        else:
+            tw, th, tp, paint = rl
+        gap = px * 0.35
         x = tail[0] + (gap if math.cos(angle) >= 0 else -gap - tw); y = tail[1] - th / 2 - tp
         x = min(max(2, x), W - tw - 2); y = min(max(2, y), H - th - 2)
         if x <= tip[0] <= x + tw and y <= tip[1] <= y + th:  # clamping would cover the tip: the other side
             x = tail[0] - gap - tw if math.cos(angle) >= 0 else tail[0] + gap; x = min(max(2, x), W - tw - 2)
         x, y = _apart(x, y, tw, th, placed, H)
-        d.text((x, y), lab["text"], font=f, fill=col + (A,), stroke_width=max(1, round(px * 0.09)), stroke_fill=outline)
+        if rl is None:
+            d.text((x, y), lab["text"], font=f, fill=col + (A,), stroke_width=max(1, round(px * 0.09)), stroke_fill=outline)
+        else:
+            paint(x, y)
         placed.append((x, y, x + tw, y + th + tp))
         box = [min(box[0], x - 4), min(box[1], y - 4), max(box[2], x + tw + 4), max(box[3], y + th + tp + 4)]
         P.rects[f"anntail:{a['id']}"] = dict(box=(x - 4, y - 4, x + tw + 4, y + th + tp + 4), shown=True)
@@ -574,6 +672,25 @@ def _drawn(d, a, ref, grown, W, H, px, col, A, outline, st, P, placed):
         rev = body[::-1]; body = drawing.cut(rev, max(0.0, 1 - hl * 0.8 / max(1e-6, drawing.length(rev))))[::-1]
     closed = a["kind"] in ("ellipse", "rect") and grown >= 0.999
     pl = [tuple(p) for p in body]
+    hk = st.get("head_shape") or "triangle"  # 13.1
+    if closed and st.get("shape_fill") not in (None, "none"):  # 13.1: a filled ellipse or rectangle, under its line
+        from .common import hex2rgb
+        fc = tuple(int(round(255 * v)) for v in hex2rgb(st["shape_fill"]))
+        op = float(st.get("shape_fill_opacity") if st.get("shape_fill_opacity") is not None else SHAPE_FILL_OPACITY)
+        d.polygon([tuple(p) for p in line], fill=fc + (int(round(A * op)),))
+    if a["kind"] in ("curve", "freehand") and st.get("body") == "filled":  # 13.1: one filled shape, tapering
+        poly = _filled_body(shown, w, hl, hw, at_end)
+        if poly is not None:
+            e, ew = _edge(st, outline, A, w)
+            if e is not None:
+                d.line(poly + [poly[0], poly[1]], fill=e, width=2 * ew, joint="curve")
+            d.polygon(poly, fill=fill)
+        pl = []; at_end = False
+    elif hk != "triangle" and (at_end or at_start):  # the shaft stops where this head needs it
+        body = drawing.cut(shown, max(0.0, 1 - _head_back(hk, hl) / max(1e-6, drawing.length(shown)))) if at_end else shown
+        if at_start and len(body) >= 2:
+            rev = body[::-1]; body = drawing.cut(rev, max(0.0, 1 - _head_back(hk, hl) / max(1e-6, drawing.length(rev))))[::-1]
+        pl = [tuple(p) for p in body]
     for c, wd in ((oc, w + 2 * ow), (fill, w)) if oc else ((fill, w),):
         if len(pl) >= 2:
             d.line(pl + ([pl[1]] if closed else []), fill=c, width=wd, joint="curve")
@@ -582,7 +699,9 @@ def _drawn(d, a, ref, grown, W, H, px, col, A, outline, st, P, placed):
                 for q in (pl[0], pl[-1]):
                     d.ellipse([q[0] - r, q[1] - r, q[0] + r, q[1] + r], fill=c)
     for on, tip, seq in ((at_end, line[-1], line), (at_start and grown > 0.05, line[0], line[::-1])):
-        if on:
+        if on and hk != "triangle":
+            _mark(d, hk, tip, drawing.end_direction(seq, hl), hl, hw, w, fill, oc, ow)
+        elif on:
             u = drawing.end_direction(seq, hl); hp = drawing.head(tip, u, hl, hw)
             if oc:
                 d.polygon(hp, fill=fill, outline=oc, width=int(round(ow)))
@@ -598,15 +717,84 @@ def _drawn(d, a, ref, grown, W, H, px, col, A, outline, st, P, placed):
         P.rects[f"anncurve:{a['id']}"] = dict(box=(m[0] - 9, m[1] - 9, m[0] + 9, m[1] + 9), shown=True)
     lab = a.get("label") or {}
     if lab.get("text"):  # beside the start of the line (the top left corner of an ellipse or rectangle)
-        f = P.font(max(9, round(px * float(lab.get("size", 1.0))))); l, tp, r, b = d.textbbox((0, 0), lab["text"], font=f)
-        tw, th = r - l, b - tp; gap = px * 0.35; q = pts[0]
+        rl = _label(d, lab, st, px, col, A, outline)  # 13.2
+        if rl is None:
+            f = P.font(max(9, round(px * float(lab.get("size", 1.0))))); l, tp, r, b = d.textbbox((0, 0), lab["text"], font=f)
+            tw, th = r - l, b - tp
+        else:
+            tw, th, tp, paint = rl
+        gap = px * 0.35; q = pts[0]
         back = line[min(len(line) - 1, 3)] - line[0] if a["kind"] not in ("ellipse", "rect") else np.array([1.0, 1.0])
         x = q[0] - gap - tw if back[0] > 0 else q[0] + gap; y = q[1] - th / 2 - tp
         x = min(max(2, x), W - tw - 2); y = min(max(2, y), H - th - 2); x, y = _apart(x, y, tw, th, placed, H)
-        d.text((x, y), lab["text"], font=f, fill=col + (A,), stroke_width=max(1, round(px * 0.09)), stroke_fill=outline)
+        if rl is None:
+            d.text((x, y), lab["text"], font=f, fill=col + (A,), stroke_width=max(1, round(px * 0.09)), stroke_fill=outline)
+        else:
+            paint(x, y)
         placed.append((x, y, x + tw, y + th + tp))
         box = [min(box[0], x - 4), min(box[1], y - 4), max(box[2], x + tw + 4), max(box[3], y + th + tp + 4)]
     return tuple(box)
+
+
+def styles_used(spec):
+    """PLAN-3.7 13: True when the project uses the new arrow, shape or text styles (project feature "text_styles")."""
+    from .textruns import styled
+    for a in spec.get("annotations") or []:
+        if not isinstance(a, dict):
+            continue
+        st = a.get("style") or {}
+        if st.get("shape") == "block" or st.get("head_shape") not in (None, "triangle") or st.get("shape_fill") not in (None, "none") \
+                or st.get("body") == "filled" or st.get("outline_colour") not in (None, "auto") or rich(st, a.get("runs")) \
+                or styled((a.get("label") or {}).get("runs")):
+            return True
+    if any(isinstance(it, dict) and (it.get("font") or it.get("italic") or styled(it.get("title_runs")))
+           for it in (spec.get("overlays") or {}).values()):
+        return True
+    if styled((spec.get("style") or {}).get("title_runs")) or \
+            any(isinstance(c, dict) and styled(c.get("name_runs")) for c in (spec.get("classes") or {}).values()):
+        return True
+    for p in spec.get("shots") or []:
+        if isinstance(p, dict) and (styled(p.get("caption_runs")) or
+                                    any(isinstance(b, dict) and rich(b, b.get("runs")) for b in p.get("blocks") or [])):
+            return True
+    return False
+
+
+def rich(st, runs=None):
+    """13.2: True when a text needs the new drawing (a font, styled words or a new option); else the old code draws it."""
+    from .textruns import styled
+    return styled(runs) or any(st.get(k) not in (None, False, "", 0, 0.0, "none") for k in TEXT_KEYS
+                               if k not in ("line_spacing", "padding", "corner")) or \
+        any(st.get(k) not in (None, 1.0, 1) for k in ("line_spacing", "padding", "corner"))
+
+
+def block_of(text, runs, st, px, bold=False):
+    from .textruns import Block
+    return Block(text, runs, st.get("font"), px, bold=bold, italic=bool(st.get("italic")),
+                 letter=float(st.get("letter_spacing") or 0.0), line=1.25 * float(st.get("line_spacing") or 1.0),
+                 underline=bool(st.get("underline")), strike=bool(st.get("strike")))
+
+
+def text_effects(st, px, A, outline=None):
+    """(stroke px, stroke colour, shadow) of a rich text: its own outline colour, else the given one."""
+    oc = st.get("text_outline")
+    if oc not in (None, "", "none"):
+        from .common import hex2rgb
+        sc = tuple(int(round(255 * v)) for v in hex2rgb(oc)) + (A,); sw = max(1, round(px * 0.08 * float(st.get("text_outline_width") or 1.0)))
+    elif outline is not None:
+        sc, sw = outline, max(1, round(px * 0.09))
+    else:
+        sc, sw = None, 0
+    return sw, sc, ((0.55 * A / 255, max(1.0, px * 0.22)) if st.get("shadow") else None)
+
+
+def _label(d, lab, st, px, col, A, outline):
+    """An arrow's or shape's label: (width, height, top offset, draw(x, y))."""
+    size = max(9, round(px * float(lab.get("size", 1.0))))
+    if rich(st, lab.get("runs")):
+        blk = block_of(lab["text"], lab.get("runs"), st, size); sw, sc, sh = text_effects(st, size, A, outline)
+        return blk.width, blk.height, 0, (lambda x, y: blk.draw(d.tl, x, y, col + (A,), stroke=sw, stroke_fill=sc, shadow=sh))
+    return None
 
 
 def _apart(x, y, tw, th, placed, H, gap=4):
@@ -624,10 +812,16 @@ def _text(d, a, tip, W, H, px, col, A, st, P, placed, dark, extra=(), outline=No
     text = str(a.get("text") or "")
     if not text:
         return None
-    size = float(st.get("size", 1.0)); f = P.font(max(9, round(px * 1.15 * size)), bool(st.get("bold")))
-    lines = text.splitlines() or [text]
-    widths = [d.textlength(ln, font=f) for ln in lines]; lh = round(px * 1.15 * size * 1.25)
-    pad = px * 0.5; bw, bh = max(widths) + 2 * pad, lh * len(lines) + 2 * pad * 0.8
+    size = float(st.get("size", 1.0)); new = rich(st, a.get("runs"))  # 13.2: a font, styled words or new options
+    if new:
+        blk = block_of(text, a.get("runs"), st, max(9, round(px * 1.15 * size)), bold=bool(st.get("bold")))
+        pad = px * 0.5 * float(st.get("padding") or 1.0); bw, bh = blk.width + 2 * pad, blk.height + 2 * pad * 0.8
+    else:
+        f = P.font(max(9, round(px * 1.15 * size)), bool(st.get("bold")))
+        lines = text.splitlines() or [text]
+        widths = [d.textlength(ln, font=f) for ln in lines]; lh = round(px * 1.15 * size * 1.25)
+        pad = px * 0.5; bw, bh = max(widths) + 2 * pad, lh * len(lines) + 2 * pad * 0.8
+    rad = px * 0.4 * float(st.get("corner") if st.get("corner") is not None else 1.0)
     if tip is not None:  # pinned to a structure: the box sits next to it
         x0, y0 = tip[0] + px * 0.6, tip[1] - bh / 2
     else:
@@ -647,13 +841,17 @@ def _text(d, a, tip, W, H, px, col, A, st, P, placed, dark, extra=(), outline=No
     elif box == "dark" and st.get("color", "auto") in (None, "auto"):
         col = (255, 255, 255)
     if back:
-        d.rounded_rectangle([x0, y0, x0 + bw, y0 + bh], radius=px * 0.4, fill=back)
+        d.rounded_rectangle([x0, y0, x0 + bw, y0 + bh], radius=rad, fill=back)
     elif box == "outline":
-        d.rounded_rectangle([x0, y0, x0 + bw, y0 + bh], radius=px * 0.4, outline=col + (A,), width=max(1, round(px * 0.12)))
+        d.rounded_rectangle([x0, y0, x0 + bw, y0 + bh], radius=rad, outline=col + (A,), width=max(1, round(px * 0.12)))
     al = st.get("align", "left")
-    for i, (ln, w) in enumerate(zip(lines, widths)):
-        x = x0 + pad + ((bw - 2 * pad - w) / 2 if al == "center" else (bw - 2 * pad - w) if al == "right" else 0)
-        d.text((x, y0 + pad * 0.8 + i * lh), ln, font=f, fill=col + (A,))
+    if new:
+        sw, sc, sh = text_effects(st, px * 1.15 * size, A)
+        blk.draw(d.tl, x0 + pad, y0 + pad * 0.8, col + (A,), align=al, box_w=bw - 2 * pad, stroke=sw, stroke_fill=sc, shadow=sh)
+    else:
+        for i, (ln, w) in enumerate(zip(lines, widths)):
+            x = x0 + pad + ((bw - 2 * pad - w) / 2 if al == "center" else (bw - 2 * pad - w) if al == "right" else 0)
+            d.text((x, y0 + pad * 0.8 + i * lh), ln, font=f, fill=col + (A,))
     placed.append((x0, y0, x0 + bw, y0 + bh))
     lc = _colour(st.get("color"), dark)  # the leaders run over the picture: white on dark, black on light backgrounds
     lw = max(1.0, H * 0.0022 * float(st.get("width", 1.0)))

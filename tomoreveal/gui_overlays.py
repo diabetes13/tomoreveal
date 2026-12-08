@@ -77,7 +77,7 @@ class OverlayControls(QtC.QObject):
         self.cur = "legend"; self._filling = False; self._scope_box()  # 5.2: Changes apply to: the whole movie / this part
         if insp is not None:
             insp.addWidget(self.scope_box); insp.addWidget(self.pages_box)
-        self.place = {}
+        self.place = {}; self.font_box = {}
         for n in ov.NAMES:
             row = FileRow(n); row.setToolTip(f"{ROW_TIPS[n]}. Click to see its settings on the right of the picture.")
             h = QtW.QHBoxLayout(row); h.setContentsMargins(4, 3, 4, 3)
@@ -100,7 +100,12 @@ class OverlayControls(QtC.QObject):
                 pl.addItem(ov.PLACE_NAMES[a], a)
             pl.setToolTip(f"Put the {LONG[n].lower()} in one of nine places (or drag it on the picture)")
             pl.activated.connect(lambda j, n=n, pl=pl: self.put(n, pl.itemData(j)))
-            f.addRow("Place", pl); f.addRow("Size", sz); f.addRow("", rb); self.size[n] = sz; self.place[n] = pl
+            f.addRow("Place", pl); f.addRow("Size", sz)
+            if n != "axes":  # PLAN-3.7 13.2: a font of its own
+                from .gui_richtext import FontBox
+                fb = FontBox(None, tip=f"The font of the {LONG[n].lower()}")
+                fb.chosen.connect(lambda fam, n=n: self.set(n, font=fam)); f.addRow("Font", fb); self.font_box[n] = fb
+            f.addRow("", rb); self.size[n] = sz; self.place[n] = pl
             self.pages_box.addWidget(page); self.pages[n] = f
         # legend options
         f = self.pages["legend"]
@@ -355,6 +360,8 @@ class OverlayControls(QtC.QObject):
             _set_slider(self.size[n], 100 * float(items[n].get("size", 1.0)))
             at = ov.place_of(items[n]); pl = self.place[n]
             pl.setCurrentIndex(max(0, pl.findData(at)) if at else 0)
+            if n in self.font_box:
+                self.font_box[n].set_current(items[n].get("font"))
         self._sync_scope(items); self._sync_legend_order(items["legend"])
         lg = items["legend"]
         _quiet(self.leg_title, lambda: self.leg_title.setText(lg.get("title", "")))

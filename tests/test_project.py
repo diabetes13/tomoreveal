@@ -415,7 +415,7 @@ def busy_with_a_glide(app, win):
 def busy_with_typing(app, win):
     from PySide6 import QtWidgets
     win.editor.add("title_card"); wait(app, win)
-    ed = win.parts_panel.rows[win.selected_part]["details"].findChildren(QtWidgets.QPlainTextEdit)[0]
+    ed = win.parts_panel.rows[win.selected_part]["details"].findChildren(QtWidgets.QTextEdit)[0]
     ed.setPlainText("a title")
 
 

@@ -47,12 +47,18 @@ def draw_card(part, size, font_fn):
     for i, b in enumerate(part.get("blocks", [])):
         if b.get("kind") == "text":
             px = max(6, round(base * min(MAX_SIZE, max(0.3, float(b.get("size", 1.2))))))
-            f = font_fn(px, bool(b.get("bold")))
             text = b.get("text", "") or ""
             align = b.get("align", "center")
-            l, t, r, bt = d.multiline_textbbox((0, 0), text or " ", font=f, align=align, spacing=round(px * 0.25))
+            from .annotations import block_of, rich
+            if rich(b, b.get("runs")):  # PLAN-3.7 13.2: a font, styled words or text options
+                blk = block_of(text or " ", b.get("runs"), b, px, bold=bool(b.get("bold"))); r, bt = blk.width, blk.height
+            else:
+                f = font_fn(px, bool(b.get("bold")))
+                l, t, r, bt = d.multiline_textbbox((0, 0), text or " ", font=f, align=align, spacing=round(px * 0.25))
             x0, y0 = place(b, r, bt, W, H, (W / 2 - r / 2, H / 2 - bt / 2))
-            if text.strip():
+            if text.strip() and rich(b, b.get("runs")):
+                blk.draw(im, x0, y0, _rgb(b.get("color", "#ffffff"), (255, 255, 255)) + (255,), align=align)
+            elif text.strip():
                 d.multiline_text((x0, y0), text, fill=_rgb(b.get("color", "#ffffff"), (255, 255, 255)) + (255,), font=f, align=align,
                                  spacing=round(px * 0.25))
             rects[f"block:{i}"] = dict(box=(x0, y0, x0 + r, y0 + bt), shown=bool(text.strip()))

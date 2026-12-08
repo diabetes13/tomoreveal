@@ -337,7 +337,7 @@ def test_typing_in_the_list_of_arrows_is_not_interrupted(window):
     win.select_label(("ann", a["id"])); app.processEvents()  # 3.7: the list on the left, its settings on the right
     row = win.ann_panel.rows.itemAt(0).widget(); det = win.ann_panel.details
     to = [sp for sp in det.findChildren(QtWidgets.QDoubleSpinBox) if sp.prefix() == "to "][0]
-    label = det.findChildren(QtWidgets.QLineEdit)[0]; vis = row.vis
+    label = win.ann_panel.text_field.edit; vis = row.vis  # (13.2: the label field styles words: a QTextEdit)
     to.setFocus(); to.selectAll(); QtTest.QTest.keyClicks(to, "12.5"); QtTest.QTest.keyClick(to, QtCore.Qt.Key_Return)
     for _ in range(5):
         app.processEvents()

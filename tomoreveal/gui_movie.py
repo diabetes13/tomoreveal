@@ -1138,8 +1138,13 @@ class PartsPanel(QtW.QWidget):
                           "More: less noise, but detail across the slice blurs.")
             form.addRow("Slice thickness", th)
         add("Duration", _spin(0.2, 120, float(p.get("seconds", 5)), lambda v: self.set(pid, "seconds", v)))
-        cap = QtW.QLineEdit(p.get("caption", "")); cap.setPlaceholderText("text shown at the bottom while this part plays")
-        cap.textChanged.connect(lambda txt: self.set(pid, "caption", txt)); add("Caption", cap); r["caption"] = cap
+        from .gui_richtext import RichText
+        cap = RichText(p.get("caption", ""), p.get("caption_runs"), single=True,
+                       placeholder="text shown at the bottom while this part plays",
+                       tip="The caption of this part, shown at the bottom while it plays. Select words and use B, I, x² or x₂ "
+                           "to style them (13.2)")
+        cap.textChanged.connect(lambda txt: self.set(pid, "caption", txt))
+        cap.finished.connect(lambda: self.set(pid, "caption_runs", cap.runs())); add("Caption", cap); r["caption"] = cap
         from .gui_overlays import part_overlay_row
         ovr = part_overlay_row(self.win, pid, p); r["overlays"] = ovr
         if t == "card":

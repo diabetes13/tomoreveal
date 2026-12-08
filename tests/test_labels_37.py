@@ -44,11 +44,11 @@ def test_arrows_and_text_list_left_settings_right(window):
     row.clicked.emit(); pump(app)
     assert win.selected_label == ("ann", a["id"]) and win.inspector.current() == "label" and win.ann_mouse.selected == [a["id"]]
     det = ap.details; assert win.inspector.isAncestorOf(det) and not win.overlay_controls.pages_box.isVisibleTo(win.label_page)
-    label = det.findChildren(ga.QtW.QLineEdit)[0]; label.setText("vesicle"); label.editingFinished.emit(); pump(app)
+    label = ap.text_field; label.setText("vesicle"); pump(app)  # (13.2: the styled-words field; setText ends the edit)
     assert an.find(win.spec, a["id"])["label"]["text"] == "vesicle"
     assert ap.details is det and ap._row_w[a["id"]] is row and row.name.text() == "vesicle"  # filled in place, not made again
     an.find(win.spec, a["id"])["label"]["text"] = "membrane"; ga.commit(win); pump(app)  # changed elsewhere (a menu)
-    assert ap.details is not det and ap.details.findChildren(ga.QtW.QLineEdit)[0].text() == "membrane"
+    assert ap.details is not det and ap.text_field.text() == "membrane"
     win.overlay_controls.rows["legend"].clicked.emit(); pump(app)  # one selection: the arrow is put away
     assert win.selected_label == ("item", "legend") and win.ann_mouse.selected == [] and not row.autoFillBackground()
     row.clicked.emit(); pump(app)

@@ -642,10 +642,10 @@ def edit_label(win, aid):
     def done():
         b = an.find(win.spec, aid) if win.spec else None
         if b is not None and le.isVisible() and not le.cancelled:
-            if b["kind"] != "text":
-                b.setdefault("label", {})["text"] = le.text()
-            else:
-                b["text"] = le.text()
+            tgt = b.setdefault("label", {}) if b["kind"] != "text" else b
+            if tgt.get("text", "") != le.text():  # 13.2: a plain field: styled words of an older text are dropped
+                tgt.pop("runs", None)
+            tgt["text"] = le.text()
             commit(win)
         le.hide(); le.deleteLater(); win.label_editor = None
     le.returnPressed.connect(done); le.editingFinished.connect(done)
@@ -866,23 +866,72 @@ class AnnotationPanel(QtC.QObject):
             old.setParent(None); old.deleteLater()
         self.det_id, self._det_snap = aid, snap
 
+    def refresh_details(self, aid):
+        """Make the settings of aid again (a choice that adds or removes rows)."""
+        if self.det_id == aid:
+            self._det_snap = None; self.show_details(aid)
+
     def _details(self, a):
         """The settings of one item: text, shape or box, colour, when it shows, more pointers, the menu, Delete."""
         w = self.win; aid = a["id"]; arrow = a["kind"] != "text"; drawn = an.is_drawn(a)
         box = QtW.QWidget(); f = QtW.QFormLayout(box); f.setContentsMargins(0, 0, 0, 0)
-        txt = QtW.QLineEdit((a.get("label") or {}).get("text", "") if arrow else a.get("text", ""))
-        txt.setToolTip("The label of the arrow, or the text"); txt.setPlaceholderText("label" if arrow else "text")
+        from .gui_richtext import FontBox, RichText
+        from .gui_widgets import flow_row
+        lab = a.get("label") or {}
+        txt = RichText(lab.get("text", "") if arrow else a.get("text", ""), lab.get("runs") if arrow else a.get("runs"),
+                       single=arrow, placeholder="label" if arrow else "text",
+                       tip="The label of the arrow, or the text. Select words and use B, I, x² or x₂ to style them "
+                           "(for example a species name in italic)")
+        self.text_field = txt  # (tests)
 
         def set_text():
-            def fn(b, t=txt.text()):
-                if b["kind"] != "text":
-                    b.setdefault("label", {})["text"] = t
+            def fn(b, t=txt.text(), r=txt.runs()):
+                tgt = b.setdefault("label", {}) if b["kind"] != "text" else b
+                tgt["text"] = t
+                if r:
+                    tgt["runs"] = r
                 else:
-                    b["text"] = t
+                    tgt.pop("runs", None)
             change_here(w, aid, fn)
-        txt.editingFinished.connect(set_text)
+        txt.finished.connect(set_text)
         f.addRow("Label" if arrow else "Text", txt)
         st = a.get("style") or {}
+
+        def put(key, v):
+            change_here(w, aid, lambda b: (b.setdefault("style", {}).pop(key, None) if v is None
+                                           else b.setdefault("style", {}).__setitem__(key, v)))
+        # PLAN-3.7 13.2: the font and the look of the text
+        fb = FontBox(st.get("font"), tip="The font of the text"); fb.chosen.connect(lambda fam: put("font", fam))
+        f.addRow("Font", fb)
+        whole = []
+        for key, label, t in (("bold", "B", "The whole text bold"), ("italic", "I", "The whole text italic"),
+                              ("underline", "U", "Underline the whole text"), ("strike", "S", "Strike through the whole text")):
+            b = QtW.QToolButton(); b.setText(label); b.setCheckable(True); b.setChecked(bool(st.get(key))); b.setToolTip(t)
+            fnt = b.font(); fnt.setBold(key == "bold"); fnt.setItalic(key == "italic"); fnt.setUnderline(key == "underline")
+            fnt.setStrikeOut(key == "strike"); b.setFont(fnt); b.setFixedSize(26, 22)
+            b.toggled.connect(lambda on, key=key: put(key, True if on else None)); whole.append(b)
+        oc = QtW.QComboBox(); oc.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); oc.setMinimumContentsLength(7)
+        for t, d in (("no outline", None), ("black outline", "#000000"), ("white outline", "#ffffff"), ("grey outline", "#505050")):
+            oc.addItem(t, d)
+        oc.setCurrentIndex(max(0, oc.findData(st.get("text_outline")))); oc.setToolTip("An outline round the letters (reads over anything)")
+        oc.activated.connect(lambda j: put("text_outline", oc.itemData(j)))
+        shd = QtW.QCheckBox("shadow"); shd.setChecked(bool(st.get("shadow"))); shd.setToolTip("A soft dark shadow under the text")
+        shd.toggled.connect(lambda on: put("shadow", True if on else None))
+        f.addRow("Text", flow_row(*whole, oc, shd))
+        from .gui_fold import Fold
+        fine = Fold("More text settings", "ann_text_more", tip="Letter and line spacing, the box's padding and corners")
+
+        def spin(lo, hi, step, cur, key, tip, prefix, suffix="", default=None):
+            sp = QtW.QDoubleSpinBox(); sp.setRange(lo, hi); sp.setSingleStep(step); sp.setDecimals(2); sp.setPrefix(prefix); sp.setSuffix(suffix)
+            sp.setValue(float(cur if cur is not None else default)); sp.setToolTip(tip)
+            sp.valueChanged.connect(lambda x: put(key, None if abs(x - default) < 1e-9 else float(x)))
+            return sp
+        fine.form.addRow(flow_row(spin(-0.1, 0.5, 0.02, st.get("letter_spacing"), "letter_spacing", "Space between letters (part of the text size)", "letters ", default=0.0),
+                                  spin(0.8, 3.0, 0.1, st.get("line_spacing"), "line_spacing", "Space between lines (1: as before)", "lines ", "x", default=1.0)))
+        if not arrow:
+            fine.form.addRow(flow_row(spin(0.0, 4.0, 0.25, st.get("padding"), "padding", "Room between the text and its box's edge (1: as before)", "padding ", "x", default=1.0),
+                                      spin(0.0, 5.0, 0.25, st.get("corner"), "corner", "How round the box's corners are (0: square, 1: as before)", "corners ", "x", default=1.0)))
+        f.addRow(fine)
 
         def combo(items, cur, key, tip):
             cb = QtW.QComboBox(); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(8)
@@ -890,12 +939,58 @@ class AnnotationPanel(QtC.QObject):
                 cb.addItem(t, d)
             cb.setCurrentIndex(max(0, cb.findData(cur))); cb.setToolTip(tip)
             cb.activated.connect(lambda j: change_here(w, aid, lambda b: b.setdefault("style", {}).__setitem__(key, cb.itemData(j))))
+            if key in ("shape", "body"):  # (13.1: rows of their own: the panel is made again)
+                cb.activated.connect(lambda _j: QtC.QTimer.singleShot(0, lambda: self.refresh_details(aid)))
             return cb
+        def edge_row():  # 13.1: the edge round a block arrow or a filled body
+            ec = QtW.QComboBox(); ec.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); ec.setMinimumContentsLength(7)
+            for t, d in (("thin edge", None), ("no edge", "none"), ("black edge", "#000000"), ("white edge", "#ffffff")):
+                ec.addItem(t, d)
+            if st.get("outline_colour") not in (None, "none", "#000000", "#ffffff"):
+                ec.addItem("own edge colour", st["outline_colour"])
+            ec.setCurrentIndex(max(0, ec.findData(st.get("outline_colour")))); ec.setToolTip("The edge round the shape")
+            ec.activated.connect(lambda j: put("outline_colour", ec.itemData(j)))
+            ew = QtW.QToolButton(); ew.setFixedSize(26, 22); ew.setToolTip("Choose the edge's colour from a colour wheel")
+            from .gui_icons import set_icon
+            set_icon(ew, "palette", 16); ew.clicked.connect(lambda: pick_colour(w, aid, "outline_colour", "Colour of the edge"))
+            wd = QtW.QDoubleSpinBox(); wd.setRange(0.25, 6.0); wd.setSingleStep(0.25); wd.setPrefix("width "); wd.setSuffix("x")
+            wd.setValue(float(st.get("outline_width") or 1.0)); wd.setToolTip("How wide the edge is (1: as the usual thin outline)")
+            wd.valueChanged.connect(lambda x: put("outline_width", None if abs(x - 1.0) < 1e-9 else float(x)))
+            return flow_row(ec, ew, wd)
+        head = combo(an.HEAD_SHAPES, st.get("head_shape") or "triangle", "head_shape",
+                     "The shape of the arrowheads: triangle (as before), open V, concave (swept back), round dot or bar")
         if drawn:
             if a["kind"] in ("curve", "freehand", "line"):
-                f.addRow("Heads", combo(HEADS_SHORT, st.get("heads", "end"), "heads", "Arrowheads at the ends of the line"))
+                f.addRow("Heads", flow_row(combo(HEADS_SHORT, st.get("heads", "end"), "heads", "Arrowheads at the ends of the line"), head))
+            if a["kind"] in ("curve", "freehand"):
+                f.addRow("Body", combo(an.BODIES, st.get("body", "line"), "body",
+                                       "A line (as before), or one filled shape that widens from the tail to a big head"))
+                if st.get("body") == "filled":
+                    f.addRow("Edge", edge_row())
+            if a["kind"] in ("ellipse", "rect"):  # 13.1: a fill under the line
+                fc = QtW.QComboBox(); fc.addItem("no fill", None); fc.addItem("filled", "fill")
+                fc.setCurrentIndex(1 if st.get("shape_fill") not in (None, "none") else 0); fc.setToolTip("Fill the shape with a colour")
+                fw = QtW.QToolButton(); fw.setFixedSize(26, 22); fw.setToolTip("Choose the fill colour from a colour wheel")
+                if st.get("shape_fill") not in (None, "none"):
+                    fw.setStyleSheet(f"background:{st['shape_fill']}; border:1px solid palette(mid); border-radius:3px")
+                else:
+                    from .gui_icons import set_icon
+                    set_icon(fw, "palette", 16)
+                fw.clicked.connect(lambda: pick_colour(w, aid, "shape_fill", "Colour of the fill"))
+                fc.activated.connect(lambda j: (put("shape_fill", None if fc.itemData(j) is None else
+                                                    (st.get("shape_fill") if st.get("shape_fill") not in (None, "none") else "#ffd23f")),
+                                                QtC.QTimer.singleShot(0, lambda: self.refresh_details(aid))))
+                op = QtW.QSpinBox(); op.setRange(5, 100); op.setSingleStep(5); op.setSuffix(" %"); op.setPrefix("opacity ")
+                op.setValue(int(round(100 * float(st.get("shape_fill_opacity") if st.get("shape_fill_opacity") is not None else an.SHAPE_FILL_OPACITY))))
+                op.setToolTip("How solid the fill is (the line keeps its own colour)")
+                op.valueChanged.connect(lambda x: put("shape_fill_opacity", x / 100.0))
+                f.addRow("Fill", flow_row(fc, fw, op))
         elif arrow:
-            f.addRow("Shape", combo(an.SHAPES, st.get("shape", "arrow"), "shape", "Shape of the arrow"))
+            f.addRow("Shape", combo(an.SHAPES, st.get("shape", "arrow"), "shape", "Shape of the arrow (Block arrow: a wide body and a big head)"))
+            if st.get("shape", "arrow") in ("arrow", "thin"):
+                f.addRow("Head", head)
+            if st.get("shape") == "block":
+                f.addRow("Edge", edge_row())
         else:
             f.addRow("Box", combo(an.BOXES, st.get("box", "dark"), "box", "Box behind the text"))
         col = combo(COLOURS, st.get("color", "auto"), "color", "Colour"); col.setMinimumContentsLength(16)

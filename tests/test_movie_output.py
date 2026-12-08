@@ -295,7 +295,7 @@ def test_make_movie_at_once_has_the_text_of_a_card(window, monkeypatch):
     app, win, errs = window
     win.editor.add("title_card"); run_for(app, 0.2); make_short(win); pid = win.spec["shots"][0]["id"]
     win.parts_panel.open(pid)
-    ed = win.parts_panel.rows[pid]["details"].findChildren(QtWidgets.QPlainTextEdit)[0]
+    ed = win.parts_panel.rows[pid]["details"].findChildren(QtWidgets.QTextEdit)[0]
     got = []; ren = win.st.ren; real = ren.draw
 
     def draw(s, spec, *a, **k):

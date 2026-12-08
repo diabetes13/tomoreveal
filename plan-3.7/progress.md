@@ -29,7 +29,7 @@ It reads this file first in every new session, to see where things stand.
 | [11](phase-11-object-turns.md) Object turns | not started | | |
 | Release 3.9.0 | not started | | |
 | [12](phase-12-surface-styles.md) Surface styles | done, user check waiting | | |
-| [13](phase-13-arrows-and-text.md) Arrows and text | not started | | |
+| [13](phase-13-arrows-and-text.md) Arrows and text | done, user check waiting | 9 Dec 2026 | |
 | Release 3.10.0 | not started | | |
 | [14](phase-14-models.md) Models | not started | | |
 | [15](phase-15-export-import-parts.md) Export and import parts | not started | | |
@@ -57,6 +57,19 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-09: Phase 13: arrows, shapes and text (Stop for the user's check)
+- Done: 13.1 fills for ellipses and rectangles (colour, opacity), Block arrow (sized by width and head, own edge), arrowheads triangle / open V / concave / round dot / bar, curved and freehand arrows as a filled body that tapers to the head. 13.2 fonts (`fonts.py`: the computer's fonts found once, cached in TomoReveal's folder; FontBox = TomoReveal's own font, the common ones, "More fonts…" with a search box; a missing font falls back and the window says so once); styled words (`textruns.py`, `gui_richtext.RichText`: B / I / x² / x₂ on the selected words) in text boxes, arrow labels, captions, the title, cards and structure names (legend); whole-text underline, strike, outline, shadow, letter and line spacing, box padding and corners; feature `text_styles`.
+- Tests: `tests/test_text_styles.py` (13); window tests moved to the new text field; full suite: see the commit.
+- Changed for old projects: none (texts without a font or styled words take the old drawing; golden files unchanged).
+- Not done: Ubuntu's bold face is not found (its file says "Regular"; falls back to a heavier face or the regular one); styled words in the scale bar and colour key (font only).
+- User check: waiting (steps in `docs/dev/handoff.md`).
+- Next: the release step after the check.
+
+### 2026-12-09: Phase 13 Stop: mock-ups
+- Done: pictures over a demo frame (`handoff/phase13-fills.png`, `phase13-heads.png`, `phase13-text.png`): filled ellipse and box, block arrow, filled curved arrow, five arrowheads; a text box in another font with an italic species name, superscript and subscript; a caption with outline and shadow; an italic legend row. Layout and four questions in `handoff/phase13-mockups.md`.
+- Answers (2026-12-09): fonts = a short list of common fonts plus "More fonts…"; italic words in the structure's Name field; block arrow sized by width and head; filled curved arrows taper.
+- Next: build Phase 13, then the release step.
 
 ### 2026-12-08: Phase 12: surface and mesh styles, colour by a measurement (Stop for the user's check)
 - Done: Style kinds Mesh, Mesh over surface, Square mesh (`surface_styles.py`, `render_styles.py`: line actors, far lines and inner walls of hollow objects left out); Colour by height, distance to another structure, curvature, size of each object (diameter / volume), ramps viridis / cividis / magma, reversed; colour key label (under the legend); methods sentence; per-part styles (`part["look"]["styles"]`, Style of row); saved looks keep styles by name; half size scales spacing; feature `surface_styles`.

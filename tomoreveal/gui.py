@@ -446,9 +446,13 @@ def build_gui(args):
             self.selected_label = None  # ("item", overlay name) or ("ann", arrow or text id)
             self.label_page = QtW.QWidget(); lbl = QtW.QVBoxLayout(self.label_page); lbl.setContentsMargins(0, 0, 0, 0)
             self.overlay_controls = OverlayControls(self, lays[self.STEP_LABELS], lbl)
-            self.title_le = QtW.QLineEdit(); self.title_le.setPlaceholderText("for example the name of the sample")
-            self.title_le.setToolTip("The text of the title, bottom left of the picture (switch Title on to show it)")
+            from .gui_richtext import RichText
+            self.title_le = RichText(single=True); self.title_le.setPlaceholderText("for example the name of the sample")
+            self.title_le.setToolTip("The text of the title, bottom left of the picture (switch Title on to show it). Select "
+                                     "words and use B, I, x² or x₂ to style them, for example a species name in italic")
             self.title_le.textChanged.connect(lambda t: (self._style_set("title", t), self.overlay_controls.sync()))
+            self.title_le.finished.connect(lambda: self._runs_set(self.spec.get("style") if self.spec else None, "title_runs",
+                                                                  self.title_le.runs()))
             self.overlay_controls.pages["title"].insertRow(0, "Text", self.title_le)
             from .gui_annotations import AnnotationMouse, AnnotationPanel, preview_menu
             self.ann_panel = AnnotationPanel(self, lays[self.STEP_LABELS], lbl); self.ann_mouse = AnnotationMouse(self)
@@ -1472,8 +1476,14 @@ def build_gui(args):
             """3.7: the top of a structure's page in the inspector: its name, colour and Add close-up."""
             w = QtW.QWidget(); f = QtW.QFormLayout(w); f.setContentsMargins(0, 0, 0, 4)
             row = QtW.QHBoxLayout(); row.setContentsMargins(0, 0, 0, 0)
-            self.sname_le = QtW.QLineEdit(); self.sname_le.setToolTip("The name shown in the legend")
+            from .gui_richtext import RichText
+            self.sname_le = RichText(single=True)
+            self.sname_le.setToolTip("The name shown in the legend. Select words and use B, I, x² or x₂ to style them, "
+                                     "for example a species name in italic (the legend and the colour key follow)")
             self.sname_le.textChanged.connect(self._sname_changed)
+            self.sname_le.finished.connect(lambda: self.selected_structure is not None and self.spec is not None and
+                                           self._runs_set(self.spec["classes"].get(self.selected_structure), "name_runs",
+                                                          self.sname_le.runs()))
             self.scol_btn = QtW.QPushButton(); self.scol_btn.setFixedSize(30, 22); self.scol_btn.setToolTip("Choose the colour of this structure")
             self.scol_btn.clicked.connect(lambda: self.selected_structure is not None and self.pick_color(self.selected_structure))
             row.addWidget(self.sname_le, 1); row.addWidget(self.scol_btn); f.addRow("Name", row)
@@ -1481,6 +1491,26 @@ def build_gui(args):
             self.sclose_btn.setToolTip("Add a close-up of this structure to the movie (after the selected part)")
             self.sclose_btn.clicked.connect(lambda: self._struct_closeup()); f.addRow(self.sclose_btn)
             return w
+
+        def font_note(self):
+            """13.2: a font this project uses but this computer lacks: said once per font (TomoReveal's own font is used)."""
+            from . import fonts
+            new = [f for f in fonts.missing() if f not in getattr(self, "_fonts_said", set())]
+            if new:
+                self._fonts_said = getattr(self, "_fonts_said", set()) | set(new)
+                self.say(f"The font {', '.join(new)} is not on this computer: TomoReveal's own font is used instead.", "warn")
+
+        def _runs_set(self, holder, key, runs):
+            """PLAN-3.7 13.2: a text's styled words (None: plain text), then the picture again (one undo step)."""
+            if holder is None:
+                return
+            if runs:
+                holder[key] = runs
+            elif key in holder:
+                holder.pop(key)
+            else:
+                return
+            self.schedule()
 
         def _sname_changed(self, t):
             k = self.selected_structure
@@ -1567,7 +1597,7 @@ def build_gui(args):
                 sc = self.spec["classes"].get(k, {})
                 self.inspector.title("structure", f"Structure: {sc.get('name', '')}", "", sc.get("color"))
                 if self.sname_le.text() != sc.get("name", "") and not self.sname_le.hasFocus() or self.sname_le.property("key") != k:
-                    self.sname_le.blockSignals(True); self.sname_le.setText(sc.get("name", "")); self.sname_le.blockSignals(False)
+                    self.sname_le.blockSignals(True); self.sname_le.set_content(sc.get("name", ""), sc.get("name_runs")); self.sname_le.blockSignals(False)
                 self.sname_le.setProperty("key", k); self._paint(self.scol_btn, sc.get("color", "#888888"))
                 self.sclose_btn.setEnabled(rows[k]["mesh"])
             for key, row in rows.items():
@@ -1620,7 +1650,7 @@ def build_gui(args):
                 kind = next((k for k, c in BG_COLOURS.items() if c == st.get("bg", "#000000").lower() and k not in ("gradient", "tomogram")), "black")
             self.bg_row.show_kind(kind); self.look35.sync(); self.presets.sync()
             self._setv(self.contrast_s, st.get("contrast", [1, 99])[0] * 2)
-            self.title_le.blockSignals(True); self.title_le.setText(st.get("title", "")); self.title_le.blockSignals(False)
+            self.title_le.blockSignals(True); self.title_le.set_content(st.get("title", ""), st.get("title_runs")); self.title_le.blockSignals(False)
 
         def _paint(self, b, hexc):
             b.setStyleSheet(f"background:{hexc}; border:1px solid palette(mid); border-radius:3px")
@@ -1973,6 +2003,7 @@ def build_gui(args):
             follows after the Preferences' pause."""
             if self.spec is None or self.busy or self.gen is not None or not self.st.can_show or self.st.ren is None or self.playing:
                 return
+            QtC.QTimer.singleShot(0, self.font_note)  # (13.2: after this picture, which may have asked for a missing font)
             if self.slices_shown():
                 self.explore._range_text(); self.explore.refresh()
                 return
@@ -2541,6 +2572,8 @@ def build_gui(args):
     app.setWindowIcon(QtG.QIcon(QtG.QPixmap.fromImage(to_qimage(np.asarray(make_icon(256))))))
     apply_theme(app, QtC.QSettings().value("theme", "system"))  # before the window is made
     setup_crash_log()
+    from . import fonts
+    fonts.warm()  # PLAN-3.7 13.2: the fonts of this computer, found in the background (cached in TomoReveal's folder)
     win = Main(); win.show()
     if not getattr(args, "headless", False):
         win._hang_watch = start_hang_watch(win)

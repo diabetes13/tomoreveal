@@ -1261,7 +1261,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
         P.text_item("slice_label", sl, txt, lambda px: (round(px * 1.5), round(px * 1.1)),
                     shown("slice_label", base_slice) and ds.tomo is not None)
         P.text_item("title", items["title"], str(style.get("title") or ""), lambda px: (round(px * 1.5), H - round(px * 2.4)),
-                    shown("title", True))
+                    shown("title", True), runs=style.get("title_runs"))  # (13.2: styled words)
         e, tgt, mode = float(s["e"]), s["target"], s["others"]
         focused = {k for k, _ in self._focus_items(tgt)}
         keep = mode == "keep" if not isinstance(mode, dict) else others_of(mode) == ("keep", 1.0)
@@ -1296,9 +1296,12 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
                     and pvis.get(ds.classes[kk]["key"], 0.0) <= 0.5
                     and not (focused and e > 0.5 and not keep and kk not in focused)
                     and not (e > 0.5 and isinstance(mode, dict) and (mode.get("each") or {}).get(ds.classes[kk]["key"]) == "hide")]
+        P.name_runs = {class_spec(spec, ds, kk).get("name", ds.classes[kk]["name"]): class_spec(spec, ds, kk).get("name_runs")
+                       for kk in self.actors if class_spec(spec, ds, kk).get("name_runs")}  # 13.2: styled names
         P.legend(items["legend"], rows, shown("legend", bool(s["reveal"])))
         self._scale_bar(P, items["scale_bar"], s, spec, size, vox, shown("scale_bar", True))
-        P.caption(items["caption"], s["caption"] or "", shown("caption", True), float(s.get("cap_a", 1.0)))
+        P.caption(items["caption"], s["caption"] or "", shown("caption", True), float(s.get("cap_a", 1.0)),
+                  runs=(self._part(spec, pid) or {}).get("caption_runs"))  # 13.2
         ax_item = items["axes"]
         in_window = self._preview_draw or self.text_ref_h is not None  # the preview, also while it plays (text_ref_h is set then)
         if shown("axes", True) and (in_window or ax_item.get("in_movie")):  # orientation marker (3.6)

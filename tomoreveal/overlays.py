@@ -337,16 +337,31 @@ class Painter:
     def _record(self, name, x0, y0, bw, bh, shown):
         self.rects[name] = dict(box=(x0, y0, x0 + bw, y0 + bh), shown=bool(shown))
 
-    def text_item(self, name, item, text, default_fn, shown):
-        """Plain text (slice label, title). default_fn(px) -> draw origin of the 3.3 layout."""
+    def text_item(self, name, item, text, default_fn, shown, runs=None):
+        """Plain text (slice label, title). default_fn(px) -> draw origin of the 3.3 layout. PLAN-3.7 13.2: a font of
+        its own (item "font", "bold", "italic") or styled words (runs)."""
         px = round(self.px * _size(item)) if _size(item) != 1.0 else round(self.px)
-        f = self.font(px); l, t, r, b = self.d.textbbox((0, 0), text or " ", font=f)
+        blk = self._block(item, text or " ", runs, px)
+        if blk is not None:
+            r, b = blk.width, blk.height
+        else:
+            f = self.font(px); l, t, r, b = self.d.textbbox((0, 0), text or " ", font=f)
         x0, y0 = place(item, r, b, self.W, self.H, default_fn(px))
         if shown and text:
-            self.d.text((x0, y0), text, fill=self.fg, font=f)
+            if blk is not None:
+                blk.draw(self.layer, x0, y0, self.fg)
+            else:
+                self.d.text((x0, y0), text, fill=self.fg, font=f)
         self._record(name, x0, y0, r, b, shown and bool(text))
 
-    def caption(self, item, text, shown, alpha=1.0):
+    def _block(self, item, text, runs, px):
+        """13.2: a laid-out text when the item has a font of its own or the text styled words; None: the old drawing."""
+        from .textruns import Block, styled
+        if not (item.get("font") or item.get("italic") or styled(runs)):
+            return None
+        return Block(text, runs, item.get("font"), px, italic=bool(item.get("italic")))
+
+    def caption(self, item, text, shown, alpha=1.0, runs=None):
         """The part's caption. Options (3.5): box dark (see-through, as before) / light / outline / none, colour, bold;
         alpha < 1 while it fades in or out."""
         s = _size(item); px = self.px * s / 1.4; bold = bool(item.get("bold"))
@@ -366,6 +381,11 @@ class Painter:
         else:
             big = font(round(self.px * s))
             wt = self.d.textlength(text or " ", font=big)
+        from .textruns import Block, styled
+        blk = None
+        if item.get("font") or item.get("italic") or styled(runs):  # 13.2: its own font or styled words
+            blk = Block(text or " ", runs, item.get("font"), self.px * s if self.exact else round(self.px * s), bold=bold,
+                        italic=bool(item.get("italic"))); wt = blk.width
         bw, bh = wt + 2 * px, 2.4 * px
         default = ((self.W - wt) / 2 - px, self.H - round(self.px * 3.4) - px * 0.4)
         x0, y0 = place(item, bw, bh, self.W, self.H, default)
@@ -393,7 +413,11 @@ class Painter:
             kw = {}
             if box == "none":  # a soft shadow keeps the text readable over anything
                 kw = dict(stroke_width=max(1, round(px * 0.1)), stroke_fill=((0, 0, 0) if sum(fg) > 380 else (255, 255, 255)) + (round(160 * A),))
-            self.d.text((x0 + px, y0 + px * 0.4), text, fill=fg + (round(255 * A),), font=big, **kw)
+            if blk is not None:
+                blk.draw(self.layer, x0 + px, y0 + px * 0.4, fg + (round(255 * A),), stroke=kw.get("stroke_width", 0),
+                         stroke_fill=kw.get("stroke_fill"))
+            else:
+                self.d.text((x0 + px, y0 + px * 0.4), text, fill=fg + (round(255 * A),), font=big, **kw)
         self._record("caption", x0, y0, bw, bh, shown and bool(text))
 
     def _font_exact(self, px):
@@ -428,6 +452,18 @@ class Painter:
         else:
             def tl(t):
                 return self.d.textlength(t, font=f)
+        runs_of = getattr(self, "name_runs", None) or {}  # 13.2: styled names (the structures' Name fields)
+        blocks = {}
+        from .textruns import Block, styled
+        if item.get("font") or any(styled(r) for r in runs_of.values()):
+            for n, _, _ in rows:
+                blocks[n] = Block(n, runs_of.get(n), item.get("font"), px)
+            if title:
+                blocks[("title", title)] = Block(title, item.get("title_runs"), item.get("font"), px)
+            old_tl = tl
+
+            def tl(t, old_tl=old_tl):
+                return blocks[t].width if t in blocks else blocks[("title", t)].width if ("title", t) in blocks else old_tl(t)
         widths = [max([tl(n) for n, _, _ in g] or [px * 4]) + px * 1.5 for g in groups]
         tw = tl(title) if title else 0
         gap = px * 1.6
@@ -447,14 +483,21 @@ class Painter:
             kw = {} if box else dict(stroke_width=1, stroke_fill=(0, 0, 0, 255) if light else (255, 255, 255, 255))
             x, y = x0 + px * 0.6, y0 + px * 0.5
             if title:
-                self.d.text((x, y), title, fill=fg, font=f, **kw); y += step
+                if ("title", title) in blocks:
+                    blocks[("title", title)].draw(self.layer, x, y, fg, stroke=kw.get("stroke_width", 0), stroke_fill=kw.get("stroke_fill"))
+                else:
+                    self.d.text((x, y), title, fill=fg, font=f, **kw)
+                y += step
             for g, gw, hs in zip(groups, widths, hgroups):
                 yy = y
                 for (n, c, a), hh in zip(g, hs):
                     if a >= 0.999:
                         self.d.rectangle([x, yy + px * 0.15, x + px * 0.95, yy + px * 1.1], fill=c,
                                          outline=None if box else ((0, 0, 0) if light else (255, 255, 255)))
-                        self.d.text((x + px * 1.5, yy), n, fill=fg, font=f, **kw)
+                        if n in blocks:
+                            blocks[n].draw(self.layer, x + px * 1.5, yy, fg, stroke=kw.get("stroke_width", 0), stroke_fill=kw.get("stroke_fill"))
+                        else:
+                            self.d.text((x + px * 1.5, yy), n, fill=fg, font=f, **kw)
                     elif a > 0.002:  # fading: drawn on a layer of its own, then blended in
                         self._faded_row(x, yy, px, n, c, a, fg, f, box, light, kw)
                     yy += step * hh
@@ -478,6 +521,9 @@ class Painter:
         measurement, its name and units above, its lowest and highest value under the ends. Its own place is under the
         legend (below: the legend's lower edge, when the legend is shown at its own place)."""
         s = _size(item); px = self.px * s; f = self._font_exact(px * 0.9); fs = self._font_exact(px * 0.8)
+        if item.get("font"):  # 13.2: a font of its own
+            from .fonts import face
+            f, fs = face(item["font"], round(px * 0.9))[0], face(item["font"], round(px * 0.8))[0]
         bar_w, bar_h = px * 9.0, px * 0.7; step = px * 3.3
         tw = max([self.d.textlength(t, font=f) for t, _, _, _ in entries] or [0])
         bw = max(bar_w, tw) + px * 1.2; bh = step * len(entries) + px * 0.4
@@ -534,6 +580,9 @@ class Painter:
         """A bar of length_px pixels with its label above. at: (x, y) centre of an on-slice bar's label instead of
         a flat bar (the bar itself is drawn in 3D)."""
         s = _size(item); px = round(self.px * s); f = self.font(px)
+        if item.get("font"):  # 13.2: a font of its own
+            from .fonts import face
+            f = face(item["font"], px)[0]
         col = color or (self.fg if item.get("color", "auto") == "auto" else None)
         if col is None:
             from PIL import ImageColor

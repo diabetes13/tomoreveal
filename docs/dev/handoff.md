@@ -2,6 +2,51 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 13: arrows, shapes and text (2026-12-09)
+
+**What was built.** Branch `free-rotation` (worktree `TomoReveal-phase5`).
+- Labels step, an ellipse or rectangle's settings ▸ **Fill**: a colour (colour wheel) and how solid it is (35 % by
+  default); the line keeps its own colour.
+- An arrow's **Shape ▸ Block arrow**: a wide body and a big head, sized by the arrow's width and head settings, with
+  an edge (thin, none, black, white or any colour). **Head**: triangle (as before), open V, concave, round dot, bar.
+- A curved or freehand arrow's **Body ▸ filled body**: one shape that widens from the tail to a big head.
+- Text boxes, arrow labels, captions (part settings), the title (Labels step) and card texts: select words and press
+  **B / I / x² / x₂** (or Ctrl+B / Ctrl+I) to style only those words; the structure's **Name** field (Structures step)
+  does the same, so the legend shows *S. sputigena* in italic.
+- **Font**: TomoReveal's own font, the common fonts on this computer, and **More fonts…** (every font, with a search
+  box). Also on the legend, captions, title, slice number, scale bar and colour key (Labels step, each item's
+  settings). A project opened on a computer without that font uses TomoReveal's own and says so once.
+- Text settings for the whole text: bold, italic, underline, strike-through, outline, shadow; **More text settings**:
+  letter and line spacing, and for text boxes the padding and how round the corners are.
+
+**Checks.** `tests/test_text_styles.py` (13 tests: styled pieces must spell the text, layout of superscripts, lines
+and spacing, fonts grouped by family and every face of a .ttc file, a missing font falls back and is named, the font
+table kept in TomoReveal's folder, the project feature and save / load, old texts draw the same pixels and each new
+option changes them, title / caption / legend / labels, fills / block arrows / heads / filled bodies, the taper,
+cards, the window rows within 360 px and one Undo per change, italic words in a structure's name). Full suite: see
+the commit message. Pictures from the demo: `handoff/phase13-shapes-done.png`, `handoff/phase13-text-done.png`,
+`handoff/phase13-window.png`.
+
+**Not covered.** Only the demo data, software rendering. Ubuntu's bold face is not recognised (its file calls itself
+"Regular"). Scale bar and colour key take a font, not styled words.
+
+**User check (in the window, demo or your data):**
+1. Labels step ▸ + Add text. In its settings, type "Cell wall of Selenomonas sputigena", select the species name and
+   press I: the picture shows it in italic. Choose a font, then More fonts… and search for one.
+2. Structures step, select a structure, select part of its Name and press I: the legend follows.
+3. Draw ▸ Ellipse, then Fill ▸ filled: a see-through colour inside. Draw ▸ Curved, then Body ▸ filled body.
+4. + Add arrow, Shape ▸ Block arrow, Edge ▸ white edge; on another arrow try each Head.
+5. Edit ▸ Undo after each change: one step back each time. Save, close and open the project: everything is kept.
+
+## Phase 13 Stop: mock-ups of fills, arrowheads and text (2026-12-09)
+
+Pictures (a demo frame with Pillow drawing on top; nothing in TomoReveal changed) in `handoff/`: `phase13-fills.png`,
+`phase13-heads.png`, `phase13-text.png`; layout and questions in `handoff/phase13-mockups.md`. No code changed.
+
+**Questions for you:** every installed font with a search box, or a short list; italic words in the structure's
+Name field for the legend; block arrow size from width and head, or separate settings; filled curved arrows tapering
+or even.
+
 ## Phase 12: surface and mesh styles, colour by a measurement (2026-12-08)
 
 **What was built.** Branch `free-rotation` (worktree `TomoReveal-phase5`).

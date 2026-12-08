@@ -86,7 +86,8 @@ def test_moving_cuts_wait_move_and_stay(demo_ds):
     assert cm.start_of(pl, {"kind": "sweep"}, ds.shape)["plane"]["point"] == [-0.5, 50.0, 10.0]  # keeps everything
     half = cm.moved(pl, cm.start_of(pl, {"kind": "sweep"}, ds.shape), 0.5, ds.shape)
     assert half["plane"]["point"][0] == pytest.approx(49.75) and pl["plane"]["point"] == [100, 50, 10]
-    w = cm.new_cut("wedge", ds.shape); assert cm.moved(w, cm.start_of(w, {"kind": "grow"}, ds.shape), 0.25, ds.shape)["angle"] == 22.5
+    w = cm.new_cut("wedge", ds.shape); h = cm.moved(w, cm.start_of(w, {"kind": "grow"}, ds.shape), 0.25, ds.shape)
+    assert h["angle"] == 22.5 and h["start"] == pytest.approx(33.75)  # (opens evenly from its middle, 45°)
 
 
 def test_a_start_set_by_hand_follows_flips_and_sizes():

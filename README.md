@@ -255,6 +255,14 @@ A cut can also **move** during a part: in the part's settings, **Moves** says ho
 
 Change the new cut in **Structures ▸ Cuts** to choose where the walls stop or how big the hole gets.
 
+#### Reveal the inside
+
+- **+ Add a part ▸ Close-up ▸ Cut it open…**: choose a structure (for example the outer membrane) and what to cut away: **a quarter** (a wedge on the side facing the camera), **the top quarter** (an eighth), or **the near half** (a plane). It opens **while the part plays** (and stays open afterwards) or is **already open** (only in that part). Only that structure is cut, and only around it; everything inside stays whole.
+- A close-up's settings have a **Cut it open…** button too: it opens just the objects in focus (one vesicle, one organelle), and the same structure elsewhere stays whole.
+- **+ Add a part ▸ Close-up ▸ Peel away…**: a still part in which a structure fades away slowly over the whole part, leaving what is inside.
+
+The cut is an ordinary cut in **Structures ▸ Cuts**, so its angle, where it faces and how it moves can be changed there and in the part's **Moves**.
+
 ### The Slices view
 
 ![The Slices view](docs/images/05-slices.png)

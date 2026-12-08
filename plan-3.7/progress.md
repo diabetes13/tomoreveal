@@ -58,6 +58,15 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-08: Phase 10.3 Stop: cut it open, peel away
+- Done: `cuts.open_cut` (quarter / eighth / plane facing the camera, limited to a box `within`), `only_in`; objects in focus cut like their structure (`Renderer._cut_object`, the see-through rest too); a moving wedge opens from its middle; + Add part ▸ Close-up ▸ Cut it open… / Peel away… and a Cut it open… button in a close-up's settings (`MovieEditor.cut_open`, `peel_away`, `gui_movie.ask_cut_open`); `part["peel"]` (slow fade in `part_visibility`), `requires` "peel".
+- Commits: this entry's commit (on `free-rotation`).
+- Tests: `tests/test_cut_open.py` (5).
+- Changed for old projects: none (golden plan and frames unchanged).
+- Not done / moved: the plan's two-actor wedge on the graphics card: all six OpenGL planes are in use, so wedges stay on the processor (a moving wedge is cut again each frame: fine on the demo, slower on very large surfaces); cut faces stay open until 10.4 (caps); a cut "already open" is not copied with Duplicate (only_in names the original part).
+- User check: waiting (with 10.1 and 10.2).
+- Next: 10.4 (caps on cut faces: the pale face prototype first, Stop) on the user's yes.
+
 ### 2026-12-08: Phase 10.2 Stop: reveals along X / Y, moving cuts, Reveal presets
 - Done: `part["slice_axis"]` (slides along X or Y: frames `ax` / `ak`, side section actors, reveal plane along the axis, label "x k/n", arrows revealed along the axis, timeline tooltip); `flip_spec` / `bin_spec` read it; `requires` "slice_axis"; moving cuts (`part["cuts"]["move"]`, frames `cutq`, `cuts.moved` / `start_of`, custom starts follow flips and sizes); + Add a part ▸ Reveal (slide back, wall along X / Y, walls close in, a box opens); Slide along row; Moves rows; the Slices view says it stays on Z.
 - Commits: this entry's commit (on `free-rotation`).

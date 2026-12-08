@@ -214,6 +214,23 @@ The section is a second image actor per axis (`side_actors`, texture `tomo[:, :,
 own). After a side slide that showed structures the next parts go on with `reveal` True and `cut` "all". Slice
 shadows and the on-slice scale bar are left out for sections; the depth fade knows the section (`_slice_at`).
 
+### Cut it open, peel away (10.3)
+
+`cuts.open_cut(kind, keys, lo, hi, towards, grid)`: a wedge (quarter: 90° around Z, its middle facing `towards`, the
+direction from the middle to the camera of the part from `Framer.axes(tilt, az)`; eighth: the same with `within` z
+from the middle up) or a plane through the middle with normal `-towards` (keeps the far side). `cut["within"]` (a box
+like `box`) limits a cut: `on_gpu` is False, `_cpu_cut` combines the shape with the box (`vtkImplicitBoolean`:
+intersection when the shape goes, difference box − shape when the inside is kept); sweeps start from that box's
+corners; flips and sizes move it, another grid drops it. `cut["only_in"] = [part ids]`: on only in those parts
+("already open"). A moving wedge grows from its middle (`start_of` moves `start` by half the angle).
+
+Objects in focus (`comp_actors`) are cut like their structure: `Renderer._cut_object` keeps the uncut surface as
+`act._whole`, applies the processor cuts (cached per (k, cid)), and gives the actor its structure actor's plane
+collection; the see-through "rest" surface is cut too.
+
+Peel away: an overview with `each = {key: "hide"}` and `peel` True; `part_visibility` ramps those structures from
+where the part before left them to hidden over the part's main frames (then the usual HIDE_FADE smoothing).
+
 ## Computing poses
 
 | Where | What | Repeats? |

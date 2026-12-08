@@ -2,6 +2,32 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 10.3 Stop: cut it open, peel away (2026-12-08)
+
+**What was done.** On `free-rotation`: **+ Add a part ▸ Close-up ▸ Cut it open…** (a quarter, the top quarter or the
+near half of a structure cut away on the side facing the camera, opening while the part plays or already open), the
+same as a **Cut it open…** button in a close-up's settings (only the objects in focus are opened), and **Peel away…**
+(a structure fades away slowly over a part). Objects in focus are now cut like their structure. Details:
+`docs/dev/camera-and-transforms.md` ("Cut it open, peel away").
+
+**Checked.** `tests/test_cut_open.py`: the wedge faces the camera and stays in its box; the eighth and the plane; a plane
+sweeps in from the near edge of its box; flips, half size and a new grid move or drop the box; "already open" is only
+in its part; a peel fades evenly over the whole part (and without it, at once); one vesicle is cut while the others
+keep every point, and the object shares its structure's planes; the window: Cut it open (new part, one Undo step), the
+close-up's button (already open, only there), Peel away, the part page within 360 px, undo.
+
+**Not done.** The plan's two-actor wedge on the graphics card: all six OpenGL clipping planes are already in use, so
+wedges stay on the processor (cut again every frame while they open; quick on the demo, slower on very large
+surfaces). The cut faces stay open (hollow) until 10.4.
+
+**User check.** `PYTHONPATH=. python -m tomoreveal demo` in `TomoReveal-phase5`:
+1. Movie step ▸ + Add a part ▸ Close-up ▸ **Cut it open…** ▸ membrane, a quarter, while the part plays. Play it.
+2. Add a close-up of one vesicle (Close-up ▸ an object I click), then its **Cut it open…** button: only that vesicle opens.
+3. + Add a part ▸ Close-up ▸ **Peel away…** ▸ membrane: it fades away over the part.
+4. Ctrl+Z after each.
+
+**Send back.** "Yes" (then 10.4, a prototype of pale cut faces, with a Stop), or what looks wrong.
+
 ## Phase 10.2 Stop: reveals along X / Y, moving cuts (2026-12-08)
 
 **What was done.** On `free-rotation`: a slide can move **along X or Y** (a side section of the tomogram sweeps across

@@ -52,7 +52,8 @@ def find(spec, cid):
 
 def on_in(spec, part):
     """The ids of the cuts that are on in this part (all, unless the part says)."""
-    ids = [c["id"] for c in cuts_of(spec)]
+    pid = (part or {}).get("id")  # (10.3: a cut "already open" in one close-up is on only there)
+    ids = [c["id"] for c in cuts_of(spec) if not isinstance(c.get("only_in"), list) or pid in c["only_in"]]
     own = (part or {}).get("cuts")
     if isinstance(own, dict) and isinstance(own.get("on"), list):
         return [i for i in ids if i in own["on"]]
@@ -141,13 +142,14 @@ def start_of(cut, move, grid):
         if kind == "grow":  # a point in its middle
             return {"box": {a: [(lo + hi) / 2.0] * 2 for a, (lo, hi) in zip("xyz", r) if (cut.get("box") or {}).get(a)}}
         return {"box": {a: [0.0, n[a] - 1.0] for a in "xyz" if (cut.get("box") or {}).get(a)}}  # close: the whole volume
-    if shape == "wedge":
-        return {"angle": 0.0}
+    if shape == "wedge":  # opens evenly from its middle
+        return {"angle": 0.0, "start": float(cut.get("start", 0.0)) + float(cut.get("angle", 90.0)) / 2.0}
     if shape == "slab" and kind == "grow":
         return {"width": 0.0}
     # sweep: from the corner of the volume where a plane keeping its normal's side keeps everything (a slab: from outside it)
-    nrm = normal_of(cut); p = point_of(cut, grid)
-    corners = np.array([[x, y, z] for x in (0, nx - 1) for y in (0, ny - 1) for z in (0, nz - 1)], float)
+    nrm = normal_of(cut); p = point_of(cut, grid); wr = within_range(cut, grid)  # (10.3: from the edge of its own box)
+    rx, ry, rz = wr if wr else ([0, nx - 1], [0, ny - 1], [0, nz - 1])
+    corners = np.array([[x, y, z] for x in rx for y in ry for z in rz], float)
     d = float(((corners - p) @ nrm).min()) - (0.5 + (float(cut.get("width", 10.0)) / 2 if shape == "slab" else 0.0))
     return {"plane": {"point": list(map(float, p + d * nrm))}}
 
@@ -221,7 +223,10 @@ def box_range(cut, grid):
 
 
 def on_gpu(cut):
-    """A cut drawn by tightening the clip box planes: a box keeping its inside, or a plane along X, Y or Z."""
+    """A cut drawn by tightening the clip box planes: a box keeping its inside, or a plane along X, Y or Z (not one
+    limited to a box of its own, "within", 10.3)."""
+    if cut.get("within"):
+        return False
     if cut["shape"] == "box":
         return cut.get("keep", "inside") == "inside"
     return cut["shape"] == "plane" and axis_normal(normal_of(cut)) is not None
@@ -260,8 +265,17 @@ def cpu_key(cuts, grid):
     for c in cuts:
         out.append((c["shape"], c.get("keep", "inside"), tuple(np.round(np.asarray(box_range(c, grid)).ravel(), 2)),
                     tuple(np.round(point_of(c, grid), 2)), tuple(np.round(normal_of(c), 4)), float(c.get("width", 10.0)),
-                    float(c.get("angle", 90.0)), c.get("axis", "z"), float(c.get("start", 0.0))))
+                    float(c.get("angle", 90.0)), c.get("axis", "z"), float(c.get("start", 0.0)),
+                    tuple(np.round(np.asarray(within_range(c, grid)).ravel(), 2)) if c.get("within") else None))
     return tuple(out)
+
+
+def within_range(cut, grid):
+    """[[x0, x1], [y0, y1], [z0, z1]] of the box a cut is limited to (10.3: one object cut open), or None."""
+    w = cut.get("within")
+    if not isinstance(w, dict):
+        return None
+    return box_range({"box": w}, grid)
 
 
 def wedge_planes(cut, grid):
@@ -292,10 +306,10 @@ def _with_starts(spec):
 def flip_cuts(spec, grid, axes):
     nz, ny, nx = grid; n = {"x": nx, "y": ny, "z": nz}
     for c, own in _with_starts(spec):
-        b = c.get("box") or {}
-        for a in axes:
-            if b.get(a):
-                lo, hi = b[a]; b[a] = [n[a] - 1 - hi, n[a] - 1 - lo]
+        for b in (c.get("box") or {}, c.get("within") or {}):
+            for a in axes:
+                if b.get(a):
+                    lo, hi = b[a]; b[a] = [n[a] - 1 - hi, n[a] - 1 - lo]
         pl = c.get("plane")
         if isinstance(pl, dict):
             for a in axes:
@@ -317,12 +331,12 @@ def flip_cuts(spec, grid, axes):
 def bin_cuts(spec, r, grid=None):
     top = None if grid is None else {"x": grid[2] - 1, "y": grid[1] - 1, "z": grid[0] - 1}
     for c, _own in _with_starts(spec):
-        b = c.get("box") or {}
-        for a in "xyz":
-            if b.get(a):
-                b[a] = [int(round(v * r)) for v in b[a]]
-                if top:
-                    b[a] = [max(0, min(top[a], v)) for v in b[a]]
+        for b in (c.get("box") or {}, c.get("within") or {}):
+            for a in "xyz":
+                if b.get(a):
+                    b[a] = [int(round(v * r)) for v in b[a]]
+                    if top:
+                        b[a] = [max(0, min(top[a], v)) for v in b[a]]
         pl = c.get("plane")
         if isinstance(pl, dict) and pl.get("point") is not None:
             pl["point"] = [float(v) * r for v in pl["point"]]
@@ -337,6 +351,7 @@ def reset_positions(spec):
             c["box"] = {"x": None, "y": None, "z": None}
         if isinstance(c.get("plane"), dict):
             c["plane"]["point"] = None
+        c.pop("within", None)  # (10.3: the object it was limited to belonged to the old grid)
     for p in spec.get("shots") or []:  # a start set by hand belonged to the old grid: grow / close / sweep work it out again
         for cid, m in moves_of(p).items():
             if m["kind"] == "custom":
@@ -346,3 +361,29 @@ def reset_positions(spec):
 
 def uses_cuts(spec):
     return bool(cuts_of(spec))
+
+
+# ---- PLAN-3.7 10.3: cut it open
+OPEN_KINDS = (("quarter", "a quarter (wedge)"), ("eighth", "the top quarter (an eighth)"), ("plane", "the near half (a plane)"))
+
+
+def open_cut(kind, keys, lo, hi, towards, grid, name=None):
+    """A cut that opens the structures keys inside the box lo..hi (voxels, x y z) towards the camera: a quarter wedge
+    around Z facing `towards` (the direction from the middle to the camera), the top half of that wedge (an eighth),
+    or a plane taking away the half nearest the camera. It cuts only inside the box (a little larger), so the same
+    structure elsewhere and everything else stay whole."""
+    lo, hi = np.asarray(lo, float), np.asarray(hi, float); mid = (lo + hi) / 2.0
+    t = np.asarray(towards, float); t = t / (np.linalg.norm(t) or 1.0)
+    within = {a: [float(lo[i]) - 1.0, float(hi[i]) + 1.0] for i, a in enumerate("xyz")}
+    if kind in ("quarter", "eighth"):
+        c = new_cut("wedge", grid, name=name, applies_to=list(keys), keep="outside")
+        th = float(np.degrees(np.arctan2(t[1], t[0]))) if np.hypot(t[0], t[1]) > 1e-6 else 0.0
+        c.update(angle=90.0, axis="z", start=round((th - 45.0) % 360.0, 3))
+        c["plane"] = {"point": [float(v) for v in mid], "normal": [1.0, 0.0, 0.0]}
+        if kind == "eighth":
+            within["z"] = [float(mid[2]), float(hi[2]) + 1.0]
+    else:  # keeps the side its normal points to: away from the camera
+        c = new_cut("plane", grid, name=name, applies_to=list(keys), keep="inside")
+        c["plane"] = {"point": [float(v) for v in mid], "normal": [float(v) for v in -t]}
+    c["within"] = within
+    return c

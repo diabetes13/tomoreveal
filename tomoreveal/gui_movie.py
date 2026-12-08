@@ -81,6 +81,39 @@ def ask_flythrough(win):
     return out
 
 
+def ask_cut_open(win, structures=None, peel=False):
+    """PLAN-3.7 10.3: what to cut open (or peel away) and how: {"key", "kind", "opens"} or None for Cancel.
+    structures: [(key, name)] to choose from (None: the part's own target, no choice). Tests replace this."""
+    from . import cuts as cm
+    d = QtW.QDialog(win); d.setWindowTitle("Peel away" if peel else "Cut it open"); form = QtW.QFormLayout(d)
+    sc = None
+    if structures:
+        sc = QtW.QComboBox()
+        for k, n in structures:
+            sc.addItem(n, k)
+        sc.setToolTip("The structure that fades away, leaving what is inside it" if peel else
+                      "The structure to open, for example the outer membrane. Everything else stays whole.")
+        form.addRow("Structure", sc)
+    kind = opens = None
+    if not peel:
+        kind = QtW.QComboBox()
+        for v, t in cm.OPEN_KINDS:
+            kind.addItem(t, v)
+        kind.setToolTip("A quarter: a wedge cut away on the side facing the camera. The top quarter: only its upper half "
+                        "(an eighth). The near half: everything between the camera and the middle.")
+        form.addRow("Cut away", kind)
+        opens = QtW.QComboBox(); opens.addItem("while the part plays", "over"); opens.addItem("already open", "already")
+        opens.setToolTip("While the part plays: the cut opens from nothing and stays open afterwards. Already open: the "
+                         "cut is there from the start of this part, and only in this part.")
+        form.addRow("Opens", opens)
+    bb = QtW.QDialogButtonBox(QtW.QDialogButtonBox.Ok | QtW.QDialogButtonBox.Cancel); bb.accepted.connect(d.accept); bb.rejected.connect(d.reject)
+    bb.button(QtW.QDialogButtonBox.Ok).setText("Add"); form.addRow(bb)
+    if d.exec() != QtW.QDialog.Accepted:
+        return None
+    return {"key": sc.currentData() if sc else None, "kind": kind.currentData() if kind else None,
+            "opens": opens.currentData() if opens else None}
+
+
 def ask_split_change(win, part):
     """"both", "own" or None (Cancel). Tests replace this."""
     box = QtW.QMessageBox(win); box.setWindowTitle("A split part"); box.setIcon(QtW.QMessageBox.Question)
@@ -378,6 +411,78 @@ class MovieEditor(QtC.QObject):
                      + "The cut waits at its start before this part and stays open after it. Change its box in the "
                      "Structures step.", "ok")
 
+    # ---- PLAN-3.7 10.3: reveal the inside ----
+    def _structure_choices(self):
+        return [(c["key"], self.win.parts_panel._name(c["key"])) for c in self.win.listed_structures(mesh_only=True)]
+
+    def cut_open(self, pid=None, after=None):
+        """+ Add part ▸ Close-up ▸ Cut it open... (pid None: a new still close-up of a structure), or the button in a
+        close-up's settings (pid: that part's objects). A cut limited to the objects' box, facing the camera, opening
+        while the part plays; one Undo step."""
+        import tomoreveal.gui_movie as me
+        from . import cuts as cm
+        ds = self.win.st.ds
+        if self.spec is None or ds is None:
+            return
+        part = self.part_of(pid) if pid else None
+        got = me.ask_cut_open(self.win, None if part else self._structure_choices())
+        if not got:
+            return
+        if part is None:
+            key = got.get("key")
+            if key is None:
+                return
+            name = self.win.parts_panel._name(key)
+            part = sb.focus_shot({"class": key}, name, motion="none", tilt=55.0)
+            new = True
+        else:
+            new = False; name = part.get("caption") or "the close-up"
+        tgt = part.get("target") or {}
+        try:
+            lo, hi = ds.targets_box(tgt, pad=False)
+        except KeyError:
+            self.win.say("This close-up has nothing to cut open.", "warn"); return
+        keys = list(dict.fromkeys(k for k, _ in sb.target_items(tgt)))
+        v = self.spec.get("view", {}); out = self.spec.get("output", {}); w, h = out.get("size", [1920, 1080])
+        ft = float(part.get("tilt", max(float(v.get("tilt", 42)), 50)))
+        faz = float(part["view"]["az"]) if isinstance(part.get("view"), dict) and part["view"].get("az") is not None else float(v.get("az", 0))
+        fr = sb.Framer(ds.shape, w / h, float(self.spec.get("style", {}).get("fov", 30)), bool(self.spec.get("style", {}).get("ortho", False)))
+        towards, _up = fr.axes(ft, faz)
+        n = len(cm.cuts_of(self.spec)) + 1
+        c = cm.open_cut(got["kind"], keys, lo, hi, towards, ds.shape, name=f"Cut {n} (opens {name})")
+        own = dict(part.get("cuts") or {}) if isinstance(part.get("cuts"), dict) else {}
+        if got.get("opens") == "already":
+            c["only_in"] = [part["id"]]
+        else:
+            own["move"] = dict(own.get("move") or {}, **{c["id"]: {"kind": "grow" if c["shape"] == "wedge" else "sweep", "ease": "gentle"}})
+        if isinstance(own.get("on"), list):
+            own["on"] = own["on"] + [c["id"]]
+        self.spec.setdefault("cuts", []).append(c)
+        if new:
+            part["cuts"] = own; self.insert(part, after)
+        else:
+            if self.is_locked(part["id"]):
+                self.spec["cuts"].pop(); return
+            part["cuts"] = own; self.commit(select=part["id"])
+        self.win.say(f"{name} opens here. The cut is in Structures ▸ Cuts; its angle and where it faces can be changed there.", "ok")
+
+    def peel_away(self, after=None):
+        """+ Add part ▸ Close-up ▸ Peel away...: a still part in which a structure fades away over the whole part."""
+        import tomoreveal.gui_movie as me
+        if self.spec is None or self.win.st.ds is None:
+            return
+        got = me.ask_cut_open(self.win, self._structure_choices(), peel=True)
+        if not got or got.get("key") is None:
+            return
+        key = got["key"]; name = self.win.parts_panel._name(key)
+        part = sb.new_part("overview", motion="none", seconds=4.0, caption="")
+        part["each"] = {key: "hide"}; part["peel"] = True
+        self.insert(part, after)
+        self.win.say(f"{name} fades away during this part and stays hidden while later parts hide it too.", "ok")
+
+    def part_of(self, pid):
+        return next((p for p in self.spec.get("shots", []) if p.get("id") == pid), None)
+
     def add_closeup(self, key, name, after=None):
         self.insert(sb.focus_shot({"class": key}, name), after)
 
@@ -624,6 +729,11 @@ class MovieEditor(QtC.QObject):
         sub.addSeparator()
         sub.addAction("an object I click in the preview...", lambda: self.pick_closeup(after))
         sub.addAction("a region I draw in the preview...", lambda: self.win.clicks.start(clk.Region(None, after or self.anchor())))
+        sub.addSeparator()  # PLAN-3.7 10.3: reveal the inside
+        a = sub.addAction("Cut it open...", lambda: self.cut_open(None, after))
+        a.setToolTip("A close-up of a structure with a quarter of it cut away, so what is inside shows")
+        a = sub.addAction("Peel away...", lambda: self.peel_away(after))
+        a.setToolTip("A structure fades away slowly, leaving what is inside it")
 
     def context_menu(self, pid, pos):
         if self.spec is None:
@@ -1605,6 +1715,11 @@ class PartsPanel(QtW.QWidget):
             lab = QtW.QLabel("shows the frame you drew"); lab.setStyleSheet(DIM); h2.addWidget(lab)
             clr = QtW.QToolButton(); clr.setText("×"); clr.setToolTip("Forget the drawn frame: frame the objects in focus again")
             clr.clicked.connect(lambda: self.set(pid, "region", None, rebuild=True)); h2.addWidget(clr)
+        opn = QtW.QPushButton("Cut it open...")  # PLAN-3.7 10.3
+        opn.setToolTip("Cut away a quarter (or the near half) of the objects in focus, facing the camera, so what is "
+                       "inside them shows. Only they are cut.")
+        opn.clicked.connect(lambda: self.win.editor.cut_open(pid))
+        h2.addWidget(opn)
         h2.addStretch(1); v.addLayout(h2)
         return out
 

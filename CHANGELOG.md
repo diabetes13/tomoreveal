@@ -19,6 +19,12 @@ Nothing: their movies and pictures are unchanged. A project with cuts can't be o
 - **+ Add a part ▸ Reveal**: slide back (as before), a wall sweeping along X or Y, walls closing in, a box opening.
 - A project with a slide along X or Y can't be opened by TomoReveal 3.10.0 or older.
 
+### Reveal the inside (10.3)
+
+- **Close-up ▸ Cut it open…** (and a button in a close-up's settings): a quarter, the top quarter or the near half of a structure, or of just the objects in focus, is cut away on the side facing the camera, opening while the part plays or already open. The cut stays inside a box around what is opened, so the rest stays whole.
+- Objects in focus of a close-up are now cut like their structure (10.1 left them whole).
+- **Close-up ▸ Peel away…**: a structure fades away slowly over a whole part. A project with one can't be opened by TomoReveal 3.10.0 or older.
+
 ## 3.10.0 (2026-12-08)
 
 ### What older projects notice

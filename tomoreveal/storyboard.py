@@ -169,6 +169,18 @@ def part_visibility(spec, frames, fps):
             h = own.get(f.get("part"), set())
             target[i] = [1.0 if k in h else 0.0 for k in keys]
         prev = target[i]
+    for p in shots:  # PLAN-3.7 10.3 "Peel away": its structures fade out over the part's whole main phase
+        if not (p.get("peel") and own.get(p["id"])):
+            continue
+        idx = [i for i, f in enumerate(frames) if f.get("part") == p["id"]]
+        m = [i for i in idx if frames[i].get("phase") == "main"]
+        if not m:
+            continue
+        a, b = m[0], m[-1]; base = target[idx[0] - 1].copy() if idx[0] > 0 else np.zeros(len(keys))
+        cols = [j for j, k in enumerate(keys) if k in own[p["id"]]]
+        for i in idx:
+            q = 0.0 if i < a else 1.0 if i >= b else (i - a) / max(1, b - a)
+            target[i, cols] = np.maximum(base[cols], q)
     n = max(1, int(round(HIDE_FADE * fps)))
     if n > 1 and len(frames) > 1:  # moving average: a linear ramp of n frames centred on each change
         pad = np.concatenate([np.repeat(target[:1], n, 0), target, np.repeat(target[-1:], n, 0)])

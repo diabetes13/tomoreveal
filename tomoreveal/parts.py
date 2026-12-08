@@ -511,6 +511,10 @@ def part_name(p, spec=None, ds=None):
         txt = f"Slide{' along ' + ax.upper() if ax != 'z' else ''}: {word.get(f, f'{sw}{f + 1}' if isinstance(f, int) else f)} → {word.get(to, f'{sw}{to + 1}' if isinstance(to, int) else to)}"
         return txt + (f" ({what})" if what else "")
     if t == "overview":
+        if p.get("peel") and isinstance(p.get("each"), dict):  # PLAN-3.7 10.3
+            names = [((spec or {}).get("classes", {}).get(k) or {}).get("name", k.split("#")[-1]) for k, v in p["each"].items() if v == "hide"]
+            if names:
+                return f"Peel away {' and '.join(names)}"
         if p.get("view"):
             return "View from here"
         mv = p.get("move")  # Phase 9: a camera move of its own

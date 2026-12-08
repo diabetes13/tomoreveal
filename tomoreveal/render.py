@@ -431,6 +431,9 @@ class Renderer(PreviewPicking, PictureLooks):
             act.GetProperty().SetColor(*col)
             if op < 0.999 and kk in objects:  # see-through: drawn without its objects in focus (they can't match
                 rest = self._fx_mesh(kk, tuple(sorted(objects[kk])), "rest")  # when drawn over their own glass)
+                cc = cutm.cpu_cuts(self._cuts_now, ds.classes[kk]["key"]) if self._cuts_now and rest is not None else []
+                if cc:  # (10.3: cut like the rest of the structure)
+                    rest = self._cpu_cut((kk, "rest"), rest, cc)
                 if rest is not None:
                     act.mapper.SetInputData(rest); act._rest = True; act._shown_mesh = rest
         for act in self.comp_actors.values():
@@ -440,6 +443,7 @@ class Renderer(PreviewPicking, PictureLooks):
             for cid in cids:
                 act = self._comp_actor(tid, cid)
                 if act is not None:
+                    self._cut_object(tid, cid, act)
                     col, op = appearance(spec, ds, L35, s, tid, cid)
                     act.SetVisibility(True); act.GetProperty().SetColor(*col); set_opacity(act, op)
                     translucent |= op < 0.999 and act.GetVisibility()
@@ -895,6 +899,20 @@ class Renderer(PreviewPicking, PictureLooks):
                 sil.GetMapper().SetClippingPlanes(act.GetMapper().GetClippingPlanes())
         self._own_planes(self.slice_actor, cutm.gpu_bounds(cs, "slice", self.shape) if cs else None, n=4)
 
+    def _cut_object(self, k, cid, act):
+        """10.3: an object in focus (an actor of its own) is cut like its structure: processor cuts on its surface, and
+        its structure's planes (boxes merged with the clip box)."""
+        whole = getattr(act, "_whole", None)
+        if whole is None:  # (a new actor: objects get new actors when their surface is made again)
+            whole = act._whole = act._shown_mesh
+        cc = cutm.cpu_cuts(self._cuts_now, self.ds.classes[k]["key"]) if self._cuts_now else []
+        m = self._cpu_cut((k, cid), whole, cc) if cc else whole
+        if m is not act._shown_mesh:
+            act.mapper.SetInputData(m); act._shown_mesh = m; act._ao_key = None
+        sa = self.actors.get(k)
+        if sa is not None and act.GetMapper().GetClippingPlanes() is not sa.GetMapper().GetClippingPlanes():
+            act.GetMapper().SetClippingPlanes(sa.GetMapper().GetClippingPlanes())
+
     def _cpu_cut(self, k, mesh, cc):
         """Structure k's surface with the processor cuts cc applied (no caps yet: 10.4); kept per surface and cut."""
         key = (k, id(mesh), cutm.cpu_key(cc, self.shape))
@@ -919,6 +937,15 @@ class Renderer(PreviewPicking, PictureLooks):
                     (fn.SetOperationTypeToIntersection if float(c.get("angle", 90.0)) <= 180.0 else fn.SetOperationTypeToUnion)()
                 for o, nrm in faces:
                     pl = vtk.vtkPlane(); pl.SetOrigin(*o); pl.SetNormal(*nrm); fn.AddFunction(pl)
+            wr = cutm.within_range(c, self.shape)
+            if wr is not None:  # 10.3: only inside a box of its own: what goes is (the shape or the rest of it) and the box
+                box = vtk.vtkBox(); (x0, x1), (y0, y1), (z0, z1) = wr; box.SetBounds(x0, x1, y0, y1, z0, z1)
+                g = vtk.vtkImplicitBoolean()
+                if keep_in:  # the box without the shape goes
+                    g.SetOperationTypeToDifference(); g.AddFunction(box); g.AddFunction(fn)
+                else:  # the shape inside the box goes
+                    g.SetOperationTypeToIntersection(); g.AddFunction(fn); g.AddFunction(box)
+                fn, keep_in = g, False
             # the function is negative inside the cut's shape; clip keeps the positive side unless InsideOut
             f.SetInsideOut(keep_in); f.SetClipFunction(fn); f.SetInputData(out); f.Update()
             out = pv.wrap(f.GetOutput())

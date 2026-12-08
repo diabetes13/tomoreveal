@@ -25,6 +25,12 @@ Nothing: their movies and pictures are unchanged. A project with cuts can't be o
 - Objects in focus of a close-up are now cut like their structure (10.1 left them whole).
 - **Close-up ▸ Peel away…**: a structure fades away slowly over a whole part. A project with one can't be opened by TomoReveal 3.10.0 or older.
 
+### A region of the slice (10.5)
+
+- **Close-up ▸ a region of the slice I draw…**: a close-up part of a region of the tomogram slice (drawn in the preview, or typed), filling the picture, seen from the top, with a scale bar.
+- **Slice crop** (any part): the slice only inside a frame; outside it hidden, dimmed or blurred, with an optional outline.
+- Projects with either can't be opened by TomoReveal 3.10.0 or older. Flips and "Open smaller" keep them on the same place.
+
 ### Cut faces (10.4, prototype)
 
 - A cut's **Cut faces** can be **pale inside**: what it opens is drawn inside in a pale tint of the structure's colour (quick, also while the cut moves). Solid caps wait for your answer to the prototype.

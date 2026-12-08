@@ -179,7 +179,8 @@ class PictureLooks:
         hidden = [a for kk, a in self.actors.items() if kk in skip and a.GetVisibility()] + \
                  [a for k, a in self.comp_actors.items() if a is not None and k[0] in skip and a.GetVisibility()]
         others = [self.slice_actor, self.bar_actor, *self.sil_actors.values(), *self.glow_actors.values(), *self.cut_actors.values(),
-                  *getattr(self, "inner_actors", {}).values(), *getattr(self, "side_actors", {}).values()]  # (10.4: the structure's own actor stands for its inside here)
+                  *getattr(self, "inner_actors", {}).values(), *getattr(self, "side_actors", {}).values(),
+                  getattr(self, "crop_actor", None)]  # (10.4: the structure's own actor stands for its inside here)
         for a in others + hidden:
             if a is not None:
                 saved.append(("vis", a, a.GetVisibility())); a.SetVisibility(False)

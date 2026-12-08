@@ -1,5 +1,6 @@
 """Off-screen 3D drawing of one frame (see movie.py for writing movies)."""
 import glob
+import json
 import os
 import sys
 
@@ -50,6 +51,21 @@ def software_rendering_available():
 
 
 PEELS = 10  # layers of see-through surfaces drawn correctly
+
+
+def crop_outside(g, crop, bg):
+    """PLAN-3.7 10.5 D2: the slice picture g (ny, nx, grey) dimmed towards the background, or blurred, outside the crop."""
+    ny, nx = g.shape
+    (x0, x1), (y0, y1) = sorted(int(round(float(v))) for v in crop["x"]), sorted(int(round(float(v))) for v in crop["y"])
+    inside = np.zeros(g.shape, bool); inside[max(0, y0):max(0, y1 + 1), max(0, x0):max(0, x1 + 1)] = True
+    f = g.astype(np.float32)
+    if crop.get("outside") == "blur":
+        from scipy.ndimage import gaussian_filter
+        out = gaussian_filter(f, sigma=max(2.0, 0.012 * max(nx, ny)))
+    else:  # dim: as if the slice were see-through there, over the background (grey: its brightness)
+        a = float(min(1.0, max(0.0, crop.get("dim", 0.3)))); bgv = 255.0 * float(np.mean(bg[:3]))
+        out = f * a + bgv * (1.0 - a)
+    return np.where(inside, f, out).astype(np.uint8)
 
 
 def set_opacity(act, op):
@@ -361,6 +377,7 @@ class Renderer(PreviewPicking, PictureLooks):
             lk["shadows"]["slice"]["on"] = bool(own["tomo_shadow"])
         self._l35 = L35
         self._cuts_now = cutm.active(spec, s, self.shape)  # PLAN-3.7 10.1
+        self._crop_now = s.get("crop") if isinstance(s.get("crop"), dict) else None  # 10.5 D2
         self._use_surfaces(spec, own.get("soften"))
         bg = style.get("bg", "#000000"); bgkey = (bg, L35["background"] == "gradient")
         if bgkey != self.bg:
@@ -400,6 +417,7 @@ class Renderer(PreviewPicking, PictureLooks):
             self.plane.SetOrigin(*o); self.cplanes[2 * i].SetOrigin(0, 0, z0 - 0.5)
         self._side_slice(s, ax, show_slice, (x0, y0, z0, x1, y1, z1), con, inv)
         self._sync_cut_planes()  # PLAN-3.7 10.1: boxes of some structures tighten their own planes
+        self._crop_outline(k, show_slice and ax is None)  # 10.5 D2
         # structures
         e, tgt, mode = float(s["e"]), s["target"], s["others"]
         items = self._focus_items(tgt)
@@ -860,6 +878,26 @@ class Renderer(PreviewPicking, PictureLooks):
         self._slice_at = (i, float(ak), [(max(0.0, l - 0.5) if l > -1e8 else 0.0, min(nn[j] - 1.0, h + 0.5) if h < 1e8 else nn[j] - 1.0)
                                          for j, (l, h) in enumerate(((x0, x1), (y0, y1), (z0, z1)))])
 
+    def _crop_outline(self, k, show):
+        """10.5 D2: a line around the crop of the slice, in the colour the part chose (none: no line)."""
+        crop = self._crop_now; a = getattr(self, "crop_actor", None)
+        col = crop.get("outline") if crop is not None else None
+        if not (show and col and self.ds.tomo is not None):
+            if a is not None:
+                a.SetVisibility(False)
+            return
+        (x0, x1), (y0, y1) = sorted(map(float, crop["x"])), sorted(map(float, crop["y"]))
+        z = float(k) + 0.05; key = (x0, x1, y0, y1, z)
+        if a is None or getattr(a, "_key", None) != key:
+            pts = np.array([[x0 - 0.5, y0 - 0.5, z], [x1 + 0.5, y0 - 0.5, z], [x1 + 0.5, y1 + 0.5, z], [x0 - 0.5, y1 + 0.5, z]])
+            line = self.pv.PolyData(pts, lines=np.array([5, 0, 1, 2, 3, 0]))
+            if a is None:
+                a = self.crop_actor = self.pl.add_mesh(line, color="white", line_width=2.5, lighting=False, pickable=False, render=False)
+            else:
+                a.GetMapper().SetInputData(line)
+            a._key = key
+        a.GetProperty().SetColor(*hex2rgb(col)); a.GetProperty().SetLineWidth(2.5); a.SetVisibility(True)
+
     def slice_visible(self):
         """Whether a slice (Z, or a section along X or Y) is drawn in the last frame."""
         return self.slice_actor.GetVisibility() or any(a.GetVisibility() for a in getattr(self, "side_actors", {}).values())
@@ -898,7 +936,13 @@ class Renderer(PreviewPicking, PictureLooks):
             sil = getattr(self, "sil_actors", {}).get(kk)
             if sil is not None and sil.GetMapper().GetClippingPlanes() is not act.GetMapper().GetClippingPlanes():
                 sil.GetMapper().SetClippingPlanes(act.GetMapper().GetClippingPlanes())
-        self._own_planes(self.slice_actor, cutm.gpu_bounds(cs, "slice", self.shape) if cs else None, n=4)
+        b = cutm.gpu_bounds(cs, "slice", self.shape) if cs else None
+        crop = getattr(self, "_crop_now", None)
+        if crop is not None and crop.get("outside") == "hide":  # 10.5: the slice only inside the crop
+            big = 1e9; b = list(b) if b is not None else [-big, big, -big, big, -big, big]
+            (x0, x1), (y0, y1) = sorted(map(float, crop["x"])), sorted(map(float, crop["y"]))
+            b[0], b[1], b[2], b[3] = max(b[0], x0), min(b[1], x1), max(b[2], y0), min(b[3], y1)
+        self._own_planes(self.slice_actor, b, n=4)
 
     # ---- PLAN-3.7 10.4: pale inner faces
     CAP_WHITE = 0.6  # how far the inner face's colour goes towards white
@@ -1052,6 +1096,9 @@ class Renderer(PreviewPicking, PictureLooks):
             vis = self._visible_points()
             key = (int(s["k"]), tuple(np.round(v, 3)), tuple((kk, id(m)) for kk, m in vis), round(float(sh["strength"]), 3),
                    round(float(sh["softness"]), 2), cb, self._slice_key)
+        crop = self._crop_now if self._crop_now is not None and self._crop_now.get("outside") in ("dim", "blur") else None
+        bg = spec.get("style", {}).get("bg", "#000000")
+        key = (key, json.dumps(crop, sort_keys=True) if crop else None, bg if crop else None)  # (10.5)
         if key == self._shadow_key and (not on or all(a is b for a, b in zip(getattr(self, "_shadow_src", []), [m for _, m in vis]))):
             return
         g = self._slice_grey
@@ -1060,6 +1107,8 @@ class Renderer(PreviewPicking, PictureLooks):
             m = shadow_mask([mm.points for _, mm in vis], int(s["k"]), v, self.shape, float(sh["softness"]), clip=cb)
             if m is not None:
                 g = (g.astype(np.float32) * (1.0 - float(sh["strength"]) * m)).astype(np.uint8)
+        if crop is not None:
+            g = crop_outside(g, crop, hex2rgb(bg))
         self.img.point_data["I"] = g.ravel(); self._shadow_key = key; self._shadow_src = [m for _, m in vis] if on else []
 
     def annotate(self, fr_img, s, spec, size, show_slice, transparent=False):

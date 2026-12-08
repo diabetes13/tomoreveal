@@ -58,6 +58,16 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-08: Phase 10.5 Stop: a region of the slice, slice crop
+- The user put off the 10.4 questions (tint, solid caps): "ask me them later, move to the next step now".
+- Done: D1 close-up part of a region of the slice (`part["slice_region"]`, `ov(box=)`, `gui_clicks.SliceRegion` / `slice_rect`, Close-up ▸ a region of the slice I draw…, region rows); D2 slice crop in any part (`part["slice_crop"]`, frames `crop`, hide via the slice's planes, dim / blur via `render.crop_outside`, outline actor; crop rows, `gui_clicks.SliceCrop`); features "slice_region", "slice_crop"; flips, half size, another grid.
+- Commits: this entry's commit (on `free-rotation`).
+- Tests: `tests/test_slice_region.py` (7).
+- Changed for old projects: none (golden plan and frames unchanged).
+- Not done / moved: the inset (Stretch); the crop is drawn on the Z slice only (not on X / Y sections).
+- User check: waiting (with 10.1–10.4).
+- Next: 10.6 (slice thickness) on the user's yes; then the 10.4 questions.
+
 ### 2026-12-08: Phase 10.4 Stop: pale cut faces prototype
 - Done: `cut["cap"]` "pale": `Renderer._apply_caps` (inner actors: same mesh and planes, back faces culled, pale tint, no baked shadows; the structure's actor culls front faces), not on see-through structures, hidden in the id pass (with the X / Y sections, left out of it in 10.2 by mistake); Cut faces row in a cut's settings.
 - Commits: this entry's commit (on `free-rotation`).

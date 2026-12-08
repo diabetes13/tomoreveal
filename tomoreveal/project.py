@@ -48,6 +48,12 @@ FEATURES = {
                                       for p in spec.get("shots") or [])),
     "peel": ("structures that fade away slowly over a part",  # PLAN-3.7 10.3: an older version would hide them at once
              lambda spec: any(isinstance(p, dict) and p.get("peel") for p in spec.get("shots") or [])),
+    "slice_region": ("close-ups of a region of the slice",  # PLAN-3.7 10.5: an older version would show the whole slice
+                     lambda spec: any(isinstance(p, dict) and isinstance(p.get("slice_region"), dict)
+                                      for p in spec.get("shots") or [])),
+    "slice_crop": ("the slice cropped in some parts",  # PLAN-3.7 10.5: an older version would show the whole slice
+                   lambda spec: any(isinstance(p, dict) and isinstance(p.get("slice_crop"), dict)
+                                    for p in spec.get("shots") or [])),
     "slice_axis": ("slides along X or Y",  # PLAN-3.7 10.2: an older version would slide along Z
                    lambda spec: any(isinstance(p, dict) and p.get("type") == "slide" and p.get("slice_axis") in ("x", "y")
                                     for p in spec.get("shots") or [])),

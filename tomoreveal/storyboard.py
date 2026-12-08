@@ -14,7 +14,7 @@ from .parts import (  # most of them are used from here by other modules and tes
     CLOSEUP_TRANSITION, OTHER_TRANSITION, VIEW_TRANSITION, as_legacy, bin_spec, class_spec, closeup_caption,
     closeup_others, default_opacity, default_parts, default_spec, each_of, flip_spec, focus_box, focus_shot,
     hidden_in, image_block, make_target, _mark_label, merge_settings, migrate_spec, new_id, new_part, others_choice,
-    others_of, part_name, part_region, set_others_choice, shot_tomogram, slice_axis, target_items, text_block, tomogram_setting)
+    others_of, part_name, part_region, set_others_choice, shot_tomogram, slice_axis, slice_crop, slice_region, target_items, text_block, tomogram_setting)
 from .paths import PathPending, path_poses
 from .transitions import ease_curve, lerp_camera, smooth01, transition_of, with_end_ease
 
@@ -291,17 +291,18 @@ def build_plan(spec, ds):
             R = _turn("z", d); b, u = R @ b, R @ u
         return b, u
 
-    def ov(d=0.0, view=None, centre=None, steady=None, keep_upright=False):
+    def ov(d=0.0, view=None, centre=None, steady=None, keep_upright=False, box=None):
         """Overview pose. centre (3.6): rotation centre instead of the framing box's middle; steady: (dist, scale)
         kept at every angle of a turn instead of refitting each frame. A view with a free orientation gives a camera
         of its own (pos, up), its tilt and az the nearest turntable view."""
         t, a, zm = (tilt, az, zoom) if not view else (float(view.get("tilt", tilt)), float(view.get("az", az)),
                                                        max(0.05, float(view.get("zoom", zoom))))
         free = free_axes(view, d, keep_upright)
+        blo, bhi = box if box is not None else (lo, hi)  # (10.5: a region of the slice instead of the whole volume)
         if free is None:
-            p = fr.fit(lo, hi, t, a + d, 1.07, centre)
+            p = fr.fit(blo, bhi, t, a + d, 1.07, centre)
         else:
-            c, dist, scale = fr.fit_dir(lo, hi, free[0], free[1], 1.07, centre)
+            c, dist, scale = fr.fit_dir(blo, bhi, free[0], free[1], 1.07, centre)
             ft, fa = orient.to_tilt_az(fr, orient.from_axes(*free))
             p = dict(c=c, tilt=ft, az=fa, dist=dist, scale=scale)
         if steady is not None:
@@ -593,7 +594,10 @@ def build_plan(spec, ds):
             pb = _pause_frames(fps, part.get("pause_before"))
             slide_w = with_end_ease(slide, part)
             vw = part.get("view") or None  # a view of its own (3.5): for example one slice from the top, zoomed in
-            skip = go_to(ov(0.0, vw), a, t, slice_to=(target_of(part) if back else None), tr=tr,
+            reg = slice_region(part); box = None
+            if reg is not None:  # PLAN-3.7 10.5: a close-up of a region of the slice (framed at the slice it starts on)
+                box = (np.array([reg[0][0], reg[0][1], a], float), np.array([reg[1][0], reg[1][1], a], float))
+            skip = go_to(ov(0.0, vw, box=box), a, t, slice_to=(target_of(part) if back else None), tr=tr,
                          nxt=None if pb else (lambda j, f=slide_w, n=n: f(j / (n - 1) if n > 1 else 1.0)), nn=n, A=A)
             if back:
                 start_fade(part, fade=0)  # the flight back from the close-up already faded the tomogram
@@ -881,6 +885,12 @@ def build_plan(spec, ds):
     part_visibility(spec, frames, fps)  # structures hidden in some parts (3.6)
     from .cuts import frame_cuts
     frame_cuts(spec, frames)  # PLAN-3.7 10.1: the cuts that are on in each part (only when the movie has cuts)
+    from .parts import slice_crop
+    crops = {p.get("id"): slice_crop(p) for p in spec.get("shots") or [] if slice_crop(p)}
+    if crops:  # PLAN-3.7 10.5 D2: the slice cropped in some parts (frames of other parts are unchanged)
+        for f in frames:
+            if f.get("part") in crops:
+                f["crop"] = crops[f["part"]]
     if any(p.get("fade_near") for p in shots):  # PLAN-3.7 9.4: structures fade while the camera passes them
         from .flythrough import fade_frames
         fade_frames(spec, ds, frames)
@@ -936,6 +946,8 @@ def state_key(s):
         extra += (json.dumps(s.get("ovp"), sort_keys=True), json.dumps(s.get("ovpfrom"), sort_keys=True), s.get("ovpq"))
     if s.get("cuts") is not None:  # PLAN-3.7 10.1: the cuts on in this part
         extra += (tuple(s["cuts"]),)
+    if s.get("crop"):  # 10.5: the slice cropped
+        extra += (json.dumps(s["crop"], sort_keys=True),)
     if s.get("cutq"):  # 10.2.2: cuts moving
         extra += (json.dumps(s["cutq"], sort_keys=True),)
     if s.get("vis"):  # structures hidden in some parts (3.6)

@@ -2,6 +2,28 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 10.5 Stop: a region of the slice, slice crop (2026-12-08)
+
+**What was done.** On `free-rotation`: **+ Add a part ▸ Close-up ▸ a region of the slice I draw…** (draw a frame on the
+slice: a part that flies in so that region fills the picture, from the top, structures hidden, scale bar; settings:
+slice, region typed or drawn again, show the whole slice) and **Slice crop** in any part (outside the frame the slice is
+hidden, dimmed or blurred; optional white / amber / black outline; the camera stays). Details:
+`docs/dev/camera-and-transforms.md` ("A region of the slice, slice crop").
+
+**Checked.** `tests/test_slice_region.py`: the region fills the picture and is much closer than the whole slice; flips,
+half size and another grid; the drawn region's corners are inside the picture; dim and blur change only the outside;
+a crop is only in its part; hide uses the slice's planes, the outline shows in its colour, and without a crop the
+slice is exactly as before; the window: draw a region (one Undo step), type it, a too-small frame is refused, choose a
+crop (asks for a frame), outline, back to the whole slice.
+
+**User check.** `PYTHONPATH=. python -m tomoreveal demo` in `TomoReveal-phase5`:
+1. Movie step ▸ + Add a part ▸ Close-up ▸ **a region of the slice I draw…**: drag a frame on the slice. Play the part.
+2. Select another part ▸ **Slice crop** ▸ outside dimmed: draw a frame; try amber outline, then outside blurred.
+3. Ctrl+Z after each.
+
+**Send back.** "Yes" (then 10.6, slice thickness), or what looks wrong. The 10.4 questions (tint, solid caps) come
+after Phase 10.
+
 ## Phase 10.4 Stop: pale cut faces, a prototype (2026-12-08)
 
 **What was done.** On `free-rotation`: a cut's settings have **Cut faces**: **open (as cut)** or **pale inside**. Pale

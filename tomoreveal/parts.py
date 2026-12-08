@@ -69,6 +69,26 @@ def slice_axis(p):
     return a if a in ("x", "y") else "z"
 
 
+def slice_region(p):
+    """PLAN-3.7 10.5: ((x0, y0), (x1, y1)) of the region of the slice a slide shows close up, or None."""
+    r = (p or {}).get("slice_region")
+    if not isinstance(r, dict) or not r.get("x") or not r.get("y"):
+        return None
+    (x0, x1), (y0, y1) = sorted(map(float, r["x"])), sorted(map(float, r["y"]))
+    return (x0, y0), (x1, y1)
+
+
+CROP_OUTSIDE = (("hidden", "hide"), ("dimmed", "dim"), ("blurred", "blur"))
+
+
+def slice_crop(p):
+    """PLAN-3.7 10.5 D2: a part's crop of the slice {x, y, outside hide / dim / blur, dim, outline}, or None."""
+    c = (p or {}).get("slice_crop")
+    if not isinstance(c, dict) or not c.get("x") or not c.get("y") or c.get("outside") not in ("hide", "dim", "blur"):
+        return None
+    return c
+
+
 def flip_spec(spec, shape, axes):
     """Points, boxes and slice numbers of the settings moved along when the volume is flipped in `axes` (3.5): arrows,
     drawn frames, camera path points, view offsets, the clip box and slice numbers then still mean the same things.
@@ -123,6 +143,12 @@ def flip_spec(spec, shape, axes):
         cam = p.get("camera")  # beside a path: still beside the same thing (z does not change which side is left)
         if isinstance(cam, dict) and cam.get("side") in ("left", "right") and ("x" in axes) != ("y" in axes):
             cam["side"] = "right" if cam["side"] == "left" else "left"
+        for rk in ("slice_region", "slice_crop"):  # 10.5: a region or crop of the slice stays on the same place
+            reg = p.get(rk)
+            if isinstance(reg, dict):
+                for a in ("x", "y"):
+                    if a in axes and reg.get(a):
+                        lo, hi = reg[a]; reg[a] = [n[a] - 1 - hi, n[a] - 1 - lo]
         if p.get("type") == "slide" and slice_axis(p) in axes:  # (10.2: numbers count along the slide's own axis)
             for key in ("from", "to"):
                 v = p.get(key)
@@ -181,6 +207,12 @@ def bin_spec(spec, r, shape=None):
                 v = p.get(key)
                 if isinstance(v, int) and not isinstance(v, bool):
                     p[key] = one(v, slice_axis(p))
+        for rk in ("slice_region", "slice_crop"):  # 10.5
+            reg = p.get(rk)
+            if isinstance(reg, dict):
+                for a in ("x", "y"):
+                    if reg.get(a):
+                        reg[a] = [one(v, a) for v in reg[a]]
     from .cuts import bin_cuts
     bin_cuts(spec, r, shape)  # PLAN-3.7 10.1
     c = spec.get("clip")
@@ -487,12 +519,17 @@ def merge_settings(spec, new, same_grid=True):
                     p[end] = "first" if end == "from" else "last"
             if isinstance(p.get("centre"), list):  # Phase 9: a clicked turning centre belonged to the old grid
                 p.pop("centre")
+            p.pop("slice_region", None)  # 10.5: so did a region or a crop of the slice (the part shows the whole slice)
+            p.pop("slice_crop", None)
     return spec
 
 
 def part_name(p, spec=None, ds=None):
     """Plain-language name of a part, as shown in the window."""
     t = p.get("type")
+    if t == "slide" and slice_region(p) is not None:  # 10.5
+        (x0, y0), (x1, y1) = slice_region(p); k = p.get("from")
+        return f"Close-up of the slice{f' {k + 1}' if isinstance(k, int) else ''} (x {x0 + 1:.0f}–{x1 + 1:.0f}, y {y0 + 1:.0f}–{y1 + 1:.0f})"
     if t == "slide":
         f, to, s = p.get("from"), p.get("to"), p.get("structures"); ax = slice_axis(p)
         if (f, to, s) == ("first", "last", "none") and ax == "z":

@@ -264,6 +264,11 @@ Change the new cut in **Structures ▸ Cuts** to choose where the walls stop or 
 
 The cut is an ordinary cut in **Structures ▸ Cuts**, so its angle, where it faces and how it moves can be changed there and in the part's **Moves**.
 
+#### A region of the slice
+
+- **+ Add a part ▸ Close-up ▸ a region of the slice I draw…**: draw a frame on the slice in the preview. The camera flies in and that region fills the picture, seen from the top, with the structures hidden and a scale bar. In its settings: the **Slice**, the **Region** (typed in voxels, or **Draw it again…**), **Show the whole slice**, the structures, and the view (tilt, turn, zoom).
+- **Slice crop** in any part's settings: draw a frame on the slice; outside it the slice is **hidden**, **dimmed** (how much shows) or **blurred**, with no outline or a white, amber or black one. The camera does not move.
+
 ### The Slices view
 
 ![The Slices view](docs/images/05-slices.png)

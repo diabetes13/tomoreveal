@@ -242,6 +242,19 @@ already and would show their far walls). Inner actors are hidden in the id pass 
 faces there, so no outline appears inside the opening). On a hollow shell (a vesicle) the pale part is the cut
 material; the lumen wall keeps its colour. Solid caps (closing the cut mask) are 10.4.2.
 
+### A region of the slice, slice crop (10.5)
+
+D1: a slide with `part["slice_region"] = {"x": [a, b], "y": [a, b]}` (`parts.slice_region`) is framed on that
+rectangle at its first slice: `build_plan`'s `ov(..., box=(lo, hi))` fits the box instead of the volume's (the part's
+own view: tilt 0, the main az, zoom 1; `pan` and `zoom` of that view still apply). Made by `gui_clicks.SliceRegion`
+(`slice_rect`: the drawn frame's corners on the Z slice through `Renderer.to_plane`), with `overlays.scale_bar` "show".
+
+D2: `part["slice_crop"] = {x, y, outside hide / dim / blur, dim, outline}` (`parts.slice_crop`) → frames `crop` (only
+that part's). Hide tightens the slice actor's own four planes (`_sync_cut_planes`, with the cuts on the slice); dim
+and blur change the slice picture outside the frame (`render.crop_outside`: towards the background's grey, or a
+Gaussian of 1.2 % of the slice), cached in the slice texture key; `outline` is a line actor (`crop_actor`) just
+above the slice, hidden in the id pass. Both keys follow `flip_spec` / `bin_spec` and are dropped on another grid.
+
 ## Computing poses
 
 | Where | What | Repeats? |

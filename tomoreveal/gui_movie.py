@@ -729,6 +729,8 @@ class MovieEditor(QtC.QObject):
         sub.addSeparator()
         sub.addAction("an object I click in the preview...", lambda: self.pick_closeup(after))
         sub.addAction("a region I draw in the preview...", lambda: self.win.clicks.start(clk.Region(None, after or self.anchor())))
+        a = sub.addAction("a region of the slice I draw...", lambda: self.win.clicks.start(clk.SliceRegion(None, after or self.anchor())))
+        a.setToolTip("Draw a frame on the slice in the preview: the camera flies in and the slice fills the picture")  # 10.5
         sub.addSeparator()  # PLAN-3.7 10.3: reveal the inside
         a = sub.addAction("Cut it open...", lambda: self.cut_open(None, after))
         a.setToolTip("A close-up of a structure with a quarter of it cut away, so what is inside shows")
@@ -1119,6 +1121,8 @@ class PartsPanel(QtW.QWidget):
             self._lock_row(pid, p, form)
         from .gui_cuts import part_rows as cut_rows  # PLAN-3.7 10.1
         cut_rows(self, pid, p, form)
+        if t != "card" and bool((self.win.info or {}).get("has_tomogram")) and sb.slice_region(p) is None:
+            self._crop_rows(pid, p, form)  # PLAN-3.7 10.5 D2
         add("Duration", _spin(0.2, 120, float(p.get("seconds", 5)), lambda v: self.set(pid, "seconds", v)))
         cap = QtW.QLineEdit(p.get("caption", "")); cap.setPlaceholderText("text shown at the bottom while this part plays")
         cap.textChanged.connect(lambda txt: self.set(pid, "caption", txt)); add("Caption", cap); r["caption"] = cap
@@ -1401,6 +1405,9 @@ class PartsPanel(QtW.QWidget):
             **{k: ("first" if k == "from" else "last") for k in ("from", "to") if isinstance(p.get(k), int)}}))
         along.setToolTip("Z: the slice moves up or down through the tomogram, as always. X or Y: a side section of the "
                          "tomogram moves across it, and the structures show beyond it. The 2D slices view stays on Z.")
+        reg = sb.slice_region(p)
+        if reg is not None:  # PLAN-3.7 10.5: a close-up of a region of the slice (along Z only)
+            self._region_rows(pid, p, form, reg); return
         form.addRow("Slide along", along)
         for key, label, choices in (("from", "From", SLIDE_ENDS), ("to", "To", SLIDE_ENDS[:2] + SLIDE_ENDS[3:])):
             val = p.get(key); mode = "number" if isinstance(val, int) else val
@@ -1416,6 +1423,74 @@ class PartsPanel(QtW.QWidget):
         form.addRow("Structures", _combo(items, p.get("structures", "keep"), lambda v: self.set(pid, "structures", v)))
         form.addRow("Pause before", _spin(0, 10, float(p.get("pause_before", 0)), lambda v: self.set(pid, "pause_before", v), step=0.25))
         form.addRow("Pause after", _spin(0, 10, float(p.get("pause_after", 0)), lambda v: self.set(pid, "pause_after", v), step=0.25))
+
+    CROP_OUTLINES = (("no outline", None), ("white outline", "#ffffff"), ("amber outline", "#f0b41e"), ("black outline", "#000000"))
+
+    def _crop_rows(self, pid, p, form):
+        """Slice crop (10.5 D2): the slice only inside a frame drawn on it; outside hidden, dimmed or blurred."""
+        from .parts import CROP_OUTSIDE
+        c = sb.slice_crop(p)
+        cb = _combo((("whole slice", "none"),) + tuple((f"outside {t}", v) for t, v in CROP_OUTSIDE), c["outside"] if c else "none",
+                    lambda v: self._set_crop(pid, v))
+        cb.setToolTip("Show only part of the slice in this part: draw a frame on it; outside the frame the slice is hidden, "
+                      "dimmed or blurred. The camera does not move.")
+        if c is None:
+            form.addRow("Slice crop", cb); return
+        again = QtW.QPushButton("Draw it again..."); again.setToolTip("Draw a new frame on the slice in the preview")
+        again.clicked.connect(lambda: self.win.clicks.start(clk.SliceCrop(pid, c["outside"])))
+        form.addRow("Slice crop", _hrow(cb, again))
+        line = _combo(self.CROP_OUTLINES, c.get("outline"), lambda v: self._set_crop(pid, outline=v))
+        line.setToolTip("A line around the crop, in the movie too")
+        ws = [line]
+        if c["outside"] == "dim":
+            dim = QtW.QSpinBox(); dim.setRange(0, 100); dim.setSuffix(" % shown"); dim.setValue(int(round(100 * float(c.get("dim", 0.3)))))
+            dim.setToolTip("How much of the slice shows outside the frame (0 %: only the background)")
+            dim.editingFinished.connect(lambda: self._set_crop(pid, dim=dim.value() / 100.0)); ws.append(dim)
+        form.addRow("", _hrow(*ws))
+
+    def _set_crop(self, pid, outside=None, **kw):
+        p = self.part(pid)
+        if p is None:
+            return
+        c = dict(p.get("slice_crop") or {})
+        if outside == "none":
+            self.set(pid, "slice_crop", None, rebuild=True); return
+        if outside is not None:
+            c["outside"] = outside
+        c.update(kw)
+        if not c.get("x"):  # no frame yet: draw it
+            self.win.clicks.start(clk.SliceCrop(pid, c.get("outside", "dim"))); return
+        self.set(pid, "slice_crop", c, rebuild=True)
+
+    def _region_rows(self, pid, p, form, reg):
+        """A close-up of a region of the slice: which slice, the region (typed or drawn again), what else shows."""
+        dims = (self.win.info or {}).get("dims", [1, 1, 1])
+        k = QtW.QSpinBox(); k.setRange(1, int(dims[2])); k.setPrefix("slice "); k.setValue(int(p["from"]) + 1 if isinstance(p.get("from"), int) else 1)
+        k.setToolTip("The slice shown close up")
+        k.valueChanged.connect(lambda v: self.set_many(pid, {"from": int(v) - 1, "to": int(v) - 1}))
+        form.addRow("Slice", k)
+        (x0, y0), (x1, y1) = reg; boxes = []
+        for a, (lo, hi), n in (("x", (x0, x1), dims[0]), ("y", (y0, y1), dims[1])):
+            for j, v in enumerate((lo, hi)):
+                b = QtW.QSpinBox(); b.setRange(1, int(n)); b.setValue(int(round(v)) + 1); b.setPrefix(f"{a} ")
+                b.setToolTip(f"{'Left' if a == 'x' and j == 0 else 'Right' if a == 'x' else 'Top' if j == 0 else 'Bottom'} edge of the region, in voxels")
+                boxes.append((a, j, b))
+
+        def put(_v=0):
+            r = {"x": [0, 0], "y": [0, 0]}
+            for a, j, b in boxes:
+                r[a][j] = int(b.value()) - 1
+            if r["x"][1] - r["x"][0] >= 2 and r["y"][1] - r["y"][0] >= 2:
+                self.set(pid, "slice_region", r)
+        for _a, _j, b in boxes:
+            b.editingFinished.connect(put)
+        form.addRow("Region", _hrow(*[b for _a, _j, b in boxes]))
+        again = QtW.QPushButton("Draw it again..."); again.setToolTip("Draw a new frame on the slice in the preview")
+        again.clicked.connect(lambda: self.win.clicks.start(clk.SliceRegion(pid)))
+        whole = QtW.QPushButton("Show the whole slice"); whole.setToolTip("Forget the region: the part shows the whole slice")
+        whole.clicked.connect(lambda: self.set(pid, "slice_region", None, rebuild=True))
+        form.addRow("", _hrow(again, whole))
+        form.addRow("Structures", _combo(STRUCTURES, p.get("structures", "keep"), lambda v: self.set(pid, "structures", v)))
 
     def structure_combo(self, pid, p):
         """Drop-down of the loaded structures with their colours, grouped under the source when there are several."""

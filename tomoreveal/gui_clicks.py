@@ -183,6 +183,79 @@ class Region(Mode):
             win.say("The close-up now shows the frame you drew.", "ok")
 
 
+def slice_rect(win, box):
+    """PLAN-3.7 10.5: ({"x": [a, b], "y": [a, b]}, slice number) of a frame drawn on the Z slice of the preview, or
+    None (the reason is shown)."""
+    ren, ds = win.st.ren, win.st.ds
+    if ren is None or ds is None or win.gen is not None:
+        return None
+    plan = win.timeline.canvas.plan; f = win.frame
+    fr = plan.frames[f] if plan is not None and 0 <= f < len(plan.frames) else None
+    if fr is None or fr.get("ax"):
+        win.say("Show a frame with the slice along Z in the preview first.", "err"); return None
+    k = int(fr["k"]); nz, ny, nx = ds.shape
+    pts = [ren.to_plane(fx, fy, float(k)) for fx, fy in ((box[0], box[1]), (box[2], box[3]), (box[0], box[3]), (box[2], box[1]))]
+    pts = [p for p in pts if p is not None]
+    if len(pts) < 2:
+        win.say("That frame does not lie on the slice. Draw it on the slice, seen from above.", "err"); return None
+    xs = [min(nx - 1.0, max(0.0, float(p[0]))) for p in pts]; ys = [min(ny - 1.0, max(0.0, float(p[1]))) for p in pts]
+    if max(xs) - min(xs) < 4 or max(ys) - min(ys) < 4:
+        win.say("That frame is too small, or not on the slice. Draw a larger one on the slice.", "err"); return None
+    return {"x": [round(min(xs)), round(max(xs))], "y": [round(min(ys)), round(max(ys))]}, k
+
+
+class SliceCrop(Mode):
+    """PLAN-3.7 10.5 D2 'Slice crop ▸ Draw...': a frame drawn on the slice; part `part` shows the slice only inside it."""
+    box = True; main = False
+    message = "Draw a frame on the slice: outside it the slice is hidden, dimmed or blurred in this part. Esc cancels."
+
+    def __init__(self, part, outside="dim"):
+        self.part, self.outside = part, outside
+
+    def boxed(self, win, box):
+        win.clicks.end()
+        got = slice_rect(win, box)
+        part = win.parts_panel.part(self.part) if got else None
+        if part is None:
+            return
+        old = part.get("slice_crop") if isinstance(part.get("slice_crop"), dict) else {}
+        part["slice_crop"] = dict({"outside": self.outside, "dim": 0.3, "outline": None}, **old, **got[0])
+        win.editor.commit(select=self.part, show=self.part)
+        win.say("The slice is cropped to the frame you drew in this part.", "ok")
+
+
+class SliceRegion(Mode):
+    """PLAN-3.7 10.5 'a region of the slice I draw...': a frame drawn on the slice in the preview; a new part (after
+    `after`) shows that region of the slice close up, or the slide `part` shows it from now on."""
+    box = True; main = False
+    message = "Draw a frame on the slice around what to show close up: press the mouse button and drag. Esc cancels."
+
+    def __init__(self, part=None, after=None):
+        self.part, self.after = part, (after if part is None else None)
+
+    def boxed(self, win, box):
+        win.clicks.end()
+        got = slice_rect(win, box)
+        if got is None:
+            return
+        reg, k = got
+        if self.part is None:
+            from .storyboard import new_part
+            v = win.spec["view"]
+            p = new_part("slide_up", seconds=4, pause_before=0.0, pause_after=0.0, structures="none", caption="",
+                         view=dict(tilt=0.0, az=float(v.get("az", 0.0)), zoom=1.0))
+            p["from"] = p["to"] = k; p["tomogram"] = dict(p["tomogram"], mode="shown")
+            p["slice_region"] = reg; p["overlays"] = {"scale_bar": "show"}
+            win.editor.insert(p, self.after)
+            win.say("Added a close-up of the slice region you drew. Change it in the part's settings.", "ok")
+        else:
+            part = win.parts_panel.part(self.part)
+            if part is None:
+                return
+            part["slice_region"] = reg; win.editor.commit(select=self.part, show=self.part)
+            win.say("The part now shows the region you drew.", "ok")
+
+
 class NewArrow(Mode):
     """'+ Add arrow': the next click is where the new arrow points."""
     main = False

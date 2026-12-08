@@ -2,6 +2,21 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 10 Stop: mock-ups (2026-12-08)
+
+**What was done.** Mock-ups only, on `free-rotation`: `handoff/phase10-mockups.md` (text layouts) and four pictures faked
+from the demo's real surfaces and slices: `phase10-cuts.png` (as now; a box cut on the membrane only; a quarter cut away
+from every vesicle; the same with pale cut faces), `phase10-reveal-x.png` (a wall sweeping along X with the slice on it),
+`phase10-slice-closeup.png` (a region of the slice: as its own close-up part, or cropped in place with the outside
+hidden, dimmed or blurred), `phase10-thickness.png` (one slice against a 5-slice average). No code changed.
+
+**User check.** Read the mock-ups and answer the three questions at the end:
+1. Cuts list in the Structures step, or in the Data step next to Keep only a part?
+2. Slice close-up: its own close-up part (D1), crop in place (D2), or both?
+3. Reveal: the three presets first, or also "structures build up behind the slice" now?
+
+**Send back.** "Yes" or changes, and the three answers.
+
 ## Release step for PLAN-3.7 Phases 6–9 (the plan's "3.8.0"): Stop (2026-12-08)
 
 **What was prepared (steps 1–6).** Branch `free-rotation` (worktree `TomoReveal-phase5`), Phase 9 brought in (4311d4c).

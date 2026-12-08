@@ -58,6 +58,15 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-08: Phase 10 Stop: mock-ups
+- Done: text mock-ups `handoff/phase10-mockups.md` (A cuts list in the Structures step + a cut's settings; B reveal by moving clip box walls along X / Y / Z, slice riding on the wall; C cut it open, peel away; D slice close-up: D1 its own close-up part per answer 6, D2 crop in place per the plan; E slice thickness) and faked demo pictures `phase10-cuts.png`, `phase10-reveal-x.png`, `phase10-slice-closeup.png`, `phase10-thickness.png`. No code changed.
+- Commits: this entry's commit (on `free-rotation`).
+- Tests: none needed (no code changed).
+- Changed for old projects: none.
+- Noticed while faking the pale cut face: with the surfaces wound inwards, VTK's back faces are the outside (as the plan warned): the pale colour must go on the front faces and the structure's colour on the back faces.
+- User check: waiting (three questions at the end of the mock-ups).
+- Next: 10.1 (cuts as objects) on the user's answers, then Stop.
+
 ### 2026-12-08: Release 3.10.0 (the plan's "3.8.0": Phases 6–9)
 - Done: the user said "go for it"; version 3.10.0 in `common.py`, README and change log; `pyproject.toml` writes the licence as an SPDX string (`license = "MIT"`, `license-files`, setuptools >= 77), so the build warning is gone.
 - Commits: this entry's commit (on `free-rotation`).

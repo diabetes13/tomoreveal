@@ -2,6 +2,32 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 10.2 Stop: reveals along X / Y, moving cuts (2026-12-08)
+
+**What was done.** On `free-rotation`: a slide can move **along X or Y** (a side section of the tomogram sweeps across
+and the structures appear behind it; label "x 120/256"); a cut can **move** during a part (grows, closes in, sweeps
+in, or from a start you set; gently or steadily); **+ Add a part ▸ Reveal** has slide back, a wall sweeping along X or
+Y, walls closing in, a box opening. The Slices view stays on Z and says so. Details: `docs/dev/camera-and-transforms.md`
+("Moving cuts and sections along X or Y").
+
+**Checked.** `tests/test_reveals.py`: frames of a slide along X count along X and leave the Z slice alone; "current"
+goes on along the axis; a flip in X and half size keep the same section; a moving cut waits, moves (steadily: even
+steps) and stays; grow / sweep / wedge starts; a start set by hand follows flips, sizes and a new grid; the drawn
+section is exactly the tomogram's YZ section and the planes go back to Z afterwards; walls closing in leave the first
+frame as without cuts and cut the membrane at the end; the window: the Reveal menu, one Undo step for walls closing
+in, the part page within 360 px. Golden plan and frames unchanged.
+
+**User check.** `PYTHONPATH=. python -m tomoreveal demo` in `TomoReveal-phase5`:
+1. Movie step ▸ + Add a part ▸ Reveal ▸ **A wall sweeps along X**. Play it: a grey side section sweeps across, the
+   structures appear behind it, top-left reads "x …/256".
+2. + Add a part ▸ Reveal ▸ **Walls close in**: the walls close in during that part and stay closed after it. Try
+   **Moves** ▸ Steadily, and Structures step ▸ Cuts ▸ the new cut ▸ X from/to to change where they stop.
+3. + Add a part ▸ Reveal ▸ **A box opens**: a hole grows through the middle.
+4. Slices button: the note says these slices are along Z only.
+5. Ctrl+Z after each.
+
+**Send back.** "Yes" (then 10.3, cut it open and peel away), or what looks wrong.
+
 ## Phase 10.1 Stop: cuts as objects (2026-12-08)
 
 **What was done.** On `free-rotation`: Structures step ▸ **Cuts** (the clip box first, then your cuts; **+ Add cut**:

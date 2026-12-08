@@ -70,6 +70,7 @@ def test_settings_change_the_part_in_place(window):
     panel = win.parts_panel; a = ids(win)[0]; panel.open(a); pump(app)
     form = panel.rows[a]["form"]
     combos = form.parentWidget().findChildren(QtWidgets.QComboBox)
+    combos = combos[1:]  # (PLAN-3.7 10.2: "Slide along" comes first)
     to = combos[1]  # From, To, Structures, ...
     to.setCurrentIndex(to.findData("number")); to.activated.emit(to.currentIndex()); pump(app)
     assert isinstance(win.spec["shots"][0]["to"], int)

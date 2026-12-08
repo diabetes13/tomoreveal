@@ -108,6 +108,10 @@ class ExplorePanel(QtW.QWidget):
         tip = QtW.QLabel("Keys: Down/Right next slice, Up/Left previous, Page Down/Page Up ten slices, Home/End first/last. "
                          "Mouse wheel: slice; Ctrl + wheel: zoom; drag: move; double-click: fit.")
         tip.setWordWrap(True); tip.setStyleSheet(DIM); gl.addWidget(tip)
+        # PLAN-3.7 10.2: slides along X or Y are drawn in the 3D preview and the movie only
+        self.axis_note = self._dim("These are slices along Z. Parts that slide along X or Y show their side sections "
+                                   "in the movie preview and the movie only.")
+        self.axis_note.setVisible(False); gl.addWidget(self.axis_note)
 
         g = QtW.QGroupBox("View"); gl = QtW.QVBoxLayout(g); lay.addWidget(g)
         self.mode_2d = QtW.QRadioButton("2D slice"); self.mode_3d = QtW.QRadioButton("3D at this slice")
@@ -232,6 +236,8 @@ class ExplorePanel(QtW.QWidget):
         spec = self.get_spec()
         if spec is None or not self.st.can_show or not self.page.isEnabled():  # disabled while files are loading
             return
+        from .parts import slice_axis
+        self.axis_note.setVisible(any(p.get("type") == "slide" and slice_axis(p) != "z" for p in spec.get("shots") or []))
         if self.mode_3d.isChecked():
             if self.st.ren is None:
                 return

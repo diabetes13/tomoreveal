@@ -60,6 +60,15 @@ def part_region(part):
     return np.minimum(lo, hi), np.maximum(np.maximum(lo, hi), np.minimum(lo, hi) + 1.0)
 
 
+SLICE_AXES = ("z", "x", "y")
+
+
+def slice_axis(p):
+    """The axis a slide moves along (PLAN-3.7 10.2): "z" (as always), or "x" / "y" (a side section of the tomogram)."""
+    a = (p or {}).get("slice_axis")
+    return a if a in ("x", "y") else "z"
+
+
 def flip_spec(spec, shape, axes):
     """Points, boxes and slice numbers of the settings moved along when the volume is flipped in `axes` (3.5): arrows,
     drawn frames, camera path points, view offsets, the clip box and slice numbers then still mean the same things.
@@ -114,11 +123,11 @@ def flip_spec(spec, shape, axes):
         cam = p.get("camera")  # beside a path: still beside the same thing (z does not change which side is left)
         if isinstance(cam, dict) and cam.get("side") in ("left", "right") and ("x" in axes) != ("y" in axes):
             cam["side"] = "right" if cam["side"] == "left" else "left"
-        if p.get("type") == "slide" and "z" in axes:
+        if p.get("type") == "slide" and slice_axis(p) in axes:  # (10.2: numbers count along the slide's own axis)
             for key in ("from", "to"):
                 v = p.get(key)
                 if isinstance(v, int) and not isinstance(v, bool):  # a chosen slice stays the same slice ("first" and
-                    p[key] = nz - 1 - v                                 # "last" stay the bottom and the top)
+                    p[key] = n[slice_axis(p)] - 1 - v                   # "last" stay the bottom and the top)
     from .cuts import flip_cuts
     flip_cuts(spec, shape, axes)  # PLAN-3.7 10.1
     c = spec.get("clip")
@@ -171,7 +180,7 @@ def bin_spec(spec, r, shape=None):
             for key in ("from", "to"):
                 v = p.get(key)
                 if isinstance(v, int) and not isinstance(v, bool):
-                    p[key] = one(v, "z")
+                    p[key] = one(v, slice_axis(p))
     from .cuts import bin_cuts
     bin_cuts(spec, r, shape)  # PLAN-3.7 10.1
     c = spec.get("clip")
@@ -485,14 +494,21 @@ def part_name(p, spec=None, ds=None):
     """Plain-language name of a part, as shown in the window."""
     t = p.get("type")
     if t == "slide":
-        f, to, s = p.get("from"), p.get("to"), p.get("structures")
-        if (f, to, s) == ("first", "last", "none"):
+        f, to, s = p.get("from"), p.get("to"), p.get("structures"); ax = slice_axis(p)
+        if (f, to, s) == ("first", "last", "none") and ax == "z":
             return "Slide up through the slices"
-        if (f, to, s) == ("last", "first", "above"):
+        if (f, to, s) == ("last", "first", "above") and ax == "z":
             return "Slide back, revealing the segmentation"
+        if s == "above" and ax != "z" and f in ("first", "last") and to in ("first", "last") and f != to:
+            return f"A wall sweeps along {ax.upper()}"
         word = {"first": "first", "last": "last", "current": "here"}
         what = {"none": "no structures", "above": "structures above", "all": "all structures", "keep": ""}[s or "keep"]
-        txt = f"Slide: {word.get(f, f'slice {f + 1}' if isinstance(f, int) else f)} → {word.get(to, f'slice {to + 1}' if isinstance(to, int) else to)}"
+        if ax != "z":
+            what = {"above": "structures beyond", "none": "no structures", "all": "all structures", "keep": ""}[s or "keep"]
+            sw = f"{ax} "
+        else:
+            sw = "slice "
+        txt = f"Slide{' along ' + ax.upper() if ax != 'z' else ''}: {word.get(f, f'{sw}{f + 1}' if isinstance(f, int) else f)} → {word.get(to, f'{sw}{to + 1}' if isinstance(to, int) else to)}"
         return txt + (f" ({what})" if what else "")
     if t == "overview":
         if p.get("view"):

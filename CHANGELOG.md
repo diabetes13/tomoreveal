@@ -12,6 +12,13 @@ Nothing: their movies and pictures are unchanged. A project with cuts can't be o
 - **Cuts in this part** (a part's settings) switches each cut on or off for that part.
 - Boxes are drawn as quickly as the clip box (they merge with it); the other cuts are worked out once on the processor.
 
+### Reveals (10.2)
+
+- **Slide along X or Y**: a slide can move a side section of the tomogram across the volume instead of the slice along Z, revealing the structures behind it. Its slice numbers count along that axis (flips and "Open smaller" keep them on the same section); the slice label says "x 120/256". The Slices view stays on Z and says so.
+- **Moving cuts**: in a part's settings each cut can grow from nothing, close in from the edges, sweep in from the edge, or move from a start you set, gently or steadily. It waits at its start before the part and stays where it ended afterwards.
+- **+ Add a part ▸ Reveal**: slide back (as before), a wall sweeping along X or Y, walls closing in, a box opening.
+- A project with a slide along X or Y can't be opened by TomoReveal 3.10.0 or older.
+
 ## 3.10.0 (2026-12-08)
 
 ### What older projects notice

@@ -92,14 +92,22 @@ class PictureLooks:
             p = np.stack([X, Y, np.full_like(X, zn), np.ones_like(X)], -1) @ inv.T
             return p[..., :3] / p[..., 3:4]
         a, b = unproject(-1.0), unproject(1.0)
-        z = float(self.img.origin[2]); dz = b[..., 2] - a[..., 2]
+        at = getattr(self, "_slice_at", (2, None))
+        i = at[0] if at[1] is not None else 2  # PLAN-3.7 10.2: a section along X or Y lies across that axis
+        z = float(self.img.origin[2]) if i == 2 else at[1]; dz = b[..., i] - a[..., i]
         with np.errstate(divide="ignore", invalid="ignore"):  # (looking along the slice: no t; those pixels are left out below)
-            t = (z - a[..., 2]) / dz
+            t = (z - a[..., i]) / dz
             P = a + (b - a) * t[..., None]
         nz, ny, nx = self.shape
-        xl, xh = max(0.0, self.cplanes[0].GetOrigin()[0]), min(nx - 1.0, self.cplanes[1].GetOrigin()[0])
-        yl, yh = max(0.0, self.cplanes[2].GetOrigin()[1]), min(ny - 1.0, self.cplanes[3].GetOrigin()[1])
-        inside = np.isfinite(t) & (t >= 0) & (t <= 1) & (P[..., 0] >= xl) & (P[..., 0] <= xh) & (P[..., 1] >= yl) & (P[..., 1] <= yh)
+        if i == 2:
+            xl, xh = max(0.0, self.cplanes[0].GetOrigin()[0]), min(nx - 1.0, self.cplanes[1].GetOrigin()[0])
+            yl, yh = max(0.0, self.cplanes[2].GetOrigin()[1]), min(ny - 1.0, self.cplanes[3].GetOrigin()[1])
+            inside = np.isfinite(t) & (t >= 0) & (t <= 1) & (P[..., 0] >= xl) & (P[..., 0] <= xh) & (P[..., 1] >= yl) & (P[..., 1] <= yh)
+        else:
+            inside = np.isfinite(t) & (t >= 0) & (t <= 1)
+            for j in range(3):
+                if j != i:
+                    inside &= (P[..., j] >= at[2][j][0]) & (P[..., j] <= at[2][j][1])
         pos = np.array(cam.GetPosition()); d = np.array(cam.GetDirectionOfProjection())
         with np.errstate(invalid="ignore"):
             depth = (P - pos) @ d
@@ -227,7 +235,7 @@ class PictureLooks:
                 t = xp.clip((lin - (near + 0.4 * (far - near))) / max(1e-6, 0.6 * (far - near)), 0, 1) * amount
                 t[~fg] = 0
                 return t
-            op = float(s.get("slice", 0)) if self.slice_actor.GetVisibility() else 0.0
+            op = float(s.get("slice", 0)) if self.slice_visible() else 0.0
             if 0.0 < op < 1.0:
                 # A see-through slice is not in the depth buffer: without this the far slice lost its fade (and the picture
                 # jumped) the moment the slice began to fade out. Its depth is worked out here instead, and the fade

@@ -702,8 +702,11 @@ class TimelineCanvas(QtW.QWidget):
                 lines = [f"{d['index'] + 1}. {part_name(part, self.spec, self.ds)}", f"{(d['main'][1] if d['main'] else 0) / fps:.1f} s"
                          + (f" (with transitions and pauses {(d['end'] - d['start']) / fps:.1f} s)" if d["end"] - d["start"] != (d["main"] or (0, 0))[1] else "")]
                 if part["type"] == "slide" and d["main"]:
-                    a = self.plan.frames[d["main"][0]]["k"]; b = self.plan.frames[d["main"][0] + d["main"][1] - 1]["k"]
-                    lines.append(f"slices {a + 1} → {b + 1}")
+                    f0, f1 = self.plan.frames[d["main"][0]], self.plan.frames[d["main"][0] + d["main"][1] - 1]
+                    if f0.get("ax"):  # (10.2: along X or Y)
+                        lines.append(f"{f0['ax']} {f0['ak'] + 1} → {f1['ak'] + 1}")
+                    else:
+                        lines.append(f"slices {f0['k'] + 1} → {f1['k'] + 1}")
                 QtW.QToolTip.showText(e.globalPos(), "\n".join(lines), self)
             else:
                 QtW.QToolTip.hideText()

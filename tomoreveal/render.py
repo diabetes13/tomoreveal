@@ -360,7 +360,7 @@ class Renderer(PreviewPicking, PictureLooks):
         if "tomo_shadow" in own:
             lk["shadows"]["slice"]["on"] = bool(own["tomo_shadow"])
         self._l35 = L35
-        self._cuts_now = cutm.active(spec, s)  # PLAN-3.7 10.1
+        self._cuts_now = cutm.active(spec, s, self.shape)  # PLAN-3.7 10.1
         self._use_surfaces(spec, own.get("soften"))
         bg = style.get("bg", "#000000"); bgkey = (bg, L35["background"] == "gradient")
         if bgkey != self.bg:
@@ -382,14 +382,23 @@ class Renderer(PreviewPicking, PictureLooks):
         show_slice = ds.tomo is not None and s["slice"] > 0.01
         # No depth peeling for a see-through slice alone: with software rendering (VTK 9.6, OSMesa, 3.2) it hid the slice
         # in frames drawn without anti-aliasing. Plain blending looks right for the slice.
-        self.slice_actor.SetVisibility(show_slice); self.slice_actor.GetProperty().SetOpacity(float(s["slice"]))
+        ax = s.get("ax") if s.get("ax") in ("x", "y") else None  # PLAN-3.7 10.2: a section along X or Y instead
+        self.slice_actor.SetVisibility(show_slice and ax is None); self.slice_actor.GetProperty().SetOpacity(float(s["slice"]))
         # the cutting plane keeps what lies above it: structures above the slice, all of them, or none
         cut = s.get("cut") or ("above" if s["reveal"] else "none")
         cb = clip_box(spec, self.shape); far = 1e9
         (x0, y0, z0), (x1, y1, z1) = cb if cb else ((-far, -far, -far), (far, far, far))
-        self.plane.SetOrigin(0, 0, max({"above": k + 0.5, "all": -10.0}.get(cut, self.shape[0] + 10), z0 - 0.5))
         for p, o in zip(self.cplanes, ((x0 - 0.5, 0, 0), (x1 + 0.5, 0, 0), (0, y0 - 0.5, 0), (0, y1 + 0.5, 0), (0, 0, z1 + 0.5))):
             p.SetOrigin(*o)
+        if ax is None:
+            self._axis_planes(2)
+            self.plane.SetOrigin(0, 0, max({"above": k + 0.5, "all": -10.0}.get(cut, self.shape[0] + 10), z0 - 0.5))
+        else:  # the reveal plane faces along the axis; that axis's lower clip face (now merged into it) takes the lower Z face
+            i = "xyz".index(ax); ak = int(s["ak"]); lo_i = (x0, y0)[i]
+            self._axis_planes(i)
+            o = [0.0, 0.0, 0.0]; o[i] = max({"above": ak + 0.5, "all": -10.0}.get(cut, self.shape[2 - i] + 10), lo_i - 0.5)
+            self.plane.SetOrigin(*o); self.cplanes[2 * i].SetOrigin(0, 0, z0 - 0.5)
+        self._side_slice(s, ax, show_slice, (x0, y0, z0, x1, y1, z1), con, inv)
         self._sync_cut_planes()  # PLAN-3.7 10.1: boxes of some structures tighten their own planes
         # structures
         e, tgt, mode = float(s["e"]), s["target"], s["others"]
@@ -446,13 +455,13 @@ class Renderer(PreviewPicking, PictureLooks):
         self._set_camera(*pose_camera(fr, s["pose"]))  # the one writer of the VTK camera (3.6, camera.pose_camera)
         self._show_path(s, spec, preview)
         self._apply_lighting(lk)
-        self._apply_slice_texture(s, spec, lk, show_slice, cb)
+        self._apply_slice_texture(s, spec, lk, show_slice and ax is None, cb)
         self._vig = self._vignette_state(s, spec, lk, size)
         if rough and self._vig is not None:
             self._vig = dict(self._vig, blur=0.0)  # (the background blur waits for the full picture)
         self._apply_blur(self._vig)
         self.pl.renderer.ResetCameraClippingRange()
-        self._bar_label = self._prepare_slice_bar(s, spec, size, show_slice) if annotate else None
+        self._bar_label = self._prepare_slice_bar(s, spec, size, show_slice and ax is None) if annotate else None
         if not self.shown:
             self.pl.show(auto_close=False); self.shown = True
         lit = unlit_to_ambient(self.pl.renderer) if self._real_shadows else []
@@ -784,6 +793,72 @@ class Renderer(PreviewPicking, PictureLooks):
             self._dots[k] = (key, m, mesh)
         return self._dots[k][1]
 
+    # ---- PLAN-3.7 10.2: sections along X or Y
+    def _axis_planes(self, i):
+        """Point the reveal plane along axis i (0 x, 1 y, 2 z). For X or Y, that axis's lower clip face is not needed
+        (the reveal plane is never below it) and takes the lower Z face instead, so there are still 6 planes."""
+        if getattr(self, "_plane_axis", 2) == i:
+            return
+        n = [0.0, 0.0, 0.0]; n[i] = 1.0; self.plane.SetNormal(*n)
+        self.cplanes[0].SetNormal(*((0, 0, 1) if i == 0 else (1, 0, 0)))
+        self.cplanes[2].SetNormal(*((0, 0, 1) if i == 1 else (0, 1, 0)))
+        self._plane_axis = i
+
+    def _side_slice(self, s, ax, show, lims, con, inv):
+        """The grey section along X (a YZ picture at x = ak) or Y (XZ at y = ak), drawn instead of the Z slice."""
+        acts = getattr(self, "side_actors", None)
+        if acts is None:
+            acts = self.side_actors = {}
+        for a, act in acts.items():
+            if a != ax:
+                act.SetVisibility(False)
+        self._slice_at = (2, None)
+        if ax is None:
+            return
+        ds, pv, vtk = self.ds, self.pv, self.vtk; nz, ny, nx = self.shape; i = "xyz".index(ax)
+        if ax not in acts:
+            img = pv.ImageData(dimensions=(1, ny, nz) if i == 0 else (nx, 1, nz), spacing=(1, 1, 1), origin=(0, 0, 0))
+            img.point_data["I"] = np.zeros(img.n_points, np.uint8)
+            act = self.pl.add_mesh(img, scalars="I", cmap="gray", clim=(0, 255), lighting=False, show_scalar_bar=False,
+                                   pickable=False, render=False)
+            act._img, act._key, act._planes = img, None, []
+            for nrm in ((0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)) if i == 0 else ((1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)):
+                p = vtk.vtkPlane(); p.SetNormal(*nrm); act.mapper.AddClippingPlane(p); act._planes.append(p)
+            acts[ax] = act
+        act = acts[ax]; ak = int(min((nx, ny)[i] - 1, max(0, int(s["ak"]))))
+        on = show and ds.tomo is not None
+        act.SetVisibility(on)
+        if not on:
+            return
+        key = (ak, tuple(con), inv, id(ds.tomo), ds.tomo_version, ds.flip)
+        if key != act._key or getattr(act, "_src", None) is not ds.tomo:
+            lo, hi = ds.levels(con[0], con[1])
+            sec = ds.tomo[:, :, ak] if i == 0 else ds.tomo[:, ak, :]  # (nz, ny) or (nz, nx): z rows, the other axis fastest
+            g = np.clip((np.asarray(sec, np.float32) - lo) * (255.0 / (hi - lo)), 0, 255).astype(np.uint8)
+            act._img.point_data["I"] = (255 - g if inv else g).ravel(); act._key, act._src = key, ds.tomo
+        o = (float(ak), 0.0, 0.0) if i == 0 else (0.0, float(ak), 0.0)
+        if tuple(act._img.origin) != o:
+            act._img.origin = o
+        act.GetProperty().SetOpacity(float(s["slice"]))
+        x0, y0, z0, x1, y1, z1 = lims
+        cs = self._cuts_now; b = cutm.gpu_bounds(cs, "slice", self.shape) if cs else None  # (10.1: cuts on the slice)
+        if b is not None:
+            x0, x1, y0, y1 = max(x0, b[0]), min(x1, b[1]), max(y0, b[2]), min(y1, b[3])
+            z0, z1 = max(z0, b[4]), min(z1, b[5])
+        u0, u1 = (y0, y1) if i == 0 else (x0, x1)
+        for p, v in zip(act._planes, (u0 - 0.5, u1 + 0.5, z0 - 0.5, z1 + 0.5)):
+            o = [0.0, 0.0, 0.0]; o[1 if i == 0 else 0] = v if p.GetNormal()[2] == 0 else 0.0
+            if p.GetNormal()[2] != 0:
+                o[2] = v
+            p.SetOrigin(*o)
+        nn = (nx, ny, nz)
+        self._slice_at = (i, float(ak), [(max(0.0, l - 0.5) if l > -1e8 else 0.0, min(nn[j] - 1.0, h + 0.5) if h < 1e8 else nn[j] - 1.0)
+                                         for j, (l, h) in enumerate(((x0, x1), (y0, y1), (z0, z1)))])
+
+    def slice_visible(self):
+        """Whether a slice (Z, or a section along X or Y) is drawn in the last frame."""
+        return self.slice_actor.GetVisibility() or any(a.GetVisibility() for a in getattr(self, "side_actors", {}).values())
+
     # ---- PLAN-3.7 10.1: cuts
     _CUT_NORMALS = ((0, 0, 1), (1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, -1))  # reveal, x-, x+, y-, y+, z+
 
@@ -804,6 +879,7 @@ class Renderer(PreviewPicking, PictureLooks):
             m.SetClippingPlanes(act._own_pc)
         sh = ([self.plane] if n == 6 else []) + (self.cplanes if n == 6 else self.cplanes[:4])
         for own, shared in zip(act._own_planes, sh):
+            own.SetNormal(*shared.GetNormal())  # (10.2: the shared planes turn with a section along X or Y)
             o = list(shared.GetOrigin()); nrm = own.GetNormal(); i = int(np.argmax(np.abs(nrm)))
             lim = b[2 * i] - 0.5 if nrm[i] > 0 else b[2 * i + 1] + 0.5
             o[i] = max(o[i], lim) if nrm[i] > 0 else min(o[i], lim)
@@ -928,7 +1004,11 @@ class Renderer(PreviewPicking, PictureLooks):
         im = Image.fromarray(fr_img).convert("RGBA"); layer = Image.new("RGBA", im.size, (0, 0, 0, 0))
         P = ov.Painter(layer, self._font, size, hex2rgb(style.get("bg", "#000000")), ref_h=self.text_ref_h)
         sl = items["slice_label"]; nz = self.shape[0]
-        txt = str(sl.get("format") or "slice {k}/{n}").replace("{k}", str(k + 1)).replace("{n}", str(nz))
+        fmt = str(sl.get("format") or "slice {k}/{n}")
+        if s.get("ax") in ("x", "y"):  # PLAN-3.7 10.2: numbers along the section's own axis ("x 120/708")
+            k = int(s["ak"]); nz = self.shape[2 - "xyz".index(s["ax"])]
+            fmt = fmt.replace("slice", s["ax"]) if "slice" in fmt else f"{s['ax']} " + fmt
+        txt = fmt.replace("{k}", str(k + 1)).replace("{n}", str(nz))
         vox = ov.voxel_size(spec, ds)
         if sl.get("show_depth") and vox:
             txt += f" \u00b7 {k * vox / 10.0:.0f} nm"

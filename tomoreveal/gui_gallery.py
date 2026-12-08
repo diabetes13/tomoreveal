@@ -169,9 +169,9 @@ class GalleryTile(QtW.QAbstractButton):
         p.end()
 
 
-# (kind, name, line). "closeup", "path" and "card" open a short menu; "pick" waits for a click in the preview.
+# (kind, name, line). "closeup", "path", "card" and "reveal" (10.2) open a short menu; "pick" waits for a click in the preview.
 PART_TILES = (("slide_up", "Slide up", "Through the slices"),
-              ("reveal", "Reveal", "Slide back, showing the segmentation"),
+              ("reveal", "Reveal", "Slide back, a wall sweeping, a box opening"),
               ("overview", "Overview", "The whole volume, turning"),
               ("closeup", "Close-up", "Of one structure"),
               ("pick", "Close-up of what I click", "Click a structure in the preview"),
@@ -188,7 +188,7 @@ class PartGallery(QtW.QWidget):
     a menu of their own; "Close-up of what I click" is the click mode (checkable)."""
 
     TIPS = {"slide_up": "The slice moves up through the tomogram",
-            "reveal": "The slice slides back down and the segmentation appears above it",
+            "reveal": "Show the segmentation: the slice slides back, a wall sweeps along X or Y, walls close in, or a box opens",
             "overview": "The whole volume, turning (spin, rock, or still)",
             "closeup": "The camera moves in to one structure: choose which",
             "pick": "Then click a structure, or one object of it, in the preview. Esc cancels.",
@@ -213,7 +213,7 @@ class PartGallery(QtW.QWidget):
         lay.addWidget(self.button)
         for kind, name, line in PART_TILES:
             tip = self.TIPS[kind] + ". It goes after the part under the playhead."
-            if kind in ("closeup", "path", "card"):
+            if kind in ("closeup", "path", "card", "reveal"):
                 sub = self.menu.addMenu(QtG.QIcon(kind_picture(kind, 40, 24)), name); sub.setToolTipsVisible(True)
                 sub.aboutToShow.connect(lambda kind=kind, sub=sub: self._fill(kind, sub))
                 a = sub.menuAction(); self.subs[kind] = sub
@@ -248,6 +248,8 @@ class PartGallery(QtW.QWidget):
             ed._fill_closeups(m, None)
         elif kind == "path":
             ed.fill_path_menu(m, None)
+        elif kind == "reveal":  # PLAN-3.7 10.2
+            ed.fill_reveal_menu(m, None)
         else:
             from .gui_movie import CARD_ENTRIES
             for text, k in CARD_ENTRIES:

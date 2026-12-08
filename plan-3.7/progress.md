@@ -58,6 +58,15 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-08: Phase 10.2 Stop: reveals along X / Y, moving cuts, Reveal presets
+- Done: `part["slice_axis"]` (slides along X or Y: frames `ax` / `ak`, side section actors, reveal plane along the axis, label "x k/n", arrows revealed along the axis, timeline tooltip); `flip_spec` / `bin_spec` read it; `requires` "slice_axis"; moving cuts (`part["cuts"]["move"]`, frames `cutq`, `cuts.moved` / `start_of`, custom starts follow flips and sizes); + Add a part ▸ Reveal (slide back, wall along X / Y, walls close in, a box opens); Slide along row; Moves rows; the Slices view says it stays on Z.
+- Commits: this entry's commit (on `free-rotation`).
+- Tests: `tests/test_reveals.py` (6).
+- Changed for old projects: none (frames get `ax`, `ak`, `cutq` only when used; golden plan and frames unchanged).
+- Not done / moved: 10.2.3 "structures build up behind the slice" (only up to it) and 10.2.5 any angle (Stretch); slice shadows and the on-slice scale bar on side sections; the box frame drawn in the preview shows a moving cut where it is now only when the cut is not selected.
+- User check: waiting (with 10.1's).
+- Next: 10.3 (cut it open, peel away) on the user's yes.
+
 ### 2026-12-08: Phase 10.1 Stop: cuts as objects
 - Mock-ups approved ("Yes, as proposed": cuts list in the Structures step; slice region: both, the close-up part first; reveals: the three presets first).
 - Done: `cuts.py` (model, which are on, box/plane merging, processor cuts, wedge faces, flips, half size, another grid), frames `cuts`, `requires` "cuts"; Renderer own planes per structure (boxes merge with the clip box), processor cuts in `_use_surfaces`; window `gui_cuts.py` (Cuts list, the cut's inspector page, Cuts in this part, dashed frames in the preview).

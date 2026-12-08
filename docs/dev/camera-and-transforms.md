@@ -197,6 +197,23 @@ Not cut (yet): objects in focus of a close-up (their own actors), flat-sheet pie
 from the whole structures). The plan's two-actor wedge on the graphics card waits for 10.3, where a wedge opens over a
 part.
 
+### Moving cuts and sections along X or Y (10.2)
+
+`part["cuts"]["move"] = {cut id: {kind grow / close / sweep / custom, ease gentle / steady, from (custom)}}`.
+`cuts.frame_cuts` gives frames `cutq = {cut id: [part id, q]}`: q = 0 before the first part that moves the cut, the
+part's main frames go 0 → 1 (pauses and the flight in hold the ends), and frames after it carry nothing (the cut's own
+settings). `cuts.active(spec, s, grid)` returns `moved(cut, start_of(cut, move, grid), q)`. Grow / close / sweep starts
+are worked out from the cut each time (so editing the cut moves the start too); only a custom `from` holds positions
+(`flip_cuts`, `bin_cuts` through `_with_starts`; another grid turns it into grow / sweep).
+
+A slide with `part["slice_axis"]` "x" or "y" (`parts.slice_axis`) emits frames with `ax` and `ak` (the section's
+number along the axis) and its own `reveal` / `cut`; `k` (the Z slice) is untouched and not drawn meanwhile. The
+Renderer turns the reveal plane to face that axis (`_axis_planes`); that axis's lower clip face, which the reveal plane
+always covers, takes the lower Z face, so the 6 planes stay 6 (`_own_planes` copies normals from the shared planes).
+The section is a second image actor per axis (`side_actors`, texture `tomo[:, :, i]` / `tomo[:, j, :]`, 4 planes of its
+own). After a side slide that showed structures the next parts go on with `reveal` True and `cut` "all". Slice
+shadows and the on-slice scale bar are left out for sections; the depth fade knows the section (`_slice_at`).
+
 ## Computing poses
 
 | Where | What | Repeats? |

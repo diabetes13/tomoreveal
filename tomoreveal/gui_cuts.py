@@ -288,7 +288,9 @@ class CutSettings(QtW.QWidget):
 
 
 def part_rows(panel, pid, p, form):
-    """'Cuts in this part' in a part's settings (only when the movie has cuts)."""
+    """'Cuts in this part' in a part's settings (only when the movie has cuts), and how each moves over the part
+    (10.2.2): stays still, grows from nothing, closes in, sweeps in, or from a start set by hand; gently or steadily."""
+    import copy
     spec = panel.win.spec; cs = cm.cuts_of(spec)
     if not cs:
         return
@@ -297,12 +299,61 @@ def part_rows(panel, pid, p, form):
         b = QtW.QCheckBox(c.get("name") or "Cut"); b.setChecked(c["id"] in on); b.setProperty("cid", c["id"])
         b.setToolTip(f"Use {c.get('name') or 'this cut'} in this part"); boxes.append(b)
 
+    def own():
+        cur = (panel.part(pid) if hasattr(panel, "part") else p) or p
+        return copy.deepcopy(cur.get("cuts")) if isinstance(cur.get("cuts"), dict) else {}
+
+    def store(d):
+        d = {k: v for k, v in d.items() if v}
+        panel.set(pid, "cuts", d or None)
+
     def put(_on):
-        ids = [b.property("cid") for b in boxes if b.isChecked()]
-        panel.set(pid, "cuts", None if len(ids) == len(cs) else {"on": ids})
+        ids = [b.property("cid") for b in boxes if b.isChecked()]; d = own()
+        d["on"] = None if len(ids) == len(cs) else ids
+        if d["on"] is None:
+            d.pop("on")
+        store(d)
     for b in boxes:
         b.toggled.connect(put)
     form.addRow("Cuts in this part", flow_row(*boxes))
+    mv = cm.moves_of(p)
+    for c in cs:
+        if c["id"] not in on:
+            continue
+        name = c.get("name") or "Cut"; kinds = ("none",) + cm.MOVES[c["shape"]]; m = mv.get(c["id"], {"kind": "none"})
+        combo = QtW.QComboBox(); combo.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        combo.setMinimumContentsLength(24)
+        for k in kinds:
+            combo.addItem(cm.MOVE_WORDS[k], k)
+        combo.setCurrentIndex(max(0, combo.findData(m["kind"])))
+        combo.setToolTip(f"How {name} moves during this part. It ends where its own settings put it; before this part it "
+                         "waits at its start, and afterwards it stays where it ended.")
+        ease = QtW.QComboBox(); ease.addItem("Gently", "gentle"); ease.addItem("Steadily", "steady")
+        ease.setCurrentIndex(1 if m.get("ease") == "steady" else 0); ease.setEnabled(m["kind"] != "none")
+        ease.setToolTip("Gently: the cut starts and stops slowly. Steadily: the same speed from start to end.")
+        here = QtW.QPushButton("Start = as it is now"); here.setVisible(m["kind"] == "custom")
+        here.setToolTip(f"Remember where {name} is now as the start of the move. Then change the cut itself: that is "
+                        "where the move ends.")
+
+        def changed(_i=0, cid=c["id"], combo=combo, ease=ease):
+            d = own(); mm = dict((d.get("move") or {}).get(cid) or {}); k = combo.currentData()
+            moves = dict(d.get("move") or {})
+            if k == "none":
+                moves.pop(cid, None)
+            else:
+                mm.update(kind=k, ease=ease.currentData())
+                if k == "custom" and not isinstance(mm.get("from"), dict):
+                    mm["from"] = cm.geometry(cm.find(panel.win.spec, cid))
+                moves[cid] = mm
+            d["move"] = moves; store(d)
+
+        def set_here(_=False, cid=c["id"]):
+            d = own(); moves = dict(d.get("move") or {}); mm = dict(moves.get(cid) or {"kind": "custom", "ease": "gentle"})
+            mm["from"] = cm.geometry(cm.find(panel.win.spec, cid)); moves[cid] = mm; d["move"] = moves; store(d)
+            panel.win.say("Start remembered. Now change the cut (select it in the Structures step): that is where it ends.", "ok")
+        combo.currentIndexChanged.connect(changed); ease.currentIndexChanged.connect(changed); here.clicked.connect(set_here)
+        lab = QtW.QLabel(name); lab.setToolTip(f"How {name} moves during this part")
+        form.addRow("Moves", flow_row(lab, combo, ease, here))
 
 
 def frame_edges(c, grid):
@@ -339,9 +390,12 @@ def paint_frames(p, prev, win):
     if win.spec is None or win.st.ren is None or win.st.ds is None or not prev.image_px() or win.slices_shown():
         return
     sel = getattr(win, "selected_cut", None) if getattr(win, "_insp_last", None) == "cut" else None
+    now = {c["id"]: c for c in getattr(win.st.ren, "_cuts_now", None) or []}  # (10.2.2: a moving cut where it is now)
     for c in cm.cuts_of(win.spec):
         if not c.get("show_frame", True) and c["id"] != sel:
             continue
+        if c["id"] != sel:
+            c = now.get(c["id"], c)
         col = QtG.QColor(255, 140, 60, 235) if c["id"] == sel else QtG.QColor(255, 140, 60, 120)
         for a, b in frame_edges(c, win.st.ds.shape):
             (fa, oka), (fb, okb) = win.st.ren.project(a), win.st.ren.project(b)

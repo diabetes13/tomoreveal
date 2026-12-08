@@ -14,7 +14,7 @@ from .parts import (  # most of them are used from here by other modules and tes
     CLOSEUP_TRANSITION, OTHER_TRANSITION, VIEW_TRANSITION, as_legacy, bin_spec, class_spec, closeup_caption,
     closeup_others, default_opacity, default_parts, default_spec, each_of, flip_spec, focus_box, focus_shot,
     hidden_in, image_block, make_target, _mark_label, merge_settings, migrate_spec, new_id, new_part, others_choice,
-    others_of, part_name, part_region, set_others_choice, shot_tomogram, target_items, text_block, tomogram_setting)
+    others_of, part_name, part_region, set_others_choice, shot_tomogram, slice_axis, target_items, text_block, tomogram_setting)
 from .paths import PathPending, path_poses
 from .transitions import ease_curve, lerp_camera, smooth01, transition_of, with_end_ease
 
@@ -497,6 +497,57 @@ def build_plan(spec, ds):
         st.update(target=None, e=0.0); pose[0] = p1; rown[0] = owner()
         return m2
 
+    side_now = {}  # PLAN-3.7 10.2: where the last slide along X or Y ended, per axis ("current")
+
+    def side_slide(part, n, tr):
+        """A slide along X or Y: frames carry "ax" (the axis) and "ak" (the section's number along it), and their
+        reveal / cut follow that axis; the Z slice ("k") stays where it is and is not drawn meanwhile."""
+        ax = slice_axis(part); i = "xyz".index(ax); m = (nx, ny)[i]
+        r0, r1 = (int(cb[0][i]), int(cb[1][i])) if cb else (0, m - 1)
+        def no(x, cur):
+            if x == "first":
+                return r0
+            if x == "last":
+                return r1
+            if x == "current" or x is None:
+                return cur
+            return int(min(m - 1, max(0, int(x))))
+        show = part.get("structures", "keep")
+        if (not has_tomo and show == "none") or (not has_seg and show in ("above", "all")):
+            return
+        here = side_now.get(ax, r0)
+        a, b = no(part.get("from"), here), no(part.get("to"), here)
+        if split["cont"] and "ab" in org:
+            a, b = org["ab"]
+        org.setdefault("ab", (a, b))
+        before = (st["reveal"], st["cut"])
+        rv = {"none": dict(reveal=False, cut=None), "above": dict(reveal=True, cut=None), "all": dict(reveal=True, cut="all")}.get(
+            show, dict(reveal=st["reveal"], cut="all" if st["reveal"] else None))
+        t = part.get("transition"); back = st["e"] > 0; t = (CLOSEUP_TRANSITION if back else OTHER_TRANSITION) if t is None else float(t)
+        A = overlap(tr, t); start_fade(part)
+        slide = (lambda u, a=a, b=b: dict(ax=ax, ak=a + int(round(u * (b - a))), **rv))
+        pb = _pause_frames(fps, part.get("pause_before"))
+        slide_w = with_end_ease(slide, part)
+        vw = part.get("view") or None
+        skip = go_to(ov(0.0, vw), st["k"], t, slice_to=(target_of(part) if back else None), tr=tr,
+                     nxt=None if pb else (lambda j, f=slide_w, n=n: f(j / (n - 1) if n > 1 else 1.0)), nn=n, A=A)
+        if back:
+            start_fade(part, fade=0)
+        st["caption"] = part.get("caption", "")
+        label = _mark_label(part)
+        if pb:
+            emit(pb, lambda u: slide(0.0), "pause", label); label = None
+        emit_main(n, slide, label, skip, part)
+        pa = _pause_frames(fps, part.get("pause_after"))
+        if pa:
+            emit(pa, lambda u: slide(1.0), "pause")
+        side_now[ax] = b
+        # the parts after it go on with the Z slice: what the reveal showed stays shown
+        if show in ("above", "all"):
+            st.update(reveal=True, cut="all")
+        else:
+            st.update(reveal=before[0], cut=before[1])
+
     calm_out = [False]  # 3.6: the part before was a camera path with calm flights (the flight out of it is calm too)
     diag = float(np.linalg.norm(ds.shape))
     shots = spec.get("shots", [])
@@ -514,7 +565,9 @@ def build_plan(spec, ds):
         org = begun.setdefault(cur["owner"], {}) if sp is not None else {}
         split["same_tomo"] = org.get("tomo") == shot_tomogram(part); org["tomo"] = shot_tomogram(part)
         tr = transition_of(part)
-        if typ == "slide":
+        if typ == "slide" and slice_axis(part) != "z":  # PLAN-3.7 10.2: a side section of the tomogram moving along X or Y
+            side_slide(part, n, tr)
+        elif typ == "slide":
             show = part.get("structures", "keep")
             if (not has_tomo and show == "none") or (not has_seg and show in ("above", "all")):
                 continue  # nothing to see: no tomogram to slide through, or no segmentation to reveal
@@ -871,6 +924,8 @@ def state_key(s):
         extra += (json.dumps(s.get("ovp"), sort_keys=True), json.dumps(s.get("ovpfrom"), sort_keys=True), s.get("ovpq"))
     if s.get("cuts") is not None:  # PLAN-3.7 10.1: the cuts on in this part
         extra += (tuple(s["cuts"]),)
+    if s.get("cutq"):  # 10.2.2: cuts moving
+        extra += (json.dumps(s["cutq"], sort_keys=True),)
     if s.get("vis"):  # structures hidden in some parts (3.6)
         extra += (json.dumps(s["vis"], sort_keys=True),)
     if s.get("lk") or s.get("lkfrom"):  # effects in some parts only (3.5)
@@ -879,5 +934,7 @@ def state_key(s):
         extra += (round(float(p["fov"]), 3),)
     if p.get("pos") is not None:  # camera paths and the 3.5 wiggle give the camera position and up direction themselves
         extra += (tuple(np.round(np.asarray(p["pos"], float), 2)), tuple(np.round(np.asarray(p["up"], float), 4)))
+    if s.get("ax"):  # PLAN-3.7 10.2: a section along X or Y
+        extra += (s["ax"], s["ak"])
     return extra + (s["k"], s["reveal"], s.get("cut"), round(s["slice"], 3), round(s["e"], 3), json.dumps(s["target"], sort_keys=True), oth,
             s["caption"], tuple(np.round(p["c"], 2)), round(p["tilt"], 3), round(p["az"] % 360.0, 3), round(p["dist"], 2))

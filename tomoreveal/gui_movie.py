@@ -15,6 +15,16 @@ TYPE_NAMES = {"slide": "slides", "overview": "overviews", "focus": "close-ups", 
 
 ADD_ENTRIES = (("Slide up through the slices", "slide_up"), ("Slide back, revealing the segmentation", "reveal"),
                ("Overview", "overview"), ("View from here", "view"), ("One slice, zoomed in", "slice_close"), ("Hold (pause)", "hold"))
+# PLAN-3.7 10.2: + Add part ▸ Reveal ▸ ...
+REVEAL_ENTRIES = (("Slide back, revealing the segmentation", "reveal"), ("A wall sweeps along X", "reveal_x"),
+                  ("A wall sweeps along Y", "reveal_y"), ("Walls close in", "walls_close"), ("A box opens", "box_open"))
+REVEAL_TIPS = {"reveal": "The slice slides down through the tomogram and the structures appear above it",
+               "reveal_x": "A side section of the tomogram sweeps along X and the structures appear behind it",
+               "reveal_y": "A side section of the tomogram sweeps along Y and the structures appear behind it",
+               "walls_close": "A new box cut closes in from the edges of the volume to the middle half. Change the box in "
+                              "the Structures step to choose where the walls stop.",
+               "box_open": "A new box cut opens a hole in the middle of everything, growing from nothing. Change the box "
+                           "in the Structures step to choose how big the hole gets."}
 CARD_ENTRIES = (("Title card", "title_card"), ("End card (thank you)", "end_card"), ("Blank card", "card"))
 
 
@@ -328,8 +338,45 @@ class MovieEditor(QtC.QObject):
             self.win.say("Added one slice seen from the top. With this part selected, scroll to zoom and right-drag to move "
                          "to the area you want; tick 'Lock the view of this part' when it looks right. Add arrows with a "
                          "right-click.", "ok")
+        elif kind in ("reveal_x", "reveal_y"):  # PLAN-3.7 10.2: the reveal along X or Y
+            v = self.spec["view"]  # a view of its own, turned a little, so the section is not seen edge on
+            view = dict(tilt=float(v.get("tilt", 42)), az=float(v.get("az", 0)) - 40.0, zoom=float(v.get("zoom", 1.0)))
+            self.insert(sb.new_part("reveal", slice_axis=kind[-1], view=view), after)
+            self.win.say(f"Added a wall sweeping along {kind[-1].upper()}, seen from a little to the side. Drag in the "
+                         "preview with this part selected to change its view.", "ok")
+        elif kind in ("walls_close", "box_open"):
+            self.add_cut_reveal(kind, after)
         else:
             self.insert(sb.new_part(kind), after)
+
+    def fill_reveal_menu(self, menu, after=None):
+        """+ Add part ▸ Reveal ▸ ... (PLAN-3.7 10.2)."""
+        info = self.win.info or {}; has_s = bool(info.get("has_segmentation"))
+        for text, kind in REVEAL_ENTRIES:
+            a = menu.addAction(text, lambda kind=kind: self.add(kind, after))
+            a.setEnabled(has_s); a.setToolTip(REVEAL_TIPS[kind] if has_s else "needs a segmentation")
+        menu.setToolTipsVisible(True)
+
+    def add_cut_reveal(self, kind, after=None):
+        """A new box cut and a still part that moves it (one Undo step): walls closing in, or a hole opening."""
+        ds = self.win.st.ds
+        if self.spec is None or ds is None:
+            return
+        import tomoreveal.cuts as cm
+        n = len(cm.cuts_of(self.spec)) + 1
+        if kind == "walls_close":
+            c = cm.new_cut("box", ds.shape, name=f"Cut {n} (walls)")
+            move = {"kind": "close", "ease": "gentle"}; caption = ""
+        else:
+            c = cm.new_cut("box", ds.shape, name=f"Cut {n} (hole)", keep="outside")
+            move = {"kind": "grow", "ease": "gentle"}; caption = ""
+        self.spec.setdefault("cuts", []).append(c)
+        part = sb.new_part("overview", motion="none", seconds=5.0, caption=caption)
+        part["cuts"] = {"move": {c["id"]: move}}
+        self.insert(part, after)
+        self.win.say(("Added walls that close in. " if kind == "walls_close" else "Added a hole that opens. ")
+                     + "The cut waits at its start before this part and stays open after it. Change its box in the "
+                     "Structures step.", "ok")
 
     def add_closeup(self, key, name, after=None):
         self.insert(sb.focus_shot({"class": key}, name), after)
@@ -506,6 +553,10 @@ class MovieEditor(QtC.QObject):
         menu.clear(); info = self.win.info or {}
         has_t, has_s = bool(info.get("has_tomogram")), bool(info.get("has_segmentation"))
         for text, kind in ADD_ENTRIES:
+            if kind == "reveal":  # PLAN-3.7 10.2: the reveals in a short menu
+                sub = menu.addMenu("Reveal"); sub.setEnabled(has_s); sub.setToolTip("" if has_s else "needs a segmentation")
+                self.fill_reveal_menu(sub, after)
+                continue
             a = menu.addAction(text, lambda kind=kind: self.add(kind, after))
             need = "needs a tomogram" if kind == "slide_up" and not has_t else "needs a segmentation" if kind == "reveal" and not has_s else ""
             a.setEnabled(not need); a.setToolTip(need)
@@ -645,6 +696,7 @@ def _spin(lo, hi, value, on_change, step=0.5, suffix=" s", decimals=2, special=N
 
 
 SLIDE_ENDS = (("first slice", "first"), ("last slice", "last"), ("where the slice is", "current"), ("a slice number", "number"))
+SLIDE_AXES = (("Z (through the slices)", "z"), ("X (a side section)", "x"), ("Y (a side section)", "y"))
 STRUCTURES = (("hidden", "none"), ("above the slice", "above"), ("all", "all"), ("leave as they are", "keep"))
 MOTIONS = (("still", "none"), ("rock", "rock"), ("full spin", "spin"))
 # rows of a part's settings that go under "More settings" (3.5), by part type; the unnamed rows after one go with it
@@ -1230,17 +1282,28 @@ class PartsPanel(QtW.QWidget):
                     pass
 
     def _slide_rows(self, pid, p, form):
-        nz = (self.win.info or {}).get("dims", [1, 1, 1])[2]
+        from .parts import slice_axis
+        dims = (self.win.info or {}).get("dims", [1, 1, 1]); ax = slice_axis(p)
+        nz = dims["xyz".index(ax)] if len(dims) == 3 else 1
+        # PLAN-3.7 10.2: along Z (through the slices, as always), or a side section moving along X or Y
+        along = _combo(SLIDE_AXES, ax, lambda v: self.set_many(pid, {
+            "slice_axis": None if v == "z" else v,
+            **{k: ("first" if k == "from" else "last") for k in ("from", "to") if isinstance(p.get(k), int)}}))
+        along.setToolTip("Z: the slice moves up or down through the tomogram, as always. X or Y: a side section of the "
+                         "tomogram moves across it, and the structures show beyond it. The 2D slices view stays on Z.")
+        form.addRow("Slide along", along)
         for key, label, choices in (("from", "From", SLIDE_ENDS), ("to", "To", SLIDE_ENDS[:2] + SLIDE_ENDS[3:])):
             val = p.get(key); mode = "number" if isinstance(val, int) else val
             row = QtW.QWidget(); h = QtW.QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0)
-            num = QtW.QSpinBox(); num.setRange(1, nz); num.setPrefix("slice "); num.setValue((val + 1) if isinstance(val, int) else 1)
+            num = QtW.QSpinBox(); num.setRange(1, nz); num.setPrefix("slice " if ax == "z" else f"{ax} ")
+            num.setValue((val + 1) if isinstance(val, int) else 1)
             num.setVisible(mode == "number")
             num.valueChanged.connect(lambda v, key=key: self.set(pid, key, int(v) - 1))
             cb = _combo(choices, mode, lambda v, key=key, num=num: (num.setVisible(v == "number"),
                                                                      self.set(pid, key, int(num.value()) - 1 if v == "number" else v)))
             h.addWidget(cb, 1); h.addWidget(num); form.addRow(label, row)
-        form.addRow("Structures", _combo(STRUCTURES, p.get("structures", "keep"), lambda v: self.set(pid, "structures", v)))
+        items = STRUCTURES if ax == "z" else tuple(("beyond the section", d) if d == "above" else (t, d) for t, d in STRUCTURES)
+        form.addRow("Structures", _combo(items, p.get("structures", "keep"), lambda v: self.set(pid, "structures", v)))
         form.addRow("Pause before", _spin(0, 10, float(p.get("pause_before", 0)), lambda v: self.set(pid, "pause_before", v), step=0.25))
         form.addRow("Pause after", _spin(0, 10, float(p.get("pause_after", 0)), lambda v: self.set(pid, "pause_after", v), step=0.25))
 

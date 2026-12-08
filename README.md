@@ -242,6 +242,19 @@ Under the structures, **Cuts** lists what cuts the picture. The first line is **
 
 Cuts apply to the whole movie. In a part's settings, **Cuts in this part** switches each one on or off for that part. Each change is one Undo step.
 
+A cut can also **move** during a part: in the part's settings, **Moves** says how (**Grows from nothing**, **Closes in from the edges**, **Sweeps in from the edge**, or **From a start you set**: press **Start = as it is now**, then change the cut), **gently** or **steadily**. The cut ends where its own settings put it; before that part it waits at its start, and afterwards it stays where it ended.
+
+#### Reveals
+
+**+ Add a part ▸ Reveal** offers:
+
+- **Slide back, revealing the segmentation**: the slice slides down through the tomogram and the structures appear above it (as always).
+- **A wall sweeps along X** / **along Y**: a side section of the tomogram sweeps across, and the structures appear behind it. Any slide can do this: **Slide along** Z, X or Y in its settings; its slice numbers then count along that axis (the label reads "x 120/256"). These sections are drawn in the movie preview and the movie; the **Slices** view stays on Z and says so.
+- **Walls close in**: a new box cut closes in from the edges of the volume to the middle half.
+- **A box opens**: a new box cut opens a hole in the middle, growing from nothing.
+
+Change the new cut in **Structures ▸ Cuts** to choose where the walls stop or how big the hole gets.
+
 ### The Slices view
 
 ![The Slices view](docs/images/05-slices.png)

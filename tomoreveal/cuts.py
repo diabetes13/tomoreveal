@@ -66,19 +66,130 @@ def applies(cut, key):
 
 
 def frame_cuts(spec, frames):
-    """Frames get "cuts": the ids that are on in their part (only when the movie has cuts, so older plans stay)."""
+    """Frames get "cuts": the ids that are on in their part (only when the movie has cuts, so older plans stay), and
+    "cutq" while a cut moves (10.2.2): {id: [part id, 0..1]}. A cut waits at its start until the first part that moves
+    it, moves during that part's own frames, and stays where it ended (its own settings) afterwards."""
     if not cuts_of(spec):
         return
-    by_id = {p.get("id"): p for p in spec.get("shots") or []}
+    shots = spec.get("shots") or []; by_id = {p.get("id"): p for p in shots}
     for f in frames:
         f["cuts"] = on_in(spec, by_id.get(f.get("part")))
+    mv = {}  # cut id -> [(part id, first main frame, last main frame, first frame, last frame)] in movie order
+    spans = {}
+    for i, f in enumerate(frames):
+        pid = f.get("part")
+        if pid is None:
+            continue
+        sp = spans.setdefault(pid, [i, i, None, None]); sp[1] = i
+        if f.get("phase") == "main":
+            sp[2] = i if sp[2] is None else sp[2]; sp[3] = i
+    order = sorted(spans, key=lambda p: spans[p][0])
+    for pid in order:
+        for cid, m in moves_of(by_id.get(pid)).items():
+            if find(spec, cid) is not None and spans[pid][2] is not None:
+                mv.setdefault(cid, []).append((pid, m, spans[pid]))
+    if not mv:
+        return
+    from .transitions import smooth01
+    for i, f in enumerate(frames):
+        q = {}
+        for cid, lst in mv.items():
+            for pid, m, (a, b, m0, m1) in lst:
+                if i < a:  # before this part: at its start (only before the first that moves it; later ones end the earlier)
+                    if pid == lst[0][0]:
+                        q[cid] = [pid, 0.0]
+                    break
+                if i <= b:
+                    u = 0.0 if i < m0 else 1.0 if i > m1 else (i - m0) / max(1, m1 - m0)
+                    q[cid] = [pid, round(u if m.get("ease") == "steady" else smooth01(u), 5)]
+                    break
+        if q:
+            f["cutq"] = q
 
 
-def active(spec, s):
-    """The cuts drawn in frame s."""
+MOVES = {"box": ("grow", "close", "custom"), "plane": ("sweep", "custom"), "slab": ("grow", "sweep", "custom"),
+         "wedge": ("grow", "custom")}
+MOVE_WORDS = {"none": "Stays still", "grow": "Grows from nothing", "close": "Closes in from the edges",
+              "sweep": "Sweeps in from the edge", "custom": "From a start you set"}
+
+
+def moves_of(part):
+    """{cut id: {"kind": grow / close / sweep / custom, "from": start (custom), "ease": gentle / steady}} of a part."""
+    own = (part or {}).get("cuts")
+    mv = own.get("move") if isinstance(own, dict) else None
+    return {k: v for k, v in (mv or {}).items() if isinstance(v, dict) and v.get("kind") in MOVE_WORDS and v["kind"] != "none"}
+
+
+def geometry(cut):
+    """The keys of a cut that say where it is (what a move goes between)."""
+    g = {"box": dict(cut["box"]) if isinstance(cut.get("box"), dict) else None}
+    pl = cut.get("plane")
+    g["plane"] = {"point": list(pl["point"]) if pl.get("point") is not None else None} if isinstance(pl, dict) else None
+    for k in ("width", "angle", "start"):
+        if cut.get(k) is not None:
+            g[k] = float(cut[k])
+    return g
+
+
+def start_of(cut, move, grid):
+    """Where a moving cut starts (a cut-like dict with the geometry keys)."""
+    kind = move.get("kind"); shape = cut["shape"]; nz, ny, nx = grid; n = {"x": nx, "y": ny, "z": nz}
+    if kind == "custom" and isinstance(move.get("from"), dict):
+        return move["from"]
+    if shape == "box":
+        r = box_range(cut, grid)
+        if kind == "grow":  # a point in its middle
+            return {"box": {a: [(lo + hi) / 2.0] * 2 for a, (lo, hi) in zip("xyz", r) if (cut.get("box") or {}).get(a)}}
+        return {"box": {a: [0.0, n[a] - 1.0] for a in "xyz" if (cut.get("box") or {}).get(a)}}  # close: the whole volume
+    if shape == "wedge":
+        return {"angle": 0.0}
+    if shape == "slab" and kind == "grow":
+        return {"width": 0.0}
+    # sweep: from the corner of the volume where a plane keeping its normal's side keeps everything (a slab: from outside it)
+    nrm = normal_of(cut); p = point_of(cut, grid)
+    corners = np.array([[x, y, z] for x in (0, nx - 1) for y in (0, ny - 1) for z in (0, nz - 1)], float)
+    d = float(((corners - p) @ nrm).min()) - (0.5 + (float(cut.get("width", 10.0)) / 2 if shape == "slab" else 0.0))
+    return {"plane": {"point": list(map(float, p + d * nrm))}}
+
+
+def moved(cut, start, q, grid):
+    """A copy of cut q of the way from start to where its own settings put it."""
+    if q >= 1.0:
+        return cut
+    c = dict(cut); nz, ny, nx = grid
+    if isinstance(start.get("box"), dict):
+        own = box_range(cut, grid); b = dict(cut.get("box") or {})
+        for i, a in enumerate("xyz"):
+            s0 = start["box"].get(a)
+            if s0 is None:
+                continue
+            b[a] = [float(s0[j]) + (own[i][j] - float(s0[j])) * q for j in (0, 1)]
+        c["box"] = b
+    if isinstance(start.get("plane"), dict) and start["plane"].get("point") is not None:
+        p0 = np.asarray(start["plane"]["point"], float); p1 = point_of(cut, grid)
+        c["plane"] = dict(cut.get("plane") or {}, point=list(map(float, p0 + (p1 - p0) * q)))
+    for k in ("width", "angle", "start"):
+        if start.get(k) is not None:
+            c[k] = float(start[k]) + (float(cut.get(k, {"width": 10.0, "angle": 90.0, "start": 0.0}[k])) - float(start[k])) * q
+    return c
+
+
+def active(spec, s, grid=None):
+    """The cuts drawn in frame s (moving ones where they are in it; grid (nz, ny, nx) is needed for those)."""
     ids = s.get("cuts")
     cs = cuts_of(spec)
-    return cs if ids is None else [c for c in cs if c["id"] in ids]
+    cs = cs if ids is None else [c for c in cs if c["id"] in ids]
+    q = s.get("cutq")
+    if q and grid is not None:
+        by_id = {p.get("id"): p for p in spec.get("shots") or []}; out = []
+        for c in cs:
+            if c["id"] in q:
+                pid, u = q[c["id"]]; m = moves_of(by_id.get(pid)).get(c["id"])
+                if m is not None:
+                    c = moved(c, start_of(c, m, grid), float(u), grid)
+            out.append(c)
+        cs = out
+    return cs
 
 
 # ---- geometry
@@ -167,9 +278,20 @@ def wedge_planes(cut, grid):
 
 
 # ---- settings that move with the grid
+def _with_starts(spec):
+    """Every cut, then every custom start of a moving cut (with its cut's shape, axis and angle to read)."""
+    out = [(c, c) for c in cuts_of(spec)]
+    for p in spec.get("shots") or []:
+        for cid, m in moves_of(p).items():
+            c = find(spec, cid)
+            if c is not None and m["kind"] == "custom" and isinstance(m.get("from"), dict):
+                out.append((m["from"], c))
+    return out
+
+
 def flip_cuts(spec, grid, axes):
     nz, ny, nx = grid; n = {"x": nx, "y": ny, "z": nz}
-    for c in cuts_of(spec):
+    for c, own in _with_starts(spec):
         b = c.get("box") or {}
         for a in axes:
             if b.get(a):
@@ -182,11 +304,11 @@ def flip_cuts(spec, grid, axes):
                     pl["point"][i] = n[a] - 1 - float(pl["point"][i])
                 if pl.get("normal") is not None:
                     pl["normal"][i] = -float(pl["normal"][i])
-        if c["shape"] == "wedge" and any(a != c.get("axis", "z") for a in axes):
+        if own["shape"] == "wedge" and c.get("start") is not None and any(a != own.get("axis", "z") for a in axes):
             # a flip across the wedge's plane mirrors its opening: the same faces, the other way round
-            flips = [a for a in axes if a != c.get("axis", "z")]
-            u = [x for x in "xyz" if x != c.get("axis", "z")]
-            t0, ang = float(c.get("start", 0.0)), float(c.get("angle", 90.0))
+            flips = [a for a in axes if a != own.get("axis", "z")]
+            u = [x for x in "xyz" if x != own.get("axis", "z")]
+            t0, ang = float(c.get("start", 0.0)), float(c.get("angle", own.get("angle", 90.0)))
             for a in flips:
                 t0 = (180.0 - t0 - ang) if a == u[0] else (-t0 - ang)
             c["start"] = t0 % 360.0
@@ -194,7 +316,7 @@ def flip_cuts(spec, grid, axes):
 
 def bin_cuts(spec, r, grid=None):
     top = None if grid is None else {"x": grid[2] - 1, "y": grid[1] - 1, "z": grid[0] - 1}
-    for c in cuts_of(spec):
+    for c, _own in _with_starts(spec):
         b = c.get("box") or {}
         for a in "xyz":
             if b.get(a):
@@ -215,6 +337,11 @@ def reset_positions(spec):
             c["box"] = {"x": None, "y": None, "z": None}
         if isinstance(c.get("plane"), dict):
             c["plane"]["point"] = None
+    for p in spec.get("shots") or []:  # a start set by hand belonged to the old grid: grow / close / sweep work it out again
+        for cid, m in moves_of(p).items():
+            if m["kind"] == "custom":
+                m["kind"] = "grow" if (find(spec, cid) or {}).get("shape") in ("box", "slab", "wedge") else "sweep"
+                m.pop("from", None)
 
 
 def uses_cuts(spec):

@@ -25,6 +25,8 @@ FEATURES = {
                                          if isinstance(p, dict))),
     "span": ("parts split in two",  # PLAN-3.7 Phase 7: an older version would play each piece as the whole part
              lambda spec: any(isinstance(p, dict) and isinstance(p.get("span"), dict) for p in spec.get("shots") or [])),
+    "cuts": ("cuts of some structures (boxes, planes, slabs, wedges)",  # PLAN-3.7 10.1: an older version would show
+             lambda spec: bool(spec.get("cuts"))),                    # them whole
     "removed_structures": ("structures removed from the project",  # 5.3: an older version would bring them back
                            lambda spec: bool(spec.get("removed"))),
     "structure_order": ("an order of the structures",  # 5.1: the legend would be in another order

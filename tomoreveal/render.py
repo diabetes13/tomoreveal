@@ -5,6 +5,8 @@ import sys
 
 import numpy as np
 
+from . import cuts as cutm
+
 from . import orient
 from .common import hex2rgb
 from .picking import PreviewPicking
@@ -114,6 +116,7 @@ class Renderer(PreviewPicking, PictureLooks):
         for p in self.cplanes[:4]:
             self.slice_actor.mapper.AddClippingPlane(p)
         self.actors, self.comp_actors, self._fonts = {}, {}, {}
+        self._cuts_now, self._cpu_cut_cache = [], {}  # PLAN-3.7 10.1: the cuts of the frame being drawn; processor cuts
         self._shown = {}  # structure id -> the surface its actor shows: the structure's own, or a part's (3.5)
         self.bar_actor, self.last_rects = None, {}
         self._card_cache = {}
@@ -173,6 +176,10 @@ class Renderer(PreviewPicking, PictureLooks):
                 now[kk] = lvl
             own = ds.make_surface(kk, lvl) if lvl is not None else None
             mesh = own if own is not None else ds.meshes.get(kk)
+            if mesh is not None and self._cuts_now:  # PLAN-3.7 10.1: cuts that need the processor (kept once made)
+                cc = cutm.cpu_cuts(self._cuts_now, ds.classes[kk]["key"])
+                if cc:
+                    mesh = self._cpu_cut(kk, mesh, cc)
             if mesh is None or mesh is self._shown.get(kk):
                 continue
             self._shown[kk] = mesh; act.mapper.SetInputData(mesh); act._shown_mesh = mesh; act._ao_key = None
@@ -353,6 +360,7 @@ class Renderer(PreviewPicking, PictureLooks):
         if "tomo_shadow" in own:
             lk["shadows"]["slice"]["on"] = bool(own["tomo_shadow"])
         self._l35 = L35
+        self._cuts_now = cutm.active(spec, s)  # PLAN-3.7 10.1
         self._use_surfaces(spec, own.get("soften"))
         bg = style.get("bg", "#000000"); bgkey = (bg, L35["background"] == "gradient")
         if bgkey != self.bg:
@@ -382,6 +390,7 @@ class Renderer(PreviewPicking, PictureLooks):
         self.plane.SetOrigin(0, 0, max({"above": k + 0.5, "all": -10.0}.get(cut, self.shape[0] + 10), z0 - 0.5))
         for p, o in zip(self.cplanes, ((x0 - 0.5, 0, 0), (x1 + 0.5, 0, 0), (0, y0 - 0.5, 0), (0, y1 + 0.5, 0), (0, 0, z1 + 0.5))):
             p.SetOrigin(*o)
+        self._sync_cut_planes()  # PLAN-3.7 10.1: boxes of some structures tighten their own planes
         # structures
         e, tgt, mode = float(s["e"]), s["target"], s["others"]
         items = self._focus_items(tgt)
@@ -775,6 +784,73 @@ class Renderer(PreviewPicking, PictureLooks):
             self._dots[k] = (key, m, mesh)
         return self._dots[k][1]
 
+    # ---- PLAN-3.7 10.1: cuts
+    _CUT_NORMALS = ((0, 0, 1), (1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, -1))  # reveal, x-, x+, y-, y+, z+
+
+    def _own_planes(self, act, b, n=6):
+        """Give an actor planes of its own, tightened to the bounds b that its cuts keep (None: back to the shared ones)."""
+        if b is None:
+            if getattr(act, "_shared_pc", None) is not None:
+                act.GetMapper().SetClippingPlanes(act._shared_pc); act._shared_pc = None
+            return
+        vtk = self.vtk; m = act.GetMapper()
+        if getattr(act, "_shared_pc", None) is None:
+            act._shared_pc = m.GetClippingPlanes()
+            if getattr(act, "_own_pc", None) is None:
+                pc = vtk.vtkPlaneCollection(); act._own_planes = []
+                for nrm in (self._CUT_NORMALS if n == 6 else self._CUT_NORMALS[1:5]):
+                    p = vtk.vtkPlane(); p.SetNormal(*nrm); pc.AddItem(p); act._own_planes.append(p)
+                act._own_pc = pc
+            m.SetClippingPlanes(act._own_pc)
+        sh = ([self.plane] if n == 6 else []) + (self.cplanes if n == 6 else self.cplanes[:4])
+        for own, shared in zip(act._own_planes, sh):
+            o = list(shared.GetOrigin()); nrm = own.GetNormal(); i = int(np.argmax(np.abs(nrm)))
+            lim = b[2 * i] - 0.5 if nrm[i] > 0 else b[2 * i + 1] + 0.5
+            o[i] = max(o[i], lim) if nrm[i] > 0 else min(o[i], lim)
+            own.SetOrigin(*o)
+
+    def _sync_cut_planes(self):
+        ds, cs = self.ds, self._cuts_now
+        for kk, act in self.actors.items():
+            b = cutm.gpu_bounds(cs, ds.classes[kk]["key"], self.shape) if cs else None
+            self._own_planes(act, b)
+            sil = getattr(self, "sil_actors", {}).get(kk)
+            if sil is not None and sil.GetMapper().GetClippingPlanes() is not act.GetMapper().GetClippingPlanes():
+                sil.GetMapper().SetClippingPlanes(act.GetMapper().GetClippingPlanes())
+        self._own_planes(self.slice_actor, cutm.gpu_bounds(cs, "slice", self.shape) if cs else None, n=4)
+
+    def _cpu_cut(self, k, mesh, cc):
+        """Structure k's surface with the processor cuts cc applied (no caps yet: 10.4); kept per surface and cut."""
+        key = (k, id(mesh), cutm.cpu_key(cc, self.shape))
+        hit = self._cpu_cut_cache.get(key)
+        if hit is not None and hit[0] is mesh:
+            return hit[1]
+        vtk, pv = self.vtk, self.pv; out = mesh
+        for c in cc:
+            f = vtk.vtkClipPolyData(); f.SetValue(0.0); keep_in = c.get("keep", "inside") == "inside"
+            if c["shape"] == "box":  # (a box that keeps its inside is drawn with planes)
+                fn = vtk.vtkBox(); (x0, x1), (y0, y1), (z0, z1) = cutm.box_range(c, self.shape)
+                fn.SetBounds(x0 - 0.5, x1 + 0.5, y0 - 0.5, y1 + 0.5, z0 - 0.5, z1 + 0.5)
+            elif c["shape"] == "plane":  # keeps the side the normal points to (inside); outside: the other side
+                fn = vtk.vtkPlane(); fn.SetOrigin(*cutm.point_of(c, self.shape)); fn.SetNormal(*(-cutm.normal_of(c)))
+            else:
+                p = cutm.point_of(c, self.shape); fn = vtk.vtkImplicitBoolean()
+                if c["shape"] == "slab":
+                    nrm = cutm.normal_of(c); w = float(c.get("width", 10.0)) / 2.0
+                    faces = [(p + w * nrm, nrm), (p - w * nrm, -nrm)]; fn.SetOperationTypeToIntersection()
+                else:  # wedge
+                    p, n1, n2 = cutm.wedge_planes(c, self.shape); faces = [(p, n1), (p, n2)]
+                    (fn.SetOperationTypeToIntersection if float(c.get("angle", 90.0)) <= 180.0 else fn.SetOperationTypeToUnion)()
+                for o, nrm in faces:
+                    pl = vtk.vtkPlane(); pl.SetOrigin(*o); pl.SetNormal(*nrm); fn.AddFunction(pl)
+            # the function is negative inside the cut's shape; clip keeps the positive side unless InsideOut
+            f.SetInsideOut(keep_in); f.SetClipFunction(fn); f.SetInputData(out); f.Update()
+            out = pv.wrap(f.GetOutput())
+        if len(self._cpu_cut_cache) > 32:
+            self._cpu_cut_cache.pop(next(iter(self._cpu_cut_cache)))
+        self._cpu_cut_cache[key] = (mesh, out)
+        return out
+
     def _silhouette(self, k, mesh):
         """Outline actor of a cartoon structure: drawn where the surface turns away from the camera, with the same
         clipping planes as the structure, so cut-away parts have no outline."""
@@ -796,6 +872,9 @@ class Renderer(PreviewPicking, PictureLooks):
             m.AddClippingPlane(p)
         a = vtk.vtkActor(); a.SetMapper(m); a.PickableOff(); a._mesh = mesh; a._filter = f
         self.pl.renderer.AddActor(a); self.sil_actors[k] = a
+        own = self.actors.get(k) if not isinstance(k, tuple) else None
+        if own is not None and getattr(own, "_shared_pc", None) is not None:  # PLAN-3.7 10.1: its structure's own cuts
+            m.SetClippingPlanes(own.GetMapper().GetClippingPlanes())
         return a
 
     def _visible_points(self):

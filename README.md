@@ -230,6 +230,18 @@ The **Structures** step lists the structures with the names and colours that are
 
 Structures that are hidden in Dragonfly, and the background, are listed in grey with the eye closed. Click the eye to show them anyway. A structure that has no name in the session is shown as "label 3 (no name in the session)".
 
+#### Cuts
+
+Under the structures, **Cuts** lists what cuts the picture. The first line is **The whole tomogram (clip box)**, the clip box of the Data step (click it to go there). **+ Add cut** adds a **box**, a **plane**, a **slab** (a thick plane) or a **wedge**; click a cut for its settings on the right:
+
+- **Cuts**: **Everything (all structures and the slice)**, or tick the structures it cuts (and **the slice**); the others stay whole. So the outer membrane can be cut open while the proteins inside stay whole.
+- **Keep**: what stays: inside the box or outside it (a hole); the side a plane faces or the other side; inside a slab or outside it; everything but the wedge (cut away) or only the wedge.
+- **X**, **Y**, **Z** of a box (**whole**, or from and to in voxels); **Through** (the middle, or a point you type) and **Faces** (across X, Y or Z, or a direction of your own) of a plane or slab; the **Thickness** of a slab; the **Angle** of a wedge, the axis it opens **around**, and how far it is **turned**.
+- **Show its frame in the preview**: a dashed outline while you work, never in the movie.
+- Boxes (and planes across X, Y or Z) are drawn as quickly as the clip box. The other cuts are worked out once on the processor and kept; the slice is cut by boxes only.
+
+Cuts apply to the whole movie. In a part's settings, **Cuts in this part** switches each one on or off for that part. Each change is one Undo step.
+
 ### The Slices view
 
 ![The Slices view](docs/images/05-slices.png)

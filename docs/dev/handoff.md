@@ -2,6 +2,27 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 10.1 Stop: cuts as objects (2026-12-08)
+
+**What was done.** On `free-rotation`: Structures step ▸ **Cuts** (the clip box first, then your cuts; **+ Add cut**:
+box, plane, slab, wedge); click a cut for its settings on the right (what it cuts, what it keeps, where it is, a dashed
+frame in the preview); a part's **Cuts in this part**. Boxes are as quick as the clip box; the others are cut once on
+the processor. Details: `docs/dev/camera-and-transforms.md` ("Cuts").
+
+**Checked.** `tests/test_cuts.py`: boxes and axis planes merge into the clip box planes; flips (every combination)
+keep each wedge, box and plane on the same places; half size and a new grid; frames carry cuts only when there are
+some; a box on the membrane only leaves the vesicles; a wedge and a keep-outside box leave no surface inside them; the
+picture without cuts is exactly as before; the window: add, change, switch off in a part, delete, undo, redo.
+
+**User check.** `PYTHONPATH=. python -m tomoreveal demo` in `TomoReveal-phase5`:
+1. Structures step ▸ + Add cut ▸ Box. Untick Everything, tick **membrane**; X: untick whole, 0 to 120. The front
+   membrane goes, the rest stays.
+2. + Add cut ▸ Wedge: tick **vesicles** only: a quarter of the middle vesicle is cut away. Try Angle 45° and turned 90°.
+3. Select a part ▸ **Cuts in this part**: untick the box: in that part the membrane is whole.
+4. Ctrl+Z after each.
+
+**Send back.** "Yes" (then 10.2, reveals), or what looks wrong.
+
 ## Phase 10 Stop: mock-ups (2026-12-08)
 
 **What was done.** Mock-ups only, on `free-rotation`: `handoff/phase10-mockups.md` (text layouts) and four pictures faked

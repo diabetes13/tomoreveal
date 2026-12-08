@@ -251,6 +251,9 @@ class Preview(QtW.QLabel):
             from .gui_navigate import paint_axis, paint_marker
             from .gui_turn import paint_box, paint_ring
             p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing); paint_box(p, self, self.nav); paint_axis(p, self, self.nav)
+            if self.nav is not None:  # PLAN-3.7 10.1: outlines of the cuts
+                from .gui_cuts import paint_frames
+                paint_frames(p, self, self.nav.win)
             paint_marker(p, self, self.nav); paint_ring(p, self, self.nav); p.end()
 
     def mousePressEvent(self, e):

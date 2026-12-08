@@ -36,12 +36,12 @@ def test_a_part_flat_sheet_is_required(demo):
 
 def test_an_unknown_feature_is_refused_by_name(demo, tmp_path):
     spec = spec_of(demo); p = tmp_path / "new.tomoreveal"
-    p.write_text(json.dumps(dict(format=pj.FORMAT, schema=3, spec=spec, sources=[], requires=["cuts"])))
-    with pytest.raises(UserError, match=r"^This project uses cuts, which needs a newer TomoReveal\. Please update"):
+    p.write_text(json.dumps(dict(format=pj.FORMAT, schema=3, spec=spec, sources=[], requires=["models"])))
+    with pytest.raises(UserError, match=r"^This project uses models, which needs a newer TomoReveal\. Please update"):
         pj.read_project(str(p))
     p.write_text(json.dumps(dict(format=pj.FORMAT, schema=3, spec=spec, sources=[],
-                                 requires=["part_flat_sheet", "object_turns", "cuts"])))
-    with pytest.raises(UserError, match=r"uses object turns and cuts, which need a newer TomoReveal"):
+                                 requires=["part_flat_sheet", "object_turns", "models"])))
+    with pytest.raises(UserError, match=r"uses object turns and models, which need a newer TomoReveal"):
         pj.read_project(str(p))
 
 

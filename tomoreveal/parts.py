@@ -119,6 +119,8 @@ def flip_spec(spec, shape, axes):
                 v = p.get(key)
                 if isinstance(v, int) and not isinstance(v, bool):  # a chosen slice stays the same slice ("first" and
                     p[key] = nz - 1 - v                                 # "last" stay the bottom and the top)
+    from .cuts import flip_cuts
+    flip_cuts(spec, shape, axes)  # PLAN-3.7 10.1
     c = spec.get("clip")
     if isinstance(c, dict):
         for a in axes:
@@ -170,6 +172,8 @@ def bin_spec(spec, r, shape=None):
                 v = p.get(key)
                 if isinstance(v, int) and not isinstance(v, bool):
                     p[key] = one(v, "z")
+    from .cuts import bin_cuts
+    bin_cuts(spec, r, shape)  # PLAN-3.7 10.1
     c = spec.get("clip")
     if isinstance(c, dict):
         for a in "xyz":
@@ -466,6 +470,8 @@ def merge_settings(spec, new, same_grid=True):
     migrate_spec(spec)
     if not same_grid:  # the slice range and the clip box belonged to the old grid
         spec["clip"] = None; spec["z_range"] = None
+        from .cuts import reset_positions
+        reset_positions(spec)  # PLAN-3.7 10.1: boxes and points of cuts too
         for p in spec["shots"]:
             for end in ("from", "to"):
                 if isinstance(p.get(end), int):

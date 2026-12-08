@@ -98,6 +98,7 @@ def build_gui(args):
             self._thr_reset = 0; self.vox_lbl = {}; self.last_movie = None
             self.selected_structure = None  # 3.7: the structure whose settings the inspector shows (its ⚙ in the Structures step)
             self.sel_structs = set()  # PLAN-3.7 5.3: the structures selected in the Structures step (Ctrl- and Shift-click: several)
+            self.selected_cut = None  # PLAN-3.7 10.1: the cut whose settings are shown
             self._insp_last = "part"; self.selected_file = None  # what was selected last: the inspector shows it ("part" or "structure")
             self._param_pending = {}; self._soften_cb = {}; self._surf_worker = None; self._shadow_worker = None; self._shade_worker = None
             self._surf_failed = {}  # structure key -> (the settings (a cache key) whose surface could not be made, why)
@@ -362,6 +363,8 @@ def build_gui(args):
             self.struct_box = QtW.QWidget(); self.struct_list = QtW.QVBoxLayout(self.struct_box); self.struct_list.setContentsMargins(0, 0, 0, 0)
             self.struct_list.setSpacing(0); sl.addWidget(self.struct_box)
             self.struct_note = QtW.QLabel("No segmentation loaded. Add one in the Data step."); sl.addWidget(self.struct_note)
+            from .gui_cuts import CutsPanel, CutSettings  # PLAN-3.7 10.1: cuts of some structures
+            self.cuts_panel = CutsPanel(self); sl.addWidget(self.cuts_panel)
             self.struct_group.setToolTip("Click a structure to see its settings on the right of the picture. Click an eye to "
                                          "hide a structure, and the colour to change it.")
             lay.addStretch(1)
@@ -373,6 +376,7 @@ def build_gui(args):
             self.struct_head = self._struct_head(); sbl.addWidget(self.struct_head)
             self.struct_settings = QtW.QVBoxLayout(); self.struct_settings.setContentsMargins(0, 0, 0, 0); sbl.addLayout(self.struct_settings)
             self.inspector.put("structure", sbox)
+            self.cut_settings = CutSettings(self); self.inspector.put("cut", self.cut_settings)
             # view
             lay = lays[self.STEP_MOVIE]; self.movie_lay = lay
             self._movie_page(lay)  # 3.7: the gallery of kinds of part, the outline; Main view folded under them
@@ -759,6 +763,8 @@ def build_gui(args):
             self.sync_guide()
             if i == self.STEP_DATA:  # opening Data shows the settings of the data (or of the file selected there)
                 self._insp_last = "file" if self.data.selected else "data"
+            elif i == self.STEP_STRUCTURES and self._insp_last == "cut" and self.selected_cut is not None:
+                pass  # (the cut clicked there before, PLAN-3.7 10.1)
             elif i == self.STEP_STRUCTURES and self.selected_structure is not None:  # the structure clicked there before
                 self._insp_last = "structure"
             elif i == self.STEP_LOOK:  # the settings of the look
@@ -1554,6 +1560,8 @@ def build_gui(args):
                 self.sclose_btn.setEnabled(rows[k]["mesh"])
             for key, row in rows.items():
                 row["w"].mark(key == k or key in self.sel_structs); row["det"].setVisible(key == k)
+            if hasattr(self, "cuts_panel"):
+                self.cuts_panel.sync()  # (a cut's row is no longer the selected one)
             if sync:
                 self.inspector.sync()
 
@@ -1563,6 +1571,10 @@ def build_gui(args):
             from .gui_structures import sync_removed
             sync_removed(self)  # 5.3: surfaces in step with the removed structures (also after undo)
             self._struct_rows(); refresh_eyes(self)
+            from .cuts import find as _find_cut  # PLAN-3.7 10.1 (also after undo: a cut may be gone or back)
+            if self.selected_cut is not None and _find_cut(self.spec, self.selected_cut) is None:
+                self.selected_cut = None
+            self.cuts_panel.sync(); self.cut_settings.fill(self.selected_cut)
             v = sp["view"]
             self._setv(self.tilt_s, v["tilt"]); self._setv(self.az_s, v["az"]); self._setv(self.zoom_s, v["zoom"] * 100)
             self._sync_clip()

@@ -814,6 +814,8 @@ def build_plan(spec, ds):
     if any(isinstance(p.get("look"), dict) and p["look"] for p in spec.get("shots", [])):
         part_looks(spec, frames, fps)  # effects only in some parts (3.5)
     part_visibility(spec, frames, fps)  # structures hidden in some parts (3.6)
+    from .cuts import frame_cuts
+    frame_cuts(spec, frames)  # PLAN-3.7 10.1: the cuts that are on in each part (only when the movie has cuts)
     if any(p.get("fade_near") for p in shots):  # PLAN-3.7 9.4: structures fade while the camera passes them
         from .flythrough import fade_frames
         fade_frames(spec, ds, frames)
@@ -867,6 +869,8 @@ def state_key(s):
         extra += (s["cap_a"],)
     if s.get("ovp") or s.get("ovpfrom"):  # labels in places of their own, gliding between parts (5.2)
         extra += (json.dumps(s.get("ovp"), sort_keys=True), json.dumps(s.get("ovpfrom"), sort_keys=True), s.get("ovpq"))
+    if s.get("cuts") is not None:  # PLAN-3.7 10.1: the cuts on in this part
+        extra += (tuple(s["cuts"]),)
     if s.get("vis"):  # structures hidden in some parts (3.6)
         extra += (json.dumps(s["vis"], sort_keys=True),)
     if s.get("lk") or s.get("lkfrom"):  # effects in some parts only (3.5)

@@ -1,5 +1,17 @@
 # Change log
 
+## Not released yet (PLAN-3.7 Phase 10)
+
+### What older projects notice
+
+Nothing: their movies and pictures are unchanged. A project with cuts can't be opened by TomoReveal 3.10.0 or older (they say it needs a newer TomoReveal) instead of showing the structures whole.
+
+### Cuts (10.1)
+
+- **Structures step ▸ Cuts ▸ + Add cut**: a box, a plane, a slab or a wedge, cutting everything or only the structures you tick (cut the outer membrane open and keep the proteins whole). Keep the inside or the outside; set it by typed numbers; a dashed frame shows it in the preview.
+- **Cuts in this part** (a part's settings) switches each cut on or off for that part.
+- Boxes are drawn as quickly as the clip box (they merge with it); the other cuts are worked out once on the processor.
+
 ## 3.10.0 (2026-12-08)
 
 ### What older projects notice

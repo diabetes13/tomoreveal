@@ -734,6 +734,7 @@ class PartsPanel(QtW.QWidget):
         import json
         w = self.win; info = w.info or {}
         return json.dumps([self.part(pid), w.spec.get("classes"), w.spec.get("view"), [p["id"] for p in w.spec["shots"]],
+                           [(c.get("id"), c.get("name")) for c in (w.spec.get("cuts") or []) if isinstance(c, dict)],
                            bool(info.get("has_tomogram")), getattr(w, "multi_pick", None)], sort_keys=True, default=str)
 
     def rebuild(self):
@@ -954,6 +955,8 @@ class PartsPanel(QtW.QWidget):
             from .gui_paths import path_rows
             path_rows(self, pid, p, form)
             self._lock_row(pid, p, form)
+        from .gui_cuts import part_rows as cut_rows  # PLAN-3.7 10.1
+        cut_rows(self, pid, p, form)
         add("Duration", _spin(0.2, 120, float(p.get("seconds", 5)), lambda v: self.set(pid, "seconds", v)))
         cap = QtW.QLineEdit(p.get("caption", "")); cap.setPlaceholderText("text shown at the bottom while this part plays")
         cap.textChanged.connect(lambda txt: self.set(pid, "caption", txt)); add("Caption", cap); r["caption"] = cap

@@ -58,6 +58,16 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-08: Phase 10.1 Stop: cuts as objects
+- Mock-ups approved ("Yes, as proposed": cuts list in the Structures step; slice region: both, the close-up part first; reveals: the three presets first).
+- Done: `cuts.py` (model, which are on, box/plane merging, processor cuts, wedge faces, flips, half size, another grid), frames `cuts`, `requires` "cuts"; Renderer own planes per structure (boxes merge with the clip box), processor cuts in `_use_surfaces`; window `gui_cuts.py` (Cuts list, the cut's inspector page, Cuts in this part, dashed frames in the preview).
+- Commits: this entry's commit (on `free-rotation`).
+- Tests: `tests/test_cuts.py` (11).
+- Changed for old projects: none (frames get `cuts` only when there are cuts; golden plan and frames unchanged).
+- Not done / moved: the two-actor wedge on the graphics card (for 10.3, where wedges open); objects in focus, flat-sheet pieces and soft shadows are not cut yet; locking a cut; dragging a cut's faces (Stretch).
+- User check: waiting.
+- Next: 10.2 (reveals along X / Y / Z, moving cut walls) on the user's yes.
+
 ### 2026-12-08: Phase 10 Stop: mock-ups
 - Done: text mock-ups `handoff/phase10-mockups.md` (A cuts list in the Structures step + a cut's settings; B reveal by moving clip box walls along X / Y / Z, slice riding on the wall; C cut it open, peel away; D slice close-up: D1 its own close-up part per answer 6, D2 crop in place per the plan; E slice thickness) and faked demo pictures `phase10-cuts.png`, `phase10-reveal-x.png`, `phase10-slice-closeup.png`, `phase10-thickness.png`. No code changed.
 - Commits: this entry's commit (on `free-rotation`).

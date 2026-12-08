@@ -173,6 +173,30 @@ Window: `gui_moves.move_rows` (rows Camera movement, Axis, Centre, How far, How 
   `gui_navigate.rotation_axis` (part at the playhead, else the selected part) and `paint_axis` (a ring when the
   line is shorter than 6 px; shortened until both ends are in front of the camera).
 
+## Cuts (PLAN-3.7 Phase 10.1)
+
+`spec["cuts"]` (model and words in `cuts.py`): box / plane / slab / wedge, `applies_to` "all" or structure keys plus
+"slice", `keep` inside / outside. Frames carry `cuts` (ids on in their part, `part["cuts"] = {"on": [...]}`) only when
+the movie has cuts, so older plans are unchanged; `state_key` includes them.
+
+How they are drawn (`Renderer`):
+- **On the graphics card:** a box that keeps its inside, and a plane across X, Y or Z, only tighten the six planes every
+  surface already uses (clip box x−, x+, y−, y+, z+ and the reveal plane merged with z−). A structure with such a cut
+  gets its own six `vtkPlane`s (`_own_planes`; `act._shared_pc` keeps the shared collection to go back to), its outline
+  actor takes the same collection, and the id pass copies it. The slice takes box cuts that apply to it (4 planes).
+  A box side left at the whole range cuts nothing (no half-voxel trim of surfaces that reach the grid's edge).
+- **On the processor:** keep-outside boxes, planes at an angle, slabs and wedges: `vtkClipPolyData` with an implicit
+  function that is negative inside the cut's shape (`vtkBox`; a `vtkPlane`; `vtkImplicitBoolean` of two planes,
+  intersection for slabs and wedges up to 180°, union beyond), `InsideOut` when the inside is kept. Done in
+  `_use_surfaces`, so `mesh_of(k)` (shadows, outlines, picking) is the cut surface; kept per surface and cut
+  (`_cpu_cut_cache`, identity-checked). No caps yet (10.4).
+- A wedge is `(point, n1, n2)` from `cuts.wedge_planes`: faces at `start` and `start + angle` around its axis.
+  `flip_cuts` mirrors points, normals and wedge angles; `tests/test_cuts.py` checks every point keeps its side.
+
+Not cut (yet): objects in focus of a close-up (their own actors), flat-sheet pieces, and the soft shadows (worked out
+from the whole structures). The plan's two-actor wedge on the graphics card waits for 10.3, where a wedge opens over a
+part.
+
 ## Computing poses
 
 | Where | What | Repeats? |

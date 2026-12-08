@@ -1,10 +1,10 @@
 # Change log
 
-## Not released yet (PLAN-3.7 Phases 10 and 11)
+## Not released yet: draft for 3.11.0 (PLAN-3.7 Phases 10 and 11)
 
 ### What older projects notice
 
-Nothing: their movies and pictures are unchanged. A project with cuts can't be opened by TomoReveal 3.10.0 or older (they say it needs a newer TomoReveal) instead of showing the structures whole.
+Nothing: their movies and pictures are unchanged. A project using any of the new settings below (cuts, slides along X or Y, peel away, a slice region or crop, slice thickness, moving objects, structures that shrink, sink or pop) can't be opened by TomoReveal 3.10.0 or older: it says it needs a newer TomoReveal instead of showing something different.
 
 ### Cuts (10.1)
 

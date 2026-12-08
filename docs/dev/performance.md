@@ -383,3 +383,21 @@ Nothing is slower.
 | Movie, 60 frames | 2.68 s | 2.70 s | 1.01 |
 
 Nothing is slower (all within timing noise). Locks, splits, camera moves and the methods files add no cost to drawing.
+
+### Release step for PLAN-3.7 Phases 10–11 (2026-12-08)
+
+`benchmarks/compare_checkouts.py`, 3.10.0 (950fd35) against `free-rotation` (Phases 10–11), demo, software rendering,
+medians of the second of two rounds:
+
+| Job | 3.10.0 | Phases 10–11 | Ratio |
+|---|---|---|---|
+| Load with surfaces | 0.120 s | 0.119 s | 0.99 |
+| Build surfaces | 0.104 s | 0.104 s | 1.00 |
+| Flat sheet | 2.17 s | 2.19 s | 1.01 |
+| Preview frame, Classic | 0.041 s | 0.041 s | 1.00 |
+| Preview frame, Soft | 0.083 s | 0.084 s | 1.01 |
+| Preview frame, Glass | 0.139 s | 0.140 s | 1.01 |
+| Movie, 60 frames | 2.69 s | 2.69 s | 1.00 |
+
+Nothing is slower. Cuts, side sections, slice crops and thickness and object moves cost only where they are used
+(plans without them have no new frame keys).

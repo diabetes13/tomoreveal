@@ -258,6 +258,8 @@ Change the new cut in **Structures ▸ Cuts** to choose where the walls stop or 
 
 #### Reveal the inside
 
+![A quarter cut out of a vesicle with its pale inside, a wall sweeping along X, and a slice crop dimmed outside with a 5-slice average (demo data)](docs/images/32-cuts-reveals.png)
+
 - **+ Add a part ▸ Close-up ▸ Cut it open…**: choose a structure (for example the outer membrane) and what to cut away: **a quarter** (a wedge on the side facing the camera), **the top quarter** (an eighth), or **the near half** (a plane). It opens **while the part plays** (and stays open afterwards) or is **already open** (only in that part). Only that structure is cut, and only around it; everything inside stays whole.
 - A close-up's settings have a **Cut it open…** button too: it opens just the objects in focus (one vesicle, one organelle), and the same structure elsewhere stays whole.
 - **+ Add a part ▸ Close-up ▸ Peel away…**: a still part in which a structure fades away slowly over the whole part, leaving what is inside.
@@ -274,6 +276,8 @@ The cut is an ordinary cut in **Structures ▸ Cuts**, so its angle, where it fa
 **Look step ▸ Tomogram slice ▸ Slice thickness**: 1 slice (as it is), or the mean of 3, 5, 7 or 9 neighbouring slices: less noise, but detail across the slice blurs over that thickness (the line under it says how many nm). It is used in the Slices view ("5-slice average"), the preview and the movie, along the slice's own axis (X or Y sections too). A part can choose its own (**More settings ▸ Slice thickness**). The methods text written beside each movie states it; say it in figure legends too.
 
 #### Turning single objects
+
+![One filament turned 90° while the rest stays, a vesicle cut in half turning with its inside, and the membrane sinking into the slice (demo data)](docs/images/33-object-turns.png)
 
 - **Move an object**, in a close-up's, overview's or hold's settings: **Pick objects…**, then click the objects in the preview (click one again to take it out; Shift-click takes the whole structure; Esc when done). They **turn** (and stay turned in the parts after it), **spin**, **rock** or **wobble** around Z, X or Y through their middle, gently or steadily, while the camera and everything else stay still.
 - **Cut in half, facing the camera**: a plane fixed to the objects, so the cut piece turns with its pale inside showing.

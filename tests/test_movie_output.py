@@ -512,7 +512,12 @@ def test_a_path_that_fails_is_left_out_with_its_reason(window, monkeypatch):
     bad, good = add_path(win, bad_key), add_path(win, good_key); runs = []
     real = win._compute_paths
     monkeypatch.setattr(win, "_compute_paths", lambda spec: (runs.append(1), real(spec))[1])
-    win.do_preview(); run_for(app, 1.0); win.do_preview(); run_for(app, 0.5)
+    win.do_preview(); run_for(app, 1.0)
+    for _ in range(100):  # (under a busy computer the paths take longer than a second: wait for them, not a set time)
+        if not win._path_worker.isRunning():
+            break
+        run_for(app, 0.2)
+    run_for(app, 0.2); win.do_preview(); run_for(app, 0.5)
     problems = win.timeline.canvas.plan.problems
     assert "skeleton trouble" in problems[bad] and good not in problems
     assert sorted(calls) == sorted([bad_key, good_key]) and len(runs) == 1  # neither is tried again

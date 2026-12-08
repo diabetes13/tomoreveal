@@ -2,6 +2,42 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Release step for PLAN-3.7 Phases 10–11 (the plan's "3.9.0"): Stop (2026-12-08)
+
+**What was prepared (steps 1–6).** Branch `free-rotation` (worktree `TomoReveal-phase5`).
+1. README: pictures from the demo: `32-cuts-reveals.png` (a quarter cut out of a vesicle, pale inside; a wall
+   sweeping along X; a slice crop dimmed outside with a 5-slice average) and `33-object-turns.png` (a filament turned
+   90° while the rest stays; a vesicle cut in half turning with its inside; the membrane sinking into the slice). The
+   text for every feature was written in the phases.
+2. Tooltips: every new control has one (the window-wide tooltip test passes).
+3. `CHANGELOG.md`: the draft entry, **What older projects notice** first (movies unchanged; projects using the new
+   settings can't be opened by 3.10.0 or older). The version is filled in when you say yes.
+4. `camera-and-transforms.md`: a new section "Moving single objects" (and "How structures come and go");
+   `performance.md`: the table below.
+5. Full suite with your sessions folder as `TOMOREVEAL_TEST_DATA`, on its own outside the app: 1132 passed, 7 skipped, 1
+   failed: `test_a_path_that_fails_is_left_out_with_its_reason` waited a fixed second for a camera path that took
+   longer on a busy computer (it had failed this way before). The window was right; the test now waits for the path
+   to finish. Final full run before the commit: see the commit message. Linux installer in a temporary home folder:
+   installed, `--version` and `--diagnose` from the installed copy name your RTX 4070 SUPER; the 5 GB test install is
+   deleted again.
+
+**Step 7, done for you:** benchmark jobs, 3.10.0 against this branch: nothing slower (every job within 1 %).
+
+**Step 8:** no Windows or macOS to try; the golden frames did not change, so `golden_frames_win.npz` stays.
+
+**Step 9, your checklist** (`PYTHONPATH=. python -m tomoreveal demo` in `TomoReveal-phase5`, and once with your own data):
+- [ ] Cut only the outer membrane (Structures ▸ Cuts); a reveal along X (+ Add a part ▸ Reveal); open a box over a
+      part; a wedge cut-away (Close-up ▸ Cut it open…), with Cut faces "pale inside".
+- [ ] Close-up ▸ a region of the slice I draw…; a Slice crop in a zoomed-out view; Look ▸ Slice thickness 5.
+- [ ] Close-up ▸ Turn an object…: it turns in place while the rest stays still; set Cut it to "cut in half" and play;
+      on an overview, hide the membrane and set Hidden ones go by to shrink, then sink.
+- [ ] Ctrl+Z after each: one step back.
+
+**Decide:** the version number. The plan calls this "3.9.0", but 3.9.0 and 3.10.0 are taken; proposed **3.11.0**.
+And the reminder you asked for earlier: make a part's **Tomogram fade** setting clearer (now, or in a later release).
+
+**Send back:** "release" (with the version), or what failed (it goes back to its phase).
+
 ## Phase 11 Stop: turning and cutting single objects (2026-12-08)
 
 **What was done.** On `free-rotation`, as proposed in the mock-ups: `objects.py` (`part["object_move"]`, frames `om`;

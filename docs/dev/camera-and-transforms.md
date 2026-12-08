@@ -231,7 +231,7 @@ collection; the see-through "rest" surface is cut too.
 Peel away: an overview with `each = {key: "hide"}` and `peel` True; `part_visibility` ramps those structures from
 where the part before left them to hidden over the part's main frames (then the usual HIDE_FADE smoothing).
 
-### Pale inner faces (10.4 prototype)
+### Pale inner faces (10.4; solid caps later)
 
 `cut["cap"] == "pale"` on a cut that applies to a structure: `Renderer._apply_caps` (after baked shadows) gives that
 structure's actor (and its objects in focus) a second actor, `inner_actors[k]` or `[(k, cid)]`, with the same input
@@ -262,6 +262,34 @@ above the slice, hidden in the id pass. Both keys follow `flip_spec` / `bin_spec
 mean of the n slices centred on k (fewer at the edges; n = 1 returns the slice itself, so nothing changes). Used by
 the Renderer's Z slice (texture key) and X / Y sections, and by `explore.grey_slice` (the Slices view, the movie's
 value). `methods._tomogram_words` states it, with nm when the voxel size is known.
+
+## Moving single objects (PLAN-3.7 Phase 11)
+
+- `part["object_move"]` (`objects.move_of`): items (structure key + component, or None = the whole structure), a move
+  (the kinds and `rotation_fn` of Phase 9, axes X / Y / Z or a direction), an angle, a centre (default: the middle of
+  `ds.targets_box` of the items), an optional cut `{"normal"}` and an ease (gentle = `smooth01` for turn and spin).
+- `objects.frame_moves` gives the part's frames `om` = {items, R (3×3), c, cut}; before the main phase R is the start,
+  after it the end. A **turn** keeps its end R in the following frames until another part moves the same objects.
+  The camera is never touched: plans differ from the same plan without the move only by `om`.
+- The renderer turns actors, not meshes: `objects.matrix(R, c)` as the VTK user matrix of the object's own actor
+  (`_comp_actor`) and its outline actor; the structure shows its `_fx_mesh(k, cids, "rest")`, so the object is not seen
+  twice. A whole structure turns its own actor. `_reset_moves` clears every matrix at the start of each draw.
+- The cut is in the object's own (unturned) frame: `_om_clipped` clips the unturned mesh with `vtkClipPolyData`
+  (plane through c, keeping the side the normal points to; cached per object, mesh, centre and normal), then the matrix
+  turns the piece, so the cut face turns with it. Its inside is pale (`act._om_cut` → `_apply_caps`).
+- Points pinned to a moving object (arrow anchors, pointers) go through `objects.moved_point(s, anchor, xyz)` =
+  R·(xyz − c) + c.
+- Moving actors carry `_moving`; baked soft shadows skip them (they assume still surfaces).
+- Flips: the centre is flipped like any point, an own axis and the cut normal change sign on the flipped axes
+  (`flip_spec`); "Open smaller" scales the centre; another grid forgets a clicked centre (`merge_settings`). The
+  window re-finds the components by a voxel, like close-up targets (`_object_refs`).
+
+### How structures come and go (11.4)
+
+`part["go"]` (shrink / sink / pop; missing = fade) → `objects.frame_goes` gives frames `vgo` = {key: style} while a
+structure's `vis` is between 0 and 1 (the style of the part that hides it). `go_amounts(style, v)`: shrink = a user
+matrix scaling about the structure's middle; sink = its own top clip plane lowered to its bottom (`_own_planes`); pop
+= gone at half way. Each ends fully shown (v = 0) or fully gone (v = 1).
 
 ## Computing poses
 

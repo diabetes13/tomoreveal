@@ -58,6 +58,11 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-08: Release step for Phases 10–11 (the plan's "3.9.0"): Stop
+- Done: steps 1–6 (README pictures 32, 33; change log draft; `camera-and-transforms.md` object moves; full suite with real data; Linux installer and `--diagnose`; benchmarks against 3.10.0, nothing slower). `test_a_path_that_fails_is_left_out_with_its_reason` now waits for the path instead of a fixed second.
+- User check: steps 8–9 (checklist in `docs/dev/handoff.md`), version (proposed 3.11.0).
+- Next: on "release": version, README and change log; tag and merge only when asked.
+
 ### 2026-12-08: 10.4 answers
 - The user kept the pale tint as it is (60 % towards white) and chose solid caps "later" (moved to `stretch-and-later.md`). 10.4 is done as the pale-inside version.
 

@@ -8,9 +8,9 @@ its place: part["overlay_place"][name] = {x, y, anchor, size (, columns for the 
 import copy
 import math
 
-NAMES = ("legend", "slice_label", "scale_bar", "title", "caption", "axes")
+NAMES = ("legend", "slice_label", "scale_bar", "title", "caption", "axes", "colour_key")
 LABELS = {"legend": "Legend", "slice_label": "Slice number", "scale_bar": "Scale bar", "title": "Title", "caption": "Captions",
-          "axes": "Orientation (X Y Z)"}
+          "axes": "Orientation (X Y Z)", "colour_key": "Colour key"}
 AXIS_COLOURS = {"x": (230, 75, 60), "y": (80, 190, 80), "z": (70, 130, 235)}  # red, green, blue
 ANCHORS = tuple(f"{v}-{h}" for v in ("top", "middle", "bottom") for h in ("left", "center", "right"))
 DEFAULTS = {
@@ -25,6 +25,8 @@ DEFAULTS = {
                     fill="#3a6ea5"),  # fill: colour of a "coloured box" (3.6)
     # 3.6: three arrows showing the tomogram's X, Y and Z as the camera sees them; in the preview only unless in_movie
     "axes": dict(show=False, x=None, y=None, anchor="bottom-left", size=1.0, in_movie=False, labels=None),
+    # PLAN-3.7 12: a colour bar for each structure coloured by a measurement (drawn only when some structure is)
+    "colour_key": dict(show=True, x=None, y=None, anchor="top-right", size=1.0, box=True, box_opacity=0.47),
 }
 CAPTION_BOXES = (("see-through box", "dark"), ("light box", "light"), ("coloured box", "fill"), ("outline", "outline"),
                  ("no box (text with a shadow)", "none"))
@@ -303,6 +305,12 @@ def anchor_for(box, W, H):
     return f"{v}-{hz}", ax, ay
 
 
+def _short(v):
+    """A number for the colour key: 3 significant figures, no trailing zeros."""
+    v = float(v); a = abs(v)
+    return f"{v:.0f}" if a >= 100 else f"{v:.3g}"
+
+
 def _size(item):
     return min(SIZE_RANGE[1], max(SIZE_RANGE[0], float(item.get("size", 1.0))))
 
@@ -464,6 +472,33 @@ class Painter:
         d.text((dx + px * 1.5, dy), name, fill=fg, font=f, **kw)
         al = sub.getchannel("A").point(lambda v: int(round(v * a))); sub.putalpha(al)
         region = self.layer.crop((X, Y, X + w, Y + h)); self.layer.paste(Image.alpha_composite(region, sub), (X, Y))
+
+    def colour_key(self, item, entries, shown, below=None):
+        """PLAN-3.7 12: entries = [(title, lo, hi, colour_at(t) -> rgb 0..1)]: one bar per structure coloured by a
+        measurement, its name and units above, its lowest and highest value under the ends. Its own place is under the
+        legend (below: the legend's lower edge, when the legend is shown at its own place)."""
+        s = _size(item); px = self.px * s; f = self._font_exact(px * 0.9); fs = self._font_exact(px * 0.8)
+        bar_w, bar_h = px * 9.0, px * 0.7; step = px * 3.3
+        tw = max([self.d.textlength(t, font=f) for t, _, _, _ in entries] or [0])
+        bw = max(bar_w, tw) + px * 1.2; bh = step * len(entries) + px * 0.4
+        x0, y0 = place(item, bw, bh, self.W, self.H, (self.W - px * 0.6 - bw, (below + px * 0.5) if below is not None else px * 0.6))
+        if shown and entries:
+            if item.get("box", True):
+                self.d.rounded_rectangle([x0, y0, x0 + bw, y0 + bh], radius=px * 0.5, fill=self._back(item.get("box_opacity", 0.47)))
+            y = y0 + px * 0.3
+            for title, lo, hi, at in entries:
+                x = x0 + px * 0.6
+                self.d.text((x, y), title, fill=self.fg, font=f)
+                yb = y + px * 1.25; n = max(2, int(bar_w))
+                for i in range(n):
+                    r, g, b = at(i / (n - 1))
+                    self.d.line([(x + bar_w * i / (n - 1), yb), (x + bar_w * i / (n - 1), yb + bar_h)],
+                                fill=(int(r * 255), int(g * 255), int(b * 255), 255), width=max(1, int(math.ceil(bar_w / n)) + 1))
+                lt, ht = _short(lo), _short(hi)
+                self.d.text((x, yb + bar_h + px * 0.1), lt, fill=self.fg, font=fs)
+                self.d.text((x + bar_w - self.d.textlength(ht, font=fs), yb + bar_h + px * 0.1), ht, fill=self.fg, font=fs)
+                y += step
+        self._record("colour_key", x0, y0, bw, bh, shown and bool(entries))
 
     def axes(self, item, dirs, shown):
         """The orientation marker (3.6): dirs = {"x"|"y"|"z": (right, up, towards the viewer)} of the tomogram's axes as

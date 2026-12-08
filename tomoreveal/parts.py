@@ -262,6 +262,12 @@ def bin_spec(spec, r, shape=None):
     for cl in (spec.get("classes") or {}).values():  # sizes in voxels: the same objects are left out
         if isinstance(cl, dict) and cl.get("min_object_voxels"):
             cl["min_object_voxels"] = max(1, int(round(float(cl["min_object_voxels"]) * r ** 3)))
+    styles = [(cl or {}).get("style") for cl in (spec.get("classes") or {}).values() if isinstance(cl, dict)]
+    styles += [v for p in spec.get("shots") or [] if isinstance(p, dict)
+               for v in (((p.get("look") or {}).get("styles") or {}).values() if isinstance(p.get("look"), dict) else ())]
+    for st in styles:  # PLAN-3.7 12: mesh lines the same distance apart in nm
+        if isinstance(st, dict) and st.get("spacing"):
+            st["spacing"] = max(0.5, float(st["spacing"]) * r)
     return spec
 
 

@@ -10,6 +10,7 @@ import json
 import os
 
 from .common import UserError, __version__, norm_path
+from .surface_styles import used as _styles_used
 
 FORMAT = "tomoreveal-project"
 SCHEMA = 3  # the highest schema this version opens; projects that need no new feature are still written as PLAIN
@@ -63,6 +64,8 @@ FEATURES = {
                                       for p in spec.get("shots") or [])),
     "go_styles": ("structures that shrink, sink or pop",  # 11.4: an older version would fade them
                   lambda spec: any(isinstance(p, dict) and p.get("go") in ("shrink", "sink", "pop") for p in spec.get("shots") or [])),
+    "surface_styles": ("mesh styles or colours from a measurement",  # PLAN-3.7 12: an older version would draw
+                       lambda spec: _styles_used(spec)),  # plain surfaces
     "slice_axis": ("slides along X or Y",  # PLAN-3.7 10.2: an older version would slide along Z
                    lambda spec: any(isinstance(p, dict) and p.get("type") == "slide" and p.get("slice_axis") in ("x", "y")
                                     for p in spec.get("shots") or [])),

@@ -170,4 +170,8 @@ class PreviewPicking:
         for (kk, _), a in self.comp_actors.items():
             if a is not None and a.GetAddressAsString("") == addr:
                 return kk, pk.GetPickPosition()
+        owner = self.line_owner(pk.GetActor()) if hasattr(self, "line_owner") else None  # PLAN-3.7 12: a mesh's lines
+        for kk, a in list(self.actors.items()) + [(k[0], a) for k, a in self.comp_actors.items() if a is not None]:
+            if owner is not None and a is owner:
+                return kk, pk.GetPickPosition()
         return None

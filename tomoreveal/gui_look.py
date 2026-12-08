@@ -263,53 +263,134 @@ class LookControls(QtC.QObject):
 
 
 def style_rows(win, form, key):
-    """Style settings of one structure in its settings in the Structures step."""
+    """Style settings of one structure in its settings in the Structures step (PLAN-3.7 12: mesh kinds and a Colour by
+    row). Every row is a flow row: it goes on in a second line in the 360 px inspector."""
+    from . import surface_styles as ss
     st = lk.style_of(win.spec, key)
-    kind = QtW.QComboBox()
+    kind = QtW.QComboBox(); kind.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); kind.setMinimumContentsLength(10)
     for t, d in lk.STYLES:
         kind.addItem(t, d)
     kind.setCurrentIndex(max(0, kind.findData(st["kind"])))
     kind.setToolTip("Normal: as before. Cartoon: flat colour with dark outlines. Dots: the surface drawn as dots. "
-                    "Glossy: shiny plastic, metal or glass.")
-    opts = QtW.QWidget(); h = QtW.QHBoxLayout(opts); h.setContentsMargins(0, 0, 0, 0)
+                    "Glossy: shiny plastic, metal or glass. Mesh: the surface's triangles as lines (you see what is inside). "
+                    "Mesh over surface: a see-through surface with its mesh on top. Square mesh: lines where the surface "
+                    "crosses evenly spaced planes along X, Y and Z. Mesh styles have no soft shadows and no outline.")
+    opts = QtW.QWidget(); h = FlowLayoutOf(opts)  # one flow per row (a flow inside a flow does not wrap): its first
+    cbw = QtW.QWidget(); ch = FlowLayoutOf(cbw)   # item is the row's own combo, the rest are its options
 
     def put(**kw):
         sc = win.spec["classes"].setdefault(key, {}); cur = dict(sc.get("style") or {}); cur.update(kw); sc["style"] = cur
         win.schedule()
 
-    def fill():
-        while h.count():
-            w = h.takeAt(0).widget()
+    def put_cb(**kw):
+        cur = dict(ss.COLOUR_DEFAULTS); cur.update(lk.style_of(win.spec, key).get("colour_by") or {}); cur.update(kw)
+        put(colour_by=cur)
+
+    def nm():
+        return ss.nm_per_voxel(win.spec, win.st.ds) if getattr(win.st, "ds", None) is not None else None
+
+    def combo(items, cur, fn, tip, n=8):
+        cb = QtW.QComboBox(); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(n)
+        for t, d in items:
+            cb.addItem(t, d)
+        cb.setCurrentIndex(max(0, cb.findData(cur))); cb.setToolTip(tip); cb.activated.connect(lambda j: fn(cb.itemData(j)))
+        return cb
+
+    def clear(lay):
+        while lay.count() > 1:
+            w = lay.takeAt(1).widget()
             if w is not None:
                 w.setParent(None); w.deleteLater()
+
+    def fill():
+        clear(h)
         s2 = lk.style_of(win.spec, key)
         if s2["kind"] == "cartoon":
             ow = QtW.QSpinBox(); ow.setRange(1, 6); ow.setValue(int(s2["outline_width"])); ow.setPrefix("outline "); ow.setSuffix(" px")
-            ow.valueChanged.connect(lambda v: put(outline_width=int(v)))
-            oc = QtW.QComboBox(); oc.addItem("black", "black"); oc.addItem("darker colour", "darker")
+            ow.setToolTip("Width of the outline"); ow.valueChanged.connect(lambda v: put(outline_width=int(v)))
+            oc = QtW.QComboBox(); oc.addItem("black", "black"); oc.addItem("darker colour", "darker"); oc.setToolTip("Colour of the outline")
             oc.setCurrentIndex(1 if s2.get("outline_color") == "darker" else 0); oc.activated.connect(lambda j: put(outline_color=oc.itemData(j)))
             h.addWidget(ow); h.addWidget(oc)
         elif s2["kind"] == "dots":
             ps = QtW.QSpinBox(); ps.setRange(1, 8); ps.setValue(int(s2["point_size"])); ps.setPrefix("dot size "); ps.setSuffix(" px")
-            ps.valueChanged.connect(lambda v: put(point_size=int(v))); h.addWidget(ps)
+            ps.setToolTip("Size of the dots"); ps.valueChanged.connect(lambda v: put(point_size=int(v))); h.addWidget(ps)
         elif s2["kind"] == "glossy":
-            gk = QtW.QComboBox()
-            for t, d in (("shiny", "shiny"), ("metallic", "metallic"), ("glass", "glass")):
-                gk.addItem(t, d)
-            gk.setCurrentIndex(max(0, gk.findData(s2.get("gloss", "shiny")))); gk.activated.connect(lambda j: put(gloss=gk.itemData(j)))
+            gk = combo((("shiny", "shiny"), ("metallic", "metallic"), ("glass", "glass")), s2.get("gloss", "shiny"),
+                       lambda d: put(gloss=d), "Shiny plastic, metal or glass", 6)
             h.addWidget(gk)
-        allb = QtW.QPushButton("Apply to all"); allb.setToolTip("Give every structure this style")
-        allb.clicked.connect(lambda: apply_all()); h.addWidget(allb); h.addStretch(1)
+        elif ss.is_mesh(s2):
+            lw = QtW.QSpinBox(); lw.setRange(1, 6); lw.setValue(int(round(float(s2.get("line_width") or 1)))); lw.setPrefix("lines ")
+            lw.setSuffix(" px"); lw.setToolTip("Width of the lines in a full HD movie (thinner in smaller pictures, in proportion)")
+            lw.valueChanged.connect(lambda v: put(line_width=int(v))); h.addWidget(lw)
+            h.addWidget(combo(ss.LINE_COLOURS, s2.get("line_colour") or "own", lambda d: put(line_colour=d),
+                              "Colour of the lines: the structure's own (or its colours from a measurement), a darker one, "
+                              "black or white", 7))
+            n = nm(); unit = " nm" if n else " voxels"; auto = ss.auto_spacing(win.st.ds, win.st.ds.id_of(key)) \
+                if getattr(win.st, "ds", None) is not None and win.st.ds.id_of(key) is not None else 4.0
+            sp = QtW.QDoubleSpinBox(); sp.setDecimals(1); sp.setRange(0.0, 999.0); sp.setSingleStep(1.0)
+            sp.setSpecialValueText(f"auto ({auto * (n or 1):.0f}{unit})"); sp.setPrefix("every "); sp.setSuffix(unit)
+            cur = s2.get("spacing"); sp.setValue(0.0 if not cur else float(cur) * (n or 1))
+            sp.setToolTip("How far apart the lines are. 'auto': about a twelfth of a typical object of this structure. "
+                          "Lines closer than a few pixels on the screen run together.")
+            sp.valueChanged.connect(lambda v: put(spacing=(None if v <= 0 else float(v) / (nm() or 1))))
+            h.addWidget(sp)
+            if s2["kind"] == "mesh_surface":
+                so = QtW.QSpinBox(); so.setRange(5, 100); so.setSingleStep(5); so.setPrefix("surface "); so.setSuffix(" %")
+                so.setValue(int(round(100 * float(s2.get("surface_opacity") if s2.get("surface_opacity") is not None else ss.SURFACE_OPACITY))))
+                so.setToolTip("How solid the surface under the mesh is (100 %: solid)")
+                so.valueChanged.connect(lambda v: put(surface_opacity=v / 100.0)); h.addWidget(so)
+        allb = QtW.QPushButton("Apply to all"); allb.setToolTip("Give every structure this style (and its colours)")
+        allb.clicked.connect(lambda: apply_all()); h.addWidget(allb)
+
+    def fill_cb():
+        clear(ch)
+        cb = ss.colour_of(lk.style_of(win.spec, key))
+        if cb is None:
+            return
+        if cb["by"] == "distance":
+            others = [c for c in win.listed_structures() if c["key"] != key]
+            to = QtW.QComboBox(); to.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); to.setMinimumContentsLength(8)
+            to.addItem("choose a structure", None)
+            for c in others:
+                to.addItem(c.get("name", c["key"]), c["key"])
+            to.setCurrentIndex(max(0, to.findData(cb.get("to")))); to.setToolTip("Measure the distance to this structure's surface")
+            to.activated.connect(lambda j: put_cb(to=to.itemData(j))); ch.addWidget(QtW.QLabel("to")); ch.addWidget(to)
+            wi = QtW.QDoubleSpinBox(); wi.setRange(1.0, 500.0); wi.setDecimals(0); wi.setPrefix("within "); wi.setSuffix(" nm" if nm() else " voxels")
+            wi.setValue(float(cb.get("within") or 20.0)); wi.setToolTip("Farther than this counts as far (the end of the ramp)")
+            wi.valueChanged.connect(lambda v: put_cb(within=float(v))); ch.addWidget(wi)
+        elif cb["by"] == "size":
+            ch.addWidget(combo(ss.SIZES, cb.get("size", "diameter"), lambda d: put_cb(size=d),
+                               "Diameter: the mean of each object's two largest widths. Volume: its voxels. Each object "
+                               "gets one colour; the biggest the top colour of the ramp.", 7))
+        ch.addWidget(combo(ss.RAMPS, cb.get("ramp", "viridis"), lambda d: put_cb(ramp=d),
+                           "The colours from low to high values; all three read well for colour-blind viewers and in grey", 6))
+        rv = QtW.QCheckBox("reversed"); rv.setChecked(ss.reversed_ramp(cb))
+        rv.setToolTip("Run the colours the other way (distance: near is bright unless this is unticked)")
+        rv.toggled.connect(lambda v: put_cb(reverse=bool(v))); ch.addWidget(rv)
 
     def apply_all():
         s2 = lk.style_of(win.spec, key)
         for c in win.listed_structures():
             win.spec["classes"].setdefault(c["key"], {})["style"] = dict(s2)
         win.build_controls(); win.schedule()
+
+    by = combo(ss.BY, (ss.colour_of(st) or {}).get("by", "own"), lambda d: (put_cb(by=d), fill_cb()),
+               "Colour the surface by a measurement, with a colour key in the picture (Labels step): height, distance to "
+               "another structure (for example where proteins touch a membrane), curvature, or the size of each object", 9)
     kind.activated.connect(lambda j: (put(kind=kind.itemData(j)), fill()))
-    fill()
-    row = QtW.QWidget(); v = QtW.QHBoxLayout(row); v.setContentsMargins(0, 0, 0, 0); v.addWidget(kind); v.addWidget(opts, 1)
-    form.addRow("Style", row)
+    h.addWidget(kind); ch.addWidget(by)
+    fill(); fill_cb()
+    form.addRow("Style", opts)
+    form.addRow("Colour by", cbw)
+    if not isinstance(getattr(win, "_style_rows", None), dict):
+        win._style_rows = {}
+    win._style_rows[key] = dict(kind=kind, by=by, opts=opts, colour=cbw)  # (tests: the rows of each structure)
+
+
+def FlowLayoutOf(w):
+    from .gui_widgets import FlowLayout
+    lay = FlowLayout(w); lay.setContentsMargins(0, 0, 0, 0)
+    return lay
 
 
 class Look35Controls(QtC.QObject):

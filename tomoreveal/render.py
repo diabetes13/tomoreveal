@@ -14,6 +14,7 @@ from .parts import mean_slice
 from .picking import PreviewPicking
 from .camera import pose_camera
 from .picture_looks import PictureLooks
+from .render_styles import MeshStyles
 from .shadows import restore_unlit, unlit_to_ambient
 from .storyboard import Framer, class_spec, clip_box, others_of, target_items
 from .volumes import FLAT
@@ -83,7 +84,7 @@ def set_opacity(act, op):
 _WINDOW_ENV = os.environ.get("VTK_DEFAULT_OPENGL_WINDOW")  # as TomoReveal found it (3.6: put back for the graphics card)
 
 
-class Renderer(PreviewPicking, PictureLooks):
+class Renderer(PreviewPicking, PictureLooks, MeshStyles):
     def __init__(self, ds, headless=False):
         if headless and software_rendering_available():
             os.environ["VTK_DEFAULT_OPENGL_WINDOW"] = "vtkOSOpenGLRenderWindow"
@@ -476,8 +477,10 @@ class Renderer(PreviewPicking, PictureLooks):
                     act.SetVisibility(True); act.GetProperty().SetColor(*col); set_opacity(act, op)
                     translucent |= op < 0.999 and act.GetVisibility()
         translucent |= self._apply_object_moves(s, spec, L35)  # PLAN-3.7 Phase 11: objects turning, coming and going
+        self._own_styles = own.get("styles"); self._style_size = size; self._styles_reset()  # PLAN-3.7 12
         translucent |= self._apply_styles(spec, lk, all_op)
         self._apply_baked_shadows(spec, L35)
+        self._plain_colours()  # 12: colours from a measurement where the shadows did not take them
         self._apply_caps()  # PLAN-3.7 10.4: pale inner faces where a cut opens a structure
         translucent |= self._apply_fx(s.get("fx") or {}, items, spec, e, keep, all_op)
         # Depth peeling only while some structure is see-through and the slice is opaque or hidden: with OSMesa (VTK 9.6)
@@ -487,6 +490,7 @@ class Renderer(PreviewPicking, PictureLooks):
         # camera
         fr = self._framer(spec, size)
         self._set_camera(*pose_camera(fr, s["pose"]))  # the one writer of the VTK camera (3.6, camera.pose_camera)
+        self._cull_lines()  # 12: mesh lines on the far side of their surfaces are hidden
         self._show_path(s, spec, preview)
         self._apply_lighting(lk)
         self._apply_slice_texture(s, spec, lk, show_slice and ax is None, cb)
@@ -768,8 +772,9 @@ class Renderer(PreviewPicking, PictureLooks):
         self._light_key = key
 
     def _apply_styles(self, spec, lk, all_op):
-        """Surface style (normal / cartoon / dots / glossy) and lighting amounts of every structure actor."""
-        from .look import GLOSS, style_of
+        """Surface style (normal / cartoon / dots / glossy; 12: mesh kinds and colour by a measurement) and lighting
+        amounts of every structure actor."""
+        from .look import GLOSS
         L = lk["lighting"]; pre = L.get("preset", "default"); ds = self.ds
         amb, spec_amt = (0.25, 0.2) if pre == "default" else (float(L["ambient"]), float(L["specular"]))
         matte = pre == "default" and bool(getattr(self, "_l35", {}).get("lighting"))  # 3.5 looks: a matte surface
@@ -781,7 +786,7 @@ class Renderer(PreviewPicking, PictureLooks):
         objs = [(kk, act, False) for kk, act in self.actors.items()] + \
                [(kk, act, True) for (kk, _), act in self.comp_actors.items() if act is not None and act.GetVisibility()]
         for kk, act, obj in objs:  # obj: an object in focus, drawn by an actor of its own (its structure's style)
-            st = style_of(spec, ds.classes[kk]["key"]); pr = act.GetProperty(); kind = st["kind"]
+            st = self.style_for(spec, kk); pr = act.GetProperty(); kind = st["kind"]
             pr.SetRepresentationToSurface(); pr.SetInterpolationToPhong(); pr.SetMetallic(0.0); pr.SetRoughness(0.5)
             pr.RenderPointsAsSpheresOff(); pr.SetLighting(pre != "flat")
             pr.SetAmbient(amb); pr.SetDiffuse(0.6 if matte else 0.8); pr.SetSpecular(spec_amt); pr.SetSpecularPower(15)
@@ -815,6 +820,8 @@ class Renderer(PreviewPicking, PictureLooks):
                 sp.SetOpacity(pr.GetOpacity()); sil.SetVisibility(act.GetVisibility())
             elif sil is not None:
                 sil.SetVisibility(False)
+            self._colour_by(spec, kk, act, st, self._drawn_mesh(kk, act))  # PLAN-3.7 12: colour by a measurement
+            glass |= self._mesh_style(spec, kk, act, st, getattr(self, "_style_size", self.size))  # 12: mesh styles
             pr.SetFrontfaceCulling(pr.GetOpacity() < 0.999)  # see-through: one layer per wall (see set_opacity)
         return glass
 
@@ -1301,6 +1308,13 @@ class Renderer(PreviewPicking, PictureLooks):
                              (("x", np.array([1.0, 0, 0])), ("y", np.array([0, 1.0, 0])), ("z", np.array([0, 0, 1.0])))}, True)
         else:
             P.axes(ax_item, {}, False)
+        from .surface_styles import ramp_colour  # PLAN-3.7 12: the colour key, in the legend's order
+        order = [ds.classes[kk]["key"] for kk in ov.legend_order(spec, ds, self.actors)]
+        cks = getattr(self, "_cb_keys", {})
+        P.colour_key(items["colour_key"], [(cks[k]["title"], cks[k]["lo"], cks[k]["hi"], lambda t, cb=cks[k]["cb"]: ramp_colour(cb, t))
+                                           for k in order if k in cks], shown("colour_key", True),
+                     below=(P.rects["legend"]["box"][3] if P.rects.get("legend", {}).get("shown") and items["legend"].get("x") is None
+                            and items["legend"].get("anchor", "top-right") == "top-right" else None))
         arrows = Image.new("RGBA", im.size, (0, 0, 0, 0)) if self._split is not None else None
         if s.get("ann"):  # arrows and text boxes (3.5), on top of everything
             from .annotations import draw as draw_annotations

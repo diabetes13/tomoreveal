@@ -177,11 +177,47 @@ def paragraph(spec, ds, srcs=None):
         segs = [x["name"] for x in srcs or [] if x["kind"].startswith("segmentation")]
         files = " and ".join(segs) if segs else BLANK
         s.append(f"Surfaces were made from {files} by marching cubes, {main}" + (f"; {flat}." if flat else "."))
+    s += _colour_words(spec, ds)  # PLAN-3.7 12
     o = spec.get("output") or {}; size = o.get("size") or [None, None]
     w, h = (int(size[0]) // 2 * 2, int(size[1]) // 2 * 2) if size[0] and size[1] else (BLANK, BLANK)
     s.append(f"Movies were rendered at {w} × {h} pixels and {o.get('fps', BLANK)} frames per second and encoded as "
              f"{_encoding_words(spec)}.")
     return " ".join(s)
+
+
+def _colour_words(spec, ds):
+    """PLAN-3.7 12: one sentence per structure coloured by a measurement (in the whole movie or in some part), with the
+    range its colour ramp spans (as the colour key shows it)."""
+    from . import surface_styles as ss
+    from .look import style_of
+    from .parts import class_spec
+    classes = getattr(ds, "classes", None) or {}
+    styles = [None] + [((p.get("look") or {}).get("styles")) for p in spec.get("shots") or [] if isinstance(p, dict)]
+    vox = _voxel(spec, ds); nm = vox / 10.0 if vox else None
+    names = {c["key"]: c.get("name", c["key"]) for c in classes.values()}
+    out, seen = [], set()
+    for kk, c in classes.items():
+        for own in styles:
+            cb = ss.colour_of(style_of(spec, c["key"], own))
+            if cb is None:
+                continue
+            sig = (c["key"], tuple(sorted((k, str(v)) for k, v in cb.items())))
+            if sig in seen:
+                continue
+            seen.add(sig)
+            mesh = (getattr(ds, "meshes", None) or {}).get(kk)
+            if mesh is None:
+                continue
+            other = None
+            if cb["by"] == "distance" and cb.get("to"):
+                oid = ds.id_of(cb["to"]); other = ds.meshes.get(oid) if oid is not None else None
+            try:
+                _, lo, hi = ss.values(ds, kk, mesh, cb, nm, other_mesh=other)
+            except (KeyError, ValueError, IndexError, MemoryError):
+                continue
+            name = class_spec(spec, ds, kk).get("name", c["name"])
+            out.append(ss.methods_words(cb, name, lo, hi, names, nm) + ".")
+    return out
 
 
 def settings_record(spec, ds, srcs=None, movies=None):

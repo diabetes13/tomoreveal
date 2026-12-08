@@ -41,9 +41,21 @@ def _store(presets):
 
 
 def preset_of(spec):
-    """What a saved preset keeps of a project's settings."""
+    """What a saved preset keeps of a project's settings (PLAN-3.7 12: and the structures' styles, by name)."""
     own = copy.deepcopy(spec.get("look") or {}); own.pop("aa", None)
-    return {"look": own, "bg": spec.get("style", {}).get("bg", "#000000")}
+    out = {"look": own, "bg": spec.get("style", {}).get("bg", "#000000")}
+    names = {k: (c or {}).get("name") for k, c in (spec.get("classes") or {}).items()}
+    styles = {}
+    for k, c in (spec.get("classes") or {}).items():
+        st = (c or {}).get("style")
+        if isinstance(st, dict) and st and names.get(k):
+            st = copy.deepcopy(st); cb = st.get("colour_by")
+            if isinstance(cb, dict) and cb.get("to") is not None:
+                cb["to"] = names.get(cb["to"])  # (the other structure by its name: keys hold file paths)
+            styles[names[k]] = st
+    if styles:
+        out["styles"] = styles
+    return out
 
 
 def apply_preset(spec, p):
@@ -53,6 +65,15 @@ def apply_preset(spec, p):
     if aa is not None:
         spec["look"]["aa"] = aa
     spec.setdefault("style", {})["bg"] = p.get("bg", "#000000")
+    by_name = {(c or {}).get("name"): k for k, c in (spec.get("classes") or {}).items()}
+    for name, st in (p.get("styles") or {}).items():  # PLAN-3.7 12: structures with the same names take their styles
+        k = by_name.get(name)
+        if k is None or not isinstance(st, dict):
+            continue
+        st = copy.deepcopy(st); cb = st.get("colour_by")
+        if isinstance(cb, dict) and cb.get("to") is not None:
+            cb["to"] = by_name.get(cb["to"])
+        spec["classes"][k]["style"] = st
     return spec
 
 

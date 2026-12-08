@@ -87,8 +87,10 @@ def wanted(spec):
     anns = [a for a in an.items(spec) if a.get("visible", True)]
     out = []
     items = ov.overlay_settings(spec)
-    if any(an.layer_of(a) == "labels" for a in anns) or any(it.get("show") for n, it in items.items() if n != "axes") \
+    from .surface_styles import used
+    if any(an.layer_of(a) == "labels" for a in anns) or any(it.get("show") for n, it in items.items() if n not in ("axes", "colour_key")) \
             or items["axes"].get("show") and items["axes"].get("in_movie") \
+            or items["colour_key"].get("show") and used(spec) \
             or any((p.get("overlays") or {}).get(n) == "show" for p in spec.get("shots", []) for n in items):
         out.append("labels")
     if any(an.layer_of(a) == "arrows" for a in anns):

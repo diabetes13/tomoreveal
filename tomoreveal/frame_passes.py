@@ -75,6 +75,11 @@ def part_look(part):
     only = own.get(OUTLINE_ONLY)
     if isinstance(only, list) and all(isinstance(x, str) for x in only):
         out[OUTLINE_ONLY] = sorted(set(only))
+    sty = own.get("styles")  # PLAN-3.7 12: {structure key: its style in this part} (look.style_of)
+    if isinstance(sty, dict):
+        sty = {k: v for k, v in sty.items() if isinstance(k, str) and isinstance(v, dict) and v}
+        if sty:
+            out["styles"] = sty
     return out
 
 

@@ -28,7 +28,7 @@ It reads this file first in every new session, to see where things stand.
 | [10](phase-10-cuts-and-reveals.md) Cuts and reveals | not started | | |
 | [11](phase-11-object-turns.md) Object turns | not started | | |
 | Release 3.9.0 | not started | | |
-| [12](phase-12-surface-styles.md) Surface styles | not started | | |
+| [12](phase-12-surface-styles.md) Surface styles | done, user check waiting | | |
 | [13](phase-13-arrows-and-text.md) Arrows and text | not started | | |
 | Release 3.10.0 | not started | | |
 | [14](phase-14-models.md) Models | not started | | |
@@ -57,6 +57,21 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-08: Phase 12: surface and mesh styles, colour by a measurement (Stop for the user's check)
+- Done: Style kinds Mesh, Mesh over surface, Square mesh (`surface_styles.py`, `render_styles.py`: line actors, far lines and inner walls of hollow objects left out); Colour by height, distance to another structure, curvature, size of each object (diameter / volume), ramps viridis / cividis / magma, reversed; colour key label (under the legend); methods sentence; per-part styles (`part["look"]["styles"]`, Style of row); saved looks keep styles by name; half size scales spacing; feature `surface_styles`.
+- Mock-up answers (2026-12-08): back lines hidden; spacing about 1/12 of a typical object (2–16 voxels); distance to the nearest surface; one colour key item; mesh styles without soft shadows.
+- Tests: `tests/test_surface_styles.py` (10); full suite: see the commit.
+- Changed for old projects: none (golden files unchanged).
+- Not done: line settings per part (only kind and colour-by kind); soft shadows on mesh lines; particle class and score (Phase 14).
+- User check: waiting (steps in `docs/dev/handoff.md`).
+- Next: Phase 13 (arrows and text) after the check.
+
+### 2026-12-08: Phase 12 Stop: mock-ups
+- Done: pictures from the demo (`handoff/phase12-mesh.png`, `phase12-mesh-all.png`, `phase12-colour-by.png`): mesh, mesh over a see-through surface, square mesh (3 nm close, 8 nm on the whole scene); colour by height, distance to particles, curvature, size of each vesicle, with a colour key. Layout of the Style section and five questions in `handoff/phase12-mockups.md`.
+- Found: a real surface has too many triangles to read as a mesh (the styles draw a thinned copy); lines closer than about 8 nm run together in a whole-scene view.
+- User check: waiting (the five questions).
+- Next: build Phase 12 after the answers.
 
 ### 2026-12-08: 3.11.0 released (the plan's "3.9.0", Phases 10–11): done
 - The user said "release it" before going through the checklist (they test later). Version 3.11.0 in `common.py`, README and the change log. Not tagged, merged or pushed (only when asked).

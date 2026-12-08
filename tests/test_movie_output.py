@@ -509,9 +509,7 @@ def test_make_movie_works_out_a_path_nobody_asked_for(window, monkeypatch):
 def test_a_path_that_fails_is_left_out_with_its_reason(window, monkeypatch):
     app, win, errs = window; ds = win.st.ds; bad_key, good_key = ds.key_of(2), ds.key_of(1)
     calls = slow_paths(monkeypatch, 0.05, fail=bad_key)
-    bad, good = add_path(win, bad_key), add_path(win, good_key); runs = []
-    real = win._compute_paths
-    monkeypatch.setattr(win, "_compute_paths", lambda spec: (runs.append(1), real(spec))[1])
+    bad, good = add_path(win, bad_key), add_path(win, good_key)
     win.do_preview(); run_for(app, 1.0)
     for _ in range(100):  # (under a busy computer the paths take longer than a second: wait for them, not a set time)
         if not win._path_worker.isRunning():
@@ -520,7 +518,9 @@ def test_a_path_that_fails_is_left_out_with_its_reason(window, monkeypatch):
     run_for(app, 0.2); win.do_preview(); run_for(app, 0.5)
     problems = win.timeline.canvas.plan.problems
     assert "skeleton trouble" in problems[bad] and good not in problems
-    assert sorted(calls) == sorted([bad_key, good_key]) and len(runs) == 1  # neither is tried again
+    # neither is worked out again (later calls of _compute_paths, from the window's own redraws under load, find
+    # nothing missing: counting those calls made this test fail on a busy computer)
+    assert sorted(calls) == sorted([bad_key, good_key])
     assert not errs, errs
 
 

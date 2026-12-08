@@ -401,3 +401,20 @@ medians of the second of two rounds:
 
 Nothing is slower. Cuts, side sections, slice crops and thickness and object moves cost only where they are used
 (plans without them have no new frame keys).
+
+### Phase 12: mesh styles and colour by a measurement (2026-12-08)
+
+Made once per surface and setting, then kept (24 per renderer, checked by identity); a wavy sheet of 1.87 million
+triangles (600 × 600 × 200 grid), software, one core:
+
+| Step | Time |
+|---|---|
+| Square mesh lines, every 8 voxels | 0.74 s |
+| Triangle mesh (quadric clustering to 8 voxels) | 0.75 s |
+| Mean curvature (smoothed, averaged over neighbours) | 0.81 s |
+| Distance to another structure (nearest point) | 0.29 s |
+| Hiding the far lines, per frame (464 638 segments) | 0.006 s |
+
+Structures without a Phase 12 style draw as before (the only new work per frame is one check per actor). A surface of
+9 million triangles would take a few seconds once when its style is chosen; the window draws it on the main thread
+(as Dots always has).

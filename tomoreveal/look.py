@@ -1,7 +1,9 @@
 """Lighting, shadows, anti-aliasing and surface styles: settings with defaults, and the geometry they need.
 
 spec["look"] = {"lighting": {...}, "shadows": {"slice": {...}, "real": {...}}, "aa": {"preview", "movie"}}
-spec["classes"][key]["style"] = {"kind": "normal" | "cartoon" | "dots" | "glossy", ...}
+spec["classes"][key]["style"] = {"kind": "normal" | "cartoon" | "dots" | "glossy" | "mesh" | "mesh_surface" | "square_mesh",
+                                 ..., "colour_by": {...}} (Phase 12: surface_styles); a part may change it for itself
+(part["look"]["styles"][key])
 The "default" lighting preset is the lighting of every earlier version, so old movies look the same.
 """
 import copy
@@ -12,7 +14,8 @@ import numpy as np
 PRESETS = (("Default", "default"), ("Simple", "simple"), ("Soft", "soft"), ("Full", "full"), ("Flat", "flat"))
 AA_PREVIEW = (("Off", "off"), ("Fast", "fxaa"))
 AA_MOVIE = (("Off", "off"), ("Fast", "fxaa"), ("Best", "ssaa"))  # older projects' "msaa" (Multisample) is drawn as Best
-STYLES = (("Normal", "normal"), ("Cartoon", "cartoon"), ("Dots", "dots"), ("Glossy", "glossy"))
+STYLES = (("Normal", "normal"), ("Cartoon", "cartoon"), ("Dots", "dots"), ("Glossy", "glossy"),
+          ("Mesh", "mesh"), ("Mesh over surface", "mesh_surface"), ("Square mesh", "square_mesh"))  # (the last three: PLAN-3.7 12)
 GLOSS = {"shiny": (0.0, 0.25, 1.0), "metallic": (0.8, 0.3, 1.0), "glass": (0.0, 0.05, 0.35)}  # metallic, roughness, opacity
 
 DEFAULTS = {
@@ -49,8 +52,14 @@ def ensure(spec):
     return own
 
 
-def style_of(spec, key):
+def style_of(spec, key, own=None):
+    """A structure's style with defaults; own: a part's own styles ({key: {...}}, PLAN-3.7 12), which win."""
     st = dict(STYLE_DEFAULTS); st.update(((spec.get("classes") or {}).get(key) or {}).get("style") or {})
+    if isinstance(own, dict) and isinstance(own.get(key), dict):
+        mine = dict(own[key])
+        if isinstance(mine.get("colour_by"), dict):  # (a part's "by" keeps the structure's other colour settings)
+            mine["colour_by"] = {**(st.get("colour_by") or {}), **mine["colour_by"]}
+        st.update(mine)
     return st
 
 

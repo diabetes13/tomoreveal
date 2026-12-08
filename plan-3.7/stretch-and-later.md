@@ -52,3 +52,6 @@ Example movie script (a proposal; TomoReveal doesn't read it yet):
 - More picture effects: soft shadows, outlines, depth fade, see-through membranes, background blur, vignette and saved looks are already built in.
 - A voxel-size warning: TomoReveal already warns when a header says 0 or 1 Å.
 - 10.4.2: solid caps (closing the cut mask, about 5 s per structure on a big segmentation, in the background); the user chose "later" on 2026-12-08 and kept the pale tint (`CAP_WHITE` 0.6).
+- **Phase 12 leftovers:** line width, colour and spacing per part (a part may change only the style kind and what the
+  colours show); soft shadows on mesh lines; making very large meshes (millions of triangles) in the worker instead of
+  on the window's thread; colour by particle class and score (with particle lists, Phase 14).

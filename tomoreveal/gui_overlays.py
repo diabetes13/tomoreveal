@@ -12,8 +12,16 @@ SNAP = 0.015      # fraction of the frame within which an item snaps to an edge,
 MARGIN = 0.02     # the edges an item snaps to sit this far inside the frame
 HANDLE = 12       # resize handle size in screen pixels
 SHORT = {"legend": "Legend", "slice_label": "Slice no.", "scale_bar": "Scale bar", "title": "Title", "caption": "Captions",
-         "axes": "Axes"}
+         "axes": "Axes", "colour_key": "Colour key"}
 PART_ITEMS = (("legend", "legend"), ("slice_label", "slice number"), ("scale_bar", "scale bar"))
+
+
+def _coloured_note(win):
+    """The colour key's note: how many structures are coloured by a measurement (PLAN-3.7 12)."""
+    from .surface_styles import colour_of
+    from .look import style_of
+    n = sum(1 for c in win.listed_structures() if colour_of(style_of(win.spec, c["key"])) is not None)
+    return "nothing coloured yet" if n == 0 else ("1 structure" if n == 1 else f"{n} structures")
 
 
 def label_part(win):
@@ -46,10 +54,11 @@ def _quiet(widget, fn):
 
 
 LONG = {"legend": "Legend", "slice_label": "Slice number", "scale_bar": "Scale bar", "title": "Title", "caption": "Captions",
-        "axes": "Orientation marker"}
+        "axes": "Orientation marker", "colour_key": "Colour key"}
 ROW_TIPS = {"legend": "The names and colours of the structures", "slice_label": "The number of the slice shown",
             "scale_bar": "A bar of a known length in nm", "title": "A line of text, bottom left",
-            "caption": "Each part's caption (set in the Movie step)", "axes": "Arrows that show X, Y and Z"}
+            "caption": "Each part's caption (set in the Movie step)", "axes": "Arrows that show X, Y and Z",
+            "colour_key": "A colour bar for each structure coloured by a measurement (Structures step, Style)"}
 
 
 class OverlayControls(QtC.QObject):
@@ -332,7 +341,8 @@ class OverlayControls(QtC.QObject):
                 "scale_bar": "automatic" if b.get("length_nm", "auto") in ("auto", None) else f"{float(b['length_nm']):g} nm",
                 "title": (title[:18] + "…" if len(title) > 19 else title) if title else "no text yet",
                 "caption": f"{n_cap} of {len(sp.get('shots', []))} parts" if n_cap else "none written yet",
-                "axes": "also in the movie" if items["axes"].get("in_movie") else "preview only"}
+                "axes": "also in the movie" if items["axes"].get("in_movie") else "preview only",
+                "colour_key": _coloured_note(self.win)}
         for n, lab in self.notes.items():
             lab.setText(text.get(n, ""))
 
@@ -485,7 +495,7 @@ class OverlayDrag(QtC.QObject):
         show_all = self.win.toolbar.boxes.isChecked(); rects = self.rects()
         blocks = sorted((n for n in rects if n.startswith("block:")), key=lambda n: -int(n[6:])) if self.card() else []
         markers = [n for n in rects if n.startswith(("marker:", "look:"))] if self.path_part() else []
-        for n in markers + blocks + ["caption", "scale_bar", "title", "slice_label", "legend", "axes"]:
+        for n in markers + blocks + ["caption", "scale_bar", "title", "slice_label", "legend", "axes", "colour_key"]:
             r = rects.get(n)
             if r and (r[1] or show_all):
                 x0, y0, x1, y1 = r[0]

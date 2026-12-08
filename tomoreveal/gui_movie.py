@@ -1201,7 +1201,59 @@ class PartsPanel(QtW.QWidget):
             fd.form.addRow(label, cb)
             if name == "outline":
                 fd.form.addRow("Outline these", self._outline_only_button(pid, choose))
+        fd.form.addRow("Style of", self._part_style_row(pid, choose))  # PLAN-3.7 12
         form.addRow(fd)
+
+    def _part_style_row(self, pid, choose):
+        """PLAN-3.7 12: one structure's style and colours in this part: [structure] [style] [colour by]. Its other
+        settings (line width, ramp, the structure measured to) are the structure's own, in the Structures step."""
+        from . import surface_styles as ss
+        from .gui_widgets import flow_row
+        from .look import STYLES
+        own = sb.part_look(self.part(pid) or {}).get("styles") or {}
+        which = QtW.QComboBox(); which.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); which.setMinimumContentsLength(8)
+        for c in self.win.listed_structures(mesh_only=True):
+            which.addItem(self._name(c["key"]) + (" *" if c["key"] in own else ""), c["key"])
+        which.setToolTip("The structure whose style changes in this part (* : changed here)")
+        kind = QtW.QComboBox(); kind.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); kind.setMinimumContentsLength(8)
+        kind.addItem("as in the Structures step", None)
+        for t, d in STYLES:
+            kind.addItem(t, d)
+        kind.setToolTip("Its style in this part only, for example a mesh in a close-up (the change blends in at the part's start)")
+        by = QtW.QComboBox(); by.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); by.setMinimumContentsLength(8)
+        by.addItem("colours as in the Structures step", None)
+        for t, d in ss.BY:
+            by.addItem(t, d)
+        by.setToolTip("Its colours in this part only: its own colour or a measurement (the measurement's settings are the "
+                      "structure's own, in the Structures step)")
+
+        def show():
+            k = which.currentData(); mine = (sb.part_look(self.part(pid) or {}).get("styles") or {}).get(k) or {}
+            kind.setCurrentIndex(max(0, kind.findData(mine.get("kind"))) if mine.get("kind") else 0)
+            b = (mine.get("colour_by") or {}).get("by")
+            by.setCurrentIndex(max(0, by.findData(b)) if b else 0)
+
+        def put(field, v):
+            k = which.currentData(); q = self.part(pid)
+            if k is None or q is None:
+                return
+            styles = dict(sb.part_look(q).get("styles") or {}); mine = dict(styles.get(k) or {})
+            if field == "kind":
+                mine.pop("kind", None) if v is None else mine.__setitem__("kind", v)
+            else:
+                mine.pop("colour_by", None) if v is None else mine.__setitem__("colour_by", {"by": v})
+            if mine:
+                styles[k] = mine
+            else:
+                styles.pop(k, None)
+            choose("styles", styles or None)
+            i = which.currentIndex(); which.setItemText(i, self._name(k) + (" *" if mine else ""))
+        which.activated.connect(lambda _j: show())
+        kind.activated.connect(lambda j: put("kind", kind.itemData(j)))
+        by.activated.connect(lambda j: put("colour_by", by.itemData(j)))
+        show()
+        self._part_style = dict(which=which, kind=kind, by=by)  # (tests)
+        return flow_row(which, kind, by)
 
     def _outline_only_button(self, pid, choose):
         """Which structures get an outline in this part: every one (as in the Structures step) or the ticked ones only."""

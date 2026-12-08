@@ -19,7 +19,8 @@ def _index(spec, part_id):
 # (spec["overlays"][name]["lock"]). Movie-wide settings (structures, the look, the order) still apply to locked parts.
 # part["locked"] stays "the view is locked"; a locked part has its view locked too (view_locked).
 LABEL_NAMES = {"legend": "The legend", "slice_label": "The slice number", "scale_bar": "The scale bar", "title": "The title",
-               "caption": "The caption", "axes": "The orientation marker"}
+               "caption": "The caption", "axes": "The orientation marker",
+               "colour_key": "The colour key"}
 
 
 def view_locked(part):

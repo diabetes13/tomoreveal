@@ -2,6 +2,50 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 12: surface and mesh styles, colour by a measurement (2026-12-08)
+
+**What was built.** Branch `free-rotation` (worktree `TomoReveal-phase5`).
+- A structure's settings (Structures step, right) ▸ Style: three new kinds, **Mesh**, **Mesh over surface** and
+  **Square mesh**, with line width, line colour, spacing ("auto" = about a twelfth of a typical object) and, for mesh
+  over surface, how solid the surface is. Lines on the far side, and on the inner wall of hollow objects such as
+  vesicles, are left out, so a mesh reads as a solid shape.
+- **Colour by**: height (Z), distance to another structure (within N nm), curvature, or the size of each object
+  (diameter or volume); ramps viridis, cividis or magma, reversible. The colours also go under the soft shadows.
+- **Colour key**: a new item in the Labels step, under the legend by default, one bar per coloured structure with
+  the measurement and units. The methods file says what the colours show, for example "Colours of vesicles show the
+  diameter of each object (25–55 nm, viridis colour ramp)".
+- A part's settings ▸ Look and effects in this part ▸ **Style of** [structure] [style] [colours]: a style in one part
+  only (for example a mesh in a close-up); it blends in at the part's start.
+- Saved looks (Look step ▸ My looks) keep the structures' styles by name.
+
+**Checks.** `tests/test_surface_styles.py` (10 tests: square-mesh lines on their planes, far and inner lines left
+out, each measurement's values, the biggest object gets the top colour, mesh styles drawn and put back, no shadows
+or outline on mesh lines and colours under the shadows, part styles and the project feature, methods text, saved
+looks, half size, the window rows within 360 px and one Undo). Full suite: see the commit message. Pictures from
+the demo: `handoff/phase12-styles.png`, `handoff/phase12-colour-by.png`.
+
+**Not covered.** Only the demo data and a made-up surface of 1.9 million triangles (about 0.8 s once per style). Not
+looked at on your NVIDIA card or your sessions. Line width and colour are per structure, not per part.
+
+**User check (in the window, demo or your data):**
+1. Structures step, select vesicles, Style ▸ Mesh: the vesicles are drawn as lines, the far side hidden. Try Mesh over
+   surface and Square mesh, and change the spacing.
+2. Select the membrane, Colour by ▸ distance to… ▸ to: a protein structure, within 10–20 nm: the membrane is bright
+   where the proteins are close; a colour key appears under the legend.
+3. Select vesicles, Colour by ▸ size of each object: each vesicle one colour, the biggest yellow; the key says
+   "vesicles: diameter (nm)".
+4. Make a short movie and read the `_methods.txt` beside it.
+
+## Phase 12 Stop: mock-ups of surface styles and colour by a measurement (2026-12-08)
+
+Pictures (demo data, faked with plain PyVista; nothing in TomoReveal changed) in `handoff/`: `phase12-mesh.png`,
+`phase12-mesh-all.png`, `phase12-colour-by.png`; the Style section's layout and the questions in
+`handoff/phase12-mockups.md`. No code changed, no tests run.
+
+**Questions for you:** back lines of a mesh hidden or shown; square-mesh spacing following the structure's size or
+fixed; distance measured to the other structure's surface or its objects' middles; one colour key item or one per
+structure; mesh styles without soft shadows.
+
 ## Release step for PLAN-3.7 Phases 10–11 (the plan's "3.9.0"): Stop (2026-12-08)
 
 **What was prepared (steps 1–6).** Branch `free-rotation` (worktree `TomoReveal-phase5`).

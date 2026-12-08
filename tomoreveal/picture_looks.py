@@ -70,12 +70,15 @@ class PictureLooks:
                 act.mapper.ScalarVisibilityOff(); continue
             f = factor(mesh) if weights else self._ao.factor(mesh, dark)
             col = np.array(act.GetProperty().GetColor(), np.float32)
-            key = (id(mesh), tuple(np.round(col, 4)), id(f))
+            cb = getattr(act, "_cb_rgb", None)  # PLAN-3.7 12: colours from a measurement, per point
+            if cb is not None and len(cb) != len(f):
+                cb = None
+            key = (id(mesh), tuple(np.round(col, 4)), id(f), id(cb))
             # the identity checks matter: an id() is reused once its object is let go (3.7 1.1, R24), and a mesh may
             # have been coloured by another actor or renderer since (its "ao_rgb" is checked too)
             if getattr(act, "_ao_key", None) != key or getattr(act, "_ao_mesh", None) is not mesh or \
                     getattr(act, "_ao_f", None) is not f or getattr(act, "_ao_rgb", None) is not mesh.GetPointData().GetArray("ao_rgb"):
-                rgb = np.clip(f[:, None] * col[None, :] * 255.0, 0, 255).astype(np.uint8)
+                rgb = np.clip(f[:, None] * (col[None, :] if cb is None else cb) * 255.0, 0, 255).astype(np.uint8)
                 mesh.point_data["ao_rgb"] = rgb; act._ao_key = key; act._ao_mesh = mesh; act._ao_f = f
                 act._ao_rgb = mesh.GetPointData().GetArray("ao_rgb")
                 m = act.mapper; m.SetInputData(mesh); m.SetScalarModeToUsePointFieldData(); m.SelectColorArray("ao_rgb")
@@ -182,7 +185,8 @@ class PictureLooks:
                  [a for k, a in self.comp_actors.items() if a is not None and k[0] in skip and a.GetVisibility()]
         others = [self.slice_actor, self.bar_actor, *self.sil_actors.values(), *self.glow_actors.values(), *self.cut_actors.values(),
                   *getattr(self, "inner_actors", {}).values(), *getattr(self, "side_actors", {}).values(),
-                  getattr(self, "crop_actor", None)]  # (10.4: the structure's own actor stands for its inside here)
+                  getattr(self, "crop_actor", None), *getattr(self, "line_actors", {}).values()]
+        # (10.4: the structure's own actor stands for its inside here; 12: mesh lines get no outline)
         for a in others + hidden:
             if a is not None:
                 saved.append(("vis", a, a.GetVisibility())); a.SetVisibility(False)

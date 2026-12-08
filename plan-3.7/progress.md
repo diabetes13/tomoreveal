@@ -58,6 +58,13 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-08: Release 3.10.0 (the plan's "3.8.0": Phases 6–9)
+- Done: the user said "go for it"; version 3.10.0 in `common.py`, README and change log; `pyproject.toml` writes the licence as an SPDX string (`license = "MIT"`, `license-files`, setuptools >= 77), so the build warning is gone.
+- Commits: this entry's commit (on `free-rotation`).
+- Tests: 1091 passed, 7 skipped, plus `test_methods.py` again after one fix (it looked for "10.0" anywhere, which the version 3.10.0 now contains; it now looks for "10.0 Å").
+- Not done: the user's checklist (they will test later); tag `v3.10.0`, merge into `main` and push wait for the user's request; the tomogram fade wording stays for later.
+- Next: Phase 10 (cuts, slices and reveals: mock-ups first).
+
 ### 2026-12-08: Release step for Phases 6–9 (the plan's "3.8.0"): Stop
 - Done: Phase 9 brought into `free-rotation`; README pictures 29–31 from the demo; change log draft (what older projects notice); full suite, Linux installer in a temporary home, `--diagnose`; benchmark jobs 3.9.0 vs this branch (nothing slower).
 - Commits: this entry's commit (on `free-rotation`).

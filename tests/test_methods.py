@@ -36,7 +36,7 @@ def test_unknown_values_are_blanks_not_guesses(st, monkeypatch):
     monkeypatch.setattr(st.ds, "vox", None)
     text = methods.paragraph(spec, st.ds, [])  # (no voxel size, no file names)
     assert "voxels, ____ Å per voxel" in text and "Surfaces were made from ____ by" in text
-    assert "10.0" not in text
+    assert "10.0 Å" not in text
 
 
 def test_the_paragraph_follows_the_movie(st):

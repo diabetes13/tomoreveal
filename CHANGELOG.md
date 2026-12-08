@@ -1,6 +1,6 @@
 # Change log
 
-## Not released yet (PLAN-3.7 Phases 6 to 9; draft, the version is set when the release is agreed)
+## 3.10.0 (2026-12-08)
 
 ### What older projects notice
 

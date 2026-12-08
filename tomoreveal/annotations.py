@@ -189,7 +189,9 @@ def _plan_one(a, frames, ds, fr, fps, aspect):
         alpha[j] = min(ain, aout)
     anchor = anchor_xyz(a)
     if anchor is not None:  # fade out (over the fade time) while the point is outside the picture
-        on = np.array([(lambda p: p[2] and -0.02 <= p[0] <= 1.02 and -0.02 <= p[1] <= 1.02)(project(fr, f["pose"], anchor, aspect))
+        from .objects import moved_point
+        ad = (a.get("pin") or {}) if a["kind"] == "text" else a.get("anchor")
+        on = np.array([(lambda p: p[2] and -0.02 <= p[0] <= 1.02 and -0.02 <= p[1] <= 1.02)(project(fr, f["pose"], moved_point(f, ad, anchor), aspect))
                        for f in frames], bool)
         nf = max(1, int(round(fade * fps)))
         if not on.all():
@@ -367,6 +369,9 @@ def _draw_all(d, P, ren, s, spec, W, H, ds, dark, px, vis, zbuf, only=None):
         st = a.get("style") or {}
         alpha *= float(st.get("opacity", 1.0))
         anc = anchor_xyz(a)
+        if anc is not None:  # PLAN-3.7 11.3: pinned to an object that turns: the point turns with it
+            from .objects import moved_point
+            anc = moved_point(s, (a.get("pin") or {}) if a["kind"] == "text" else a.get("anchor"), anc)
         tip = (float(a["tip2d"][0]) * W, float(a["tip2d"][1]) * H) if is_2d(a) and a["kind"] == "arrow" else None
         if anc is not None:
             (fx, fy), front = ren._project(anc)
@@ -387,8 +392,10 @@ def _draw_all(d, P, ren, s, spec, W, H, ds, dark, px, vis, zbuf, only=None):
         outline = (0, 0, 0, int(A * 0.7)) if sum(col) > 380 else (255, 255, 255, int(A * 0.7))
         extra = []  # more things it points at: (index, screen point, opacity)
         for j, m in enumerate(pointers(a)):
-            (mx, my), front = ren._project(m["xyz"])
-            aj = _visible_here(a, s, spec, ds, m["xyz"], m) if front else 0.0
+            from .objects import moved_point
+            mxyz = moved_point(s, m, m["xyz"])
+            (mx, my), front = ren._project(mxyz)
+            aj = _visible_here(a, s, spec, ds, mxyz, m) if front else 0.0
             if front and -0.02 <= mx <= 1.02 and -0.02 <= my <= 1.02 and aj > 0.002:
                 extra.append((j, (mx * W, my * H), aj))
         if a["kind"] in DRAWN:

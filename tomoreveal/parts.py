@@ -163,6 +163,14 @@ def flip_spec(spec, shape, axes):
                     w[key] = pt(w[key])
         if isinstance(p.get("centre"), list) and len(p["centre"]) == 3:  # Phase 9: a clicked turning centre
             p["centre"] = pt(p["centre"])
+        om = p.get("object_move")  # Phase 11: a moving object's centre, own axis and cut plane go with it
+        if isinstance(om, dict):
+            if isinstance(om.get("centre"), list) and len(om["centre"]) == 3:
+                om["centre"] = pt(om["centre"])
+            if isinstance((om.get("move") or {}).get("axis"), list) and len(om["move"]["axis"]) == 3:
+                om["move"]["axis"] = offset(om["move"]["axis"])
+            if isinstance(om.get("cut"), dict) and isinstance(om["cut"].get("normal"), list):
+                om["cut"]["normal"] = offset(om["cut"]["normal"])
         mv = p.get("move")  # Phase 9: a direction of its own turns with the volume
         if isinstance(mv, dict) and isinstance(mv.get("axis"), list) and len(mv["axis"]) == 3:
             mv["axis"] = offset(mv["axis"])
@@ -225,6 +233,9 @@ def bin_spec(spec, r, shape=None):
                     w[key] = pt(w[key])
         if isinstance(p.get("centre"), list) and len(p["centre"]) == 3:  # Phase 9 (a direction of its own stays)
             p["centre"] = pt(p["centre"])
+        om = p.get("object_move")  # Phase 11 (its axis and cut direction stay)
+        if isinstance(om, dict) and isinstance(om.get("centre"), list) and len(om["centre"]) == 3:
+            om["centre"] = pt(om["centre"])
         cam = p.get("camera")
         if p.get("type") == "path" and isinstance(cam, dict) and cam.get("distance") is not None:
             cam["distance"] = float(cam["distance"]) * r  # in units of 60 voxels: the same distance in nm
@@ -545,6 +556,8 @@ def merge_settings(spec, new, same_grid=True):
                     p[end] = "first" if end == "from" else "last"
             if isinstance(p.get("centre"), list):  # Phase 9: a clicked turning centre belonged to the old grid
                 p.pop("centre")
+            if isinstance(p.get("object_move"), dict):  # Phase 11: a clicked centre belonged to the old grid
+                p["object_move"]["centre"] = None
             p.pop("slice_region", None)  # 10.5: so did a region or a crop of the slice (the part shows the whole slice)
             p.pop("slice_crop", None)
     return spec

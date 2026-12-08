@@ -2,6 +2,26 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 11 Stop: turning and cutting single objects (2026-12-08)
+
+**What was done.** On `free-rotation`, as proposed in the mock-ups: `objects.py` (`part["object_move"]`, frames `om`;
+`part["go"]`, frames `vgo`), the renderer (actor user matrices, the structure drawn without the moving objects, a cut
+plane fixed to them with pale insides, shrink / sink / pop, no baked shadows while moving), arrows following
+(`objects.moved_point`), and the window: a part's **Move an object** rows (Pick objects… click mode, move, axis, angle
+or turns, cut in half facing the camera, speed), **Hidden ones go by**, and **+ Add a part ▸ Close-up ▸ Turn an
+object…**. Features `object_moves`, `go_styles`; flips, "Open smaller" and another grid move the centre, own axis and
+cut. Tests: `tests/test_objects.py`.
+
+**Try.** Demo: + Add a part ▸ Close-up ▸ Turn an object…, click a filament: it spins while the rest stays. In its
+settings set Move to "turn", Cut it to "cut in half"; play. On an overview, hide the membrane (eye) and set Hidden ones
+go by to shrink, then sink.
+
+**Not done.** A box fixed to the object (only a plane), a cut made in the background (it is quick for one object), the
+choice inside a close-up's Other structures (close-ups keep their fade), lift out / explode (Stretch 11.5).
+
+**Send back.** "Yes" (then the release step for the plan's 3.9.0), or what looks wrong. Also the two 10.4 questions
+(pale tint, solid caps).
+
 ## Phase 11 Stop: mock-ups (2026-12-08)
 
 **What was done.** `handoff/phase11-mockups.md` with three pictures from the demo (faked with plain PyVista, no code

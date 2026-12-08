@@ -734,6 +734,8 @@ class MovieEditor(QtC.QObject):
         sub.addSeparator()  # PLAN-3.7 10.3: reveal the inside
         a = sub.addAction("Cut it open...", lambda: self.cut_open(None, after))
         a.setToolTip("A close-up of a structure with a quarter of it cut away, so what is inside shows")
+        a = sub.addAction("Turn an object...", lambda: self.win.clicks.start(clk.TurnObject(after or self.anchor())))
+        a.setToolTip("Click an object: a close-up in which it turns once while everything else stays still")  # 11.1
         a = sub.addAction("Peel away...", lambda: self.peel_away(after))
         a.setToolTip("A structure fades away slowly, leaving what is inside it")
 
@@ -1120,6 +1122,11 @@ class PartsPanel(QtW.QWidget):
             from .gui_paths import path_rows
             path_rows(self, pid, p, form)
             self._lock_row(pid, p, form)
+        if t in ("focus", "overview", "hold"):  # PLAN-3.7 Phase 11
+            from .gui_objects import object_rows
+            object_rows(self, pid, p, form)
+        from .gui_objects import go_row
+        go_row(self, pid, p, form)
         from .gui_cuts import part_rows as cut_rows  # PLAN-3.7 10.1
         cut_rows(self, pid, p, form)
         if t != "card" and bool((self.win.info or {}).get("has_tomogram")) and sb.slice_region(p) is None:

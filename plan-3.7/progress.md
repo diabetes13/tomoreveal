@@ -58,6 +58,16 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-08: Phase 11 Stop: turning and cutting single objects
+- The user answered the mock-ups "Yes, as proposed" (a section in a part's settings; no baked shadows while turning; one "how it goes" per part).
+- Done: `objects.py` (`move_of`, `new_move`, `frame_moves` → frames `om`, a turn held until another part moves the same objects; `moved_point`; `frame_goes` → `vgo`, `go_amounts`); `Renderer._apply_object_moves` / `_reset_moves` / `_om_clipped` (user matrices, rest mesh, plane cut fixed to the objects, pale caps; shrink = matrix, sink = own z plane, pop); `picture_looks` skips moving actors' baked shadows; annotations follow; `gui_objects.py` (`object_rows`, `go_row`), `gui_clicks.MoveObjects` / `TurnObject`, Close-up ▸ Turn an object…; features `object_moves`, `go_styles`; `flip_spec` / `bin_spec` / `merge_settings`, the window's `_object_refs`.
+- Commits: this entry's commit (on `free-rotation`).
+- Tests: new `tests/test_objects.py`; full suite (see the commit).
+- Changed for old projects: none (frames get `om` / `vgo` only when used).
+- Not done / moved: a box fixed to the object; cutting in the background (quick for one object); "how it goes" for a close-up's Other structures; 11.5 lift out / explode (Stretch).
+- User check: waiting.
+- Next: the release step for the plan's 3.9.0, after the user's check and the two 10.4 questions.
+
 ### 2026-12-08: Phase 11 Stop: mock-ups
 - The user put off the 10.4 questions again ("let's do this later go on to the next one").
 - Done: text mock-ups `handoff/phase11-mockups.md` (A Move an object settings, B cut and turn, C how structures come and go) and faked demo pictures `phase11-turn.png`, `phase11-cut-turn.png`, `phase11-come-go.png`. No code changed.

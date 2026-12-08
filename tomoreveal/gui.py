@@ -1025,6 +1025,9 @@ def build_gui(args):
                 for it in (p.get("source") or {}).get("items") or []:
                     if it.get("component") is not None:
                         out.append((it, "structure"))
+                for it in (p.get("object_move") or {}).get("items") or [] if isinstance(p.get("object_move"), dict) else []:
+                    if isinstance(it, dict) and it.get("component") is not None:  # PLAN-3.7 Phase 11
+                        out.append((it, "structure"))
             for a in self.spec.get("annotations") or []:
                 for anc in [a.get("anchor"), a.get("pin")] + list(a.get("more") or []):
                     if isinstance(anc, dict) and anc.get("structure") is not None and anc.get("component") is not None:

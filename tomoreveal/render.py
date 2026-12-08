@@ -436,6 +436,7 @@ class Renderer(PreviewPicking, PictureLooks):
             if comp is not None:
                 objects.setdefault(tid, []).append(int(comp))
         translucent = False; self._legend_col = {}
+        self._reset_moves(); self._goes = {}  # PLAN-3.7 Phase 11
         from .look import presence
         self._presence = {}  # 3.7 1.4: structures on their way in or out (0..1); their shadows and outlines are blended
         for kk, act in self.actors.items():
@@ -446,7 +447,14 @@ class Renderer(PreviewPicking, PictureLooks):
                 self._presence[kk] = w
             self._legend_col[kk] = look_appearance(spec, ds, L35, kk)[0]  # the colour the legend shows: as drawn by the look
             col, op = appearance(spec, ds, L35, s, kk)
-            op *= 1.0 - vis.get(ds.classes[kk]["key"], 0.0)  # hidden in this part (3.6), fading out and in at part changes
+            gk = ds.classes[kk]["key"]; style = (s.get("vgo") or {}).get(gk)
+            if style:  # PLAN-3.7 11.4: shrinking, sinking into the slice or popping instead of fading
+                from .objects import go_amounts
+                fo, sc, sink = go_amounts(style, vis.get(gk, 0.0)); op *= fo
+                if sc < 1.0 or sink > 0.0:
+                    self._goes[kk] = (sc, sink)
+            else:
+                op *= 1.0 - vis.get(gk, 0.0)  # hidden in this part (3.6), fading out and in at part changes
             act.SetVisibility(True); set_opacity(act, op); translucent |= op < 0.999 and act.GetVisibility()
             act.GetProperty().SetColor(*col)
             if op < 0.999 and kk in objects:  # see-through: drawn without its objects in focus (they can't match
@@ -467,6 +475,7 @@ class Renderer(PreviewPicking, PictureLooks):
                     col, op = appearance(spec, ds, L35, s, tid, cid)
                     act.SetVisibility(True); act.GetProperty().SetColor(*col); set_opacity(act, op)
                     translucent |= op < 0.999 and act.GetVisibility()
+        translucent |= self._apply_object_moves(s, spec, L35)  # PLAN-3.7 Phase 11: objects turning, coming and going
         translucent |= self._apply_styles(spec, lk, all_op)
         self._apply_baked_shadows(spec, L35)
         self._apply_caps()  # PLAN-3.7 10.4: pale inner faces where a cut opens a structure
@@ -947,6 +956,108 @@ class Renderer(PreviewPicking, PictureLooks):
             b[0], b[1], b[2], b[3] = max(b[0], x0), min(b[1], x1), max(b[2], y0), min(b[3], y1)
         self._own_planes(self.slice_actor, b, n=4)
 
+    # ---- PLAN-3.7 Phase 11: objects that turn, come and go
+    def _set_matrix(self, act, M):
+        if act is None:
+            return
+        if M is None:
+            if getattr(act, "_om_M", None) is not None:
+                act.SetUserMatrix(None); act._om_M = None
+            return
+        m = self.vtk.vtkMatrix4x4()
+        for i in range(4):
+            for j in range(4):
+                m.SetElement(i, j, float(M[i][j]))
+        act.SetUserMatrix(m); act._om_M = M
+
+    def _reset_moves(self):
+        for act in list(self.actors.values()) + [a for a in self.comp_actors.values() if a is not None] + \
+                list(getattr(self, "sil_actors", {}).values()) + list(getattr(self, "inner_actors", {}).values()):
+            self._set_matrix(act, None); act._moving = False; act._om_cut = False
+
+    def _om_clipped(self, key, mesh, c, n):
+        """A turning object cut by a plane through c fixed to it: what lies on the side n points to (kept)."""
+        n = np.asarray(n, float); n = n / (np.linalg.norm(n) or 1.0)
+        ck = (key, id(mesh), tuple(np.round(c, 2)), tuple(np.round(n, 4)))
+        cache = self.__dict__.setdefault("_om_cut_cache", {})
+        hit = cache.get(ck)
+        if hit is not None and hit[0] is mesh:
+            return hit[1]
+        pl = self.vtk.vtkPlane(); pl.SetOrigin(*c); pl.SetNormal(*n)
+        f = self.vtk.vtkClipPolyData(); f.SetClipFunction(pl); f.SetValue(0.0); f.SetInputData(mesh); f.Update()
+        out = self.pv.wrap(f.GetOutput())
+        if len(cache) > 32:
+            cache.pop(next(iter(cache)))
+        cache[ck] = (mesh, out)
+        return out
+
+    def _apply_object_moves(self, s, spec, L35):
+        """11.1 / 11.2: the objects of frame s["om"] turn about its centre (actor matrices; the structure meanwhile shows
+        its surface without them), cut by a plane fixed to them when asked. 11.4: shrinking and sinking structures.
+        Moving actors are drawn without baked shadows (they assume still surfaces). Returns True when see-through."""
+        from .look import appearance
+        from .objects import matrix
+        ds = self.ds; translucent = False
+        for kk, (sc, sink) in self._goes.items():  # 11.4
+            act = self.actors.get(kk)
+            if act is None or not act.GetVisibility():
+                continue
+            lo, hi = ds.target_box({"class": ds.classes[kk]["key"]}, pad=False)
+            if sc < 1.0:
+                M = matrix(np.eye(3), (np.asarray(lo) + np.asarray(hi)) / 2.0, sc)
+                for a in (act, getattr(self, "sil_actors", {}).get(kk)):
+                    self._set_matrix(a, M)
+                act._moving = True
+            if sink > 0.0:  # cut away from the top down to its bottom
+                big = 1e9; cs = self._cuts_now
+                b = list(cutm.gpu_bounds(cs, ds.classes[kk]["key"], self.shape) or [-big, big, -big, big, -big, big]) if cs else [-big, big, -big, big, -big, big]
+                b[5] = min(b[5], float(hi[2]) + 0.5 - sink * (float(hi[2]) - float(lo[2]) + 1.0))
+                self._own_planes(act, b)
+                sil = getattr(self, "sil_actors", {}).get(kk)
+                if sil is not None:
+                    sil.GetMapper().SetClippingPlanes(act.GetMapper().GetClippingPlanes())
+        om = s.get("om")
+        if not om:
+            return translucent
+        R, c, n = np.asarray(om["R"], float), np.asarray(om["c"], float), om.get("cut")
+        M = matrix(R, c)
+        byk = {}
+        for key, comp in om["items"]:
+            k = ds.id_of(key)
+            if k is not None and k in self.actors:
+                byk.setdefault(k, []).append(comp)
+        for k, comps in byk.items():
+            sa = self.actors[k]
+            if not sa.GetVisibility():
+                continue
+            if any(cid is None for cid in comps):  # the whole structure turns
+                if n is not None:
+                    m = self._om_clipped((k, None), self.mesh_of(k), c, n)
+                    sa.mapper.SetInputData(m); sa._rest = True; sa._shown_mesh = m; sa._om_cut = True
+                for a in (sa, getattr(self, "sil_actors", {}).get(k)):
+                    self._set_matrix(a, M)
+                sa._moving = True
+                continue
+            cids = tuple(sorted(int(x) for x in comps))
+            rest = self._fx_mesh(k, cids, "rest")  # the structure without them, so they are not seen twice
+            if rest is not None:
+                sa.mapper.SetInputData(rest); sa._rest = True; sa._shown_mesh = rest
+            for cid in cids:
+                act = self._comp_actor(k, cid)
+                if act is None:
+                    continue
+                whole = getattr(act, "_whole", None) or act._shown_mesh; act._whole = whole
+                m = self._om_clipped((k, cid), whole, c, n) if n is not None else whole
+                if act.GetMapper().GetInput() is not m:
+                    act.mapper.SetInputData(m); act._shown_mesh = m
+                act._om_cut = n is not None
+                col, op = appearance(spec, ds, L35, s, k, cid)
+                op = min(op, sa.GetProperty().GetOpacity())
+                act.SetVisibility(True); act.GetProperty().SetColor(*col); set_opacity(act, op)
+                translucent |= op < 0.999
+                self._set_matrix(act, M); act._moving = True
+        return translucent
+
     # ---- PLAN-3.7 10.4: pale inner faces
     CAP_WHITE = 0.6  # how far the inner face's colour goes towards white
 
@@ -966,10 +1077,10 @@ class Renderer(PreviewPicking, PictureLooks):
         def solid(a):  # (a see-through structure shows only its near walls: no inside to colour)
             return a.GetVisibility() and a.GetProperty().GetOpacity() >= 0.999
         for k, act in self.actors.items():
-            if solid(act) and self._capped(k):
+            if solid(act) and (self._capped(k) or getattr(act, "_om_cut", False)):
                 want[k] = (act, False)
         for (k, cid), act in self.comp_actors.items():
-            if act is not None and solid(act) and self._capped(k):
+            if act is not None and solid(act) and (self._capped(k) or getattr(act, "_om_cut", False)):
                 want[(k, cid)] = (act, True)
         for key, a in acts.items():
             if key not in want:
@@ -991,6 +1102,7 @@ class Renderer(PreviewPicking, PictureLooks):
             ip.SetOpacity(pr.GetOpacity()); ip.SetAmbient(max(0.35, pr.GetAmbient())); ip.SetDiffuse(pr.GetDiffuse())
             ip.SetSpecular(0.0); ip.SetBackfaceCulling(True); ip.SetFrontfaceCulling(False)
             pr.SetFrontfaceCulling(True)
+            self._set_matrix(inner, getattr(act, "_om_M", None))  # (Phase 11: turning with its object)
             inner.SetVisibility(pr.GetOpacity() > 0.002)
 
     def _cut_object(self, k, cid, act):

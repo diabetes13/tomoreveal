@@ -896,6 +896,9 @@ def build_plan(spec, ds):
         for f in frames:
             if f.get("part") in crops:
                 f["crop"] = crops[f["part"]]
+    from .objects import frame_goes, frame_moves
+    frame_moves(spec, ds, frames)  # PLAN-3.7 11.1: objects turning in place (only in plans that have them)
+    frame_goes(spec, frames)  # 11.4: how structures come and go (only when some part chooses other than fade)
     if any(p.get("fade_near") for p in shots):  # PLAN-3.7 9.4: structures fade while the camera passes them
         from .flythrough import fade_frames
         fade_frames(spec, ds, frames)
@@ -951,6 +954,10 @@ def state_key(s):
         extra += (json.dumps(s.get("ovp"), sort_keys=True), json.dumps(s.get("ovpfrom"), sort_keys=True), s.get("ovpq"))
     if s.get("cuts") is not None:  # PLAN-3.7 10.1: the cuts on in this part
         extra += (tuple(s["cuts"]),)
+    if s.get("om"):  # 11.1: objects turning
+        extra += (json.dumps(s["om"], sort_keys=True),)
+    if s.get("vgo"):  # 11.4: how structures go
+        extra += (json.dumps(s["vgo"], sort_keys=True),)
     if s.get("th"):  # 10.6: averaged slices
         extra += (int(s["th"]),)
     if s.get("crop"):  # 10.5: the slice cropped

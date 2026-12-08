@@ -87,6 +87,57 @@ class CloseupObject(Mode):
             win.say(f"The close-up now shows one object ({p['voxels']:,} voxels).", "ok")
 
 
+class MoveObjects(Mode):
+    """PLAN-3.7 11.1 'Pick objects...' of Move an object: each click adds or removes one object, until Esc."""
+    needs_segmentation = True; stays = True
+    message = ("Click the objects that should move; click one again to take it out; Shift-click takes the whole "
+               "structure. Press Esc when done.")
+
+    def __init__(self, part):
+        self.part = part
+
+    def click(self, win, fx, fy):
+        from PySide6 import QtWidgets as QtW
+        from . import objects as ob
+        p = _pick(win, fx, fy)
+        if p is None:
+            return True
+        part = win.parts_panel.part(self.part)
+        if part is None:
+            return False
+        whole = bool(QtW.QApplication.keyboardModifiers() & QtC.Qt.ShiftModifier) or p.get("component") is None
+        it = {"structure": p["class"], "component": None if whole else int(p["component"])}
+        om = dict(part.get("object_move") or ob.new_move([]))
+        items = [x for x in om.get("items") or [] if x != it]
+        items = items if len(items) < len(om.get("items") or []) else items + [it]
+        om["items"] = items
+        win.parts_panel.set(self.part, "object_move", om if items else None, rebuild=True)
+        win.say(f"{len(items)} object{'s' if len(items) != 1 else ''} will move. Click more, or press Esc when done.", "ok")
+        return True
+
+
+class TurnObject(Mode):
+    """PLAN-3.7 11.1 '+ Add a part ▸ Close-up ▸ Turn an object...': a close-up of the object clicked, turning once."""
+    needs_segmentation = True
+    message = "Click the object that should turn."
+
+    def __init__(self, after=None):
+        self.after = after
+
+    def click(self, win, fx, fy):
+        from . import objects as ob
+        from .storyboard import focus_shot
+        p = _pick(win, fx, fy)
+        if p is None:
+            return True
+        comp = p.get("component")
+        tgt = {"items": [{"structure": p["class"], "component": None if comp is None else int(comp)}]}
+        part = focus_shot(tgt, p["name"], motion="none", seconds=6.0)
+        part["object_move"] = ob.new_move([(p["class"], comp)], kind="spin", axis="z")
+        win.clicks.end(); win.editor.insert(part, self.after)
+        win.say(f"Added a close-up of {p['name']} turning once. Change how in the part's Move an object.", "ok")
+
+
 class CloseupObjects(Mode):
     """'+ Click objects in the preview' of a close-up: each click adds or removes one object, until Esc."""
     needs_segmentation = True; stays = True

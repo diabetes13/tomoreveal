@@ -273,6 +273,14 @@ The cut is an ordinary cut in **Structures ▸ Cuts**, so its angle, where it fa
 
 **Look step ▸ Tomogram slice ▸ Slice thickness**: 1 slice (as it is), or the mean of 3, 5, 7 or 9 neighbouring slices: less noise, but detail across the slice blurs over that thickness (the line under it says how many nm). It is used in the Slices view ("5-slice average"), the preview and the movie, along the slice's own axis (X or Y sections too). A part can choose its own (**More settings ▸ Slice thickness**). The methods text written beside each movie states it; say it in figure legends too.
 
+#### Turning single objects
+
+- **Move an object**, in a close-up's, overview's or hold's settings: **Pick objects…**, then click the objects in the preview (click one again to take it out; Shift-click takes the whole structure; Esc when done). They **turn** (and stay turned in the parts after it), **spin**, **rock** or **wobble** around Z, X or Y through their middle, gently or steadily, while the camera and everything else stay still.
+- **Cut in half, facing the camera**: a plane fixed to the objects, so the cut piece turns with its pale inside showing.
+- **+ Add a part ▸ Close-up ▸ Turn an object…**: click an object; a close-up in which it turns once.
+- Arrows and text pinned to a moving object go with it. Moving objects are drawn without soft shadows.
+- **Hidden ones go by**, in any part that hides structures (the eye): **fade** (as always), **shrink**, **sink into the slice**, or **pop**. Coming back after the part is the same backwards.
+
 ### The Slices view
 
 ![The Slices view](docs/images/05-slices.png)

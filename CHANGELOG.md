@@ -1,6 +1,6 @@
 # Change log
 
-## Not released yet (PLAN-3.7 Phase 10)
+## Not released yet (PLAN-3.7 Phases 10 and 11)
 
 ### What older projects notice
 
@@ -38,6 +38,15 @@ Nothing: their movies and pictures are unchanged. A project with cuts can't be o
 ### Cut faces (10.4, prototype)
 
 - A cut's **Cut faces** can be **pale inside**: what it opens is drawn inside in a pale tint of the structure's colour (quick, also while the cut moves). Solid caps wait for your answer to the prototype.
+
+### Turning single objects (Phase 11)
+
+- **Move an object** (a close-up's, overview's or hold's settings): pick one or more objects (or whole structures) in the preview; they turn, spin, rock or wobble around Z, X or Y through their middle while the camera and everything else stay still. A turn leaves them turned in the parts after it.
+- **Cut in half, facing the camera**: a plane fixed to the objects, so the cut piece turns with its pale inside showing.
+- **+ Add a part ▸ Close-up ▸ Turn an object…**: click an object; a close-up in which it turns once.
+- Arrows and text pinned to a moving object follow it. Moving objects are drawn without soft shadows.
+- **Hidden ones go by** (any part that hides structures): fade (as always), shrink, sink into the slice, or pop; coming back is the same backwards.
+- Projects using either can't be opened by TomoReveal 3.10.0 or older.
 
 ## 3.10.0 (2026-12-08)
 

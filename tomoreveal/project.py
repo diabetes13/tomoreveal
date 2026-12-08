@@ -58,6 +58,11 @@ FEATURES = {
                         lambda spec: (((spec.get("style") or {}).get("slice_thickness") or 1) != 1
                                       or any(isinstance(p, dict) and p.get("slice_thickness") not in (None, 1)
                                              for p in spec.get("shots") or []))),
+    "object_moves": ("objects that turn on their own",  # PLAN-3.7 11.1: an older version would leave them still
+                     lambda spec: any(isinstance(p, dict) and isinstance(p.get("object_move"), dict) and p["object_move"].get("items")
+                                      for p in spec.get("shots") or [])),
+    "go_styles": ("structures that shrink, sink or pop",  # 11.4: an older version would fade them
+                  lambda spec: any(isinstance(p, dict) and p.get("go") in ("shrink", "sink", "pop") for p in spec.get("shots") or [])),
     "slice_axis": ("slides along X or Y",  # PLAN-3.7 10.2: an older version would slide along Z
                    lambda spec: any(isinstance(p, dict) and p.get("type") == "slide" and p.get("slice_axis") in ("x", "y")
                                     for p in spec.get("shots") or [])),

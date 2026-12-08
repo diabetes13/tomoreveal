@@ -58,6 +58,15 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-08: Phase 11 Stop: mock-ups
+- The user put off the 10.4 questions again ("let's do this later go on to the next one").
+- Done: text mock-ups `handoff/phase11-mockups.md` (A Move an object settings, B cut and turn, C how structures come and go) and faked demo pictures `phase11-turn.png`, `phase11-cut-turn.png`, `phase11-come-go.png`. No code changed.
+- Commits: this entry's commit (on `free-rotation`).
+- Tests: none needed (no code changed).
+- Changed for old projects: none.
+- User check: the three questions in the mock-ups.
+- Next: 11.1 (object turn) on the user's answers.
+
 ### 2026-12-08: Phase 10.6 Stop: slice thickness (Phase 10 done)
 - Done: `parts.thickness_of` / `mean_slice`, frames `th`, the Renderer's slice and sections, the Slices view ("5-slice average"), the methods text; Look step ▸ Slice thickness (with nm), a part's More settings ▸ Slice thickness; Slice crop moved under More settings too; feature "slice_thickness".
 - Commits: this entry's commit (on `free-rotation`).

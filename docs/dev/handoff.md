@@ -2,6 +2,19 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 11 Stop: mock-ups (2026-12-08)
+
+**What was done.** `handoff/phase11-mockups.md` with three pictures from the demo (faked with plain PyVista, no code
+changed): one filament turning in place while everything else stays (`phase11-turn.png`); a hollow vesicle cut in half,
+the piece turning with its cut shell pale (`phase11-cut-turn.png`); a structure going by fade, shrink, sink into the
+slice and pop, each half way (`phase11-come-go.png`).
+
+**Questions.** (1) "Move an object" as a section in a part's settings, plus + Add a part ▸ Close-up ▸ Turn an object…,
+rather than a part type of its own? (2) Objects drawn without soft baked shadows while they turn: fine for now? (3)
+"How it goes" (fade / shrink / sink / pop): one choice per part, or per structure in a part?
+
+**Send back.** Answers, or "as proposed" (a section; no shadows while turning; one choice per part).
+
 ## Phase 10.6 Stop: slice thickness; Phase 10 done (2026-12-08)
 
 **What was done.** On `free-rotation`: **Look step ▸ Tomogram slice ▸ Slice thickness** (1, or the mean of 3, 5, 7, 9

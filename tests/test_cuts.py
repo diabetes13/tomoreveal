@@ -129,6 +129,10 @@ def test_cuts_in_the_window(window):
     c = cm.cuts_of(win.spec)[0]
     assert win.inspector.current() == "cut" and win.editor.history.pos == n0 + 1 and c["id"] in win.cuts_panel.rows
     assert win.inspector.pages["cut"]["page"].minimumSizeHint().width() <= 360
+    from PySide6 import QtWidgets
+    faces = next(b for b in win.inspector.pages["cut"]["page"].findChildren(QtWidgets.QComboBox) if b.findData("pale") >= 0)
+    faces.setCurrentIndex(faces.findData("pale")); faces.activated.emit(faces.currentIndex()); win.editor.record_pending(); pump(app)
+    assert cm.cuts_of(win.spec)[0]["cap"] == "pale"; win.editor.undo(); pump(app)  # (10.4: one step)
     win.cut_settings.change(lambda c: c.__setitem__("applies_to", ["x#1"])); win.editor.record_pending(); pump(app)
     assert cm.cuts_of(win.spec)[0]["applies_to"] == ["x#1"] and win.editor.history.pos == n0 + 2
     # a part switches it off

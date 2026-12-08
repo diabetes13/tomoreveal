@@ -449,6 +449,7 @@ class Renderer(PreviewPicking, PictureLooks):
                     translucent |= op < 0.999 and act.GetVisibility()
         translucent |= self._apply_styles(spec, lk, all_op)
         self._apply_baked_shadows(spec, L35)
+        self._apply_caps()  # PLAN-3.7 10.4: pale inner faces where a cut opens a structure
         translucent |= self._apply_fx(s.get("fx") or {}, items, spec, e, keep, all_op)
         # Depth peeling only while some structure is see-through and the slice is opaque or hidden: with OSMesa (VTK 9.6)
         # peeling plus a see-through slice gives an all-black frame when drawn without anti-aliasing (3.2 and 3.4 pitfall).
@@ -898,6 +899,52 @@ class Renderer(PreviewPicking, PictureLooks):
             if sil is not None and sil.GetMapper().GetClippingPlanes() is not act.GetMapper().GetClippingPlanes():
                 sil.GetMapper().SetClippingPlanes(act.GetMapper().GetClippingPlanes())
         self._own_planes(self.slice_actor, cutm.gpu_bounds(cs, "slice", self.shape) if cs else None, n=4)
+
+    # ---- PLAN-3.7 10.4: pale inner faces
+    CAP_WHITE = 0.6  # how far the inner face's colour goes towards white
+
+    def _capped(self, k):
+        """Whether a cut that asks for pale faces cuts structure k in this frame."""
+        key = self.ds.classes[k]["key"]
+        return any(c.get("cap") == "pale" and cutm.applies(c, key) for c in self._cuts_now or [])
+
+    def _apply_caps(self):
+        """Where a cut opens a structure, its inside shows. Our surfaces are wound inwards, so from inside one sees the
+        faces VTK calls front faces: a second actor draws only those, in a pale tint of the structure's colour without
+        its baked shadows, and the structure's own actor draws only the outside (its front faces culled)."""
+        acts = getattr(self, "inner_actors", None)
+        if acts is None:
+            acts = self.inner_actors = {}
+        want = {}
+        def solid(a):  # (a see-through structure shows only its near walls: no inside to colour)
+            return a.GetVisibility() and a.GetProperty().GetOpacity() >= 0.999
+        for k, act in self.actors.items():
+            if solid(act) and self._capped(k):
+                want[k] = (act, False)
+        for (k, cid), act in self.comp_actors.items():
+            if act is not None and solid(act) and self._capped(k):
+                want[(k, cid)] = (act, True)
+        for key, a in acts.items():
+            if key not in want:
+                a.SetVisibility(False)
+        for key, (act, front) in want.items():
+            mesh = act.GetMapper().GetInput()  # (what the structure's actor draws now: cut, rest or whole)
+            if mesh is None:
+                continue
+            inner = acts.get(key)
+            if inner is None:
+                inner = acts[key] = self._add(mesh, front=front); inner.SetPickable(False)
+                inner.GetMapper().ScalarVisibilityOff()
+            if inner.GetMapper().GetInput() is not mesh:
+                inner.GetMapper().SetInputData(mesh)
+            if inner.GetMapper().GetClippingPlanes() is not act.GetMapper().GetClippingPlanes():
+                inner.GetMapper().SetClippingPlanes(act.GetMapper().GetClippingPlanes())
+            pr, ip = act.GetProperty(), inner.GetProperty()
+            col = np.array(pr.GetColor()); ip.SetColor(*(col + (1.0 - col) * self.CAP_WHITE))
+            ip.SetOpacity(pr.GetOpacity()); ip.SetAmbient(max(0.35, pr.GetAmbient())); ip.SetDiffuse(pr.GetDiffuse())
+            ip.SetSpecular(0.0); ip.SetBackfaceCulling(True); ip.SetFrontfaceCulling(False)
+            pr.SetFrontfaceCulling(True)
+            inner.SetVisibility(pr.GetOpacity() > 0.002)
 
     def _cut_object(self, k, cid, act):
         """10.3: an object in focus (an actor of its own) is cut like its structure: processor cuts on its surface, and

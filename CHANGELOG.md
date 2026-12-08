@@ -25,6 +25,10 @@ Nothing: their movies and pictures are unchanged. A project with cuts can't be o
 - Objects in focus of a close-up are now cut like their structure (10.1 left them whole).
 - **Close-up ▸ Peel away…**: a structure fades away slowly over a whole part. A project with one can't be opened by TomoReveal 3.10.0 or older.
 
+### Cut faces (10.4, prototype)
+
+- A cut's **Cut faces** can be **pale inside**: what it opens is drawn inside in a pale tint of the structure's colour (quick, also while the cut moves). Solid caps wait for your answer to the prototype.
+
 ## 3.10.0 (2026-12-08)
 
 ### What older projects notice

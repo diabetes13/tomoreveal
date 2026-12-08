@@ -113,3 +113,28 @@ def test_cut_open_and_peel_in_the_window(window, monkeypatch):
     win.editor.undo(); win.editor.undo(); win.editor.undo(); pump(app)
     assert len(win.spec["shots"]) == n0 and not cm.cuts_of(win.spec)
     assert not errors, errors
+
+
+def test_pale_inner_faces(studio):
+    """10.4 prototype: a cut asking for pale faces gives the opened structure a second actor drawing only its inside."""
+    ds, ren = studio.ds, studio.ren
+    kv = next(k for k in ds.meshes if ds.classes[k]["name"] == "vesicles"); vk = ds.classes[kv]["key"]
+    lo, hi = ds.targets_box({"class": vk}, pad=False)
+    c = cm.open_cut("quarter", [vk], lo, hi, [0, -1, 1], ds.shape)
+    spec = tr.default_spec(ds); spec["cuts"] = [c]; spec["shots"] = [sb.new_part("overview", motion="none", seconds=1.0)]
+    f = sb.build_plan(copy.deepcopy(spec), ds).frames[5]
+    open_ = ren.draw(f, spec, (320, 200))
+    assert not any(a.GetVisibility() for a in getattr(ren, "inner_actors", {}).values())
+    c["cap"] = "pale"; pale = ren.draw(f, spec, (320, 200))
+    inner = ren.inner_actors[kv]; act = ren.actors[kv]
+    assert inner.GetVisibility() and inner.GetMapper().GetInput() is ren.mesh_of(kv)
+    assert inner.GetProperty().GetBackfaceCulling() and act.GetProperty().GetFrontfaceCulling()
+    assert inner.GetMapper().GetClippingPlanes() is act.GetMapper().GetClippingPlanes()
+    col = np.array(act.GetProperty().GetColor()); assert np.allclose(inner.GetProperty().GetColor(), col + (1 - col) * ren.CAP_WHITE)
+    assert not np.array_equal(open_, pale)
+    # the other structures are not touched, and a see-through structure gets no inside
+    assert not any(ren.inner_actors.get(k) is not None and ren.inner_actors[k].GetVisibility() for k in ds.meshes if k != kv)
+    spec["classes"][vk]["opacity"] = 0.5; ren.draw(f, spec, (320, 200))
+    assert not inner.GetVisibility()
+    spec["cuts"] = []; spec["classes"][vk]["opacity"] = 1.0; again = ren.draw(f, spec, (320, 200))
+    assert not inner.GetVisibility() and not act.GetProperty().GetFrontfaceCulling()

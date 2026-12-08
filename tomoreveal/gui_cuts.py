@@ -188,6 +188,13 @@ class CutSettings(QtW.QWidget):
             st.setToolTip("Turns the wedge around its axis: where its first face is")
             st.valueChanged.connect(lambda v: self.change(lambda c: c.__setitem__("start", float(v))))
             self.form.addRow("Angle", flow_row(ang, QtW.QLabel("around"), ax, QtW.QLabel("turned"), st))
+        faces = QtW.QComboBox()  # PLAN-3.7 10.4: the inside of what the cut opens
+        faces.addItem("open (as cut)", "none"); faces.addItem("pale inside", "pale")
+        faces.setCurrentIndex(1 if c.get("cap") == "pale" else 0)
+        faces.setToolTip("Open: you look into the structure and see its far wall from inside, in its own colour. Pale inside: "
+                         "the inside of the opened structure is drawn in a pale tint of its colour, so the cut is easy to see.")
+        faces.activated.connect(lambda i: self.change(lambda c: c.__setitem__("cap", faces.itemData(i))))
+        self.form.addRow("Cut faces", faces)
         frame = QtW.QCheckBox("Show its frame in the preview"); frame.setChecked(bool(c.get("show_frame", True)))
         frame.setToolTip("A thin dashed outline of the cut in the preview while you work (never in the movie)")
         frame.toggled.connect(lambda on: self.change(lambda c: c.__setitem__("show_frame", bool(on))))

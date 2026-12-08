@@ -58,6 +58,15 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-08: Phase 10.4 Stop: pale cut faces prototype
+- Done: `cut["cap"]` "pale": `Renderer._apply_caps` (inner actors: same mesh and planes, back faces culled, pale tint, no baked shadows; the structure's actor culls front faces), not on see-through structures, hidden in the id pass (with the X / Y sections, left out of it in 10.2 by mistake); Cut faces row in a cut's settings.
+- Commits: this entry's commit (on `free-rotation`).
+- Tests: `tests/test_cut_open.py::test_pale_inner_faces`, `tests/test_cuts.py` (Cut faces row).
+- Changed for old projects: none.
+- Not done / moved: 10.4.2 solid caps (waiting for the user's answer to the prototype).
+- User check: waiting (picture `handoff/phase10-caps.png`).
+- Next: on the user's answer: solid caps (10.4.2), or 10.5 (slice close-up part).
+
 ### 2026-12-08: Phase 10.3 Stop: cut it open, peel away
 - Done: `cuts.open_cut` (quarter / eighth / plane facing the camera, limited to a box `within`), `only_in`; objects in focus cut like their structure (`Renderer._cut_object`, the see-through rest too); a moving wedge opens from its middle; + Add part ▸ Close-up ▸ Cut it open… / Peel away… and a Cut it open… button in a close-up's settings (`MovieEditor.cut_open`, `peel_away`, `gui_movie.ask_cut_open`); `part["peel"]` (slow fade in `part_visibility`), `requires` "peel".
 - Commits: this entry's commit (on `free-rotation`).

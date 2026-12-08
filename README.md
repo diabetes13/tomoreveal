@@ -237,6 +237,7 @@ Under the structures, **Cuts** lists what cuts the picture. The first line is **
 - **Cuts**: **Everything (all structures and the slice)**, or tick the structures it cuts (and **the slice**); the others stay whole. So the outer membrane can be cut open while the proteins inside stay whole.
 - **Keep**: what stays: inside the box or outside it (a hole); the side a plane faces or the other side; inside a slab or outside it; everything but the wedge (cut away) or only the wedge.
 - **X**, **Y**, **Z** of a box (**whole**, or from and to in voxels); **Through** (the middle, or a point you type) and **Faces** (across X, Y or Z, or a direction of your own) of a plane or slab; the **Thickness** of a slab; the **Angle** of a wedge, the axis it opens **around**, and how far it is **turned**.
+- **Cut faces**: **open (as cut)**, or **pale inside**: where the cut opens a structure, the cut material and its inside are drawn in a pale tint of its colour, so the cut is easy to see (not on see-through structures).
 - **Show its frame in the preview**: a dashed outline while you work, never in the movie.
 - Boxes (and planes across X, Y or Z) are drawn as quickly as the clip box. The other cuts are worked out once on the processor and kept; the slice is cut by boxes only.
 

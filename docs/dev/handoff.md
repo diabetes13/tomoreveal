@@ -2,6 +2,30 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 10.4 Stop: pale cut faces, a prototype (2026-12-08)
+
+**What was done.** On `free-rotation`: a cut's settings have **Cut faces**: **open (as cut)** or **pale inside**. Pale
+inside draws what the cut opens, seen from inside the material, in a pale tint of the structure's colour, quick and
+also while the cut moves. Picture: `handoff/phase10-caps.png` (one vesicle opened by a quarter, open and pale, in the
+Classic and Soft looks).
+
+**What it shows.** Our surfaces are wound inwards, so the inside of the material is what VTK calls front faces: a
+second actor draws only those, without the baked shadows (which colour each point and would cover the tint). On a hollow
+vesicle the pale part is the cut shell; the lumen wall inside keeps its own colour (it is a real surface). Not on
+see-through structures.
+
+**Checked.** `tests/test_cut_open.py::test_pale_inner_faces`, the Cut faces row in `tests/test_cuts.py`; golden frames
+unchanged.
+
+**Questions.** (1) Is the pale tint right (60 % towards white), or another (cream, a darker shade, a colour you choose)?
+(2) Solid caps (10.4.2: the cut closed with a flat face, worked out in the background, about 5 s on a big segmentation)
+now, or later?
+
+**User check.** `PYTHONPATH=. python -m tomoreveal demo` in `TomoReveal-phase5`: + Add a part ▸ Close-up ▸ Cut it open… ▸
+vesicles; then Structures step ▸ Cuts ▸ the new cut ▸ Cut faces ▸ pale inside.
+
+**Send back.** Answers to the two questions.
+
 ## Phase 10.3 Stop: cut it open, peel away (2026-12-08)
 
 **What was done.** On `free-rotation`: **+ Add a part ▸ Close-up ▸ Cut it open…** (a quarter, the top quarter or the

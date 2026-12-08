@@ -231,6 +231,17 @@ collection; the see-through "rest" surface is cut too.
 Peel away: an overview with `each = {key: "hide"}` and `peel` True; `part_visibility` ramps those structures from
 where the part before left them to hidden over the part's main frames (then the usual HIDE_FADE smoothing).
 
+### Pale inner faces (10.4 prototype)
+
+`cut["cap"] == "pale"` on a cut that applies to a structure: `Renderer._apply_caps` (after baked shadows) gives that
+structure's actor (and its objects in focus) a second actor, `inner_actors[k]` or `[(k, cid)]`, with the same input
+mesh and plane collection, scalars off (baked shadows would colour it), back faces culled, colour
+`col + (1 - col) * CAP_WHITE`; the structure's own actor culls its front faces. Our surfaces are wound inwards, so the
+faces seen from inside the material are VTK's front faces. Not for see-through structures (they cull front faces
+already and would show their far walls). Inner actors are hidden in the id pass (the structure's actor draws both
+faces there, so no outline appears inside the opening). On a hollow shell (a vesicle) the pale part is the cut
+material; the lumen wall keeps its colour. Solid caps (closing the cut mask) are 10.4.2.
+
 ## Computing poses
 
 | Where | What | Repeats? |

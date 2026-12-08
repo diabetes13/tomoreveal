@@ -35,9 +35,9 @@ Nothing: their movies and pictures are unchanged. A project with cuts can't be o
 
 - **Look step ▸ Slice thickness**: the mean of 3, 5, 7 or 9 neighbouring slices (less noise), in the Slices view, the preview and movies; a part can choose its own. The methods text states it. Projects using it can't be opened by TomoReveal 3.10.0 or older.
 
-### Cut faces (10.4, prototype)
+### Cut faces (10.4)
 
-- A cut's **Cut faces** can be **pale inside**: what it opens is drawn inside in a pale tint of the structure's colour (quick, also while the cut moves). Solid caps wait for your answer to the prototype.
+- A cut's **Cut faces** can be **pale inside**: what it opens is drawn inside in a pale tint of the structure's colour (quick, also while the cut moves). Solid caps (filled cut faces) come later.
 
 ### Turning single objects (Phase 11)
 

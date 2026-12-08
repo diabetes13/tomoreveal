@@ -58,6 +58,9 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-08: 10.4 answers
+- The user kept the pale tint as it is (60 % towards white) and chose solid caps "later" (moved to `stretch-and-later.md`). 10.4 is done as the pale-inside version.
+
 ### 2026-12-08: Phase 11 Stop: turning and cutting single objects
 - The user answered the mock-ups "Yes, as proposed" (a section in a part's settings; no baked shadows while turning; one "how it goes" per part).
 - Done: `objects.py` (`move_of`, `new_move`, `frame_moves` → frames `om`, a turn held until another part moves the same objects; `moved_point`; `frame_goes` → `vgo`, `go_amounts`); `Renderer._apply_object_moves` / `_reset_moves` / `_om_clipped` (user matrices, rest mesh, plane cut fixed to the objects, pale caps; shrink = matrix, sink = own z plane, pop); `picture_looks` skips moving actors' baked shadows; annotations follow; `gui_objects.py` (`object_rows`, `go_row`), `gui_clicks.MoveObjects` / `TurnObject`, Close-up ▸ Turn an object…; features `object_moves`, `go_styles`; `flip_spec` / `bin_spec` / `merge_settings`, the window's `_object_refs`.

@@ -51,3 +51,4 @@ Example movie script (a proposal; TomoReveal doesn't read it yet):
 - Faster start-up: the window code already imports in 0.3–0.5 s.
 - More picture effects: soft shadows, outlines, depth fade, see-through membranes, background blur, vignette and saved looks are already built in.
 - A voxel-size warning: TomoReveal already warns when a header says 0 or 1 Å.
+- 10.4.2: solid caps (closing the cut mask, about 5 s per structure on a big segmentation, in the background); the user chose "later" on 2026-12-08 and kept the pale tint (`CAP_WHITE` 0.6).

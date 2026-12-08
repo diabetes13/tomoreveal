@@ -19,8 +19,8 @@ go by to shrink, then sink.
 **Not done.** A box fixed to the object (only a plane), a cut made in the background (it is quick for one object), the
 choice inside a close-up's Other structures (close-ups keep their fade), lift out / explode (Stretch 11.5).
 
-**Send back.** "Yes" (then the release step for the plan's 3.9.0), or what looks wrong. Also the two 10.4 questions
-(pale tint, solid caps).
+**Send back.** "Yes" (then the release step for the plan's 3.9.0), or what looks wrong. (10.4 answered: the pale tint
+stays; solid caps later.)
 
 ## Phase 11 Stop: mock-ups (2026-12-08)
 

@@ -12,7 +12,7 @@ TomoReveal reads these segmentations:
 
 The application is read-only for your data. It does not edit, rename or move tomograms, sessions or segmentations. It writes only the movies, in the folder that you select. It runs on your computer and does not send data to the internet.
 
-This is version 3.10.0. The [change log](CHANGELOG.md) lists the changes in each release.
+This is version 3.11.0. The [change log](CHANGELOG.md) lists the changes in each release.
 
 ## Supported platforms
 
@@ -566,7 +566,7 @@ On the right:
 
 **A methods paragraph comes with every movie.** Next to `name.mp4` TomoReveal writes `name_methods.txt`, a paragraph for the methods section of a paper, and `name_settings.json`, every setting of the project with the TomoReveal version and the input files (name, size and a checksum). For the demo:
 
-> Movies were made with TomoReveal 3.10.0. The tomogram (256 × 320 × 48 voxels, 10.0 Å per voxel) was shown as a single opaque slice moving through the volume. Surfaces were made from demo_labels.mrc by marching cubes, with 15 smoothing steps and softening level 0. Movies were rendered at 1920 × 1080 pixels and 30 frames per second and encoded as H.264 (MP4).
+> Movies were made with TomoReveal 3.11.0. The tomogram (256 × 320 × 48 voxels, 10.0 Å per voxel) was shown as a single opaque slice moving through the volume. Surfaces were made from demo_labels.mrc by marching cubes, with 15 smoothing steps and softening level 0. Movies were rendered at 1920 × 1080 pixels and 30 frames per second and encoded as H.264 (MP4).
 
 Every value comes from your project. A value TomoReveal doesn't know (a voxel size that was never set, for example) is left as a blank `____` for you to fill in, never guessed; structures with their own smoothing are named, and flat membranes get their thickness. Read it before you use it.
 

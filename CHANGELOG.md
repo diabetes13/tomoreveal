@@ -1,6 +1,6 @@
 # Change log
 
-## Not released yet: draft for 3.11.0 (PLAN-3.7 Phases 10 and 11)
+## 3.11.0 (2026-12-08)
 
 ### What older projects notice
 

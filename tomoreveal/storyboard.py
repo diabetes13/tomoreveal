@@ -885,6 +885,11 @@ def build_plan(spec, ds):
     part_visibility(spec, frames, fps)  # structures hidden in some parts (3.6)
     from .cuts import frame_cuts
     frame_cuts(spec, frames)  # PLAN-3.7 10.1: the cuts that are on in each part (only when the movie has cuts)
+    from .parts import thickness_of
+    ths = {p.get("id"): thickness_of(spec, p) for p in spec.get("shots") or []}
+    if thickness_of(spec) != 1 or any(v != 1 for v in ths.values()):  # PLAN-3.7 10.6: averaged slices somewhere
+        for f in frames:
+            f["th"] = ths.get(f.get("part"), thickness_of(spec))
     from .parts import slice_crop
     crops = {p.get("id"): slice_crop(p) for p in spec.get("shots") or [] if slice_crop(p)}
     if crops:  # PLAN-3.7 10.5 D2: the slice cropped in some parts (frames of other parts are unchanged)
@@ -946,6 +951,8 @@ def state_key(s):
         extra += (json.dumps(s.get("ovp"), sort_keys=True), json.dumps(s.get("ovpfrom"), sort_keys=True), s.get("ovpq"))
     if s.get("cuts") is not None:  # PLAN-3.7 10.1: the cuts on in this part
         extra += (tuple(s["cuts"]),)
+    if s.get("th"):  # 10.6: averaged slices
+        extra += (int(s["th"]),)
     if s.get("crop"):  # 10.5: the slice cropped
         extra += (json.dumps(s["crop"], sort_keys=True),)
     if s.get("cutq"):  # 10.2.2: cuts moving

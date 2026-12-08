@@ -58,6 +58,15 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-08: Phase 10.6 Stop: slice thickness (Phase 10 done)
+- Done: `parts.thickness_of` / `mean_slice`, frames `th`, the Renderer's slice and sections, the Slices view ("5-slice average"), the methods text; Look step ▸ Slice thickness (with nm), a part's More settings ▸ Slice thickness; Slice crop moved under More settings too; feature "slice_thickness".
+- Commits: this entry's commit (on `free-rotation`).
+- Tests: `tests/test_slice_thickness.py` (4).
+- Changed for old projects: none (golden plan and frames unchanged).
+- Not done / moved: averaged slices are worked out each time the slice changes (no cache beyond the current slice; 5 slices of 1440 × 1024 took 32 ms in the plan's measurement).
+- User check: waiting (with 10.1–10.5; Phase 10's list in `plan-3.7/phase-10-cuts-and-reveals.md`).
+- Next: the two 10.4 questions (pale tint, solid caps), then Phase 11 on the user's yes.
+
 ### 2026-12-08: Phase 10.5 Stop: a region of the slice, slice crop
 - The user put off the 10.4 questions (tint, solid caps): "ask me them later, move to the next step now".
 - Done: D1 close-up part of a region of the slice (`part["slice_region"]`, `ov(box=)`, `gui_clicks.SliceRegion` / `slice_rect`, Close-up ▸ a region of the slice I draw…, region rows); D2 slice crop in any part (`part["slice_crop"]`, frames `crop`, hide via the slice's planes, dim / blur via `render.crop_outside`, outline actor; crop rows, `gui_clicks.SliceCrop`); features "slice_region", "slice_crop"; flips, half size, another grid.

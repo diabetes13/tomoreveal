@@ -54,6 +54,10 @@ FEATURES = {
     "slice_crop": ("the slice cropped in some parts",  # PLAN-3.7 10.5: an older version would show the whole slice
                    lambda spec: any(isinstance(p, dict) and isinstance(p.get("slice_crop"), dict)
                                     for p in spec.get("shots") or [])),
+    "slice_thickness": ("slices averaged over their neighbours",  # PLAN-3.7 10.6: an older version would show one slice
+                        lambda spec: (((spec.get("style") or {}).get("slice_thickness") or 1) != 1
+                                      or any(isinstance(p, dict) and p.get("slice_thickness") not in (None, 1)
+                                             for p in spec.get("shots") or []))),
     "slice_axis": ("slides along X or Y",  # PLAN-3.7 10.2: an older version would slide along Z
                    lambda spec: any(isinstance(p, dict) and p.get("type") == "slide" and p.get("slice_axis") in ("x", "y")
                                     for p in spec.get("shots") or [])),

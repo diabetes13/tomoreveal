@@ -5,13 +5,15 @@ from .common import hex2rgb
 from .storyboard import class_spec, clip_box
 
 
-def grey_slice(ds, k, contrast=(1, 99), invert=False):
-    """Slice k of the tomogram as uint8 grey levels (ny, nx); black when there is no tomogram."""
+def grey_slice(ds, k, contrast=(1, 99), invert=False, n=1):
+    """Slice k of the tomogram as uint8 grey levels (ny, nx); black when there is no tomogram. n (10.6): the mean of
+    the n slices centred on k."""
+    from .parts import mean_slice
     nz, ny, nx = ds.shape
     if ds.tomo is None:
         return np.zeros((ny, nx), np.uint8)
     lo, hi = ds.levels(contrast[0], contrast[1])
-    g = np.clip((ds.tomo[k] - lo) * (255.0 / (hi - lo)), 0, 255).astype(np.uint8)
+    g = np.clip((mean_slice(ds.tomo, k, n) - lo) * (255.0 / (hi - lo)), 0, 255).astype(np.uint8)
     return 255 - g if invert else g
 
 
@@ -49,7 +51,8 @@ def slice_image(ds, spec, k, overlay="filled", alpha=0.4, contrast=None, invert=
     or "off". Slices outside the movie's slice range or the clip box are dimmed."""
     style = spec.get("style", {})
     contrast = contrast or style.get("contrast", [1, 99]); invert = style.get("invert", False) if invert is None else invert
-    g = grey_slice(ds, k, contrast, invert)
+    from .parts import thickness_of
+    g = grey_slice(ds, k, contrast, invert, thickness_of(spec))  # (10.6: the movie's slice thickness)
     img = np.repeat(g[:, :, None], 3, axis=2).astype(np.float32)
     if overlay != "off" and ds.has_seg():
         a = float(min(1.0, max(0.0, alpha)))

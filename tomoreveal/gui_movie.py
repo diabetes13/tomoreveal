@@ -812,12 +812,13 @@ SLIDE_AXES = (("Z (through the slices)", "z"), ("X (a side section)", "x"), ("Y 
 STRUCTURES = (("hidden", "none"), ("above the slice", "above"), ("all", "all"), ("leave as they are", "keep"))
 MOTIONS = (("still", "none"), ("rock", "rock"), ("full spin", "spin"))
 # rows of a part's settings that go under "More settings" (3.5), by part type; the unnamed rows after one go with it
+SLICE_MORE = ("Slice crop", "Slice thickness")  # PLAN-3.7 10.5 / 10.6
 MORE_ROWS = {
-    "focus": ("Camera push-in", "Highlight", "Object effect", "Zoom", "Tilt", "Vignette", "Caption", "On the picture", "Slow down at the end"),
-    "overview": ("Caption", "On the picture", "Slow down at the end"),
-    "slide": ("Pause before", "Pause after", "Caption", "On the picture", "Slow down at the end"),
-    "path": ("Looks", "Other structures", "Caption", "On the picture"),
-    "hold": ("Caption", "On the picture"),
+    "focus": ("Camera push-in", "Highlight", "Object effect", "Zoom", "Tilt", "Vignette", "Caption", "On the picture", "Slow down at the end") + SLICE_MORE,
+    "overview": ("Caption", "On the picture", "Slow down at the end") + SLICE_MORE,
+    "slide": ("Pause before", "Pause after", "Caption", "On the picture", "Slow down at the end") + SLICE_MORE,
+    "path": ("Looks", "Other structures", "Caption", "On the picture") + SLICE_MORE,
+    "hold": ("Caption", "On the picture") + SLICE_MORE,
     "card": ("Caption", "On the picture"),
 }
 EACH_CHOICES = (("as above", ""), ("see-through", "glass"), ("hidden", "hide"))
@@ -1123,6 +1124,12 @@ class PartsPanel(QtW.QWidget):
         cut_rows(self, pid, p, form)
         if t != "card" and bool((self.win.info or {}).get("has_tomogram")) and sb.slice_region(p) is None:
             self._crop_rows(pid, p, form)  # PLAN-3.7 10.5 D2
+        if t != "card" and bool((self.win.info or {}).get("has_tomogram")):  # 10.6
+            th = _combo((("as the movie", None),) + tuple(("1 slice" if n == 1 else f"{n} slices averaged", n) for n in (1, 3, 5, 7, 9)),
+                        p.get("slice_thickness"), lambda v: self.set(pid, "slice_thickness", v))
+            th.setToolTip("How many neighbouring slices this part averages (the movie's choice is in the Look step). "
+                          "More: less noise, but detail across the slice blurs.")
+            form.addRow("Slice thickness", th)
         add("Duration", _spin(0.2, 120, float(p.get("seconds", 5)), lambda v: self.set(pid, "seconds", v)))
         cap = QtW.QLineEdit(p.get("caption", "")); cap.setPlaceholderText("text shown at the bottom while this part plays")
         cap.textChanged.connect(lambda txt: self.set(pid, "caption", txt)); add("Caption", cap); r["caption"] = cap

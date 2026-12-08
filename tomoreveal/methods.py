@@ -89,6 +89,18 @@ def _tomogram_words(spec, ds):
     op = float(st.get("opacity", 1.0))
     words = "a single opaque slice" if op >= 0.999 else f"a single see-through slice ({round(100 * op)} % opaque)"
     parts = [p for p in spec.get("shots") or [] if p.get("on", True)]
+    from .parts import thickness_of  # 10.6: slices averaged over their neighbours
+    n = thickness_of(spec); own = sorted({thickness_of(spec, p) for p in parts if p.get("type") != "card"} - {n})
+    if n > 1 or own:
+        vox = _voxel(spec, ds)
+        def nm(k):
+            return f", {k * vox / 10:.1f} nm" if vox else ""
+        if n > 1:
+            words = words.replace("a single", "a") + f" averaged over {n} neighbouring slices{nm(n)}"
+            if own:
+                words += " (" + " or ".join(f"{k} slices" if k > 1 else "one slice" for k in own) + " in some parts)"
+        else:
+            words += " (averaged over " + " or ".join(f"{k}" for k in own) + " neighbouring slices in some parts)"
     if any(p.get("type") == "slide" for p in parts):
         words += " moving through the volume"
     modes = {shot_tomogram(p)["mode"] for p in parts if p.get("type") != "card"}

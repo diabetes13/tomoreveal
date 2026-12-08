@@ -432,6 +432,15 @@ def build_gui(args):
             self.contrast_s.setToolTip("Stretches the grey values: the darkest and lightest few per cent become black and white")
             self.invert_cb = QtW.QCheckBox("Invert contrast")
             self.invert_cb.toggled.connect(lambda v: self._style_set("invert", v)); tf.addRow(self.invert_cb)
+            self.thick_cb = QtW.QComboBox()  # PLAN-3.7 10.6: the mean of neighbouring slices
+            for n in (1, 3, 5, 7, 9):
+                self.thick_cb.addItem("1 slice (as it is)" if n == 1 else f"{n} slices averaged", n)
+            self.thick_cb.setToolTip("Shows the mean of this many neighbouring slices: less noise, but detail across the "
+                                     "slice blurs over that thickness. Say the thickness in figure legends (the methods "
+                                     "text written beside each movie does).")
+            self.thick_cb.activated.connect(lambda i: self._style_set("slice_thickness", self.thick_cb.itemData(i)))
+            self.thick_lbl = QtW.QLabel(""); self.thick_lbl.setStyleSheet(DIM)
+            tf.addRow("Slice thickness", self.thick_cb); tf.addRow("", self.thick_lbl)
             self.inspector.put("look", self.look_page)
             # 3.7 phase 3.5: left, the six things on the picture and the arrows and text; right, the one selected
             self.selected_label = None  # ("item", overlay name) or ("ann", arrow or text id)
@@ -1587,6 +1596,11 @@ def build_gui(args):
             self._sweep_hint()
             self._setv(self.rto_cb, sp.get("return_to_overview", True))
             st = sp["style"]
+            from .parts import thickness_of  # 10.6
+            n = thickness_of(self.spec); self.thick_cb.blockSignals(True)
+            self.thick_cb.setCurrentIndex(max(0, self.thick_cb.findData(n))); self.thick_cb.blockSignals(False)
+            vox = getattr(self.st.ds, "vox", None) if self.st.ds is not None else None
+            self.thick_lbl.setText(f"{n} slices = {n * vox / 10:.1f} nm here" if n > 1 and vox else "")
             self._setv(self.invert_cb, st.get("invert", False)); self._setv(self.allop_s, 100 * float(st.get("structures_opacity", 1.0)))
             self.overlay_controls.sync(); self.toolbar.sync(); self.voxel_row.sync(); self.look_controls.sync(); self.export.sync()
             if self.steps.currentIndex() == self.STEP_MAKE:

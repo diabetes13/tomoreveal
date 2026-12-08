@@ -271,8 +271,10 @@ class ExplorePanel(QtW.QWidget):
             self.read_lbl.setText(f"slice {self.k + 1} of {self.nz}" + self._z_text())
 
     def _z_text(self):
-        v = self.st.ds.vox
-        return f" · z = {self.k * v / 10:.1f} nm" if v else ""
+        from .parts import thickness_of
+        v = self.st.ds.vox; n = thickness_of(self.get_spec() or {})
+        avg = f" ({n}-slice average)" if n > 1 else ""  # (10.6)
+        return (f" · z = {self.k * v / 10:.1f} nm" if v else "") + avg
 
     def _hovered(self, x, y):
         self._hover = (x, y)

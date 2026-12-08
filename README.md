@@ -269,6 +269,10 @@ The cut is an ordinary cut in **Structures ▸ Cuts**, so its angle, where it fa
 - **+ Add a part ▸ Close-up ▸ a region of the slice I draw…**: draw a frame on the slice in the preview. The camera flies in and that region fills the picture, seen from the top, with the structures hidden and a scale bar. In its settings: the **Slice**, the **Region** (typed in voxels, or **Draw it again…**), **Show the whole slice**, the structures, and the view (tilt, turn, zoom).
 - **Slice crop** in any part's settings: draw a frame on the slice; outside it the slice is **hidden**, **dimmed** (how much shows) or **blurred**, with no outline or a white, amber or black one. The camera does not move.
 
+#### Slice thickness
+
+**Look step ▸ Tomogram slice ▸ Slice thickness**: 1 slice (as it is), or the mean of 3, 5, 7 or 9 neighbouring slices: less noise, but detail across the slice blurs over that thickness (the line under it says how many nm). It is used in the Slices view ("5-slice average"), the preview and the movie, along the slice's own axis (X or Y sections too). A part can choose its own (**More settings ▸ Slice thickness**). The methods text written beside each movie states it; say it in figure legends too.
+
 ### The Slices view
 
 ![The Slices view](docs/images/05-slices.png)

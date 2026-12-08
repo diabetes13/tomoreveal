@@ -255,6 +255,14 @@ and blur change the slice picture outside the frame (`render.crop_outside`: towa
 Gaussian of 1.2 % of the slice), cached in the slice texture key; `outline` is a line actor (`crop_actor`) just
 above the slice, hidden in the id pass. Both keys follow `flip_spec` / `bin_spec` and are dropped on another grid.
 
+### Slice thickness (10.6)
+
+`spec["style"]["slice_thickness"]` (odd, missing = 1) and `part["slice_thickness"]` (None = the movie's), read with
+`parts.thickness_of`. Frames get `th` only when some thickness is not 1. `parts.mean_slice(arr, k, n, axis)` is the
+mean of the n slices centred on k (fewer at the edges; n = 1 returns the slice itself, so nothing changes). Used by
+the Renderer's Z slice (texture key) and X / Y sections, and by `explore.grey_slice` (the Slices view, the movie's
+value). `methods._tomogram_words` states it, with nm when the voxel size is known.
+
 ## Computing poses
 
 | Where | What | Repeats? |

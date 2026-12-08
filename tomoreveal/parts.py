@@ -78,6 +78,32 @@ def slice_region(p):
     return (x0, y0), (x1, y1)
 
 
+THICKNESSES = (1, 3, 5, 7, 9)  # PLAN-3.7 10.6: slices averaged
+
+
+def thickness_of(spec, part=None):
+    """How many neighbouring slices the slice shows the mean of (10.6): the part's own choice, else the movie's (1)."""
+    def ok(v):
+        try:
+            v = int(v)
+        except (TypeError, ValueError):
+            return None
+        return v if v >= 1 and v % 2 == 1 else None
+    own = ok((part or {}).get("slice_thickness"))
+    return own if own is not None else (ok(((spec or {}).get("style") or {}).get("slice_thickness")) or 1)
+
+
+def mean_slice(arr, k, n=1, axis="z"):
+    """Slice k of a volume (z, y, x) across `axis`, as the mean of the n slices centred on it (fewer at the edges);
+    n = 1 gives the slice itself, unchanged."""
+    i = {"z": 0, "y": 1, "x": 2}[axis]; m = arr.shape[i]; k = int(min(m - 1, max(0, k)))
+    if n <= 1:
+        return arr[k] if i == 0 else (arr[:, k, :] if i == 1 else arr[:, :, k])
+    h = n // 2; a, b = max(0, k - h), min(m, k + h + 1)
+    sl = [slice(None)] * 3; sl[i] = slice(a, b)
+    return np.asarray(arr[tuple(sl)], np.float32).mean(axis=i)
+
+
 CROP_OUTSIDE = (("hidden", "hide"), ("dimmed", "dim"), ("blurred", "blur"))
 
 

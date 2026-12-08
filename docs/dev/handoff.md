@@ -2,6 +2,23 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 10.6 Stop: slice thickness; Phase 10 done (2026-12-08)
+
+**What was done.** On `free-rotation`: **Look step ▸ Tomogram slice ▸ Slice thickness** (1, or the mean of 3, 5, 7, 9
+neighbouring slices, with the thickness in nm), in the Slices view ("5-slice average"), the preview and movies, along
+the slice's own axis; a part's **More settings ▸ Slice thickness** (as the movie, or its own); the methods text states
+it. Picture: `handoff/phase10-thickness-done.png` (demo, slice 25: 1 slice and 5 averaged).
+
+**Checked.** `tests/test_slice_thickness.py`: the mean matches NumPy (edges, X and Y too) and has less noise; frames carry
+it only when used, per part; the methods wording; the drawn slice is the mean, and thickness 1 gives exactly the old
+picture; the window: the Look step choice (one Undo step), a part's own, the part page within 360 px.
+
+**User check (all of Phase 10).** `PYTHONPATH=. python -m tomoreveal demo` in `TomoReveal-phase5`: the lists of 10.1–10.5
+below, then Look step ▸ Slice thickness ▸ 5 slices: the slice gets smoother in the preview and the Slices view.
+
+**Send back.** "Yes", or what looks wrong. Then the two 10.4 questions: is the pale tint right, and should solid caps
+come now or later?
+
 ## Phase 10.5 Stop: a region of the slice, slice crop (2026-12-08)
 
 **What was done.** On `free-rotation`: **+ Add a part ▸ Close-up ▸ a region of the slice I draw…** (draw a frame on the

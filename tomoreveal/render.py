@@ -10,6 +10,7 @@ from . import cuts as cutm
 
 from . import orient
 from .common import hex2rgb
+from .parts import mean_slice
 from .picking import PreviewPicking
 from .camera import pose_camera
 from .picture_looks import PictureLooks
@@ -388,11 +389,12 @@ class Renderer(PreviewPicking, PictureLooks):
             self.bg = bgkey
         # tomogram slice
         con = style.get("contrast", [1, 99]); inv = bool(style.get("invert", False)); k = int(s["k"])
-        key = (k, tuple(con), inv, id(ds.tomo), ds.tomo_version, ds.flip)  # with the array itself checked (an id() is reused)
+        th = int(s.get("th") or 1)  # PLAN-3.7 10.6: the mean of th neighbouring slices
+        key = (k, tuple(con), inv, id(ds.tomo), ds.tomo_version, ds.flip) + ((th,) if th != 1 else ())  # (the array checked too: ids are reused)
         if ds.tomo is not None and (key != self._slice_key or getattr(self, "_slice_src", None) is not ds.tomo):
             self._slice_src = ds.tomo
             lo, hi = ds.levels(con[0], con[1])
-            g = np.clip((ds.tomo[k] - lo) * (255.0 / (hi - lo)), 0, 255).astype(np.uint8)
+            g = np.clip((mean_slice(ds.tomo, k, th) - lo) * (255.0 / (hi - lo)), 0, 255).astype(np.uint8)
             self._slice_grey = (255 - g if inv else g); self._slice_key = key; self._shadow_key = None
         if tuple(self.img.origin) != (0.0, 0.0, float(k)):  # (PyVista's setter marks the image changed even for the same
             self.img.origin = (0, 0, float(k))           # value, and VTK then sent the slice to the card again: 20 ms)
@@ -853,10 +855,11 @@ class Renderer(PreviewPicking, PictureLooks):
         act.SetVisibility(on)
         if not on:
             return
-        key = (ak, tuple(con), inv, id(ds.tomo), ds.tomo_version, ds.flip)
+        th = int(s.get("th") or 1)  # (10.6: averaged along the section's own axis)
+        key = (ak, tuple(con), inv, id(ds.tomo), ds.tomo_version, ds.flip, th)
         if key != act._key or getattr(act, "_src", None) is not ds.tomo:
             lo, hi = ds.levels(con[0], con[1])
-            sec = ds.tomo[:, :, ak] if i == 0 else ds.tomo[:, ak, :]  # (nz, ny) or (nz, nx): z rows, the other axis fastest
+            sec = mean_slice(ds.tomo, ak, th, ax)  # (nz, ny) or (nz, nx): z rows, the other axis fastest
             g = np.clip((np.asarray(sec, np.float32) - lo) * (255.0 / (hi - lo)), 0, 255).astype(np.uint8)
             act._img.point_data["I"] = (255 - g if inv else g).ravel(); act._key, act._src = key, ds.tomo
         o = (float(ak), 0.0, 0.0) if i == 0 else (0.0, float(ak), 0.0)

@@ -2,6 +2,20 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Release 3.12.0 (PLAN-3.7 Phases 12–13): on "release" (2026-12-09)
+
+**What was done.** Branch `free-rotation` (worktree `TomoReveal-phase5`). README: the new settings (mesh styles,
+colour by, colour key, shapes and arrows, styled words, fonts) and three pictures from the demo
+(`34-surface-styles.png`, `35-colour-by.png`, `36-arrows-text.png`); `CHANGELOG.md` 3.12.0 with **What older projects
+notice** first (movies unchanged; projects using the new settings can't be opened by 3.11.0 or older); version
+3.12.0; benchmarks against 3.11.0: nothing slower (`performance.md`). Full suite with your sessions folder: see the
+commit message. Not tagged, merged or pushed.
+
+**Your checklist** (`PYTHONPATH=. python -m tomoreveal demo` in `TomoReveal-phase5`, and once with your own data):
+the Phase 12 and Phase 13 check steps below, then Ctrl+Z after each change, and save, close and open the project.
+
+**Still to raise:** make a part's **Tomogram fade** setting clearer (your earlier reminder).
+
 ## Phase 13: arrows, shapes and text (2026-12-09)
 
 **What was built.** Branch `free-rotation` (worktree `TomoReveal-phase5`).

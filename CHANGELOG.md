@@ -1,5 +1,33 @@
 # Change log
 
+## 3.12.0 (2026-12-09)
+
+### What older projects notice
+
+Nothing: their movies and pictures are unchanged (texts without a chosen font or styled words are drawn exactly as before). A project using any of the new settings below (mesh styles, colours from a measurement, fonts, styled words, fills, block arrows, other arrowheads, filled arrow bodies) can't be opened by TomoReveal 3.11.0 or older: it says it needs a newer TomoReveal instead of drawing plain surfaces and plain text.
+
+### Mesh styles (Phase 12)
+
+- A structure's **Style** (Structures step) can be **Mesh** (the surface's triangles as lines), **Mesh over surface** (lines over a see-through surface) or **Square mesh** (lines where the surface crosses evenly spaced planes along X, Y and Z), with line width, colour and spacing ("auto" is about a twelfth of a typical object). Lines on the far side, and on the inner wall of hollow objects, are left out. Mesh styles have no soft shadows and no outline.
+- A part can give a structure its own style (**Look and effects in this part ▸ Style of**); it blends in at the part's start. Saved looks keep the structures' styles by name; **Open smaller** keeps the spacing in nm.
+
+### Colour by a measurement (Phase 12)
+
+- **Colour by**: height (Z), distance to another structure (within N nm, to its nearest surface), curvature, or the size of each object (diameter or volume); ramps viridis, cividis or magma, reversible. The colours go under the soft shadows.
+- **Colour key**: a new label (Labels step), under the legend by default, one bar per coloured structure with the measurement and units. The methods file says what the colours show.
+
+### Shapes and arrows (Phase 13)
+
+- Ellipses and rectangles can have a see-through **Fill** (colour wheel, opacity).
+- Arrow shape **Block arrow** (sized by the width and head settings, with its own edge); arrowheads **triangle**, **open V**, **concave**, **round dot**, **bar**.
+- Curved and freehand arrows can be drawn as a **filled body** that widens from the tail to the head.
+
+### Text (Phase 13)
+
+- **Styled words**: B / I / x² / x₂ (and Ctrl+B / Ctrl+I) style the selected words of text boxes, arrow labels, captions, the title, card texts and structure names (the legend follows), for italic species names, nm² and CO₂.
+- **Fonts**: TomoReveal's own, the common fonts on this computer, or **More fonts…** (every font, with a search box), for text boxes, arrow labels, cards, the legend, slice number, scale bar, title, captions and colour key. The fonts are found once and remembered; a project's font missing on another computer is replaced by TomoReveal's own, and the window says so once.
+- Underline, strike-through, an outline round the letters, a shadow, letter and line spacing, and a text box's padding and corner roundness.
+
 ## 3.11.0 (2026-12-08)
 
 ### What older projects notice

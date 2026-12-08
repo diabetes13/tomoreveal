@@ -12,7 +12,7 @@ TomoReveal reads these segmentations:
 
 The application is read-only for your data. It does not edit, rename or move tomograms, sessions or segmentations. It writes only the movies, in the folder that you select. It runs on your computer and does not send data to the internet.
 
-This is version 3.11.0. The [change log](CHANGELOG.md) lists the changes in each release.
+This is version 3.12.0. The [change log](CHANGELOG.md) lists the changes in each release.
 
 ## Supported platforms
 
@@ -218,6 +218,9 @@ The **Structures** step lists the structures with the names and colours that are
   - **Appearance**: **Opacity** (100 % is solid; lower values let you see through it) and **Threshold** (easymode and Ais structures only: the surface is drawn where the score of the network is above it. It is saved with the movie, and Undo brings it back. A close-up of one object then shows the whole structure, because the objects change with the threshold).
   - **Surface**: **Smoother surface**: off, a little, more or much takes away the bumps a segmentation leaves (**Smoothing steps**, folded under it, sets how round it is; 0 shows the raw voxel steps). **Flat sheet, even thickness** draws a membrane as a smooth sheet of the thickness measured in the segmentation (or one you type), with holes and breaks up to the **Fill gaps** size bridged. It is a model of the membrane, not the segmentation as it is: use the other levels to show what was segmented. A flat sheet takes a while on large membranes: the settings show its progress, the time so far and **Cancel**, and you can keep working meanwhile. If it may need more memory than your computer has free, TomoReveal offers to make it at half size first. **Flatness: less** keeps membranes that run 2 to 4 voxels apart as two sheets. **Remove specks smaller than** a number of voxels leaves out small separate bits of a noisy segmentation. **Detail**: full, or half (about 4 times fewer triangles, so large structures draw much faster).
   - **Style**: Normal, Cartoon (flat colour with dark outlines), Dots, or Glossy (shiny, metallic or glass). **Apply to all** gives every structure this style.
+    - **Mesh** draws the surface's triangles as lines, so you see what is inside; **Mesh over surface** puts the lines over a see-through surface; **Square mesh** draws lines where the surface crosses evenly spaced planes along X, Y and Z. Set the line width, the line colour and the spacing (**auto** is about a twelfth of a typical object). Lines on the far side, and on the inner wall of hollow objects such as vesicles, are left out, so a mesh still reads as a solid shape. Mesh styles have no soft shadows and no outline.
+    - **Colour by** a measurement: **height** (Z), **distance to** another structure (within a number of nm, measured to its nearest surface), **curvature**, or the **size of each object** (diameter or volume). Choose the colour ramp (viridis, cividis or magma) and reverse it if you like. A **colour key** (Labels step) shows what the colours mean, with units, and the methods file says it too.
+    - A part can give a structure a style of its own (a part's settings ▸ **Look and effects in this part** ▸ **Style of**), for example a mesh in one close-up only; it blends in at the part's start.
   - **In the look**: **Treat as membrane** (see-through with the glass looks), and whether it has soft shadows and an outline.
 - Right-click a row for Settings, Add close-up and Choose colour, and:
   - **Move up**, **Move down** (also **Alt+↑** / **Alt+↓**), **Move to top**, **Move to bottom**, and **Sort all** by name, by size or as in the file. This order is used everywhere: the legend, the close-up and camera path lists and the menus. It does not change the picture.
@@ -227,6 +230,10 @@ The **Structures** step lists the structures with the names and colours that are
 ![The Structures step with the membrane selected](docs/images/04-structures.png)
 
 ![A bumpy membrane with holes: as segmented, "much", and a flat sheet](docs/images/26-flat-membrane.png)
+
+![Vesicles drawn as a surface, a mesh, a mesh over the surface and a square mesh (demo data)](docs/images/34-surface-styles.png)
+
+![Colour by a measurement: the membrane by distance to the particles, the vesicles by size with the colour key, by curvature and by height (demo data)](docs/images/35-colour-by.png)
 
 Structures that are hidden in Dragonfly, and the background, are listed in grey with the eye closed. Click the eye to show them anyway. A structure that has no name in the session is shown as "label 3 (no name in the session)".
 
@@ -514,7 +521,7 @@ The settings of the look are on the right, in sections: **Membranes**, **Shadows
 
 ### Step 5: Labels
 
-In the **Labels** step, six rows switch the **legend**, the **slice number**, the **scale bar**, the **title**, the **captions** and the **orientation arrows** (X red, Y green, Z blue; **Axes**) on or off; click a row for its settings on the right: its size, **Reset position**, and its own options (the title's text, the legend's title and columns, the scale bar's length, the captions' box). The orientation arrows turn with the camera; they show in the preview only, unless you tick **also in the movie**, and you can give them your own labels. Captions can have a **coloured box** in any colour. Each part can override this for itself (its settings, **On the picture**).
+In the **Labels** step, seven rows switch the **legend**, the **slice number**, the **scale bar**, the **title**, the **captions**, the **orientation arrows** (X red, Y green, Z blue; **Axes**) and the **colour key** (for structures coloured by a measurement) on or off; click a row for its settings on the right: its size, **Reset position**, and its own options (the title's text, the legend's title and columns, the scale bar's length, the captions' box). The orientation arrows turn with the camera; they show in the preview only, unless you tick **also in the movie**, and you can give them your own labels. Captions can have a **coloured box** in any colour. Each part can override this for itself (its settings, **On the picture**).
 
 - **Move** an item by dragging it in the preview; drag its corner handle to make it bigger or smaller (hold Shift for steps of 0.1). It snaps to the edges and the centre lines. Right-click an item for Hide, Reset position, Bigger, Smaller, and, for the legend, one or two columns and the box. **Layout boxes** (over the picture, Labels step) shows all items, also hidden ones, as dashed boxes.
 - The legend keeps one size for the whole movie (new projects): in a close-up the rows of the other structures fade instead of leaving.
@@ -540,10 +547,16 @@ In the **Labels** step, **Arrows and text** lists them, one row each; click one 
 - Lines and curves can have arrowheads at the end, the start, both or none (right-click ▸ **Arrowheads**).
 - Each item has its own **from** and **to** time in its part (**Start here** and **End here** take the playhead). It fades in, grows, pops, or **draws itself on**. Its bar on the timeline can be dragged.
 - Arrows hide while their structure is switched off, not yet revealed by the slide, outside the clip box, or out of the picture. Labels never cover each other.
+- **Shapes and arrows**: an ellipse or rectangle can have a see-through **Fill** in any colour (35 % by default). An arrow's **Shape ▸ Block arrow** is a wide body with a big head, sized by the arrow's width and head settings, with an **Edge** (thin, none, black, white or any colour). **Head**: triangle (as before), open V, concave, round dot or bar. A curved or freehand arrow's **Body ▸ filled body** is one shape that widens from the tail to a big head.
+- **Styled words**: in a text box, an arrow's label, a caption (a part's settings), the title, a card text or a structure's **Name** (Structures step), select words and press **B**, **I**, **x²** or **x₂** (or Ctrl+B, Ctrl+I) to make just those words bold, italic, superscript or subscript: *Selenomonas sputigena* in italic, nm², CO₂. The legend follows the structure's name. Typed characters stay as typed (stars, ~).
+- **Font**: TomoReveal's own font, the common fonts on your computer, or **More fonts…** (every font, with a search box). Text boxes, arrow labels and cards have it in their settings; the legend, slice number, scale bar, title, captions and colour key in theirs (Labels step). A project opened on a computer without that font uses TomoReveal's own and says so once.
+- **Text**: the whole text bold, italic, underlined or struck through, with an outline round the letters (reads over anything) and a soft shadow. **More text settings**: letter and line spacing, and for text boxes the padding and how round the corners are.
 
 ![Two arrows with labels](docs/images/20-arrows.png)
 
 ![Drawn arrows and shapes; the selected curve shows its handles](docs/images/23-draw.png)
+
+![Left: a text box in another font with an italic species name, nm² and an italic legend row and title; a caption with an outline and shadow. Right: block arrow, five arrowheads, a filled curved arrow and a filled ellipse (demo data)](docs/images/36-arrows-text.png)
 
 ### Step 6: Make movie
 
@@ -566,7 +579,7 @@ On the right:
 
 **A methods paragraph comes with every movie.** Next to `name.mp4` TomoReveal writes `name_methods.txt`, a paragraph for the methods section of a paper, and `name_settings.json`, every setting of the project with the TomoReveal version and the input files (name, size and a checksum). For the demo:
 
-> Movies were made with TomoReveal 3.11.0. The tomogram (256 × 320 × 48 voxels, 10.0 Å per voxel) was shown as a single opaque slice moving through the volume. Surfaces were made from demo_labels.mrc by marching cubes, with 15 smoothing steps and softening level 0. Movies were rendered at 1920 × 1080 pixels and 30 frames per second and encoded as H.264 (MP4).
+> Movies were made with TomoReveal 3.12.0. The tomogram (256 × 320 × 48 voxels, 10.0 Å per voxel) was shown as a single opaque slice moving through the volume. Surfaces were made from demo_labels.mrc by marching cubes, with 15 smoothing steps and softening level 0. Movies were rendered at 1920 × 1080 pixels and 30 frames per second and encoded as H.264 (MP4).
 
 Every value comes from your project. A value TomoReveal doesn't know (a voxel size that was never set, for example) is left as a blank `____` for you to fill in, never guessed; structures with their own smoothing are named, and flat membranes get their thickness. Read it before you use it.
 

@@ -418,3 +418,20 @@ triangles (600 × 600 × 200 grid), software, one core:
 Structures without a Phase 12 style draw as before (the only new work per frame is one check per actor). A surface of
 9 million triangles would take a few seconds once when its style is chosen; the window draws it on the main thread
 (as Dots always has).
+
+### Release 3.12.0 (PLAN-3.7 Phases 12–13, 2026-12-09)
+
+`benchmarks/compare_checkouts.py`, 3.11.0 (d443c37) against `free-rotation` (Phases 12–13), demo, software rendering,
+medians of the second of two rounds:
+
+| Job | 3.11.0 | 3.12.0 | Ratio |
+|---|---|---|---|
+| Load with surfaces | 0.120 s | 0.118 s | 0.98 |
+| Build surfaces | 0.105 s | 0.104 s | 0.99 |
+| Flat sheet | 2.15 s | 2.17 s | 1.01 |
+| Preview frame, Classic | 0.042 s | 0.041 s | 0.98 |
+| Preview frame, Soft | 0.084 s | 0.083 s | 0.99 |
+| Preview frame, Glass | 0.139 s | 0.139 s | 1.00 |
+| Movie, 60 frames | 2.70 s | 2.71 s | 1.00 |
+
+Nothing is slower. Mesh styles, colours by a measurement and the new text drawing cost only where they are used.

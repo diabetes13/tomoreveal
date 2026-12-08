@@ -30,7 +30,7 @@ It reads this file first in every new session, to see where things stand.
 | Release 3.9.0 | not started | | |
 | [12](phase-12-surface-styles.md) Surface styles | done, user check waiting | | |
 | [13](phase-13-arrows-and-text.md) Arrows and text | done, user check waiting | 9 Dec 2026 | |
-| Release 3.10.0 | not started | | |
+| Release 3.10.0 | done as 3.12.0 | 9 Dec 2026 | Phases 12–13 |
 | [14](phase-14-models.md) Models | not started | | |
 | [15](phase-15-export-import-parts.md) Export and import parts | not started | | |
 | Release 3.11.0 | not started | | |
@@ -57,6 +57,12 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-09: Release 3.12.0 (Phases 12–13; the plan's "3.10.0")
+- Done on the user's "release": README text and pictures 34–36, change log 3.12.0, version 3.12.0, benchmarks against 3.11.0 (nothing slower).
+- Tests: full suite with real data, see the commit.
+- User check: the Phase 12 and 13 steps in `docs/dev/handoff.md`; not tagged, merged or pushed.
+- Next: Phase 14 (models), mock-ups first, when the user says.
 
 ### 2026-12-09: Phase 13: arrows, shapes and text (Stop for the user's check)
 - Done: 13.1 fills for ellipses and rectangles (colour, opacity), Block arrow (sized by width and head, own edge), arrowheads triangle / open V / concave / round dot / bar, curved and freehand arrows as a filled body that tapers to the head. 13.2 fonts (`fonts.py`: the computer's fonts found once, cached in TomoReveal's folder; FontBox = TomoReveal's own font, the common ones, "More fonts…" with a search box; a missing font falls back and the window says so once); styled words (`textruns.py`, `gui_richtext.RichText`: B / I / x² / x₂ on the selected words) in text boxes, arrow labels, captions, the title, cards and structure names (legend); whole-text underline, strike, outline, shadow, letter and line spacing, box padding and corners; feature `text_styles`.

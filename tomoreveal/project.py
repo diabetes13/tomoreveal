@@ -91,6 +91,27 @@ FEATURES = {
 }
 
 
+def _rolled(view):
+    """A view turned freely (view["rot"]) so that it has a roll: older versions play only its tilt and az (the nearest
+    upright view), so it would look different there (review 2026-12-09). A free view without a roll plays the same."""
+    import numpy as np
+    from .orient import axes, view_rot
+    q = view_rot(view)
+    if q is None:
+        return False
+    back, up = axes(q); side = np.cross([0.0, 0.0, 1.0], back); n = float(np.linalg.norm(side))
+    return n > 1e-6 and abs(float(np.dot(up, side / n))) > 1e-3
+
+
+def _free_views(spec):
+    views = [spec.get("view")] + [p.get("view") for p in spec.get("shots") or [] if isinstance(p, dict)]
+    return any(isinstance(v, dict) and _rolled(v) for v in views)
+
+
+FEATURES["free_views"] = ("views turned freely (with a roll)", _free_views)  # free rotation: an older version would show
+# the nearest upright view
+
+
 def requires_of(spec):
     """The features of FEATURES this spec uses, sorted (empty: any version from 3.6.2 plays it as it should)."""
     if not isinstance(spec, dict):

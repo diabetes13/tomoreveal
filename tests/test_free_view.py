@@ -131,3 +131,17 @@ def test_keep_upright_appears_for_a_free_view(window):
     b[0].setChecked(True); pump(app)
     assert ov["keep_upright"] is True
     assert not errors, errors
+
+
+def test_a_rolled_view_needs_a_newer_version_an_upright_free_one_does_not():
+    """Review 2026-12-09: older versions played a freely turned view as the nearest upright view, without a word."""
+    from tomoreveal import orient, project as pj, storyboard as sb
+    fr = sb.Framer((60, 200, 300), 16 / 9)
+    upright = orient.from_tilt_az(fr, 40.0, 25.0)
+    spec = {"view": {"tilt": 40.0, "az": 25.0, "rot": orient.stored(upright)}, "shots": []}
+    assert "free_views" not in pj.requires_of(spec)
+    spec["view"]["rot"] = orient.stored(orient.turn(upright, orient.screen_axis(upright, "back"), 30.0))  # a roll
+    assert "free_views" in pj.requires_of(spec)
+    spec["view"].pop("rot"); spec["shots"] = [{"id": "a", "type": "overview", "view": {"rot": orient.stored(
+        orient.turn(upright, orient.screen_axis(upright, "back"), 30.0))}}]
+    assert "free_views" in pj.requires_of(spec)

@@ -2,6 +2,20 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Release 3.13.0 (PLAN-3.7 Phases 14–15): on "Release them" (2026-12-09)
+
+**What was done.** Branch `free-rotation` (worktree `TomoReveal-phase5`). README: two pictures from the demo
+(`37-models.png`: a made-up model on the membrane; `38-clips.png`: an overview exported as a clip and added to
+another movie); `CHANGELOG.md` 3.13.0 (movies unchanged; projects with a model or a clip can't be opened by 3.12.0 or
+older); version 3.13.0; benchmarks against 3.12.0: nothing slower beyond the noise (`performance.md`). Full suite with
+your sessions folder: see the commit message. Not tagged, merged or pushed.
+
+**Your checklist** (`PYTHONPATH=. python -m tomoreveal demo` in `TomoReveal-phase5`, and once with your own data):
+the Phase 14 and Phase 15 check steps below, Ctrl+Z after each change, and save, close and open the project. Send a
+real PDB / EMDB file when you have one.
+
+**Still to raise:** make a part's **Tomogram fade** setting clearer (your earlier reminder).
+
 ## Phase 15: clips (2026-12-09)
 
 **What was built.** Branch `free-rotation` (worktree `TomoReveal-phase5`), with your answers (any movie file; fit

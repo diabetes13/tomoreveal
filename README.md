@@ -12,7 +12,7 @@ TomoReveal reads these segmentations:
 
 The application is read-only for your data. It does not edit, rename or move tomograms, sessions or segmentations. It writes only the movies, in the folder that you select. It runs on your computer and does not send data to the internet.
 
-This is version 3.12.0. The [change log](CHANGELOG.md) lists the changes in each release.
+This is version 3.13.0. The [change log](CHANGELOG.md) lists the changes in each release.
 
 ## Supported platforms
 
@@ -214,6 +214,8 @@ A **clip** is a finished piece of video. **Right-click a part on the timeline �
 - **Fades**: fade in, fade out, and a cut, a dissolve or a fade to black into the next part.
 - The project keeps the clip's path, never the video; a moved file is found again like the data files. The methods file says which seconds of the movie are a clip, and from which project when the clip has its note.
 
+![An overview exported as a clip and added to another movie as part 4: its settings, and its frames on the timeline (demo data)](docs/images/38-clips.png)
+
 #### Models
 
 **Data step ▸ Models ▸ + Add model…** opens a model file you have: an atomic model (`.pdb`, `.cif`), a density map (`.map`, `.mrc`, `.ccp4`, `.map.gz`, for example from EMDB) or a mesh (`.obj`, `.stl`, `.ply`, `.vtk`, for example a surface saved from ChimeraX). Then **click a spot on a structure**: the model stands on its surface there, its Z axis pointing away from it (Shift-click: its middle goes to the spot; Esc: it stays in the middle of the volume).
@@ -223,6 +225,8 @@ A **clip** is a finished piece of video. **Right-click a part on the timeline �
 - Its settings (Structures step, select it ▸ **Model**): **Draw as** a molecular surface at a resolution (8 Å by default; 15–20 Å looks like a tomogram's density), a backbone tube or atoms as balls (atomic models); **Contour** (maps); **Colours**: one colour or by chain; **Place by a click…** with the axis that points up and a turn about it; **Position** (voxels) and **Rotation** (degrees) typed.
 - **Flip** and **Open at** (Data step) move the model with the tomogram. A flip mirrors where it is, never the model itself, so a protein keeps its hand.
 - The project keeps the model's path, not its data; a moved file is found again like the data files. The methods file names the model file and how it was drawn and placed.
+
+![A made-up two-chain model standing on the membrane, coloured by chain, in a close-up; its Model settings on the right (demo data)](docs/images/37-models.png)
 - Reading PDB and mmCIF files needs the package gemmi. It is in `environment.yml`; after updating TomoReveal, run `conda env update -n tomoreveal -f environment.yml` once (or the installer script again).
 
 #### Keep only a part (clip)

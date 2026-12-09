@@ -87,7 +87,7 @@ def test_slow_playback_shows_evenly_spaced_frames(window):
     try:
         win.timeline.set_frame(0); win.start_play(); shown = []; step = []
         t0 = time.monotonic()
-        while win.playing and time.monotonic() - t0 < 2.5:
+        while win.playing and time.monotonic() - t0 < 4.0:  # (3.13: 2.5 s saw only 6 frames late in a full run)
             app.processEvents()
             if win.playing and win.playing["last"] is not None and (not shown or shown[-1] != win.playing["last"]):
                 shown.append(win.playing["last"]); step.append(win.playing.get("step"))

@@ -32,8 +32,8 @@ It reads this file first in every new session, to see where things stand.
 | [13](phase-13-arrows-and-text.md) Arrows and text | done, user check waiting | 9 Dec 2026 | |
 | Release 3.10.0 | done as 3.12.0 | 9 Dec 2026 | Phases 12–13 |
 | [14](phase-14-models.md) Models | done, user check waiting | 9 Dec 2026 | |
-| [15](phase-15-export-import-parts.md) Export and import parts | waiting for mock-up approval | 9 Dec 2026 | the main feature is a video clip part (answer 9) |
-| Release 3.11.0 | not started | | |
+| [15](phase-15-export-import-parts.md) Export and import parts | done, user check waiting | 9 Dec 2026 | video clip parts (answer 9); `.trparts` later |
+| Release 3.11.0 | done as 3.13.0 | 9 Dec 2026 | Phases 14–15 |
 | [16](phase-16-movie-cache.md) Movie cache | not started | | |
 | [17](phase-17-command-line-cluster.md) Command line, cluster | not started | | |
 | [18](phase-18-model-export.md) 3D model export | not started | | |
@@ -57,6 +57,10 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-09: Release 3.13.0 (Phases 14–15; the plan's "3.11.0")
+- Done on "Release them": README pictures 37 (models) and 38 (clips), CHANGELOG 3.13.0, version 3.13.0, benchmarks against 3.12.0 (nothing slower beyond noise). Not tagged, merged or pushed.
+- Next: the user's checks; Phase 16 (movie cache), mock-ups first, when the user says.
 
 ### 2026-12-09: Phase 15: clips (Stop for the user's check)
 - Answers (2026-12-09, "Yes, as suggested"): any movie file; fit by default, fill as a choice; labels hidden on clips by default; own speed only; `.trparts` later.

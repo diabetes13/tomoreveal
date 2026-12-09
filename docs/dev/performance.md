@@ -435,3 +435,21 @@ medians of the second of two rounds:
 | Movie, 60 frames | 2.70 s | 2.71 s | 1.00 |
 
 Nothing is slower. Mesh styles, colours by a measurement and the new text drawing cost only where they are used.
+
+### Release 3.13.0 (PLAN-3.7 Phases 14–15, 2026-12-09)
+
+`benchmarks/compare_checkouts.py`, 3.12.0 (9efa3d9) against `free-rotation` (Phases 14–15), demo, software rendering,
+medians of the second of two rounds:
+
+| Job | 3.12.0 | 3.13.0 | Ratio |
+|---|---|---|---|
+| Load with surfaces | 0.117 s | 0.123 s | 1.05 (0.97 in the first round) |
+| Build surfaces | 0.106 s | 0.105 s | 0.99 |
+| Flat sheet | 2.09 s | 2.15 s | 1.03 (1.00 in the first round) |
+| Preview frame, Classic | 0.041 s | 0.041 s | 1.00 |
+| Preview frame, Soft | 0.084 s | 0.085 s | 1.01 |
+| Preview frame, Glass | 0.139 s | 0.138 s | 0.99 |
+| Movie, 60 frames | 2.70 s | 2.71 s | 1.01 |
+
+Nothing is slower beyond the noise between rounds. Models and clips cost only where they are used (clip frames were not timed
+here).

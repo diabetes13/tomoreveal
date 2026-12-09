@@ -134,9 +134,9 @@ def table(refresh=False):
             path = _cache_path()
             with open(path, encoding="utf-8") as f:
                 got = json.load(f)
-            if not refresh and got.get("signature") == sig and isinstance(got.get("fonts"), dict):
-                _TABLE = got["fonts"]; return _TABLE
-        except (OSError, ValueError, ImportError):
+            if not refresh and isinstance(got, dict) and got.get("signature") == sig and isinstance(got.get("fonts"), dict):
+                _TABLE = {k: v for k, v in got["fonts"].items() if isinstance(v, dict)}; return _TABLE
+        except (OSError, ValueError, ImportError, AttributeError):  # (a damaged cache is scanned again)
             pass
         _TABLE = scan(dirs)
         if path:
@@ -174,28 +174,45 @@ def face(family, px, bold=False, italic=False):
     key = (family, px, bool(bold), bool(italic))
     if key in _CACHE:
         return _CACHE[key]
-    out = None
+    out = None; keep = True
+    if not _new_pillow():  # Pillow before 10.1 takes whole pixel sizes only
+        px = max(1, int(round(px)))
     if family not in (None, "", "DejaVu Sans"):
-        f = table().get(family)
-        if f is None:
-            _MISSING.add(family)
+        if _TABLE is None and not _LOCK.acquire(blocking=False):  # still being scanned: never wait for it (the window
+            keep = False                                            # would freeze); the usual font until it is ready
         else:
-            want = ("bold" if bold else "") + ("italic" if italic else "") or "regular"
-            got = f.get(want); slant = False
-            if got is None and italic:
-                got = f.get("bold" if bold else "regular") or f["regular"]; slant = True
-            if got is None:
-                got = f["regular"]
-            try:
-                out = (ImageFont.truetype(got[0], px, index=int(got[1])), slant)
-            except (OSError, ValueError):
-                _MISSING.add(family); out = None
+            if _TABLE is None:
+                _LOCK.release()
+            f = table().get(family)
+            if f is None:
+                _MISSING.add(family)
+            else:
+                want = ("bold" if bold else "") + ("italic" if italic else "") or "regular"
+                got = f.get(want); slant = False
+                if got is None and italic:
+                    got = f.get("bold" if bold else "regular") or f.get("regular"); slant = True
+                if got is None:
+                    got = f.get("regular") or next(iter(f.values()), None)
+                try:
+                    out = (ImageFont.truetype(got[0], px, index=int(got[1])), slant)
+                except (OSError, ValueError, TypeError, IndexError):
+                    _MISSING.add(family); out = None
     if out is None:
         out = _default(px, bold, italic)
+    if not keep:
+        return out
     if len(_CACHE) > 400:
         _CACHE.clear()
     _CACHE[key] = out
     return out
+
+
+def _new_pillow():
+    import PIL
+    try:
+        return tuple(int(x) for x in PIL.__version__.split(".")[:2]) >= (10, 1)
+    except ValueError:
+        return True
 
 
 def _default(px, bold, italic):

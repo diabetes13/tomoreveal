@@ -661,6 +661,9 @@ def merge_settings(spec, new, same_grid=True):
                 mo["place"] = None
         from .cuts import reset_positions
         reset_positions(spec)  # PLAN-3.7 10.1: boxes and points of cuts too
+        for v in [spec.get("view")] + [p.get("view") for p in spec["shots"]]:  # free rotation: the turning centre and
+            if isinstance(v, dict):                                           # the pan are voxel places of the old grid
+                v.pop("pivot", None); v.pop("pan", None)
         for p in spec["shots"]:
             for end in ("from", "to"):
                 if isinstance(p.get(end), int):

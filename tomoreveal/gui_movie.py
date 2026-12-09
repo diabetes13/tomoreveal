@@ -1086,7 +1086,13 @@ class PartsPanel(QtW.QWidget):
         if (edits.piece_of(p) is not None
                 and any(k in MOTION_KEYS and p.get(k) != v for k, v in changes.items())):  # Phase 7: a piece of a split part
             import tomoreveal.gui_movie as me
-            how = me.ask_split_change(self.win, p)
+            org = edits.piece_of(p)
+            asked_for = (pid, org, tuple(sorted(changes)))
+            if getattr(self, "_both_for", None) == asked_for:  # the same setting again (a slider step, a keystroke):
+                how = "both"                                   # asked once while the part stays open
+            else:
+                how = me.ask_split_change(self.win, p)
+                self._both_for = asked_for if how == "both" else None
             if how is None:
                 self.fill_details(pid); return  # (the box shows the old value again)
             org = edits.piece_of(p)
@@ -1108,6 +1114,8 @@ class PartsPanel(QtW.QWidget):
 
     def fill_details(self, pid):
         """Make the settings of one part (again)."""
+        if getattr(self, "_both_for", None) and self._both_for[0] != pid:
+            self._both_for = None
         self._fill_details(pid)
         if self.part(pid) is not None:
             self._filled = (pid, self._detail_key(pid))  # after the rows: making them may tidy the part

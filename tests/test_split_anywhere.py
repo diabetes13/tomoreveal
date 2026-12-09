@@ -166,6 +166,9 @@ def test_split_a_spin_in_the_window_undo_and_join(window):
     asked = []; gm.ask_split_change = lambda w, p: asked.append(p["id"]) or "both"
     win.parts_panel.set(second["id"], "angle", 40.0); win.editor.record_pending(); pump(app)
     assert asked and second["angle"] == 40.0 and next(p for p in win.spec["shots"] if p["id"] == ov["id"])["angle"] == 40.0
+    win.parts_panel.set(second["id"], "angle", 41.0); win.parts_panel.set(second["id"], "angle", 42.0)  # slider steps
+    assert len(asked) == 1 and second["angle"] == 42.0  # asked once, not at every step
+    win.editor.record_pending(); pump(app)
     gm.ask_split_change = lambda w, p: "own"
     win.parts_panel.set(second["id"], "motion", "rock"); win.editor.record_pending(); pump(app)
     assert "span" not in second and "split_from" not in second and second["motion"] == "rock"

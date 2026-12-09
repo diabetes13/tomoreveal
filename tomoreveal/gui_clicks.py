@@ -238,8 +238,10 @@ def slice_rect(win, box):
     """PLAN-3.7 10.5: ({"x": [a, b], "y": [a, b]}, slice number) of a frame drawn on the Z slice of the preview, or
     None (the reason is shown)."""
     ren, ds = win.st.ren, win.st.ds
-    if ren is None or ds is None or win.gen is not None:
-        return None
+    if win.gen is not None:
+        win.say("A movie is being made: draw the frame when it is finished.", "err"); return None
+    if ren is None or ds is None:
+        win.say("Load a tomogram first: the frame is drawn on its slice.", "err"); return None
     plan = win.timeline.canvas.plan; f = win.frame
     fr = plan.frames[f] if plan is not None and 0 <= f < len(plan.frames) else None
     if fr is None or fr.get("ax"):

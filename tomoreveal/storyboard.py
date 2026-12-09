@@ -247,6 +247,13 @@ class Plan:
         return len(self.frames)
 
 
+def _same_pose(a, b):
+    return (np.allclose(a["c"], b["c"]) and abs(a["tilt"] - b["tilt"]) < 1e-6 and abs(((a["az"] - b["az"] + 180) % 360) - 180) < 1e-6
+            and abs(a["dist"] - b["dist"]) < 1e-6
+            and all(np.allclose(a[f], b[f]) if f in a and f in b else (f not in a and f not in b)
+                    for f in ("up", "pos")))  # free views (and paths): a different roll is a different pose
+
+
 def build_plan(spec, ds):
     """Settings -> Plan. Parts may come in any order; each starts where the previous one ended, and a transition is
     inserted when the camera, the slice or the close-up emphasis must change first."""
@@ -436,9 +443,7 @@ def build_plan(spec, ds):
         if not st["reveal"]:
             st.update(reveal=True, cut="all")
 
-    def same_pose(a, b):
-        return (np.allclose(a["c"], b["c"]) and abs(a["tilt"] - b["tilt"]) < 1e-6 and abs(((a["az"] - b["az"] + 180) % 360) - 180) < 1e-6
-                and abs(a["dist"] - b["dist"]) < 1e-6)
+    same_pose = _same_pose
 
     def take_previous(m):
         """Overlap with the previous part: take back its last m frames (they become the start of the transition)."""

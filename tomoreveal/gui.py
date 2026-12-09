@@ -2601,6 +2601,14 @@ def build_gui(args):
             if path and os.path.exists(path):
                 QtG.QDesktopServices.openUrl(QtC.QUrl.fromLocalFile(path))
 
+        def changeEvent(self, e):  # noqa: N802
+            """X / Y / Z / R let go in another window never reach this one: leaving the window lets them go."""
+            if e.type() == QtC.QEvent.ActivationChange and not self.isActiveWindow():
+                nav = getattr(self, "nav", None)
+                if nav is not None and nav.held is not None:
+                    nav.hold(None)
+            super().changeEvent(e)
+
         def closeEvent(self, e):
             if self.gen is not None:
                 r = QtW.QMessageBox.question(self, "TomoReveal", "A movie is still being made. Stop it and quit?")
@@ -2614,6 +2622,7 @@ def build_gui(args):
             if getattr(self, "_hang_watch", None) is not None:  # closing may wait for a load: not a freeze
                 import faulthandler
                 self._hang_watch.stop(); faulthandler.cancel_dump_traceback_later()
+            self._job_cancel = True; self._flat_cancel = True  # a long load or a flat sheet stops at its next check
             if self.worker is not None and self.worker.isRunning():  # let the load end, but never make a renderer for it
                 self.worker.let_go(); self.hide(); self.worker.wait()
             self.param_timer.stop()

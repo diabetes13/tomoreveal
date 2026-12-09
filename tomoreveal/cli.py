@@ -190,6 +190,20 @@ def parts_wanted(text, n):
 RENDER_QUALITY = {"draft": (960, 540), "hd": (1920, 1080), "4k": (3840, 2160)}
 
 
+def _window_pieces():
+    """--reuse: the same kept pieces as the window (its Preferences folder and size), else the usual folder."""
+    from . import pieces as P
+    out = dict(dir=None, limit_gb=P.DEFAULT_GB)
+    try:
+        from PySide6 import QtCore
+        s = QtCore.QSettings("TomoReveal", "TomoReveal")
+        out["dir"] = s.value("movie/cache_dir", "") or None
+        out["limit_gb"] = float(s.value("movie/cache_gb", P.DEFAULT_GB) or P.DEFAULT_GB)
+    except Exception:  # noqa: BLE001 (no Qt, or a damaged settings file: the usual folder)
+        pass
+    return out
+
+
 def cmd_render(args):
     """PLAN-3.7 17.1: the movie of saved projects, as Make movie makes it in the window."""
     import re
@@ -246,7 +260,11 @@ def cmd_render(args):
         plan = build_plan(spec, st.ds)
         for i, why in left_out(spec, plan):
             print(f"Left out  part {i} ({why})", flush=True)
-        reuse = dict(dir=None, limit_gb=P.DEFAULT_GB) if args.reuse else None
+        reuse = _window_pieces() if args.reuse else None
+        try:
+            os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+        except OSError as exc:
+            raise UserError(f"The movie folder could not be made: {os.path.dirname(os.path.abspath(out))} ({exc.strerror or exc}).")
         job = movie_frames(st.ren, spec, out, frames_dir=args.frames_dir, sources=methods.sources(st), reuse=reuse)
         n = len(job); t2 = time.time()
         try:
@@ -263,6 +281,9 @@ def cmd_render(args):
                         pass
                 if i % 25 == 0 or i == n:
                     print(f"\rMovie     frame {i} of {n} \u00b7 {time.time() - t2:.0f} s", end="", flush=True)
+        except OSError as exc:  # a full disk, a folder that went away, FFmpeg that stopped: a plain message
+            job.close(); print()
+            raise UserError(f"The movie could not be written: {exc.strerror or exc}.") from exc
         except BaseException:
             job.close(); print(); raise
         print(f"\rMovie     {n} frames in {time.time() - t2:.0f} s" + (f" ({job.made} made, {job.reused} reused)" if job.reused else "") + " " * 20)

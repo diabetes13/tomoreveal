@@ -221,6 +221,10 @@ class MovieJob:
             self.methods = methods.write(first, self.spec, self.ren.ds, self.sources, list(self.paths.values()))
         except OSError as exc:
             self.methods = None; notes.append(f"The settings and methods files could not be saved: {exc}")
+        except Exception:  # a bug in the paragraph never turns a finished movie into a failure
+            import traceback
+            traceback.print_exc()
+            self.methods = None; notes.append("The settings and methods files could not be written (the details are in the log).")
         self.note = " ".join(notes)
 
     def close(self, keep=False):

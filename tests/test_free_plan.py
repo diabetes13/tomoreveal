@@ -121,4 +121,6 @@ def test_a_free_view_round_trips_through_a_project_file(ds, tmp_path):
     data = pj.make_project(state, spec)
     back = pj.migrate_project(json.loads(json.dumps(data)))
     assert back["spec"]["view"]["rot"] == spec["view"]["rot"]
-    assert "requires" not in back  # older versions read its tilt and az: no feature to refuse
+    assert "free_views" in back.get("requires", [])  # a roll older versions can't show: they refuse it by name
+    spec["view"]["rot"] = orient.stored(orient.from_tilt_az(fr, 10, 10))  # no roll: older versions read tilt and az
+    assert "requires" not in pj.make_project(state, spec)

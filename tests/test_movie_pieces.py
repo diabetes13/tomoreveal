@@ -92,7 +92,7 @@ def test_a_stopped_movie_goes_on_from_its_pieces(studio, tmp_path):
         if i >= first + 5:
             break
     job.close()  # Cancel: the finished first piece stays in the store, the half piece goes
-    assert not glob.glob(str(tmp_path / "store" / "tmp" / "*"))
+    assert not glob.glob(str(tmp_path / "store" / P.STORE / "tmp" / "*"))
     j2 = run(st, spec, out, store)
     assert j2.reused == first and j2.made == len(j2) - first and os.path.isfile(out)
 
@@ -105,6 +105,20 @@ def test_size_limit_and_clear(studio, tmp_path):
     assert P.prune(store, used / 2 / 1e9) >= 1 and P.usage(store)[1] < n
     P.clear(store)
     assert P.usage(store) == (0, 0) and os.path.isfile(str(tmp_path / "a.mp4"))
+
+
+def test_a_chosen_folder_keeps_everything_else(tmp_path):
+    """Review 2026-12-09: the folder chosen in Preferences was the store itself, and Clear now deleted all of it."""
+    chosen = tmp_path / "data disk"; (chosen / "sub").mkdir(parents=True)
+    (chosen / "tomogram.mrc").write_bytes(b"x"); (chosen / "sub" / "movie.mp4").write_bytes(b"y")
+    key = "ab" + "0" * 30
+    tmp = P.new_piece(str(chosen), key); open(os.path.join(tmp, "piece.mp4"), "wb").write(b"z")
+    P.commit(str(chosen), key, tmp, {"mp4": "piece.mp4"}, 1)
+    assert P.store_dir(str(chosen)).startswith(str(chosen / P.STORE)) and P.usage(str(chosen))[1] == 1
+    assert P.prune(str(chosen), 0) == 1  # (a plain file in the folder no longer stops it)
+    P.clear(str(chosen))
+    assert (chosen / "tomogram.mrc").read_bytes() == b"x" and (chosen / "sub" / "movie.mp4").read_bytes() == b"y"
+    assert not (chosen / P.STORE).exists()
 
 
 def test_in_the_window(window, tmp_path, monkeypatch):

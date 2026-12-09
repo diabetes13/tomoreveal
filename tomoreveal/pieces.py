@@ -148,10 +148,17 @@ def piece_key(spec, frames, a, b, ctx, blur=False, digests=None):
 # ---- the store ----
 
 def store_dir(base=None):
-    if base:
-        return base
-    from .project import data_dir
-    return os.path.join(data_dir(), STORE)
+    """The store: always a folder of its own ("movie_pieces") inside the folder chosen in Preferences (or TomoReveal's own
+    folder), never the chosen folder itself: clear() and prune() remove what is in the store."""
+    if not base:
+        from .project import data_dir
+        base = data_dir()
+    return os.path.join(base, STORE)
+
+
+def _is_piece(d):
+    """A folder that the store made: it holds a meta.json (only these are ever removed)."""
+    return os.path.isdir(d) and os.path.isfile(os.path.join(d, "meta.json"))
 
 
 def piece_dir(base, key):
@@ -224,10 +231,12 @@ def prune(base=None, limit_gb=DEFAULT_GB, keep=()):
         return 0
     root = store_dir(base); items = []
     for sub in os.listdir(root) if os.path.isdir(root) else []:
-        if sub == "tmp":
+        if sub == "tmp" or not os.path.isdir(os.path.join(root, sub)):
             continue
         for key in os.listdir(os.path.join(root, sub)):
             d = os.path.join(root, sub, key)
+            if not _is_piece(d):  # (anything else in the folder is left alone)
+                continue
             try:
                 t = os.path.getmtime(os.path.join(d, "meta.json"))
             except OSError:
@@ -247,5 +256,22 @@ def prune(base=None, limit_gb=DEFAULT_GB, keep=()):
 def clear(base=None):
     """Remove every kept piece (the movies themselves are elsewhere and are not touched)."""
     root = store_dir(base)
-    if os.path.isdir(root):
-        shutil.rmtree(root, ignore_errors=True)
+    if not os.path.isdir(root):
+        return
+    for sub in os.listdir(root):
+        d = os.path.join(root, sub)
+        if sub == "tmp" and os.path.isdir(d):
+            shutil.rmtree(d, ignore_errors=True); continue
+        if not os.path.isdir(d):
+            continue
+        for key in os.listdir(d):
+            if _is_piece(os.path.join(d, key)):
+                shutil.rmtree(os.path.join(d, key), ignore_errors=True)
+        try:
+            os.rmdir(d)  # (only when nothing else is in it)
+        except OSError:
+            pass
+    try:
+        os.rmdir(root)
+    except OSError:
+        pass

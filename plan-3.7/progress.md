@@ -31,7 +31,7 @@ It reads this file first in every new session, to see where things stand.
 | [12](phase-12-surface-styles.md) Surface styles | done, user check waiting | | |
 | [13](phase-13-arrows-and-text.md) Arrows and text | done, user check waiting | 9 Dec 2026 | |
 | Release 3.10.0 | done as 3.12.0 | 9 Dec 2026 | Phases 12–13 |
-| [14](phase-14-models.md) Models | not started | | |
+| [14](phase-14-models.md) Models | waiting for mock-up approval | 9 Dec 2026 | |
 | [15](phase-15-export-import-parts.md) Export and import parts | not started | | |
 | Release 3.11.0 | not started | | |
 | [16](phase-16-movie-cache.md) Movie cache | not started | | |
@@ -57,6 +57,11 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-09: Phase 14 Stop: design note and mock-ups
+- Done: `docs/dev/models.md` (a model = one more structure: drawn from its own fine surface, a cropped voxel mask with its offset for framing, objects, shadows, picking; keys `model:<id>#1`; places where the mask is not enough). Pictures of a made-up trimer: `handoff/phase14-looks.png`, `phase14-on-membrane.png`, `phase14-fine-vs-voxels.png`; layouts and five questions in `handoff/phase14-mockups.md`.
+- Tests: none changed (no code changed).
+- Next: the user's answers (gemmi, drawn surface vs voxels, colour, placing, an example file), then build Phase 14.
 
 ### 2026-12-09: Release 3.12.0 (Phases 12–13; the plan's "3.10.0")
 - Done on the user's "release": README text and pictures 34–36, change log 3.12.0, version 3.12.0, benchmarks against 3.11.0 (nothing slower).

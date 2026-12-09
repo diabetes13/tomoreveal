@@ -2,6 +2,15 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 14 Stop: design note and mock-ups of models (2026-12-09)
+
+Design note `docs/dev/models.md`; pictures of a made-up trimer (not a real protein) in `handoff/`:
+`phase14-looks.png`, `phase14-on-membrane.png`, `phase14-fine-vs-voxels.png`; layouts and questions in
+`handoff/phase14-mockups.md`. No code changed.
+
+**Questions for you:** may gemmi be installed and added; drawn from its own surface or from voxels; one colour or by
+chain by default; placing by a click on a surface; an example file when you have one.
+
 ## Release 3.12.0 (PLAN-3.7 Phases 12–13): on "release" (2026-12-09)
 
 **What was done.** Branch `free-rotation` (worktree `TomoReveal-phase5`). README: the new settings (mesh styles,

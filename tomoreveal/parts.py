@@ -64,6 +64,16 @@ def part_region(part):
 SLICE_AXES = ("z", "x", "y")
 
 
+def span_u(part, j, n):
+    """Where the j-th of a part's n main frames is in its whole motion (0..1). A piece of a split part plays its stretch of
+    the original's frames (part["span"], docs/dev/split.md), resampled to its own n; a whole part goes from 0 to 1."""
+    sp = part.get("span") if isinstance(part, dict) and isinstance(part.get("span"), dict) else None
+    if sp is None:
+        return j / max(1, n - 1)
+    of = max(1, int(sp.get("of", n))); a = int(sp.get("from", 0)); b = int(sp.get("to", of - 1))
+    return (a + (b - a) * j / max(1, n - 1)) / max(1, of - 1)
+
+
 def slice_axis(p):
     """The axis a slide moves along (PLAN-3.7 10.2): "z" (as always), or "x" / "y" (a side section of the tomogram)."""
     a = (p or {}).get("slice_axis")

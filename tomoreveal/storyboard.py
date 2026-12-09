@@ -179,8 +179,10 @@ def part_visibility(spec, frames, fps):
             continue
         a, b = m[0], m[-1]; base = target[idx[0] - 1].copy() if idx[0] > 0 else np.zeros(len(keys))
         cols = [j for j, k in enumerate(keys) if k in own[p["id"]]]
+        from .parts import span_u  # (a piece of a split part peels its stretch, review 2026-12-09)
+        L = len(m); q0, q1 = span_u(p, 0, L), span_u(p, L - 1, L)
         for i in idx:
-            q = 0.0 if i < a else 1.0 if i >= b else (i - a) / max(1, b - a)
+            q = q0 if i < a else q1 if i >= b else span_u(p, m.index(i), L)
             target[i, cols] = np.maximum(base[cols], q)
     n = max(1, int(round(HIDE_FADE * fps)))
     if n > 1 and len(frames) > 1:  # moving average: a linear ramp of n frames centred on each change
@@ -345,12 +347,26 @@ def build_plan(spec, ds):
         """Whose depth range a part shows: a piece of a split part shows its original's."""
         return cur.get("owner") or cur["id"]
 
+    def fade_frames():
+        """A piece of a split part fading over the whole part: its own frames plus those of the pieces that carry it on
+        right after it (review 2026-12-09: the fade ended with the first piece); a piece alone, its own."""
+        total, prev = split["own"], shots[cur["index"]]
+        for q in shots[cur["index"] + 1:]:
+            if not q.get("on", True):
+                continue
+            sq, sp = q.get("span"), prev.get("span")
+            if not (isinstance(sq, dict) and isinstance(sp, dict) and q.get("split_from") == cur["owner"]
+                    and int(sq.get("from", -1)) == int(sp.get("to", -2)) + 1):
+                break
+            total += max(1, round(fps * max(0.1, float(q.get("seconds", 5))))); prev = q
+        return total
+
     def start_fade(part, fade=None):
         if split["cont"] and split["same_tomo"]:  # the next piece of a split part: the fade begun before carries on
             return
         t = shot_tomogram(part); f = t["fade"] if fade is None else fade
         if fade is None and t.get("whole"):  # fade gently over the whole part (for example while the segmentation is revealed)
-            secs = split["own"] / fps if split["span"] is not None else float(part.get("seconds", 5))  # (a piece: its own length)
+            secs = (fade_frames() if split["span"] is not None else fps * float(part.get("seconds", 5))) / fps
             f = secs + float(part.get("pause_before") or 0)
         ramp.clear(); ramp.update(made=0, s0=st["slice"], s1=target_of(part), n=max(1, round(fps * max(0.0, float(f)))))
 

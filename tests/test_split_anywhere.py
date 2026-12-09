@@ -8,7 +8,7 @@ import pytest
 
 import tomoreveal as tr
 from tomoreveal import annotations as an, edits, look, project as pj
-from tomoreveal import storyboard as sb
+from tomoreveal import objects as ob, storyboard as sb
 
 
 @pytest.fixture(scope="module")
@@ -34,6 +34,11 @@ def cases(ds):
         "close-up spin x": focus(move=dict(kind="spin", axis="x"), push=dict(on=True, start=1.0, end=1.3)),
         "close-up turn z": focus(move=dict(kind="turn", axis="z"), angle=90, ease_start="gentle"),
         "close-up wobble": focus(move=dict(kind="wobble", axis="view"), angle=10),
+        # review 2026-12-09: object moves, peel and a whole-part tomogram fade played twice as fast in the first piece
+        "object turn": dict(sb.new_part("overview", seconds=4), object_move=dict(ob.new_move([(key, None)], kind="turn"), angle=90.0)),
+        "object turn in a hold": dict(sb.new_part("hold", seconds=3), object_move=dict(ob.new_move([(key, None)], kind="turn"), angle=90.0)),
+        "peel": dict(sb.new_part("overview", seconds=4), each={key: "hide"}, peel=True),
+        "tomogram fade": dict(sb.new_part("overview", seconds=4), tomogram=dict(mode="hidden", opacity=0.0, fade=0.5, whole=True)),
     }
 
 
@@ -69,7 +74,8 @@ def split_at(spec, ds, pid, frac):
 
 
 @pytest.mark.parametrize("kind", ["slide", "hold", "still", "spin", "rock", "x spin", "orbit", "close-up rock", "wiggle", "push",
-                                  "turn y", "turn z", "wobble", "bank", "close-up spin x", "close-up turn z", "close-up wobble"])
+                                  "turn y", "turn z", "wobble", "bank", "close-up spin x", "close-up turn z", "close-up wobble",
+                                  "object turn", "object turn in a hold", "peel", "tomogram fade"])
 def test_the_pieces_play_exactly_as_the_whole_part(ds, kind):
     spec, pid = movie(ds, cases(ds)[kind])
     before = keys(sb.build_plan(copy.deepcopy(spec), ds))

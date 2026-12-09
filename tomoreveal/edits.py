@@ -253,8 +253,13 @@ def split_part(spec, ds, part_id, frame):
     first, second = copy.deepcopy(p), copy.deepcopy(p)
     second["id"] = new_id(); second["split_from"] = p.get("split_from") or p["id"]
     first["pause_after"] = 0.0; second["pause_before"] = 0.0; second["transition"] = 0
-    if p["type"] == "hold":  # nothing moves: the length is shared
+    if p["type"] == "hold":  # the camera holds still: the length is shared; the span is kept for what moves in it (objects
+        # turning, structures peeling: review 2026-12-09), the plan's camera ignores it
         f = j / m; first["seconds"] = secs * f; second["seconds"] = secs * (1 - f)
+        sp = p.get("span") if isinstance(p.get("span"), dict) else dict(of=m, **{"from": 0, "to": m - 1})
+        of, i0, i1 = int(sp["of"]), int(sp["from"]), int(sp["to"])
+        cut = min(i1, max(i0 + 1, int(round(i0 + j * (i1 - i0) / max(1, m - 1)))))
+        first["span"] = dict(of=of, **{"from": i0, "to": cut - 1}); second["span"] = dict(of=of, **{"from": cut, "to": i1})
     else:
         sp = p.get("span") if isinstance(p.get("span"), dict) else dict(of=m, **{"from": 0, "to": m - 1})
         of, i0, i1 = int(sp["of"]), int(sp["from"]), int(sp["to"])
@@ -262,7 +267,12 @@ def split_part(spec, ds, part_id, frame):
         cut = min(i1, max(i0 + 1, cut))
         first["span"] = dict(of=of, **{"from": i0, "to": cut - 1}); second["span"] = dict(of=of, **{"from": cut, "to": i1})
         whole = i1 - i0 + 1
-        first["seconds"] = secs * (cut - i0) / whole; second["seconds"] = secs * (i1 - cut + 1) / whole
+        # whole frames that add up to the part's own (review 2026-12-09: lengths in seconds could round one frame off,
+        # and a piece under 0.1 s was stretched to 3 frames)
+        n1 = int(round(m * (cut - i0) / whole)); n2 = m - n1; least = max(1, round(plan.fps * 0.1))
+        if n1 < least or n2 < least:
+            raise UserError("Too close to the end of the part to split it there. Move the playhead a little further in.")
+        first["seconds"] = n1 / plan.fps; second["seconds"] = n2 / plan.fps
     spec["shots"][i:i + 1] = [first, second]
     _split_annotations(spec, part_id, second["id"], plan.frames[frame].get("tp"))
     return spec
@@ -294,7 +304,7 @@ def join_parts(spec, part_id):
     p["seconds"] = float(p.get("seconds", 5)) + float(q.get("seconds", 5)); p["pause_after"] = q.get("pause_after", 0.0)
     if p.get("type") == "clip":
         p["transition_to_next"] = q.get("transition_to_next", "cut"); p["fade_out"] = q.get("fade_out", 0.0)
-    elif p.get("type") != "hold":
+    elif isinstance(p.get("span"), dict) and isinstance(q.get("span"), dict):  # (holds split before 3.14 have none)
         p["span"] = dict(p["span"], to=q["span"]["to"])
         if int(p["span"]["from"]) == 0 and int(p["span"]["to"]) == int(p["span"]["of"]) - 1:
             p.pop("span")  # the whole part again

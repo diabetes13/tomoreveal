@@ -109,6 +109,8 @@ def frame_moves(spec, ds, frames):
     """Frames get "om" (see the module's notes). Plans without object moves are unchanged."""
     shots = [p for p in spec.get("shots") or [] if p.get("on", True)]
     moves = [(p["id"], move_of(p)) for p in shots if move_of(p) is not None]
+    by_id = {p["id"]: p for p in shots}
+    from .parts import span_u
     if not moves:
         return
     where = {}
@@ -142,8 +144,10 @@ def frame_moves(spec, ds, frames):
                     f["shadow"] = round(up, 4)
             elif kind == "explode":
                 f["ex"] = {"a": round(lift_explode(om, u)[0], 5), "far": om["far"]}
+        part, L = by_id[pid], len(m)  # (a piece of a split part plays its stretch of the move, review 2026-12-09)
+        u0, u1 = span_u(part, 0, L), span_u(part, L - 1, L)
         for i in idx:
-            put(i, 0.0 if i < a else 1.0 if i >= b else (i - a) / max(1, b - a))
+            put(i, u0 if i < a else u1 if i >= b else span_u(part, m.index(i), L))
         if stays(om):  # it stays turned (up, apart) until another part moves the same objects
             keys = {(k, comp) for k, comp in om["items"]}
             for i in range(idx[-1] + 1, len(frames)):
@@ -151,7 +155,7 @@ def frame_moves(spec, ds, frames):
                 if o is not None and keys & {(k, comp) for k, comp in o["items"]}:
                     break
                 if o is None:
-                    put(i, 1.0)
+                    put(i, u1)
 
 
 def moved_point(s, anc, xyz):

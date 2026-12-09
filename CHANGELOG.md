@@ -1,10 +1,10 @@
 # Change log
 
-## Not released yet (PLAN-3.7 Phase 14)
+## Not released yet (PLAN-3.7 Phases 14–15)
 
 ### What older projects notice
 
-Nothing: their movies and pictures are unchanged. A project with a model can't be opened by TomoReveal 3.12.0 or older: it says it needs a newer TomoReveal instead of leaving the model out. Reading PDB and mmCIF files needs the package gemmi (now in `environment.yml`): run `conda env update -n tomoreveal -f environment.yml` once after updating.
+Nothing: their movies and pictures are unchanged. A project with a model or a video clip can't be opened by TomoReveal 3.12.0 or older: it says it needs a newer TomoReveal instead of leaving the model out. Reading PDB and mmCIF files needs the package gemmi (now in `environment.yml`): run `conda env update -n tomoreveal -f environment.yml` once after updating.
 
 ### Models (Phase 14)
 
@@ -12,6 +12,13 @@ Nothing: their movies and pictures are unchanged. A project with a model can't b
 - A model is one more structure: a Structures row, a legend row, eyes per part, close-ups, arrows, cuts, object turns and surface styles.
 - Drawn from its own surface (molecular surface at a resolution, backbone tube, atoms as balls; a map at a contour level), in Å scaled by the voxel size; one colour or by chain. Position and rotation can be typed.
 - A flip mirrors the model's place, never the model, so a protein keeps its hand. The project keeps the file's path (found again when moved), and the methods file names it.
+
+### Clips (Phase 15)
+
+- **Right-click a part ▸ Export as a clip…**: one part or a stretch of parts saved as a high-quality MP4 (made like a movie, with progress and Cancel), with or without the labels, plus a small `name.clip.json` saying where it came from.
+- **+ Add part ▸ Video clip…**: any movie file (MP4, MOV, M4V, AVI, MKV, WebM, MPEG) as a part of the movie. It plays at its own speed; **Fit** (the whole clip, bands in the background colour) or **fill** (edges cut off); this movie's legend, scale bar, slice number and captions are hidden over it unless you choose to show them. Your arrows and text can go on top.
+- On the timeline a clip shows small pictures of its frames; drag its left or right end to use less of it (or type **from** and **to**). Split cuts it in two, Join puts it back; fades in and out, and a cut, dissolve or fade to black into the next part.
+- The project keeps the clip's path (found again when moved), never the video. The methods file says which seconds are a clip and, from its note, which project it came from.
 
 ## 3.12.0 (2026-12-09)
 

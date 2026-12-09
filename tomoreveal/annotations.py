@@ -167,7 +167,7 @@ def shown_at(a, f):
     time it shows to the end of the part, its pauses included; never in transitions and cards, nor after the flight back
     from a close-up (frames there have no "tp")."""
     t = f.get("tp")
-    if t is None or f.get("card") or not shown_in(a, f.get("part")):
+    if t is None or (f.get("card") and f.get("clip_t") is None) or not shown_in(a, f.get("part")):  # (15: on clips too)
         return False
     s0, s1 = show_times(a)
     return s0 - 1e-9 <= t and (s1 is None or t <= s1 + 1e-9)  # (times moved by a split are not rounded)

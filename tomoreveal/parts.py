@@ -1,5 +1,6 @@
 """The parts of a movie: what a close-up shows, making parts, bringing old settings up to date, and naming them."""
 import copy
+import os
 import uuid
 
 import numpy as np
@@ -389,7 +390,7 @@ def default_opacity(spec, has_tomo=True):
 #   hold      nothing moves
 # Never address a part by its position in the list: use its id.
 # ---------------------------------------------------------------------------------------------------------------
-PART_TYPES = ("slide", "overview", "focus", "hold", "card", "path")
+PART_TYPES = ("slide", "overview", "focus", "hold", "card", "path", "clip")
 PRESETS = ("slide_up", "reveal", "overview", "view", "focus", "hold", "title_card", "end_card", "card", "path")
 CARD_TRANSITIONS = ("fade", "dissolve", "cut")
 
@@ -448,6 +449,10 @@ def new_part(kind, **fields):
             blocks = []
         p = _common(type="card", seconds=4, background=dict(kind="color", color="#000000", color2="#1c1f26", image=None),
                     blocks=blocks, fade_in=0.6, fade_out=0.6, transition_to_next="fade")
+    elif kind == "clip":  # PLAN-3.7 15: a finished movie file (clips.py)
+        p = _common(type="clip", seconds=fields.pop("seconds", 5), path=fields.pop("path", ""), duration=fields.pop("duration", None),
+                    fit="fit", labels="hide", fade_in=0.0, fade_out=0.0, transition_to_next="cut")
+        p["from"] = 0.0
     else:
         raise ValueError(f"unknown kind of part: {kind}")
     if p["type"] in ("slide", "overview", "focus"):
@@ -643,6 +648,8 @@ def part_name(p, spec=None, ds=None):
                 if k is not None:
                     names.append(class_spec(spec, ds, k).get("name", ds.classes[k]["name"]))
         return f"Camera path along {' and '.join(dict.fromkeys(names))}" if names else "Camera path"
+    if t == "clip":
+        return f"Clip: {os.path.basename(p.get('path') or '') or 'no file'}"
     if t == "card":
         first = next((b.get("text", "").strip().splitlines()[0] for b in p.get("blocks", []) if b.get("kind") == "text" and b.get("text", "").strip()), "")
         return f"Card: {first}" if first else "Card (empty)"
@@ -654,4 +661,4 @@ def _mark_label(p):
     if t == "slide":
         f, to, s = p.get("from"), p.get("to"), p.get("structures")
         return "Slices" if s == "none" else "Reveal" if s in ("above", "all") and (f, to) == ("last", "first") else "Slide"
-    return {"overview": "Overview", "hold": "Hold", "card": "Card", "path": "Path"}.get(t) or p.get("caption") or "Focus"
+    return {"overview": "Overview", "hold": "Hold", "card": "Card", "path": "Path", "clip": "Clip"}.get(t) or p.get("caption") or "Focus"

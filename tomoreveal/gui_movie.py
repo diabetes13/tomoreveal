@@ -11,7 +11,8 @@ from .gui_fold import Fold, fold_rows
 from .gui_theme import DIM, part_colour
 from .transitions import ease_curve, transition_of
 
-TYPE_NAMES = {"slide": "slides", "overview": "overviews", "focus": "close-ups", "hold": "holds", "card": "cards", "path": "camera paths"}
+TYPE_NAMES = {"slide": "slides", "overview": "overviews", "focus": "close-ups", "hold": "holds", "card": "cards", "path": "camera paths",
+              "clip": "video clips"}
 
 ADD_ENTRIES = (("Slide up through the slices", "slide_up"), ("Slide back, revealing the segmentation", "reveal"),
                ("Overview", "overview"), ("View from here", "view"), ("One slice, zoomed in", "slice_close"), ("Hold (pause)", "hold"))
@@ -144,6 +145,7 @@ class MovieEditor(QtC.QObject):
         for i, b in enumerate((self.add_btn, self.split_btn, self.dup_btn, self.del_btn, self.undo_btn, self.redo_btn)):
             tl.buttons.insertWidget(i, b)
         tl.resizing.connect(self.resizing); tl.resized.connect(self.resized); tl.moved.connect(self.moved)
+        tl.trimming.connect(self.trimming); tl.trimmed.connect(self.trimmed)  # PLAN-3.7 15
         tl.ann_context.connect(self.ann_menu)
         tl.lock_clicked.connect(lambda pid: self.set_lock(pid, on=not edits.part_locked(self.win.parts_panel.part(pid))))
         tl.command.connect(self.command); tl.context_requested.connect(self.context_menu)
@@ -636,6 +638,18 @@ class MovieEditor(QtC.QObject):
             return
         edits.set_part(self.spec, pid, seconds=secs); self.commit(select=pid)
 
+    def trimming(self, pid, a, secs):
+        """A clip's left end dragged: a later (or earlier) start in the file; the timeline redraws, the preview waits."""
+        if self.is_locked(pid, say=False):
+            return
+        edits.set_part(self.spec, pid, **{"from": a, "seconds": secs})
+        self.win.timeline.set_plan(sb.build_plan(self.spec, self.win.st.ds), self.spec, self.win.st.ds)
+
+    def trimmed(self, pid, a, secs):
+        if self.is_locked(pid):
+            return
+        edits.set_part(self.spec, pid, **{"from": a, "seconds": secs}); self.commit(select=pid)
+
     def moved(self, pid, pos):
         shots = self.spec["shots"]; visible = [p["id"] for p in shots if p["id"] in self.win.timeline.canvas.parts]
         if pid not in visible or self.is_locked(pid):
@@ -682,6 +696,9 @@ class MovieEditor(QtC.QObject):
             a.setToolTip({"title_card": "A card with a title at the start of the movie",
                           "end_card": "A 'Thank you' card at the end of the movie",
                           "card": "An empty card at the playhead, for any text or pictures"}[kind])
+        from . import gui_clips  # PLAN-3.7 15
+        a = menu.addAction("Video clip\u2026", lambda: gui_clips.add(self.win, after))
+        a.setToolTip("A movie file as a part: a clip exported from another TomoReveal movie, or any video")
         menu.setToolTipsVisible(True)
 
     def fill_path_menu(self, menu, after=None):
@@ -753,6 +770,9 @@ class MovieEditor(QtC.QObject):
             ml = m.addAction("Move left", lambda: self.move_by(pid, -1)); ml.setEnabled(i > 0)
             mr = m.addAction("Move right", lambda: self.move_by(pid, 1)); mr.setEnabled(i < len(ids) - 1)
             m.addAction("Switch on" if not part.get("on", True) else "Switch off", lambda: self.toggle(pid))
+            from . import gui_clips  # PLAN-3.7 15
+            ex = m.addAction("Export as a clip\u2026", lambda: gui_clips.export(self.win, pid))
+            ex.setToolTip("Save this part (or a stretch of parts) as a movie file, to use as a clip in another movie")
             m.addSeparator(); m.addAction("Delete", lambda: self.delete(pid))
         m.exec(pos)
 
@@ -822,6 +842,7 @@ MORE_ROWS = {
     "path": ("Looks", "Other structures", "Caption", "On the picture") + SLICE_MORE,
     "hold": ("Caption", "On the picture") + SLICE_MORE,
     "card": ("Caption", "On the picture"),
+    "clip": ("Caption", "On the picture"),
 }
 EACH_CHOICES = (("as above", ""), ("see-through", "glass"), ("hidden", "hide"))
 FOCUS_MOTIONS = (("orbit around it", "orbit"), ("rock", "rock"), ("wiggle", "wiggle"), ("hold still", "none"))
@@ -1118,6 +1139,9 @@ class PartsPanel(QtW.QWidget):
         elif t == "card":
             from .gui_cards import card_rows
             card_rows(self, pid, p, form)
+        elif t == "clip":  # PLAN-3.7 15
+            from .gui_clips import clip_rows
+            clip_rows(self, pid, p, form)
         elif t == "path":
             from .gui_paths import path_rows
             path_rows(self, pid, p, form)
@@ -1125,6 +1149,17 @@ class PartsPanel(QtW.QWidget):
         if t in ("focus", "overview", "hold"):  # PLAN-3.7 Phase 11
             from .gui_objects import object_rows
             object_rows(self, pid, p, form)
+        if t == "clip":  # a video: no structures, slice or camera of this movie
+            add("Duration", _spin(0.1, 36000, float(p.get("seconds", 5)), lambda v: self._clip_length(pid, v)))
+            from .gui_richtext import RichText
+            cap = RichText(p.get("caption", ""), p.get("caption_runs"), single=True,
+                           placeholder="text shown at the bottom while this part plays",
+                           tip="The caption of this part, shown at the bottom while it plays (with Labels: show them over the clip)")
+            cap.textChanged.connect(lambda txt: self.set(pid, "caption", txt))
+            cap.finished.connect(lambda: self.set(pid, "caption_runs", cap.runs())); add("Caption", cap); r["caption"] = cap
+            from .gui_overlays import part_overlay_row
+            ovr = part_overlay_row(self.win, pid, p); r["overlays"] = ovr; add("On the picture", ovr)
+            self._fold_more(t, form); return
         from .gui_objects import go_row
         go_row(self, pid, p, form)
         from .gui_cuts import part_rows as cut_rows  # PLAN-3.7 10.1
@@ -1317,6 +1352,16 @@ class PartsPanel(QtW.QWidget):
                 a.toggled.connect(lambda v, key=c["key"]: toggle(key, v))
         menu.aboutToShow.connect(fill); label()
         return b
+
+    def _clip_length(self, pid, v):
+        """A clip's Duration: the stretch used ends later or earlier (never past the file's end)."""
+        p = self.part(pid)
+        if p is None:
+            return
+        from .clips import start_of
+        dur = float(p.get("duration") or 0) or None
+        v = float(v) if dur is None else min(float(v), max(0.1, dur - start_of(p)))
+        self.set(pid, "seconds", round(v, 4))
 
     def _fold_more(self, t, form):
         """Put the less used rows of a part under "More settings" (closed unless the user opened it before)."""

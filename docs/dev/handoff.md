@@ -2,6 +2,38 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 15: clips (2026-12-09)
+
+**What was built.** Branch `free-rotation` (worktree `TomoReveal-phase5`), with your answers (any movie file; fit
+by default, fill as a choice; this movie's labels hidden on clips by default; the clip's own speed; re-editable parts
+later).
+- **Right-click a part ▸ Export as a clip…**: parts from … to … (one part by default), file, quality (as Make movie /
+  draft), with or without labels. Made like a movie (Make movie page: progress, Cancel), H.264 at CRF 12, plus
+  `name.clip.json` (TomoReveal version, project, parts, size, fps, voxel size, labels).
+- **+ Add a part ▸ Video clip…** (also in the timeline's + Add part menu): a clip part as long as the file.
+  Settings: File (size, fps, length; Choose another…), Use from / to, Fit, Labels, Fades (in, out, then cut /
+  dissolve / fade to black), Duration, Caption.
+- Timeline: small pictures of the clip's frames on its block, yellow ends; drag the left end for a later start (the
+  end stays), the right end for a shorter part (never past the file's end). One Undo step each.
+- Split / Join work on clips. Projects keep the path (found again when moved), feature `clips`. Methods sentence.
+
+**Changed from the mock-up.** The parts of an export are chosen in the dialog (from part … to part …), not by
+selecting several blocks with Shift / Ctrl: the timeline has no multi-select yet.
+
+**Checks.** `tests/test_clips.py` (7 tests, a made-up clip whose yellow stripe grows each frame, so the frame shown
+can be read back): probe and reading frames, fit / fill, own speed and a later start, labels hidden or shown and
+arrows on top, split and join, project / feature / methods, the window (add, settings within 360 px with tooltips,
+trim drag, undo, export with its note). Full suite: see the commit message. Picture: `handoff/phase15-window.png`.
+
+**Not covered.** Only made-up clips and software rendering; a long clip (minutes) or a 4K one not tried. Frame
+pictures on the timeline are read with FFmpeg as the block is drawn (three per paint).
+
+**User check (in the window, demo or your data):**
+1. Right-click part 3 ▸ Export as a clip…, keep the defaults, Export; look at the file and `*.clip.json`.
+2. + Add a part ▸ Video clip…, choose that file (or any video); play it; try Fit ▸ fill and Labels ▸ show.
+3. Drag the clip block's yellow left end to the right; Split it at the playhead; Ctrl+Z after each.
+4. Make movie; read the methods file's last sentence.
+
 ## Phase 15 Stop: mock-ups of clips (2026-12-09)
 
 Following your answer 9, the main feature is a **clip**: a finished piece of video made in one session and put on

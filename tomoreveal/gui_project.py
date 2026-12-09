@@ -446,7 +446,7 @@ class ProjectManager(QtC.QObject):
         known = {"format", "schema", "app_version", "saved", "sources", "tomogram_source", "tomogram_auto", "segmentation_enabled",
                  "spec", "ui", "autosave_of", "unsaved"}
         w = self.win
-        if not any(r.get("path") for r in resolved if r["entry"].get("kind") not in ("image", "model")):
+        if not any(r.get("path") for r in resolved if r["entry"].get("kind") not in ("image", "model", "clip")):
             w.say("None of the project's data files could be used." if resolved else "The project has no data files.", "err")
             return False
         w.unload()

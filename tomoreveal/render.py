@@ -296,11 +296,27 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
         import json as _json
         from .cards import card_frame
         part = self._part(spec, s["card"]) or {}
-        key = (_json.dumps(part, sort_keys=True, default=str), tuple(size), round(float(s.get("card_fade", 1.0)), 4), bool(transparent))
-        if self._card_cache.get("key") != key:
-            a, rects = card_frame(part, size, self._font, float(s.get("card_fade", 1.0)), transparent)
-            self._card_cache = dict(key=key, img=a, rects=rects)
-        a, rects = self._card_cache["img"], self._card_cache["rects"]
+        if s.get("clip_t") is not None:  # PLAN-3.7 15: a frame of a movie file (fit or fill), faded as a card
+            from .clips import frame_at
+            bgc = np.array(hex2rgb(spec.get("style", {}).get("bg", "#000000"))) * 255
+            try:
+                rgb = frame_at(part, s["clip_t"], size, bgc)
+            except Exception:  # noqa: BLE001 (a missing or broken file: the background, and the window says why)
+                rgb = np.broadcast_to(bgc.astype(np.uint8), (size[1], size[0], 3))
+            a = np.concatenate([rgb.astype(np.float32), np.full(rgb.shape[:2] + (1,), 255.0, np.float32)], 2)
+            fade = float(s.get("card_fade", 1.0))
+            if fade < 1.0:
+                if transparent:
+                    a[..., 3] *= fade
+                else:
+                    a[..., :3] *= fade
+            rects = {}
+        else:
+            key = (_json.dumps(part, sort_keys=True, default=str), tuple(size), round(float(s.get("card_fade", 1.0)), 4), bool(transparent))
+            if self._card_cache.get("key") != key:
+                a, rects = card_frame(part, size, self._font, float(s.get("card_fade", 1.0)), transparent)
+                self._card_cache = dict(key=key, img=a, rects=rects)
+            a, rects = self._card_cache["img"], self._card_cache["rects"]
         out = np.clip(a, 0, 255).astype(np.uint8)
         if not transparent:
             al = out[..., 3:4].astype(np.float32) / 255.0
@@ -1242,6 +1258,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
         items = ov.items_for(spec, s); pid = s.get("part")  # (5.2: with the part's own places)
 
         def shown(name, base):
+            if s.get("clip_hide"):  # PLAN-3.7 15: a clip has its own labels burnt in
+                return False
             if name == self.hide_overlay:  # being dragged in the window: its picture moves over the preview (3.6)
                 return False
             c = ov.part_choice(spec, pid, name)

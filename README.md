@@ -203,6 +203,17 @@ Sometimes the image is changed during the import into Dragonfly: it is cropped, 
 - The single-slice previews that Dragonfly's Segmentation Wizard leaves in a session, and Dragonfly's undo copies, are not listed. A grey line says how many were left out.
 - **Remove** unloads a file or a session. Your files on disk are not touched.
 
+#### Clips
+
+A **clip** is a finished piece of video. **Right-click a part on the timeline ▸ Export as a clip…** saves that part, or a stretch of parts (choose the first and the last), as an MP4 of high quality, with or without the labels; it is made like a movie, with progress and Cancel. Beside it, a small `name.clip.json` notes where it came from (project, parts, size, voxel size).
+
+**+ Add a part ▸ Video clip…** puts a clip, or any other movie file, into this movie after the part under the playhead.
+- It plays at its own speed. **Use from / to** (or drag the yellow ends of its block on the timeline) plays a stretch of it; Split cuts it in two.
+- **Fit** shows the whole clip, with bands in the background colour when its shape differs; **fill** leaves no bands and cuts off its edges.
+- **Labels**: this movie's legend, scale bar, slice number and captions are hidden over it (it has its own), unless you choose to show them. Your arrows and text can be put on top.
+- **Fades**: fade in, fade out, and a cut, a dissolve or a fade to black into the next part.
+- The project keeps the clip's path, never the video; a moved file is found again like the data files. The methods file says which seconds of the movie are a clip, and from which project when the clip has its note.
+
 #### Models
 
 **Data step ▸ Models ▸ + Add model…** opens a model file you have: an atomic model (`.pdb`, `.cif`), a density map (`.map`, `.mrc`, `.ccp4`, `.map.gz`, for example from EMDB) or a mesh (`.obj`, `.stl`, `.ply`, `.vtk`, for example a surface saved from ChimeraX). Then **click a spot on a structure**: the model stands on its surface there, its Z axis pointing away from it (Shift-click: its middle goes to the spot; Esc: it stays in the middle of the volume).
@@ -624,6 +635,7 @@ The button at the top right switches between a light and a dark window. **View �
 | Dragonfly session | `.ORSSession` | Multi-ROIs, ROIs and the saved images |
 | Label volume | `.mrc` `.tif` with whole numbers | One number for each structure. Put a `.json` file with the same name next to it to give names and colours: `{"1": {"name": "membrane", "color": "#d7566e"}}` |
 | easymode or Ais output | `name__feature.mrc` | One file for each structure. Scores as int8 (0 to 127), uint16 (0 to 255) or float32 (0 to 1). |
+| Video clip | `.mp4` `.mov` `.m4v` `.avi` `.mkv` `.webm` `.mpg` | Movie step ▸ **+ Add a part ▸ Video clip…**: a part of the movie that plays the file. |
 | Model | `.pdb` `.cif` `.mmcif` (atomic models), `.map` `.mrc` `.ccp4` `.map.gz` (density maps), `.obj` `.stl` `.ply` `.vtk` (meshes) | Data step ▸ **+ Add model…**. Coordinates in Å; placed on the tomogram's grid with its voxel size. |
 
 The tomogram and the segmentation must show the same volume, and so must several segmentations that are switched on together. A segmentation at a different binning of the same volume is resampled. For Dragonfly sessions, see [Choose the tomogram and the segmentations](#2-choose-the-tomogram-and-the-segmentations).

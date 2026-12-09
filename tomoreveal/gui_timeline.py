@@ -41,6 +41,8 @@ class TimelineCanvas(QtW.QWidget):
     zoomed = QtC.Signal()
     resizing = QtC.Signal(str, float)      # live, while the right edge is dragged
     resized = QtC.Signal(str, float)       # on release
+    trimming = QtC.Signal(str, float, float)  # PLAN-3.7 15: a clip's left end dragged (part id, from, seconds), live
+    trimmed = QtC.Signal(str, float, float)   # on release
     moved = QtC.Signal(str, int)           # part id, new position among the parts that are on
     command = QtC.Signal(str)              # delete, duplicate, split, undo, redo (keys)
     context_requested = QtC.Signal(str, QtC.QPoint)
@@ -361,6 +363,7 @@ class TimelineCanvas(QtW.QWidget):
                 light = QtG.QColor(col); light.setAlpha(90)
                 p.setPen(QtC.Qt.NoPen); p.setBrush(light); p.drawRect(r)
                 hatch = QtG.QBrush(col, QtC.Qt.BDiagPattern); p.setBrush(hatch); p.drawRect(r)
+        self._paint_clips(p)  # PLAN-3.7 15: small pictures of a clip's frames, yellow trim handles
         for sg, r in self.segment_rects():  # small handles at both ends of a transition block
             if sg.get("transition") and r.width() >= 8:
                 col = QtG.QColor(TYPE_COLOURS.get(sg["type"], "#888888")).darker(130)
@@ -438,6 +441,61 @@ class TimelineCanvas(QtW.QWidget):
         p.drawRoundedRect(QtC.QRectF(x - 7, 0, 14, 11), 3, 3)
         p.setPen(QtG.QPen(QtG.QColor("#000000"), 1.6))
         p.drawLine(QtC.QPointF(x - 3.5, 5.5), QtC.QPointF(x + 3.5, 5.5)); p.drawLine(QtC.QPointF(x, 2), QtC.QPointF(x, 9))
+
+    THUMBS_PER_PAINT = 3  # new clip pictures read per paint (each starts FFmpeg); the rest on the next paints
+
+    def _paint_clips(self, p):
+        """A clip part's block: small pictures of its frames along it (as many as fit), and yellow handles at both ends."""
+        from . import clips as C
+        if not hasattr(self, "_thumbs"):
+            self._thumbs = {}
+        left = self.THUMBS_PER_PAINT; more = False
+        for pid, d in self.parts.items():
+            part = self.part(pid)
+            if not part or part.get("type") != "clip" or not d["main"]:
+                continue
+            x0, x1 = self.x_of(d["main"][0]), self.x_of(d["main"][0] + d["main"][1])
+            if x1 < 0 or x0 > self.width():
+                continue
+            h = self.row_h - 8; tw = max(8.0, h * 16 / 9); a, b = C.start_of(part), C.end_of(part)
+            n = int((x1 - x0 - 6) // (tw + 2))
+            p.save(); p.setClipRect(QtC.QRectF(x0, ROW_TOP, x1 - x0, self.row_h))
+            for i in range(max(0, n)):
+                x = x0 + 3 + i * (tw + 2)
+                if x + tw < 0 or x > self.width():
+                    continue
+                t = round(a + (b - a) * (i + 0.5) / n, 1); key = (part.get("path"), t, int(h))
+                img = self._thumbs.get(key)
+                if img is None and left > 0:
+                    left -= 1
+                    try:
+                        from .gui_widgets import to_qimage
+                        img = to_qimage(C.placed(C.reader(part["path"]).frame(int(t * C.reader(part["path"]).info["fps"])), (int(tw), int(h)), "fill"))
+                    except Exception:  # noqa: BLE001 (a missing file: no pictures, the block says its name)
+                        img = False
+                    if len(self._thumbs) > 400:
+                        self._thumbs.clear()
+                    self._thumbs[key] = img
+                elif img is None:
+                    more = True
+                if img:
+                    p.setOpacity(0.55); p.drawImage(QtC.QRectF(x, ROW_TOP + 4, tw, h), img); p.setOpacity(1.0)
+            p.restore()
+            p.setPen(QtC.Qt.NoPen); p.setBrush(QtG.QColor("#ffd23f"))
+            for x in (x0, x1 - 4):
+                p.drawRoundedRect(QtC.QRectF(x, ROW_TOP + 2, 4, self.row_h - 4), 2, 2)
+        if more:
+            QtC.QTimer.singleShot(30, self.update)
+
+    def clip_start_at(self, pos):
+        """Id of the clip part whose main block has its left edge within 5 px of pos (drag: use a later start)."""
+        if not (ROW_TOP <= pos.y() <= ROW_TOP + self.row_h):
+            return None
+        for pid, d in self.parts.items():
+            part = self.part(pid)
+            if part and part.get("type") == "clip" and d["main"] and abs(self.x_of(d["main"][0]) - pos.x()) <= self.EDGE:
+                return pid
+        return None
 
     # ---- mouse and keys ----
     def _move_playhead(self, f, emit=True):
@@ -534,6 +592,13 @@ class TimelineCanvas(QtW.QWidget):
             from .transitions import transition_of
             self._drag = dict(kind="tedge", pid=pid, key=key, x0=pos.x(), base=float(transition_of(part)[key]), last=None, sg=sg)
             self.selected = pid; self.part_selected.emit(pid); self.update(); return
+        cs = self.clip_start_at(pos)
+        if cs is not None and (self.edge_at(pos) is None or pos.x() >= self.x_of(self.parts[cs]["main"][0])):  # 15: a clip's left end
+            # (on the clip's side of a shared edge: the clip's start; on the other side: the previous part's length)
+            part = self.part(cs); self.selected = cs; self.part_selected.emit(cs)
+            if not self.locked(cs):
+                self._drag = dict(kind="trim", pid=cs, x0=pos.x(), a=float(part.get("from") or 0), secs=float(part.get("seconds", 5)), last=None)
+            self.update(); return
         edge = self.edge_at(pos)
         if edge is not None and self.locked(edge):  # a locked part keeps its length: just selected
             self.selected = edge; self.part_selected.emit(edge); self.update(); return
@@ -552,7 +617,7 @@ class TimelineCanvas(QtW.QWidget):
     def mouseMoveEvent(self, e):
         pos = e.position(); d = self._drag
         if d is None:
-            self.setCursor(QtC.Qt.SizeHorCursor if (self.edge_at(pos) or self.transition_edge_at(pos)) else
+            self.setCursor(QtC.Qt.SizeHorCursor if (self.edge_at(pos) or self.transition_edge_at(pos) or self.clip_start_at(pos)) else
                            QtC.Qt.PointingHandCursor if self.on_handle(pos) else QtC.Qt.ArrowCursor)
             return
         if d["kind"] == "pan":
@@ -581,9 +646,19 @@ class TimelineCanvas(QtW.QWidget):
         elif d["kind"] == "resize":
             step = 0.5 if e.modifiers() & QtC.Qt.ShiftModifier else 0.1
             secs = d["secs"] + (pos.x() - d["x0"]) / (self.ppf * (self.plan.fps if self.plan else 30))
-            secs = min(120.0, max(0.2, round(round(secs / step) * step, 2)))
+            part = self.part(d["pid"]) or {}; hi = 120.0
+            if part.get("type") == "clip" and part.get("duration"):  # (15: never past the end of the file)
+                hi = max(0.2, float(part["duration"]) - float(part.get("from") or 0))
+            secs = min(hi, max(0.2, round(round(secs / step) * step, 2)))
             if secs != d["last"]:
                 d["last"] = secs; self.resizing.emit(d["pid"], secs)  # only the timeline redraws while dragging
+        elif d["kind"] == "trim":  # the end stays where it is in the file
+            step = 0.5 if e.modifiers() & QtC.Qt.ShiftModifier else 0.1
+            end = d["a"] + d["secs"]
+            a = d["a"] + (pos.x() - d["x0"]) / (self.ppf * (self.plan.fps if self.plan else 30))
+            a = min(end - 0.2, max(0.0, round(round(a / step) * step, 2)))
+            if a != d["last"]:
+                d["last"] = a; self.trimming.emit(d["pid"], a, round(end - a, 4))
         elif d["kind"] == "block":
             if not d["moving"] and abs(pos.x() - d["x0"]) >= self.MOVE_START and not self.locked(d["pid"]):
                 d["moving"] = True; self.setCursor(QtC.Qt.ClosedHandCursor)
@@ -610,6 +685,9 @@ class TimelineCanvas(QtW.QWidget):
         if d["kind"] == "resize":
             if d["last"] is not None:
                 self.resized.emit(d["pid"], d["last"])
+        elif d["kind"] == "trim":
+            if d["last"] is not None:
+                self.trimmed.emit(d["pid"], d["last"], round(d["a"] + d["secs"] - d["last"], 4))
         elif d["kind"] == "block" and d["moving"] and d["target"] is not None:
             self.update(); self.moved.emit(d["pid"], d["target"])
         self.released.emit()
@@ -848,7 +926,7 @@ class Timeline(QtW.QWidget):
         c.frame_changed.connect(self._frame); c.released.connect(self.released)
         c.part_selected.connect(self.part_selected); c.part_activated.connect(self.part_activated)
         c.zoomed.connect(self._sync_scroll); c.part_selected.connect(lambda pid: self.part_btn.setEnabled(True))
-        for name in ("resizing", "resized", "moved", "command", "context_requested", "add_requested", "transition_changed",
+        for name in ("resizing", "resized", "trimming", "trimmed", "moved", "command", "context_requested", "add_requested", "transition_changed",
                      "annotation_changed", "annotation_selected", "lock_clicked", "ann_context"):
             setattr(self, name, getattr(c, name))
         self.scroll.valueChanged.connect(self._scrolled)

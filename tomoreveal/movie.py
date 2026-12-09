@@ -158,7 +158,7 @@ class MovieJob:
         # an error leaves the files as they are: the caller closes the job, and decides whether the chunks stay
         i, s = self.i, self.frames[self.i]
         key = (state_key(s), s.get("part"), s.get("bar_nm"), s.get("card"), round(float(s.get("card_fade", 1)), 4),
-               round(float(s.get("dissolve", 0) or 0), 4))  # overlays may differ per part
+               round(float(s.get("dissolve", 0) or 0), 4)) + ((s["clip_t"],) if s.get("clip_t") is not None else ())  # overlays may differ per part
         tr = self.alpha or (self.transparent and bool(self.frames_dir))
         nxt = self.frames[i + 1] if (self.blur and i + 1 < len(self.frames)) else None
         split = bool(self.layers)

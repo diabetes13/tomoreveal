@@ -182,11 +182,29 @@ def paragraph(spec, ds, srcs=None):
         s.append(f"Surfaces were made from {files} by marching cubes, {main}" + (f"; {flat}." if flat else "."))
     s += _colour_words(spec, ds)  # PLAN-3.7 12
     s += _model_words(spec, ds)  # PLAN-3.7 14
+    s += _clip_words(spec)  # PLAN-3.7 15
     o = spec.get("output") or {}; size = o.get("size") or [None, None]
     w, h = (int(size[0]) // 2 * 2, int(size[1]) // 2 * 2) if size[0] and size[1] else (BLANK, BLANK)
     s.append(f"Movies were rendered at {w} × {h} pixels and {o.get('fps', BLANK)} frames per second and encoded as "
              f"{_encoding_words(spec)}.")
     return " ".join(s)
+
+
+def _clip_words(spec):
+    """PLAN-3.7 15: one sentence per clip part: where it is in the movie and which file (and project) it came from."""
+    from .clips import read_note
+    from .storyboard import build_timeline  # noqa: F401 (the times come from the parts' lengths)
+    out, t = [], 0.0
+    for p in spec.get("shots") or []:
+        if not isinstance(p, dict) or not p.get("on", True):
+            continue
+        secs = float(p.get("seconds") or 0)
+        if p.get("type") == "clip":
+            name = os.path.basename(p.get("path") or "") or BLANK; note = read_note(p.get("path") or "") or {}
+            src = f", made with TomoReveal {note['app']} from the project {note['project']}" if note.get("app") and note.get("project") else ""
+            out.append(f"About seconds {t:.0f}–{t + secs:.0f} of the movie are a clip from {name}{src}.")
+        t += secs
+    return out
 
 
 def _model_words(spec, ds):

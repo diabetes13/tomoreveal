@@ -58,6 +58,14 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-09: Phase 15: clips (Stop for the user's check)
+- Answers (2026-12-09, "Yes, as suggested"): any movie file; fit by default, fill as a choice; labels hidden on clips by default; own speed only; `.trparts` later.
+- Done: `clips.py` (probe, Reader, placed, frame_at, new_clip, split_at, notes), `gui_clips.py` (add, clip_rows, ask_export, clip_spec, export); clip parts through the card path in `build_plan` (`clip_t`, `clip_hide`), drawn in `Renderer.draw_card`; annotations on clips; split / join; project `clip_files` (kind "clip"), feature `clips`; methods `_clip_words`; timeline filmstrip and trim (`trimming` / `trimmed`); Add part entries; README, CHANGELOG.
+- Tests: `tests/test_clips.py` (7). Full suite: see the commit.
+- Changed for old projects: none.
+- Not done: selecting several blocks for an export (a from / to choice in the dialog instead); `.trparts` (later, the user's answer); speeds other than 1×.
+- Next: the user's check; the release step for Phases 14–15 on the user's word; Phase 16.
+
 ### 2026-12-09: Phase 15 Stop: mock-ups (clips)
 - Done: following answer 9 (a clip = a finished piece of video on the timeline is the main feature), pictures `handoff/phase15-timeline.png` (a clip part with frame pictures and trim ends) and `phase15-fit-fill.png`; Export as a clip dialog, Video clip part and its settings, five questions in `handoff/phase15-mockups.md`.
 - Tests: none changed (no code changed).

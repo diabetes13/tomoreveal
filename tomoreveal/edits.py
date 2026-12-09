@@ -217,7 +217,7 @@ def set_part(spec, part_id, **fields):
     return spec
 
 
-SPLITTABLE = ("slide", "hold", "overview", "focus")
+SPLITTABLE = ("slide", "hold", "overview", "focus", "clip")
 
 
 def piece_of(part):
@@ -243,6 +243,13 @@ def split_part(spec, ds, part_id, frame):
     sg = next(sg for sg in plan.segments if sg["part"] == part_id and sg["phase"] == "main")
     m = max(1, round(plan.fps * max(0.1, secs)))  # its own frames: transitions may overlap its start (skip) or end
     j = frame - start + sg.get("skip", 0)
+    if p["type"] == "clip":  # PLAN-3.7 15: two clips of the same file, each with its own from and length
+        from .clips import split_at
+        first, second = split_at(p, j / plan.fps)
+        second["id"] = new_id(); second["split_from"] = p.get("split_from") or p["id"]
+        spec["shots"][i:i + 1] = [first, second]
+        _split_annotations(spec, part_id, second["id"], plan.frames[frame].get("tp"))
+        return spec
     first, second = copy.deepcopy(p), copy.deepcopy(p)
     second["id"] = new_id(); second["split_from"] = p.get("split_from") or p["id"]
     first["pause_after"] = 0.0; second["pause_before"] = 0.0; second["transition"] = 0
@@ -271,6 +278,8 @@ def can_join(spec, part_id):
         return False
     if p.get("type") == "hold":
         return True
+    if p.get("type") == "clip":  # the second plays on where the first stops, in the same file
+        return p.get("path") == q.get("path") and abs(float(p.get("from") or 0) + float(p.get("seconds") or 0) - float(q.get("from") or 0)) < 0.01
     a, b = p.get("span"), q.get("span")
     return isinstance(a, dict) and isinstance(b, dict) and a.get("of") == b.get("of") and int(a["to"]) + 1 == int(b["from"])
 
@@ -283,7 +292,9 @@ def join_parts(spec, part_id):
     ensure_editable(spec, part_id); ensure_editable(spec, q["id"])
     T = float(p.get("pause_before") or 0) + float(p.get("seconds", 5))  # q's clock starts this late in p's
     p["seconds"] = float(p.get("seconds", 5)) + float(q.get("seconds", 5)); p["pause_after"] = q.get("pause_after", 0.0)
-    if p.get("type") != "hold":
+    if p.get("type") == "clip":
+        p["transition_to_next"] = q.get("transition_to_next", "cut"); p["fade_out"] = q.get("fade_out", 0.0)
+    elif p.get("type") != "hold":
         p["span"] = dict(p["span"], to=q["span"]["to"])
         if int(p["span"]["from"]) == 0 and int(p["span"]["to"]) == int(p["span"]["of"]) - 1:
             p.pop("span")  # the whole part again

@@ -27,7 +27,7 @@ def kind_picture(kind, w=PIC_W, h=PIC_H, enabled=True):
     p.scale(w / DRAW_W, h / DRAW_H); w, h = DRAW_W, DRAW_H
     path = QtG.QPainterPath(); path.addRoundedRect(QtC.QRectF(0, 0, w, h), 6, 6); p.fillPath(path, QtG.QColor(STAGE))
     colour = {"slide_up": "slide", "reveal": "slide", "slice_close": "slide", "overview": "overview", "view": "overview",
-              "closeup": "focus", "pick": "focus", "path": "path", "hold": "hold", "card": "card"}.get(kind, "hold")
+              "closeup": "focus", "pick": "focus", "path": "path", "hold": "hold", "card": "card", "clip": "clip"}.get(kind, "hold")
     c = QtG.QColor(TYPE_COLOURS[colour]); light = QtG.QColor("#d9dce1"); cx, cy = w / 2, h / 2
     pen = QtG.QPen(c, 2); pen.setCapStyle(QtC.Qt.RoundCap); pen.setJoinStyle(QtC.Qt.RoundJoin)
 
@@ -83,6 +83,12 @@ def kind_picture(kind, w=PIC_W, h=PIC_H, enabled=True):
     elif kind == "hold":
         p.setPen(QtC.Qt.NoPen); p.setBrush(c)
         p.drawRoundedRect(QtC.QRectF(cx - 11, cy - 13, 8, 26), 2, 2); p.drawRoundedRect(QtC.QRectF(cx + 3, cy - 13, 8, 26), 2, 2)
+    elif kind == "clip":  # a strip of film
+        p.setPen(QtC.Qt.NoPen); p.setBrush(c); p.drawRoundedRect(QtC.QRectF(10, 9, w - 20, h - 18), 3, 3)
+        p.setBrush(light)
+        for x in range(14, int(w) - 14, 9):
+            p.drawRect(QtC.QRectF(x, 11, 4, 3)); p.drawRect(QtC.QRectF(x, h - 14, 4, 3))
+        p.setBrush(QtG.QColor(STAGE)); p.drawPolygon(QtG.QPolygonF([QtC.QPointF(cx - 6, cy - 7), QtC.QPointF(cx + 8, cy), QtC.QPointF(cx - 6, cy + 7)]))
     elif kind == "card":
         p.setPen(QtC.Qt.NoPen); p.setBrush(c); p.drawRoundedRect(QtC.QRectF(14, 9, w - 28, h - 18), 3, 3)
         p.setBrush(light); p.drawRoundedRect(QtC.QRectF(24, 19, w - 48, 6), 2, 2); p.drawRoundedRect(QtC.QRectF(30, 30, w - 60, 4), 2, 2)
@@ -179,7 +185,8 @@ PART_TILES = (("slide_up", "Slide up", "Through the slices"),
               ("slice_close", "One slice", "Zoomed in, from the top"),
               ("path", "Camera path", "Along a structure, or through points"),
               ("hold", "Hold", "A pause"),
-              ("card", "Card", "Title, thank you, or your own text"))
+              ("card", "Card", "Title, thank you, or your own text"),
+              ("clip", "Video clip\u2026", "A movie file: a clip from another movie"))
 
 
 class PartGallery(QtW.QWidget):
@@ -198,7 +205,9 @@ class PartGallery(QtW.QWidget):
                            "area you want, lock the view, and add arrows and text.",
             "path": "The camera glides along a structure, such as a membrane, or flies through points you set",
             "hold": "Nothing moves for a moment",
-            "card": "A card with text: a title at the start, a thank you at the end, or one of your own"}
+            "card": "A card with text: a title at the start, a thank you at the end, or one of your own",
+            "clip": "A movie file as a part: a clip exported from another TomoReveal movie (right-click a part ▸ Export "
+                    "as a clip…), or any video"}
 
     def __init__(self, win):
         super().__init__(); self.win = win; self.entries = {}; self.subs = {}
@@ -234,7 +243,7 @@ class PartGallery(QtW.QWidget):
         no_t, no_s = "needs a tomogram", "needs a segmentation"
         need = {"slide_up": no_t if not has_t else "", "reveal": no_s if not has_s else "", "slice_close": no_t if not has_t else "",
                 "closeup": no_s if not has_s else "", "pick": no_s if not has_s else "", "path": "",
-                "overview": "", "view": "", "hold": "", "card": ""}
+                "overview": "", "view": "", "hold": "", "card": "", "clip": ""}
         for kind, a in self.entries.items():
             why = need[kind] if self.win.spec is not None else "load data first"
             a.why = why; a.setEnabled(not why); a.setText(a.name + (f"  ({why})" if why else ""))
@@ -256,7 +265,10 @@ class PartGallery(QtW.QWidget):
                 m.addAction(text, lambda k=k: ed.add(k))
 
     def _add(self, kind):
-        if self.win.spec is not None:
+        if self.win.spec is not None and kind == "clip":  # PLAN-3.7 15
+            from . import gui_clips
+            gui_clips.add(self.win)
+        elif self.win.spec is not None:
             self.win.editor.add(kind)
 
 

@@ -380,7 +380,7 @@ def build_plan(spec, ds):
             if "rng" not in d:  # (from, to, q): whose depth range the frame shows; a flight glides from one to the other
                 s["rng"] = (rown[0], rown[0], 1.0)
             # seconds since the part's first pause or main frame: the clock of arrows and text (None where they never show)
-            s["tp"] = None if phase not in ("main", "pause") or cur["id"] is None or s.get("card") or ended else                 (len(frames) - tbase.setdefault(cur["id"], len(frames))) / fps
+            s["tp"] = None if phase not in ("main", "pause") or cur["id"] is None or (s.get("card") and s.get("clip_t") is None) or ended else                 (len(frames) - tbase.setdefault(cur["id"], len(frames))) / fps
             if xb is not None:
                 g = xb["offset"] + i
                 if g < xb["n"]:
@@ -428,7 +428,7 @@ def build_plan(spec, ds):
         if m <= 0 or not segments or not frames:
             return []
         sg = segments[-1]
-        if sg["phase"] not in ("main", "pause") or sg["part"] == cur["id"] or sg["type"] == "card":  # (a card keeps its fade)
+        if sg["phase"] not in ("main", "pause") or sg["part"] == cur["id"] or sg["type"] in ("card", "clip"):  # (a card keeps its fade)
             return []
         m = min(m, sg["count"] - 1)
         if m <= 0:
@@ -830,19 +830,25 @@ def build_plan(spec, ds):
             pose[0] = poses[-1]; calm_out[0] = bool(part.get("auto_flight"))
             if st["e"] > 0:
                 st.update(e=0.0, target=None)
-        elif typ == "card":
+        elif typ in ("card", "clip"):  # PLAN-3.7 15: a clip is a card whose picture is a frame of a movie file
             ramp.clear(); last.pop("blend", None); calm_out[0] = False
-            fi = max(0, round(fps * float(part.get("fade_in", 0.6) or 0))); fo = max(0, round(fps * float(part.get("fade_out", 0.6) or 0)))
-            how = part.get("transition_to_next", "fade")
+            dfi, dto = (0.0, "cut") if typ == "clip" else (0.6, "fade")
+            fi = max(0, round(fps * float(part.get("fade_in", dfi) or 0))); fo = max(0, round(fps * float(part.get("fade_out", dfi) or 0)))
+            how = part.get("transition_to_next", dto)
             fo = 0 if how == "cut" else fo
             pid = part.get("id"); cap = part.get("caption", "")
+            c0 = float(part.get("from") or 0.0) if typ == "clip" else None; hide = typ == "clip" and part.get("labels", "hide") == "hide"
 
-            def card(u, n=n, fi=fi, fo=fo, how=how, pid=pid, cap=cap):
+            def card(u, n=n, fi=fi, fo=fo, how=how, pid=pid, cap=cap, c0=c0, hide=hide):
                 i = int(round(u * (n - 1))) if n > 1 else 0
                 a = 1.0
                 if fi and i < fi:
                     a = (i + 1) / (fi + 1)
                 d = dict(card=pid, card_fade=1.0, dissolve=0.0, caption=cap)
+                if c0 is not None:  # the time in the movie file (its own speed)
+                    d["clip_t"] = round(c0 + i / fps, 6)
+                    if hide:
+                        d["clip_hide"] = True
                 if fo and i >= n - fo:
                     q = (i - (n - fo) + 1) / (fo + 1)
                     if how == "dissolve":

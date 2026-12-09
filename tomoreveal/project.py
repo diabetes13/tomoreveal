@@ -69,6 +69,8 @@ FEATURES = {
                     lambda spec: _text_styles_used(spec)),  # draw plain text and plain lines
     "surface_styles": ("mesh styles or colours from a measurement",  # PLAN-3.7 12: an older version would draw
                        lambda spec: _styles_used(spec)),  # plain surfaces
+    "clips": ("video clips",  # PLAN-3.7 15: an older version would refuse the part
+              lambda spec: any(isinstance(p, dict) and p.get("type") == "clip" for p in spec.get("shots") or [])),
     "models": ("models (atomic models, maps or meshes)",  # PLAN-3.7 14: an older version would leave them out
                lambda spec: any(isinstance(m, dict) and m.get("id") for m in spec.get("models") or [])),
     "slice_axis": ("slides along X or Y",  # PLAN-3.7 10.2: an older version would slide along Z
@@ -232,7 +234,12 @@ def model_files(spec):
     return list(dict.fromkeys(m["path"] for m in (spec or {}).get("models") or [] if isinstance(m, dict) and m.get("path")))
 
 
-EXTRA_KINDS = ("image", "model")  # files of a project that are not data sources (card pictures, models)
+def clip_files(spec):
+    """PLAN-3.7 15: the movie files of the project's clip parts."""
+    return list(dict.fromkeys(p["path"] for p in (spec or {}).get("shots") or [] if isinstance(p, dict) and p.get("type") == "clip" and p.get("path")))
+
+
+EXTRA_KINDS = ("image", "model", "clip")  # files of a project that are not data sources (card pictures, models)
 
 
 def make_project(state, spec, ui=None, extra=None):
@@ -241,6 +248,7 @@ def make_project(state, spec, ui=None, extra=None):
     follow a moment later); the entries have them too, for 3.5.0."""
     data = dict(extra or {}); pictures = [dict(key="image:" + p, kind="image", path=p) for p in card_pictures(spec)]
     pictures += [dict(key="modelfile:" + p, kind="model", path=p) for p in model_files(spec)]  # PLAN-3.7 14
+    pictures += [dict(key="clipfile:" + p, kind="clip", path=p) for p in clip_files(spec)]  # PLAN-3.7 15
     sources = [dict(e) for e in state["sources"]]
     for e in sources:
         thr = ((spec or {}).get("classes") or {}).get(f"{e['key']}#1", {}).get("threshold") if e["kind"] == "scores" else None
@@ -420,6 +428,9 @@ def project_spec(data, resolved):
             for b in p.get("blocks", []):
                 if b.get("path") in m:
                     b["path"] = m[b["path"]]
+    for p in sp.get("shots", []):  # PLAN-3.7 15: clips found somewhere else
+        if p.get("type") == "clip" and p.get("path") in m:
+            p["path"] = m[p["path"]]
     for mo in sp.get("models") or []:  # PLAN-3.7 14: model files found somewhere else
         if isinstance(mo, dict) and mo.get("path") in m:
             mo["path"] = m[mo["path"]]

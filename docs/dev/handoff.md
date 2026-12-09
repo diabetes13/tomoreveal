@@ -2,6 +2,11 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 17 Stop: mock-ups of the command line (2026-12-09)
+
+Spartan is left out (your answer 17). Layouts and four questions in `handoff/phase17-mockups.md`: `tomoreveal render
+project.tomoreveal` (help text and an example run), and a faster final render measured first. No code changed.
+
 ## Phase 16: make again only what changed (2026-12-09)
 
 **What was built** (branch `free-rotation`), with the suggested answers: off at first; 20 GB kept; TomoReveal's own

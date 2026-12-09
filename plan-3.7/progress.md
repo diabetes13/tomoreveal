@@ -58,6 +58,10 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-09: Phase 17 Stop: mock-ups (command line, faster final render)
+- Done: `handoff/phase17-mockups.md`: `tomoreveal render` help and an example run, a faster final render (measured first); the cluster part dropped (answer 17). Four questions.
+- Next: the user's answers, then build.
+
 ### 2026-12-09: Phase 16: make again only what changed (Stop for the user's check)
 - Answers ("go ahead" = as suggested): off at first, 20 GB, own folder or chosen, pictures kept for --frames-dir.
 - Done: `pieces.py` (layout, part_digests, context, piece_key, store: has / commit / prune / clear / usage); `movie._Pieces` (MovieJob(reuse=)), `encode.join_encoded`; Preferences ▸ Making movies, File ▸ Clear the movie cache…, Make movie texts (`gui_render.movie_steps`, `_render_done`).

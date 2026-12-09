@@ -10,7 +10,6 @@ import traceback
 import numpy as np
 
 from .common import UserError, VIEWS
-from .flat_membrane import key as flat_key
 from .demo import make_demo
 from . import edits
 from .edits import whole_structure
@@ -1328,10 +1327,8 @@ def build_gui(args):
             self.spec["classes"][key][name] = v; self._param_pending[key] = True; self.param_timer.start(); self.schedule()
 
         def _wanted_params(self, c, spec):
-            sc = spec["classes"].get(c["key"], {})
-            return dict(min_object_voxels=int(sc.get("min_object_voxels", 0) or 0),
-                        smoothing=int(sc["smoothing"]) if sc.get("smoothing") is not None else self.st.ds.smooth,
-                        soften=int(sc.get("soften", 0) or 0), detail=2 if sc.get("detail") == 2 else 1, flat=flat_key(sc.get("flat")))
+            from .prepare import surface_params  # (PLAN-3.7 17.1: shared with tomoreveal render)
+            return surface_params(spec, self.st.ds, c["key"])
 
         def apply_params(self):
             """Rebuild the surfaces whose speck size or smoothing changed (after the controls settle). New surfaces are
@@ -1845,15 +1842,8 @@ def build_gui(args):
 
         def thresholds_wanted(self, spec):
             """(structure key, threshold) of the score structures whose threshold in the settings is not the data's."""
-            ds, todo = self.st.ds, []
-            for k in ds.scores if spec is not None else ():
-                try:
-                    v = min(0.99, max(0.01, float(spec["classes"][ds.key_of(k)]["threshold"])))
-                except (KeyError, TypeError, ValueError):
-                    continue
-                if abs(v - ds.classes[k]["threshold"]) > 1e-9:
-                    todo.append((ds.key_of(k), v))
-            return todo
+            from .prepare import thresholds_wanted  # (PLAN-3.7 17.1: shared with tomoreveal render)
+            return thresholds_wanted(spec, self.st.ds)
 
         def _sync_thresholds(self):
             """Bring the data in line with the thresholds in the settings, which go back with undo and come back with a

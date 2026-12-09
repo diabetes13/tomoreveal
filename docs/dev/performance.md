@@ -453,3 +453,21 @@ medians of the second of two rounds:
 
 Nothing is slower beyond the noise between rounds. Models and clips cost only where they are used (clip frames were not timed
 here).
+
+### PLAN-3.7 Phase 17.3: a faster final render (2026-12-09)
+
+Demo, 1920 × 1080, an overview spinning for 3 s (105 frames), whole movie time (`movie_frames`):
+
+| | Graphics card (RTX 4070 SUPER) | Processor (llvmpipe) |
+|---|---|---|
+| Drawing | 0.88 s | 6.65 s |
+| Handing frames to FFmpeg | 0.22 s | 0.22 s |
+| Joining | 0.36 s | 0.36 s |
+| Total before | 1.54 s | 7.32 s |
+| Total with frames sent from a thread (kept) | 1.39 s (−10 %) | 6.95 s (−5 %) |
+
+**Surfaces:** VTK's `vtkFlyingEdges3D` contoured a 300 × 400 × 400 test mask in 0.13 s against 0.53 s for
+scikit-image's marching cubes, but with other triangles (2,906,006 against 2,906,274), so every surface and movie
+would change a little. Surfaces are made once and kept on disk (`surface_cache`), so the gain is only on the first
+load: not adopted. **On the graphics card** (NVENC encoding, drawing without a window through EGL): left for when the
+user can check the movies (answer 4 of the Phase 17 mock-ups).

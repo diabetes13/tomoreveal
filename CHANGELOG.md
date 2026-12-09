@@ -8,6 +8,11 @@
 - **Pieces kept** (5, 20 or 50 GB, or no limit; the pieces used longest ago go first), **Folder** (TomoReveal's own, or one you choose), **Clear now**, and **File ▸ Clear the movie cache…**.
 - The Make movie page says which parts are reused; at the end, how many frames were made and how many reused.
 
+### The movie of a saved project from the command line (PLAN-3.7 Phase 17)
+
+- `tomoreveal render project.tomoreveal` makes the movie that Make movie makes in the window (the same frames), with its settings and methods files, without opening the window. `-o`, `--quality saved/draft/hd/4k`, `--format`, `--parts 2-4`, `--reuse`, `--frames-dir`, `--data-folder` (where moved data files are), `--headless`; several projects in one command are made one after the other.
+- Movies are made a little faster: the frames go to the video encoder from a background thread while the next frame is drawn (about 10 % faster with the graphics card, 5 % on the processor).
+
 ### From your first try
 
 - **Back to the middle**: after you double-click a structure to turn around it, a button beside the view cube (and in the message) turns around the middle again, as **C** does.

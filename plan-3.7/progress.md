@@ -58,6 +58,13 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-09: Phase 17: command line and a faster final render (Stop for the user's check)
+- Answers ("Yes, as suggested"): no Spartan; options as proposed; --data-folder else a message; processor-side speed-ups only.
+- Done: `prepare.py` (thresholds_wanted, surface_params, part_flats_wanted, find_sources, open_project, make_ready; the window calls them), `cli.cmd_render` / `parts_wanted`, `encode.Pipe` sends frames from a thread; flying edges measured and not adopted.
+- Tests: `tests/test_render_cli.py` (3). Full suite: 1186 passed, 7 skipped, 11 warnings in 1206.76s (0:20:06).
+- Not done: the cluster part (answer 17), the render queue (several projects in one command instead), GPU encoding / EGL (the user tests later).
+- Next: the user's check; Phase 18 (model export): ask the user again about the web page or model file first (answer 19).
+
 ### 2026-12-09: Phase 17 Stop: mock-ups (command line, faster final render)
 - Done: `handoff/phase17-mockups.md`: `tomoreveal render` help and an example run, a faster final render (measured first); the cluster part dropped (answer 17). Four questions.
 - Next: the user's answers, then build.

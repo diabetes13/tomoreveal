@@ -2,6 +2,25 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 17: the movie of a saved project from the command line; a faster final render (2026-12-09)
+
+**What was built** (branch `free-rotation`), with your answers (no Spartan; the options as proposed; moved files
+from next to the project and `--data-folder`, else a message; processor-side speed-ups only):
+- `tomoreveal render project.tomoreveal [more projects]` with `-o`, `--quality`, `--format`, `--parts`, `--reuse`,
+  `--frames-dir`, `--data-folder`, `--headless` (`cli.cmd_render`). What the window does before a movie is now in
+  `prepare.py` (thresholds, each structure's surface settings, models, flat sheets parts ask for, opening a project
+  without the window); the window calls the same functions.
+- Frames go to FFmpeg from a thread (`encode.Pipe`): about 10 % faster with your card, 5 % on the processor.
+- VTK's faster surfaces: measured, not adopted (other triangles; surfaces are kept on disk anyway). Numbers in
+  `docs/dev/performance.md`.
+
+**Checks.** `tests/test_render_cli.py` (3): `--parts`, the same frames as Make movie in the window, a moved data
+folder and its message. Tried on your autosaved movie (parts 5–6, draft, your card): 630 frames in 63 s.
+Full suite: 1186 passed, 7 skipped, 11 warnings in 1206.76s (0:20:06).
+
+**User check:** `PYTHONPATH=. python -m tomoreveal render your_project.tomoreveal --quality draft` in
+`TomoReveal-phase5`, and play the movie beside one made with Make movie.
+
 ## Phase 17 Stop: mock-ups of the command line (2026-12-09)
 
 Spartan is left out (your answer 17). Layouts and four questions in `handoff/phase17-mockups.md`: `tomoreveal render
@@ -28,7 +47,7 @@ folder or one you choose; with `--frames-dir` (command line) the pictures of reu
 
 **Checks.** `tests/test_movie_pieces.py` (6): layout, keys change only where pictures change (and not with other
 ids), reuse gives the same frames, a stopped movie goes on, size limit and clear, the window (Preferences, Clear the
-movie cache, Make movie twice). Full suite: see the commit message.
+movie cache, Make movie twice). Full suite: 1186 passed, 7 skipped, 11 warnings in 1206.76s (0:20:06).
 
 **Not covered.** Only software rendering and the demo; no long movie timed yet; the command line has no switch for
 it (window only).
@@ -55,7 +74,7 @@ fly-through and labels; then the Tomogram fade wording (approved mock-up `handof
   (`parts.tomo_change`), the Change row greyed when it can't act.
 
 **Checks.** `tests/test_user_fixes_313.py` (4), two new fly-through tests, `test_models` checks the Shown in row.
-Full suite: see the commit message.
+Full suite: 1186 passed, 7 skipped, 11 warnings in 1206.76s (0:20:06).
 
 **Not found.** Other label glitches than the legend rows: if you saw something else (a label jumping, overlapping,
 or wrong in one part), tell me which part and where.
@@ -95,7 +114,7 @@ selecting several blocks with Shift / Ctrl: the timeline has no multi-select yet
 **Checks.** `tests/test_clips.py` (7 tests, a made-up clip whose yellow stripe grows each frame, so the frame shown
 can be read back): probe and reading frames, fit / fill, own speed and a later start, labels hidden or shown and
 arrows on top, split and join, project / feature / methods, the window (add, settings within 360 px with tooltips,
-trim drag, undo, export with its note). Full suite: see the commit message. Picture: `handoff/phase15-window.png`.
+trim drag, undo, export with its note). Full suite: 1186 passed, 7 skipped, 11 warnings in 1206.76s (0:20:06). Picture: `handoff/phase15-window.png`.
 
 **Not covered.** Only made-up clips and software rendering; a long clip (minutes) or a 4K one not tried. Frame
 pictures on the timeline are read with FFmpeg as the block is drawn (three per paint).
@@ -128,7 +147,7 @@ from its own surface, one colour by default, placed by a click on a surface).
 - gemmi was installed into your `tomoreveal` environment (only gemmi, 4.2 MB) and is in `environment.yml`.
 
 **Checks.** `tests/test_models.py` (9 tests, a made-up 2-chain right-handed helix model written by the test).
-Full suite: see the commit message. Pictures from the demo with a made-up trimer: `handoff/phase14-window.png`
+Full suite: 1186 passed, 7 skipped, 11 warnings in 1206.76s (0:20:06). Pictures from the demo with a made-up trimer: `handoff/phase14-window.png`
 (a close-up of the model standing on the membrane, coloured by chain, its settings),
 `handoff/phase14-window-data.png` (the Models list and the click banner).
 
@@ -228,7 +247,7 @@ or even.
 **Checks.** `tests/test_surface_styles.py` (10 tests: square-mesh lines on their planes, far and inner lines left
 out, each measurement's values, the biggest object gets the top colour, mesh styles drawn and put back, no shadows
 or outline on mesh lines and colours under the shadows, part styles and the project feature, methods text, saved
-looks, half size, the window rows within 360 px and one Undo). Full suite: see the commit message. Pictures from
+looks, half size, the window rows within 360 px and one Undo). Full suite: 1186 passed, 7 skipped, 11 warnings in 1206.76s (0:20:06). Pictures from
 the demo: `handoff/phase12-styles.png`, `handoff/phase12-colour-by.png`.
 
 **Not covered.** Only the demo data and a made-up surface of 1.9 million triangles (about 0.8 s once per style). Not

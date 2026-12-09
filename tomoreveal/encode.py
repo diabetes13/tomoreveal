@@ -194,13 +194,45 @@ class Pipe:
                "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", "-an", *args, path]
         self.path, self.alpha = path, alpha
         self.proc = start_ffmpeg(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        # PLAN-3.7 17.3: the frames go to FFmpeg from a thread, so the next frame is drawn meanwhile (with the graphics
+        # card, handing a frame over took about 14 % of a movie's time). At most QUEUE frames wait.
+        import queue
+        import threading
+        self._q = queue.Queue(maxsize=self.QUEUE); self._failed = None
+        self._thread = threading.Thread(target=self._send, daemon=True); self._thread.start()
+
+    QUEUE = 3
+
+    def _send(self):
+        while True:
+            a = self._q.get()
+            if a is None:
+                return
+            if self._failed is not None:
+                continue
+            try:
+                self.proc.stdin.write(np.ascontiguousarray(a, dtype=np.uint8).tobytes())
+            except (BrokenPipeError, OSError) as exc:
+                self._failed = exc
 
     def write(self, img):
         a = img if self.alpha else img[..., :3]
+        if self._failed is not None or not self._thread.is_alive():
+            self._stop_thread(); self.close_quietly()
+            raise EncoderError(f"the video encoder stopped: {self.error()}", self.proc.returncode)
+        self._q.put(a)
+
+    def _stop_thread(self):
+        if self._thread.is_alive():
+            self._q.put(None); self._thread.join()
+
+    def close_quietly(self):
         try:
-            self.proc.stdin.write(np.ascontiguousarray(a, dtype=np.uint8).tobytes())
-        except (BrokenPipeError, OSError):
-            self.close(); raise EncoderError(f"the video encoder stopped: {self.error()}", self.proc.returncode)
+            if self.proc.stdin and not self.proc.stdin.closed:
+                self.proc.stdin.close()
+        except OSError:
+            pass
+        self.proc.wait()
 
     def error(self):
         try:
@@ -209,12 +241,15 @@ class Pipe:
             return ""
 
     def close(self):
+        self._stop_thread()  # (every frame handed over first)
         if self.proc.stdin and not self.proc.stdin.closed:
             try:
                 self.proc.stdin.close()
             except OSError:
                 pass
         rc = self.proc.wait()
+        if self._failed is not None and rc == 0:
+            raise EncoderError(f"the video encoder stopped: {self.error()}", rc)
         if rc != 0:
             raise EncoderError(f"the video encoder failed: {self.error()}", rc)
 
@@ -223,6 +258,13 @@ class Pipe:
             self.proc.kill(); self.proc.wait()
         except Exception:
             pass
+        try:
+            while not self._q.empty():
+                self._q.get_nowait()
+        except Exception:  # noqa: BLE001
+            pass
+        if self._thread.is_alive():
+            self._q.put(None); self._thread.join(timeout=5)
 
 
 def new_name(path, k=1):

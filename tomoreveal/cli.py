@@ -170,6 +170,99 @@ def cmd_movie(args):
         print(f"  settings and a methods paragraph: {os.path.basename(methods.paths_for(out)[1])}")
 
 
+def parts_wanted(text, n):
+    """'2-4' or '1,3' (as numbered on the timeline, from 1) -> sorted positions from 0."""
+    out = set()
+    for bit in (text or "").split(","):
+        bit = bit.strip()
+        if not bit:
+            continue
+        try:
+            a, _, b = bit.partition("-"); a = int(a); b = int(b) if b else a
+        except ValueError:
+            raise UserError(f"--parts: '{bit}' is not a part number or a range such as 2-4") from None
+        if not (1 <= a <= b <= n):
+            raise UserError(f"--parts: the movie has parts 1 to {n} ('{bit}' is outside)")
+        out.update(range(a - 1, b))
+    return sorted(out)
+
+
+RENDER_QUALITY = {"draft": (960, 540), "hd": (1920, 1080), "4k": (3840, 2160)}
+
+
+def cmd_render(args):
+    """PLAN-3.7 17.1: the movie of saved projects, as Make movie makes it in the window."""
+    import re
+    import time
+    from . import pieces as P
+    from .encode import FORMATS, output_paths
+    from .estimate import QUALITIES
+    from .movie import movie_frames
+    from .prepare import make_ready, open_project
+    for path in args.project:
+        t0 = time.time(); name = os.path.basename(path)
+        st, spec, data = open_project(path, args.data_folder or (), headless=args.headless, log=lambda *a: None)
+        ui = data.get("ui") or {}
+        q = ui.get("quality") if isinstance(ui.get("quality"), int) and 0 <= ui.get("quality", -1) < len(QUALITIES) else 1
+        size = RENDER_QUALITY.get(args.quality) or QUALITIES[q][1]
+        spec["output"]["size"] = list(size)
+        if args.format:
+            fm = [f.strip() for f in args.format.split(",") if f.strip()]
+            bad = [f for f in fm if f not in FORMATS]
+            if bad:
+                raise UserError(f"--format: unknown {', '.join(bad)}; choose from {', '.join(FORMATS)}")
+            spec["output"]["formats"] = fm
+        if args.parts:
+            keep = set(parts_wanted(args.parts, len(spec["shots"])))
+            for i, p in enumerate(spec["shots"]):
+                if i not in keep:
+                    p["on"] = False
+        movie = re.sub(r"[^\w\-. ]+", "_", ui.get("movie_name") or os.path.splitext(name)[0]).strip() or "tomogram_reveal"
+        movie = re.sub(r"\.(mp4|mov)$", "", movie, flags=re.I) + ".mp4"
+        folder = os.path.expanduser(ui.get("movie_folder") or os.path.dirname(os.path.abspath(path)))
+        out = args.out or os.path.join(folder, movie)
+        if args.out and (os.path.isdir(args.out) or args.out.endswith(os.sep)):
+            out = os.path.join(args.out, movie)
+        if len(args.project) > 1 and args.out and not os.path.isdir(args.out):
+            raise UserError("With several projects, -o must be a folder.")
+        on = [p for p in spec["shots"] if p.get("on", True)]
+        secs = sum(float(p.get("seconds", 0)) for p in on)
+        print(f"Project   {name} ({len(on)} part{'s' if len(on) != 1 else ''}, about {secs:.0f} s, {size[0]} \u00d7 {size[1]}, "
+              f"{int(spec['output'].get('fps', 30))} fps)", flush=True)
+        t1 = time.time(); make_ready(st, spec, log=lambda t: print(f"          {t}", flush=True))
+        files = [os.path.basename(s["path"]) for s in methods.sources(st)]
+        print(f"Data      {', '.join(files)}", flush=True)
+        print(f"Surfaces  ready ({time.time() - t1:.1f} s)", flush=True)
+        plan = build_plan(spec, st.ds)
+        for i, why in left_out(spec, plan):
+            print(f"Left out  part {i} ({why})", flush=True)
+        reuse = dict(dir=None, limit_gb=P.DEFAULT_GB) if args.reuse else None
+        job = movie_frames(st.ren, spec, out, frames_dir=args.frames_dir, sources=methods.sources(st), reuse=reuse)
+        n = len(job); t2 = time.time()
+        try:
+            told = False
+            for i, n, img in job:
+                if not told and job.made:  # (the card's name only once something was drawn: asked before, VTK can crash)
+                    told = True
+                    from .diagnose import card_name, renderer_string
+                    try:
+                        print(f"\rDrawing   {card_name(renderer_string(st.ren.pl.ren_win))}", flush=True)
+                    except Exception:  # noqa: BLE001
+                        pass
+                if i % 25 == 0 or i == n:
+                    print(f"\rMovie     frame {i} of {n} \u00b7 {time.time() - t2:.0f} s", end="", flush=True)
+        except BaseException:
+            job.close(); print(); raise
+        print(f"\rMovie     {n} frames in {time.time() - t2:.0f} s" + (f" ({job.made} made, {job.reused} reused)" if job.reused else "") + " " * 20)
+        paths = list(job.paths.values())
+        print(f"Saved     {paths[0]} ({os.path.getsize(paths[0]) / 1e6:.0f} MB)")
+        extra = [os.path.basename(p) for p in paths[1:] + ([job.poster] if job.poster else []) + list(methods.paths_for(paths[0]))]
+        print(f"          {', '.join(extra)}")
+        if job.note:
+            print(f"Note      {job.note}")
+        st._drop_renderer()
+
+
 def cmd_preview(args):
     from PIL import Image, ImageDraw
     st, _ = cli_studio(args); spec = cli_spec(st, args)
@@ -439,6 +532,24 @@ def build_parser():
     p.add_argument("--no-poster", action="store_true")
     p.set_defaults(func=cmd_movie)
 
+    p = sub.add_parser("render", help="make the movie of a saved project, without the window",
+                       description="Make the movie of a saved TomoReveal project, without the window. It is the same movie as "
+                                   "Make movie in the window, with the settings and methods files beside it.")
+    p.add_argument("project", nargs="+", help="one or more .tomoreveal project files (made one after the other)")
+    p.add_argument("-o", "--out", help="the movie file, or a folder (default: the name and folder saved in the project's "
+                                       "Make movie step)")
+    p.add_argument("--quality", choices=["saved", "draft", "hd", "4k"], default="saved",
+                   help="saved (as in the project), draft (half size, fast), hd (1920 x 1080), 4k (3840 x 2160)")
+    p.add_argument("--format", help="mp4, mov, mov-transparent, mov-prores, comma-separated (default: as saved)")
+    p.add_argument("--parts", help="only some parts, for example 2-4 or 1,3 (as numbered on the timeline)")
+    p.add_argument("--reuse", action="store_true", help="reuse the unchanged parts of earlier movies (as Preferences > "
+                                                         "Reuse unchanged parts of a movie; the same kept pieces)")
+    p.add_argument("--frames-dir", help="also save every frame as a PNG picture here")
+    p.add_argument("--data-folder", action="append", help="where to look for data files that have moved (repeatable); "
+                                                           "files with the same name and fingerprint are used")
+    p.add_argument("--headless", action="store_true", help="draw on the processor (for computers without a screen)")
+    p.set_defaults(func=cmd_render)
+
     p = sub.add_parser("preview", help="contact sheet of stills, one per view preset")
     render_args(p)
     p.add_argument("-o", "--out", default="views_preview.png"); p.add_argument("--z", type=int, help="slice to show")
@@ -493,7 +604,7 @@ def main():
     if argv[:1] == ["--diagnose"]:
         from .diagnose import report
         print(report()); return
-    if not argv or argv[0] not in ("gui", "app", "icon", "demo", "list", "inspect", "extract", "movie", "preview", "flat-bench",
+    if not argv or argv[0] not in ("gui", "app", "icon", "demo", "list", "inspect", "extract", "movie", "render", "preview", "flat-bench",
                                    "-h", "--help", "--version"):
         argv = ["gui"] + argv  # bare "tomoreveal [files]" opens the desktop program
     args = ap.parse_args(argv)

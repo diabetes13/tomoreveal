@@ -77,15 +77,7 @@ def _surfaces(win, spec):
         start_surfaces(win, todo); asked = True
 
 
-def part_flats_wanted(ren, spec, plan):
-    """(structure number, FLAT) of the membranes a part draws as flat sheets (3.7 3.3) that are not made yet."""
-    from .volumes import FLAT
-    ds = ren.ds; out = set()
-    for f in plan.frames:
-        for lk in (f.get("lk"), f.get("lkfrom")):
-            if lk and lk.get("soften") == FLAT:
-                out.update(k for k in ren.actors if ren._membrane(spec, k) and ds.param(k, "soften") != FLAT)
-    return sorted(k for k in out if not ds.surface_ready(k, FLAT))
+from .prepare import part_flats_wanted  # noqa: E402 (PLAN-3.7 17.1: moved, still imported from here)
 
 
 def _part_flats(win, spec):

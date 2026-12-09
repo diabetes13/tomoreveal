@@ -746,7 +746,7 @@ tomoreveal render talk.tomoreveal short.tomoreveal -o ~/movies/
 - It uses the name, folder and size saved in the project's Make movie step; `-o` gives another file or folder (a folder with several projects, made one after the other), `--quality saved|draft|hd|4k` another size, `--format` other file kinds.
 - `--parts 2-4` (or `1,3`) makes only those parts, numbered as on the timeline. `--reuse` reuses unchanged parts of earlier movies, as **Preferences ▸ Reuse unchanged parts of a movie** does. `--frames-dir` also saves every frame as a PNG picture.
 - Data files that have moved are found next to the project, as in the window, and in the folders given with `--data-folder` (same name and contents). Otherwise it stops and says which file it can't find.
-- It prints what it does: the project, the data, the surfaces, parts left out and why, the progress, and where the files went. `--headless` draws on the processor on a computer without a screen.
+- It prints what it does: the project, the data, the surfaces, parts left out and why, the progress, and where the files went. Without a screen (over ssh, for example) it draws on the graphics card when the card can draw without a window, else on the processor; `--headless` always uses the processor.
 
 The functions of the older command `tomoreveal movie` (a movie from files and options, without a project) are also available, for example on a computer without a display:
 

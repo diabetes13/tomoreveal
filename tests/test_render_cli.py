@@ -82,3 +82,23 @@ def test_moved_files_and_parts(window, tmp_path, capsys):
     assert "(1 part," in out and os.path.isfile(str(tmp_path / "o.mp4"))
     assert "render" in cli.build_parser().format_help()
     assert not errs, errs
+
+
+def test_without_a_screen(window, tmp_path):
+    """No display: the graphics card without a window (EGL) when it can, else the processor (after Phase 17)."""
+    import subprocess
+    import sys
+    from tomoreveal.render import card_without_screen
+    app, win, errs = window
+    proj = str(tmp_path / "p.tomoreveal"); save_project(win, proj)
+    env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
+    env["PYTHONPATH"] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    r = subprocess.run([sys.executable, "-m", "tomoreveal", "render", proj, "--parts", "1", "-o", str(tmp_path / "o.mp4")],
+                       env=env, capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert os.path.isfile(str(tmp_path / "o.mp4"))
+    if card_without_screen()[0]:
+        assert "(without a screen)" in r.stdout, r.stdout
+    else:
+        assert "drawing on the processor" in r.stdout, r.stdout
+    assert not errs, errs

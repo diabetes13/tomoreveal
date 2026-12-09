@@ -471,3 +471,12 @@ scikit-image's marching cubes, but with other triangles (2,906,006 against 2,906
 would change a little. Surfaces are made once and kept on disk (`surface_cache`), so the gain is only on the first
 load: not adopted. **On the graphics card** (NVENC encoding, drawing without a window through EGL): left for when the
 user can check the movies (answer 4 of the Phase 17 mock-ups).
+
+### After Phase 17: the graphics card for the command line (2026-12-09)
+
+- **Encoding on the card (NVENC)**: FFmpeg here has `h264_nvenc`, but 300 HD frames took 1.04 s against 0.86 s with
+  x264 (4K: 3.47 s against 3.07 s), and the files were 1.5–2.1 × larger at a similar quality. Encoding (about 3 ms per HD
+  frame) already runs while the next frame is drawn: not adopted.
+- **Drawing on the card without a window (EGL)**: 8 ms per HD frame, the same as with a window (7 ms), against about
+  60 ms on the processor. Adopted for `tomoreveal render` when there is no display (`render.card_without_screen`, a
+  self-test in a separate process; `use_card_without_screen`).

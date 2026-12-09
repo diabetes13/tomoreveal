@@ -52,6 +52,47 @@ def software_rendering_available():
     return bool(ctypes.util.find_library("OSMesa") or glob.glob(os.path.join(sys.prefix, "lib", "libOSMesa*")))
 
 
+def no_screen():
+    """True on Linux with no display to open a window on (no DISPLAY / WAYLAND_DISPLAY)."""
+    return sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+EGL_TEST = """
+import os, sys
+os.environ["VTK_DEFAULT_OPENGL_WINDOW"] = "vtkEGLRenderWindow"
+import vtk
+rw = vtk.vtkRenderWindow(); rw.SetOffScreenRendering(1); rw.SetSize(64, 64)
+r = vtk.vtkRenderer(); rw.AddRenderer(r)
+s = vtk.vtkSphereSource(); m = vtk.vtkPolyDataMapper(); m.SetInputConnection(s.GetOutputPort())
+a = vtk.vtkActor(); a.SetMapper(m); r.AddActor(a); rw.Render()
+from tomoreveal.diagnose import renderer_string, built_in
+t = renderer_string(rw)
+ok = rw.GetClassName() == "vtkEGLRenderWindow" and t and "llvmpipe" not in t.lower() and "softpipe" not in t.lower()
+print(t); sys.exit(0 if ok else 1)
+"""
+
+
+def card_without_screen():
+    """PLAN-3.7 after Phase 17: (True, card) when VTK can draw on the graphics card without a window (EGL), tested in a
+    separate process because a broken driver may crash; (False, "") otherwise. Linux only."""
+    import vtk
+    if not sys.platform.startswith("linux") or not hasattr(vtk, "vtkEGLRenderWindow"):
+        return False, ""
+    import subprocess
+    try:
+        r = subprocess.run([sys.executable, "-c", EGL_TEST], capture_output=True, timeout=60, text=True)
+    except Exception:
+        return False, ""
+    return (r.returncode == 0, r.stdout.strip() if r.returncode == 0 else "")
+
+
+def use_card_without_screen():
+    """Make every later Renderer (headless=False) draw on the card through EGL."""
+    global _WINDOW_ENV
+    _WINDOW_ENV = "vtkEGLRenderWindow"
+    os.environ["VTK_DEFAULT_OPENGL_WINDOW"] = _WINDOW_ENV
+
+
 PEELS = 10  # layers of see-through surfaces drawn correctly
 
 

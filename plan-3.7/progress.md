@@ -58,6 +58,10 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-09: the put-off items ("do all these")
+- Done: setup warning (already fixed in 3.10.0); EGL for `tomoreveal render` without a screen (`render.card_without_screen`, `use_card_without_screen`, `no_screen`; test `test_without_a_screen`); NVENC measured, not adopted (performance.md).
+- Stop: mock-ups `handoff/extras-mockups.md` (10.4.2 solid caps, 15 `.trparts`, 11.5 lift out / explode, 10.2.5 any angle, 10.5.2 inset, 10.1.5 dragging cut faces), six questions.
+
 ### 2026-12-09: Phase 18 left out
 - The user does not need the export (web page or model file): "no they dont need it". PLAN-3.7 ends with Phase 17.
 

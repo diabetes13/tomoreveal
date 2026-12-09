@@ -2,6 +2,15 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## After 3.14.0: the put-off items (2026-12-09)
+
+You said "do all these". Done: the setup warning (already fixed in 3.10.0); `tomoreveal render` without a screen now
+draws on the graphics card (EGL, 8 ms instead of about 60 per HD frame); NVENC measured and left out. Mock-ups of the
+six window items (solid cut faces, export / import parts, lift out and explode, reveal along any angle, the inset,
+dragging a cut's faces): `handoff/extras-mockups.md`, with six questions. **User check (EGL):** over ssh, or with
+`env -u DISPLAY`, run `tomoreveal render your_project.tomoreveal --quality draft`: the Drawing line says your card
+"(without a screen)".
+
 ## Release 3.14.0 (2026-12-09): Phases 16–17 and the fixes from your first try
 
 Set on `free-rotation` on your word ("Release them"); not tagged, merged or pushed. Your checklist:

@@ -1,5 +1,9 @@
 # Change log
 
+## Not released yet (after 3.14.0)
+
+- **`tomoreveal render` on a computer without a screen** (for example over ssh) now draws on the graphics card when it can draw without a window, as fast as with a screen (8 ms instead of about 60 ms per HD frame on the demo); otherwise on the processor, and it says so. `--headless` still means the processor.
+
 ## 3.14.0 (2026-12-09)
 
 ### Make again only what changed (PLAN-3.7 Phase 16)

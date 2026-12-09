@@ -199,9 +199,19 @@ def cmd_render(args):
     from .estimate import QUALITIES
     from .movie import movie_frames
     from .prepare import make_ready, open_project
+    headless = args.headless
+    if not headless:
+        from .render import card_without_screen, no_screen, use_card_without_screen
+        if no_screen():  # no window can open: the graphics card without one (EGL), else the processor
+            ok, _ = card_without_screen()
+            if ok:
+                use_card_without_screen()
+            else:
+                headless = True
+                print("No screen and no graphics card that draws without one: drawing on the processor (slower).")
     for path in args.project:
         t0 = time.time(); name = os.path.basename(path)
-        st, spec, data = open_project(path, args.data_folder or (), headless=args.headless, log=lambda *a: None)
+        st, spec, data = open_project(path, args.data_folder or (), headless=headless, log=lambda *a: None)
         ui = data.get("ui") or {}
         q = ui.get("quality") if isinstance(ui.get("quality"), int) and 0 <= ui.get("quality", -1) < len(QUALITIES) else 1
         size = RENDER_QUALITY.get(args.quality) or QUALITIES[q][1]
@@ -246,7 +256,9 @@ def cmd_render(args):
                     told = True
                     from .diagnose import card_name, renderer_string
                     try:
-                        print(f"\rDrawing   {card_name(renderer_string(st.ren.pl.ren_win))}", flush=True)
+                        rw = st.ren.pl.ren_win
+                        note = " (without a screen)" if rw.GetClassName() == "vtkEGLRenderWindow" else ""
+                        print(f"\rDrawing   {card_name(renderer_string(rw))}{note}", flush=True)
                     except Exception:  # noqa: BLE001
                         pass
                 if i % 25 == 0 or i == n:
@@ -547,7 +559,7 @@ def build_parser():
     p.add_argument("--frames-dir", help="also save every frame as a PNG picture here")
     p.add_argument("--data-folder", action="append", help="where to look for data files that have moved (repeatable); "
                                                            "files with the same name and fingerprint are used")
-    p.add_argument("--headless", action="store_true", help="draw on the processor (for computers without a screen)")
+    p.add_argument("--headless", action="store_true", help="draw on the processor (without a screen, the graphics card is used when it can draw without one)")
     p.set_defaults(func=cmd_render)
 
     p = sub.add_parser("preview", help="contact sheet of stills, one per view preset")

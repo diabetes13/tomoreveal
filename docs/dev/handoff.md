@@ -2,6 +2,35 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 16: make again only what changed (2026-12-09)
+
+**What was built** (branch `free-rotation`), with the suggested answers: off at first; 20 GB kept; TomoReveal's own
+folder or one you choose; with `--frames-dir` (command line) the pictures of reused pieces are kept too.
+- **Edit ▸ Preferences ▸ Making movies**: Reuse unchanged parts of a movie, Pieces kept (5 / 20 / 50 GB / no limit,
+  in use, Clear now), Folder (Choose folder…, Default). **File ▸ Clear the movie cache…**.
+- A movie is cut into pieces at part boundaries (a transition belongs to the part it leads into; long parts every
+  300 frames from the part's start). Each piece is encoded alone and kept under a key of everything that changes its
+  pictures (`pieces.py`: frames with part ids replaced by the parts' settings, the part before a transition, the
+  arrows and text shown, the next frame with motion blur; the movie-wide settings, output, data fingerprint, model and
+  clip files, versions of TomoReveal / pictures / surfaces / VTK / FFmpeg, processor or graphics card). Reused pieces
+  are joined with stream copy (encoded again only if that fails, and it says so).
+- Each piece is drawn as if it were the first (the renderer's frame state is reset), so a movie with reused pieces
+  matches one made from the start frame for frame (checked).
+- The Make movie page: "Parts 1 and 3 are unchanged: their pieces are reused. Making the rest (212 of 1855 frames)";
+  at the end "… · 212 frames made, 1643 reused".
+- With the preference off nothing changes (the 300-frame chunks and Continue, as before). With it on, a stopped movie
+  goes on from its finished pieces.
+
+**Checks.** `tests/test_movie_pieces.py` (6): layout, keys change only where pictures change (and not with other
+ids), reuse gives the same frames, a stopped movie goes on, size limit and clear, the window (Preferences, Clear the
+movie cache, Make movie twice). Full suite: see the commit message.
+
+**Not covered.** Only software rendering and the demo; no long movie timed yet; the command line has no switch for
+it (window only).
+
+**User check:** Preferences ▸ tick Reuse unchanged parts; Make movie; change one part's look (or a caption); Make
+movie again: the page says which parts are reused, and it takes a fraction of the time; play both movies.
+
 ## After 3.13.0: fixes from your first try (2026-12-09)
 
 **What you asked.** A way back after double-clicking a turning centre; a model in some parts only; glitches in the

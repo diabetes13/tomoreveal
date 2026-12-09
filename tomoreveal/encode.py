@@ -256,6 +256,24 @@ def join(chunks, path):
             pass
 
 
+def join_encoded(chunks, path, args):
+    """Join chunk files by encoding them again (when a stream-copy join fails, PLAN-3.7 16)."""
+    lst = path + ".list.txt"
+    with open(lst, "w", encoding="utf-8") as f:
+        for c in chunks:
+            f.write("file '" + os.path.abspath(c).replace("'", "'\\''") + "'\n")
+    try:
+        r = start_ffmpeg([ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, *args, path],
+                         run=True, capture_output=True)
+        if r.returncode != 0:
+            raise EncoderError("joining the movie parts failed: " + r.stderr.decode(errors="replace").strip()[-400:], r.returncode)
+    finally:
+        try:
+            os.remove(lst)
+        except OSError:
+            pass
+
+
 class ChunkedWriter:
     """Writes the same frames to one file per format, in chunks; `close()` joins them and renames to the final names.
 

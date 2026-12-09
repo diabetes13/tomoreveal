@@ -26,9 +26,19 @@ def movie_steps(win, spec, path, resume=False):
         raise UserError("No part of this movie can be drawn" + (f": {what}." if what else "."))
     if gone and not win.ask_left_out(f"{len(gone)} part{'s' if len(gone) > 1 else ''} will be left out: {what}. Make the movie anyway?"):
         return
-    job = win.job = movie_frames(win.st.ren, spec, path, resume=resume, plan=plan, sources=methods.sources(win.st))
+    on, folder, gb = win.movie_cache_prefs()
+    reuse = dict(dir=folder, limit_gb=gb) if on else None  # PLAN-3.7 16: Preferences ▸ Reuse unchanged parts
+    job = win.job = movie_frames(win.st.ren, spec, path, resume=resume, plan=plan, sources=methods.sources(win.st), reuse=reuse)
     win.t0 = time.time(); win.progress.setMaximum(len(job)); win.progress.setValue(job.start)
     win.status_lbl.setText(f"Continuing after frame {job.start} ..." if job.start else "Starting ...")
+    if reuse is not None:
+        kept = job.writer.frames_kept()
+        if kept:
+            ids = [p["id"] for p in spec["shots"]]
+            nums = [str(ids.index(p) + 1) for p in job.writer.reused_parts if p in ids]
+            what = ("Part " if len(nums) == 1 else "Parts ") + ", ".join(nums) + (" is" if len(nums) == 1 else " are") if nums else "Some parts are"
+            win.status_lbl.setText(f"{what} unchanged: their pieces are reused. Making the rest "
+                                   f"({len(job) - kept} of {len(job)} frames) ...")
     try:
         yield from job
     except Exception as exc:  # the complete chunks stay: Make movie again offers to continue

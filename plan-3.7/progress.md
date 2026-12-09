@@ -58,6 +58,14 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-09: Phase 16: make again only what changed (Stop for the user's check)
+- Answers ("go ahead" = as suggested): off at first, 20 GB, own folder or chosen, pictures kept for --frames-dir.
+- Done: `pieces.py` (layout, part_digests, context, piece_key, store: has / commit / prune / clear / usage); `movie._Pieces` (MovieJob(reuse=)), `encode.join_encoded`; Preferences ▸ Making movies, File ▸ Clear the movie cache…, Make movie texts (`gui_render.movie_steps`, `_render_done`).
+- Tests: `tests/test_movie_pieces.py` (6). Full suite: see the commit.
+- Changed for old projects: none (off by default; the chunk path is unchanged).
+- Not done: a command-line switch; the plan's full walk-the-spec test (representative settings only).
+- Next: the user's check; Phase 17 (command line and cluster), mock-ups first.
+
 ### 2026-12-09: Fixes after 3.13.0 (the user's first try)
 - Done: Back to the middle button (`CentreChip`), a model's Shown in parts (`gui_models.parts_button`), fly-through fades smooth / eased at the ends / legend rows kept (`flythrough.fade_frames`, frames `near`), a part's Tomogram row in plain words (`parts.tomo_change`; the user's reminder of 2026-12-07, done).
 - Tests: `tests/test_user_fixes_313.py`, `test_flythrough.py` (+2 checks). Full suite: see the commit.

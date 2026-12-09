@@ -86,8 +86,10 @@ class MovieJob:
     settings, when it is there already."""
 
     def __init__(self, ren, spec, out, frames_dir=None, transparent=False, poster=True, resume=False, chunk_frames=None, plan=None,
-                 sources=None):
+                 sources=None, reuse=None):
         self.sources = sources  # (the input files, for name_settings.json and name_methods.txt: methods.sources)
+        # PLAN-3.7 16: reuse = {"dir": store folder or None, "limit_gb": n or None}: pieces per part, kept and reused
+        self.reuse = (reuse if isinstance(reuse, dict) else {}) if reuse else None
         with _plain(out):
             self._start(ren, spec, out, frames_dir, transparent, poster, resume, chunk_frames, plan)
 
@@ -127,7 +129,12 @@ class MovieJob:
             encode.remove_partial(out); _discard(poster_partial(out))
         self.start = min(len(self.frames), start_chunk * chunk)
         bg = [255 * v for v in hex2rgb(spec.get("style", {}).get("bg", "#000000"))]
-        self.writer = encode.ChunkedWriter(out, formats, self.size, self.fps, len(self.frames), self.settings, chunk, start_chunk, bg=bg)
+        self.made = self.reused = 0
+        if self.reuse is not None:  # PLAN-3.7 16: the piece store (a stopped movie also goes on from its kept pieces)
+            encode.remove_partial(out); _discard(poster_partial(out)); self.start = 0
+            self.writer = _Pieces(self, formats, bg)
+        else:
+            self.writer = encode.ChunkedWriter(out, formats, self.size, self.fps, len(self.frames), self.settings, chunk, start_chunk, bg=bg)
         # poster: a frame from the main phase of a slide that shows structures (else an overview), never a close-up
         fr = self.frames
         idx = [i for i, s in enumerate(fr) if s.get("type") == "slide" and s["reveal"] and s["phase"] == "main" and s["e"] == 0] \
@@ -152,6 +159,8 @@ class MovieJob:
         from . import encode
         if self.closed:
             raise StopIteration
+        if self.reuse is not None:
+            self.writer.skip_reused()  # (pieces kept from before: their frames are not drawn)
         if self.i >= len(self.frames):
             self._finish()
             raise StopIteration
@@ -182,7 +191,7 @@ class MovieJob:
             rgb = encode.composite(self.img, self.writer.bg) if self.img.shape[2] == 4 else self.img
             imageio.imwrite(poster_partial(self.out), rgb)
         self.writer.write(self.frame)
-        self.i += 1
+        self.i += 1; self.made += 1
         return self.i, len(self.frames), self.img
 
     def _finish(self):
@@ -219,7 +228,10 @@ class MovieJob:
         poster stay, as a crash leaves them, so that it can be continued (resume=True). Returns how many frames are kept."""
         if self.closed:
             return 0
-        w = self.writer; self.closed = True; kept = min(w.total, w.chunk * w.chunk_frames) if keep else 0
+        w = self.writer; self.closed = True
+        if self.reuse is not None:  # (finished pieces are in the store whatever happens: nothing else to keep)
+            w.abort(); _discard(poster_partial(self.out)); return 0
+        kept = min(w.total, w.chunk * w.chunk_frames) if keep else 0
         if kept:
             w.kill()
         else:  # (also when no chunk is complete)
@@ -228,9 +240,126 @@ class MovieJob:
 
 
 def movie_frames(ren, spec, out, frames_dir=None, transparent=False, poster=True, resume=False, chunk_frames=None, plan=None,
-                 sources=None):
+                 sources=None, reuse=None):
     """A MovieJob: iterate it to render the movie; yields (frames done, total, last image). close() cancels."""
-    return MovieJob(ren, spec, out, frames_dir, transparent, poster, resume, chunk_frames, plan, sources)
+    return MovieJob(ren, spec, out, frames_dir, transparent, poster, resume, chunk_frames, plan, sources, reuse)
+
+
+class _Pieces:
+    """PLAN-3.7 16: the writer of a movie made of pieces (pieces.py): kept pieces are skipped, the others are drawn into
+    a fresh folder of the store, one file per format each, and put in place when complete; close() joins them all."""
+
+    def __init__(self, job, formats, bg):
+        from . import encode, pieces as P
+        self.job, self.formats, self.bg = job, dict(formats), np.asarray(bg, np.float32)
+        self.total, self.paths, self.notes = len(job.frames), dict(job.paths), []
+        self.base = job.reuse.get("dir"); self.limit = job.reuse.get("limit_gb", P.DEFAULT_GB)
+        self.layout = P.layout(job.frames)
+        ctx = P.context(job.spec, job.ren.ds, sorted(self.formats), job.size, job.fps, job.alpha, job.frames_dir, job.ren)
+        dig = P.part_digests(job.spec)
+        self.keys = [P.piece_key(job.spec, job.frames, a, b, ctx, job.blur, dig) for a, b in self.layout]
+        pics = bool(job.frames_dir)
+        self.kept = [P.has(self.base, k, list(self.formats), pics) for k in self.keys]
+        self.k = 0; self.pipes = None; self.tmp = None; self.n_in = 0
+        self.reused_parts = sorted({job.frames[a].get("part") for (a, b), kept in zip(self.layout, self.kept) if kept} - {None}, key=str)
+        self._encode = encode
+
+    def frames_kept(self):
+        return sum(b - a for (a, b), kept in zip(self.layout, self.kept) if kept)
+
+    def skip_reused(self):
+        """Go past the kept pieces at the job's frame; at a piece that must be drawn, start its files."""
+        import imageio.v2 as imageio
+        from . import pieces as P
+        job = self.job
+        while self.k < len(self.layout) and job.i == self.layout[self.k][0] and self.pipes is None:
+            a, b = self.layout[self.k]; key = self.keys[self.k]
+            if self.kept[self.k] and P.has(self.base, key, list(self.formats), bool(job.frames_dir)):
+                P.touch(self.base, key)
+                if job.frames_dir:  # the pictures of the kept piece, numbered in this movie
+                    _, meta = P.files_of(self.base, key); src = os.path.join(P.piece_dir(self.base, key), "pictures")
+                    for j in range(b - a):
+                        import shutil
+                        shutil.copyfile(os.path.join(src, f"{j:05d}.png"), os.path.join(job.frames_dir, f"frame_{a + j:05d}.png"))
+                if a <= job.poster_i < b:  # the poster frame alone
+                    s = job.frames[job.poster_i]; img = job.ren.draw(s, job.spec, job.size, aa=job.aa)
+                    imageio.imwrite(poster_partial(job.out), img[..., :3]); job.ren.reset_frame_state()
+                job.i = b; job.reused += b - a; job.last_key = None; self.k += 1
+                continue
+            self.kept[self.k] = False
+            job.ren.reset_frame_state(); job.last_key = None  # (each piece is drawn as if it were the first: alike every time)
+            self.tmp = P.new_piece(self.base, key); self.n_in = 0
+            enc = self._encode
+            self.names = {f: f"piece{enc._fmt(f)[0]}{enc._fmt(f)[1]}" for f in self.formats}
+            self.pipes = {f: enc.Pipe(os.path.join(self.tmp, self.names[f]), job.size, job.fps, self.formats[f], alpha=enc._fmt(f)[2])
+                          for f in self.formats}
+            if job.frames_dir:
+                os.makedirs(os.path.join(self.tmp, "pictures"), exist_ok=True)
+            break
+
+    def write(self, img):
+        enc = self._encode; job = self.job
+        layers = img if isinstance(img, dict) else {}
+        base = layers.get("base", img)
+        rgb = enc.composite(base, self.bg) if base.shape[2] == 4 else base
+        for f, p in self.pipes.items():
+            if f in enc.LAYER_FORMATS:
+                p.write(layers[f[len("layer-"):]])
+            else:
+                p.write(base if p.alpha else rgb)
+        if job.frames_dir:
+            import shutil
+            shutil.copyfile(os.path.join(job.frames_dir, f"frame_{job.i:05d}.png"), os.path.join(self.tmp, "pictures", f"{self.n_in:05d}.png"))
+        self.n_in += 1
+        a, b = self.layout[self.k]
+        if self.n_in >= b - a:
+            self._commit()
+
+    def _commit(self):
+        from . import pieces as P
+        for p in self.pipes.values():
+            p.close()
+        a, b = self.layout[self.k]
+        P.commit(self.base, self.keys[self.k], self.tmp, self.names, b - a, bool(self.job.frames_dir))
+        self.pipes = self.tmp = None; self.k += 1
+
+    def close(self):
+        """Join every piece of each format into the movie (stream copy; encoded again only if that fails)."""
+        from . import pieces as P
+        enc = self._encode
+        if self.pipes is not None:
+            self._commit()
+        tmps = {f: enc._partial(p) for f, p in self.paths.items()}
+        try:
+            for f, path in self.paths.items():
+                files = [P.files_of(self.base, k)[0][f] for k in self.keys]
+                try:
+                    enc.join(files, tmps[f])
+                except enc.EncoderError:
+                    enc.join_encoded(files, tmps[f], self.formats[f])
+                    self.notes.append("The pieces could not be joined as they are, so the movie was encoded again.")
+            for f in list(self.paths):
+                self.paths[f] = enc.ChunkedWriter._put(self, tmps[f], self.paths[f])
+        finally:
+            for t in tmps.values():
+                if os.path.exists(t):
+                    os.remove(t)
+        try:
+            P.prune(self.base, self.limit, keep=set(self.keys))
+        except OSError:
+            pass
+
+    def kill(self):
+        if self.pipes is not None:
+            for p in self.pipes.values():
+                p.kill()
+            self.pipes = None
+
+    def abort(self):
+        from . import pieces as P
+        self.kill()
+        if self.tmp is not None:
+            P.discard(self.tmp); self.tmp = None
 
 
 def render_movie(ren, spec, out, frames_dir=None, transparent=False, progress=None, cancelled=None, poster=True, resume=False,

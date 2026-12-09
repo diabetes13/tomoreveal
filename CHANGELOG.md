@@ -1,6 +1,14 @@
 # Change log
 
-## Not released yet (after 3.13.0: from your first try)
+## Not released yet (after 3.13.0)
+
+### Make again only what changed (PLAN-3.7 Phase 16)
+
+- **Edit ▸ Preferences ▸ Making movies ▸ Reuse unchanged parts of a movie** (off at first): each part of a movie is kept as a finished piece (parts longer than 300 frames in pieces of 300 frames), and after a change only the changed parts and the transitions next to them are made again; the pieces are joined without encoding them again. A piece is reused only when everything that changes its pictures is the same. The frames match a movie made from the start, frame for frame.
+- **Pieces kept** (5, 20 or 50 GB, or no limit; the pieces used longest ago go first), **Folder** (TomoReveal's own, or one you choose), **Clear now**, and **File ▸ Clear the movie cache…**.
+- The Make movie page says which parts are reused; at the end, how many frames were made and how many reused.
+
+### From your first try
 
 - **Back to the middle**: after you double-click a structure to turn around it, a button beside the view cube (and in the message) turns around the middle again, as **C** does.
 - **Models in some parts only**: a model's settings have **Shown in**, a list of the parts with a tick each (the same as its eye in each part).

@@ -1917,6 +1917,18 @@ def build_gui(args):
             else:
                 self.schedule(rough=True)  # the camera's sliders: a rough picture while they move
 
+        def movie_cache_prefs(self):
+            """Preferences ▸ Making movies (PLAN-3.7 16): (reuse unchanged parts, folder or None = TomoReveal's own,
+            size limit in GB or None = no limit)."""
+            s = self.settings
+            on = s.value("movie/reuse", False, type=bool)
+            folder = s.value("movie/cache_dir", "") or None
+            try:
+                gb = int(float(s.value("movie/cache_gb", 20)))
+            except (TypeError, ValueError):
+                gb = 20
+            return on, folder, (gb if gb > 0 else None)
+
         def preview_prefs(self):
             """Preferences ▸ the picture while you move things (3.7 4.1): (while moving: "same" / "classic" / "full",
             full picture after (ms), frames kept (MB))."""
@@ -2546,7 +2558,7 @@ def build_gui(args):
                 return
             i, n, img = step
             self.progress.setMaximum(n); self.progress.setValue(i)
-            el = time.time() - self.t0; done = max(1, i - self.job.start)
+            el = time.time() - self.t0; done = max(1, i - self.job.start - getattr(self.job, "reused", 0))  # (16: drawn ones only)
             self.status_lbl.setText(f"frame {i} of {n} \u00b7 about {fmt_time(el / done * (n - i))} left")
             if i % 6 == 1 or i == n:
                 self.prev.set_image(to_qimage(img))
@@ -2573,7 +2585,9 @@ def build_gui(args):
             n = len(job); secs = n / job.fps
             sizes = self.export.log_true_size(self.quality_cb.currentIndex(), outs)
             where = (f"saved as {os.path.basename(self.last_movie)} in " if job.note else "saved in ") + os.path.dirname(self.last_movie)
-            self.status_lbl.setText(f"Finished in {fmt_time(el)} \u00b7 {secs:.1f} s movie \u00b7 {sizes} \u00b7 {where}")
+            reused = getattr(job, "reused", 0)  # PLAN-3.7 16
+            made = f" \u00b7 {job.made} frames made, {reused} reused" if reused else ""
+            self.status_lbl.setText(f"Finished in {fmt_time(el)} \u00b7 {secs:.1f} s movie{made} \u00b7 {sizes} \u00b7 {where}")
             self.say(job.note or "Movie saved.", None if job.note else "ok"); self.schedule(0)
             extra = (f"\nSettings and a methods paragraph for your paper: {os.path.basename(job.methods[1])}"
                      if getattr(job, "methods", None) else "")  # (PLAN-3.7 Phase 8)

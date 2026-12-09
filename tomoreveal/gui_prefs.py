@@ -59,9 +59,52 @@ class Preferences(QtW.QDialog):
                                                       win.schedule(0)))
             form.addRow("Picture effects", self.effects)
         note = QtW.QLabel(NOTE); note.setWordWrap(True); lay.addWidget(note)
+        self._movie_rows(lay)  # PLAN-3.7 16
         bb = QtW.QDialogButtonBox(QtW.QDialogButtonBox.Close); bb.rejected.connect(self.reject); lay.addWidget(bb)
         bb.button(QtW.QDialogButtonBox.Close).setToolTip("Close Preferences (changes are kept at once)")
         self.resize(500, 300)
+
+    def _movie_rows(self, lay):
+        """Making movies: reuse unchanged parts (off at first), how much to keep, where, and Clear now."""
+        from . import pieces as P
+        s = self.win.settings; on, folder, gb = self.win.movie_cache_prefs()
+        box = QtW.QGroupBox("Making movies"); form = QtW.QFormLayout(box); lay.addWidget(box)
+        self.reuse = QtW.QCheckBox("Reuse unchanged parts of a movie"); self.reuse.setChecked(on)
+        self.reuse.setToolTip("Only the parts you changed are made again (and the transitions next to them); the other "
+                              "parts' pieces from earlier movies are reused. Off: every movie is made from the start. "
+                              "A stopped movie is continued either way.")
+        self.reuse.toggled.connect(lambda v: s.setValue("movie/reuse", bool(v)))
+        form.addRow(self.reuse)
+        self.limit = QtW.QComboBox()
+        for text, v in (("5 GB", 5), ("20 GB", 20), ("50 GB", 50), ("no limit", 0)):
+            self.limit.addItem(text, v)
+        self.limit.setCurrentIndex(max(0, self.limit.findData(gb or 0)))
+        self.limit.setToolTip("How much disk space the kept pieces may use; the pieces used longest ago are removed first")
+        self.limit.activated.connect(lambda _: s.setValue("movie/cache_gb", int(self.limit.currentData())))
+        self.used = QtW.QLabel(""); self.clear_btn = QtW.QPushButton("Clear now")
+        self.clear_btn.setToolTip("Remove every kept piece (your movies are not touched)")
+        self.clear_btn.clicked.connect(lambda: (clear_cache(self.win), self._sync_used()))
+        from .gui_widgets import flow_row
+        form.addRow("Pieces kept", flow_row(self.limit, self.used, self.clear_btn))
+        self.folder = QtW.QLabel(P.store_dir(folder)); self.folder.setWordWrap(True); self.folder.setToolTip("Where the pieces are kept")
+        pick = QtW.QPushButton("Choose folder..."); pick.setToolTip("Keep the pieces in another folder, for example on a large data disk")
+        pick.clicked.connect(self._choose)
+        back = QtW.QPushButton("Default"); back.setToolTip("Keep the pieces in TomoReveal's own folder again")
+        back.clicked.connect(lambda: (s.remove("movie/cache_dir"), self.folder.setText(P.store_dir(None)), self._sync_used()))
+        form.addRow("Folder", self.folder); form.addRow("", flow_row(pick, back))
+        self._sync_used()
+
+    def _choose(self):
+        from . import pieces as P
+        f = QtW.QFileDialog.getExistingDirectory(self, "Keep movie pieces in", P.store_dir(self.win.movie_cache_prefs()[1]))
+        if f:
+            self.win.settings.setValue("movie/cache_dir", f); self.folder.setText(f); self._sync_used()
+
+    def _sync_used(self):
+        from . import pieces as P
+        used, n = P.usage(self.win.movie_cache_prefs()[1])
+        self.used.setText(f"in use: {used / 1e9:.1f} GB" if used >= 1e8 else f"in use: {used / 1e6:.0f} MB")
+        self.clear_btn.setEnabled(n > 0)
 
     def _kept_changed(self):
         store = getattr(self.win, "frame_store", None)
@@ -82,3 +125,23 @@ def open_preferences(win):
     dlg = Preferences(win); win._prefs = dlg  # kept, so tests can reach it
     dlg.show()
     return dlg
+
+
+def clear_cache(win, ask=True):
+    """File ▸ Clear the movie cache… and Preferences ▸ Clear now: remove every kept movie piece."""
+    from . import pieces as P
+    folder = win.movie_cache_prefs()[1]; used, n = P.usage(folder)
+    if not n:
+        win.say("There are no kept movie pieces.", "ok"); return False
+    import tomoreveal.gui_prefs as me
+    if ask and not me.ask_clear(win, used):
+        return False
+    P.clear(folder); win.say(f"Removed the kept movie pieces ({used / 1e9:.1f} GB). Your movies are not touched.", "ok")
+    return True
+
+
+def ask_clear(win, used):
+    """(tests replace this)"""
+    r = QtW.QMessageBox.question(win, "TomoReveal", f"Remove the kept pieces of movies ({used / 1e9:.1f} GB)? Your movies "
+                                 "are not touched; the next movie is made from the start.")
+    return r == QtW.QMessageBox.Yes

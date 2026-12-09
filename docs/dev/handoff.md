@@ -2,6 +2,15 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 15 Stop: mock-ups of clips (2026-12-09)
+
+Following your answer 9, the main feature is a **clip**: a finished piece of video made in one session and put on
+the timeline of another. Pictures in `handoff/`: `phase15-timeline.png`, `phase15-fit-fill.png`; layouts and
+questions in `handoff/phase15-mockups.md`. No code changed.
+
+**Questions for you:** any movie file or only TomoReveal's; fit or fill; this movie's labels on clips; speed
+choices; re-editable parts (`.trparts`) now, later or not at all.
+
 ## Phase 14: models (2026-12-09)
 
 **What was built.** Branch `free-rotation` (worktree `TomoReveal-phase5`), with your answers (gemmi added, drawn

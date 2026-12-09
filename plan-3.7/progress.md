@@ -32,7 +32,7 @@ It reads this file first in every new session, to see where things stand.
 | [13](phase-13-arrows-and-text.md) Arrows and text | done, user check waiting | 9 Dec 2026 | |
 | Release 3.10.0 | done as 3.12.0 | 9 Dec 2026 | Phases 12–13 |
 | [14](phase-14-models.md) Models | done, user check waiting | 9 Dec 2026 | |
-| [15](phase-15-export-import-parts.md) Export and import parts | not started | | |
+| [15](phase-15-export-import-parts.md) Export and import parts | waiting for mock-up approval | 9 Dec 2026 | the main feature is a video clip part (answer 9) |
 | Release 3.11.0 | not started | | |
 | [16](phase-16-movie-cache.md) Movie cache | not started | | |
 | [17](phase-17-command-line-cluster.md) Command line, cluster | not started | | |
@@ -57,6 +57,11 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-09: Phase 15 Stop: mock-ups (clips)
+- Done: following answer 9 (a clip = a finished piece of video on the timeline is the main feature), pictures `handoff/phase15-timeline.png` (a clip part with frame pictures and trim ends) and `phase15-fit-fill.png`; Export as a clip dialog, Video clip part and its settings, five questions in `handoff/phase15-mockups.md`.
+- Tests: none changed (no code changed).
+- Next: the user's answers (any movie file, fit or fill, labels on clips, speed, re-editable parts now or later), then build.
 
 ### 2026-12-09: Phase 14: models (Stop for the user's check)
 - Answers (2026-12-09, "Yes, as suggested"): gemmi installed and added; drawn from its own surface; one colour by default; placed by a click on a surface; tests with a made-up file until the user sends an example.

@@ -29,6 +29,8 @@ def test_boxes_and_planes_along_an_axis_merge_into_the_clip_box_planes():
     big = 1e9
     assert cm.gpu_bounds([a, b, c], "m", GRID) == [10, 100, -big, 49.5, 5, 40]  # (a plane keeps the side it faces)
     assert cm.gpu_bounds([b, c], "other", GRID) is None
+    # "Keep: the other side" of a plane along an axis (review 2026-12-09: it kept the same side)
+    assert cm.gpu_bounds([dict(b, keep="outside")], "m", GRID) == [-big, big, 50.5, big, -big, big]
     assert [x["id"] for x in cm.cpu_cuts([a, b, c], "m")] == [c["id"]]
 
 

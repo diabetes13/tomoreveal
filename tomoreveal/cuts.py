@@ -245,8 +245,10 @@ def gpu_bounds(cuts, key, grid):
             for i, a in enumerate("xyz"):
                 if bx.get(a):
                     lo, hi = map(float, bx[a]); b[2 * i] = max(b[2 * i], lo); b[2 * i + 1] = min(b[2 * i + 1], hi)
-        else:  # a plane keeps the side its normal points to
+        else:  # a plane keeps the side its normal points to ("outside": the other side; review 2026-12-09)
             i, sgn = axis_normal(normal_of(c)); v = float(point_of(c, grid)[i])
+            if c.get("keep", "inside") == "outside":
+                sgn = -sgn
             if sgn > 0:
                 b[2 * i] = max(b[2 * i], v + 0.5)  # (planes sit between voxels, as the clip box's do)
             else:

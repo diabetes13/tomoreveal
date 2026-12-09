@@ -121,6 +121,9 @@ def test_drawing_a_region_of_the_slice(window):
     win.parts_panel._set_crop(first, "dim"); assert isinstance(win.clicks.mode, clk.SliceCrop)
     win.clicks.boxed(0.35, 0.45, 0.6, 0.7); pump(app)
     c = win.parts_panel.part(first)["slice_crop"]; assert c["outside"] == "dim" and c["x"][1] > c["x"][0]
+    # "Draw it again...": a second frame over the first (review 2026-12-09: a TypeError, both held x and y)
+    x0 = list(c["x"]); win.clicks.start(clk.SliceCrop(first, "dim")); win.clicks.boxed(0.4, 0.5, 0.55, 0.65); pump(app)
+    c = win.parts_panel.part(first)["slice_crop"]; assert c["x"] != x0 and c["outside"] == "dim"
     win.parts_panel._set_crop(first, outline="#ffffff"); pump(app)
     assert win.parts_panel.part(first)["slice_crop"]["outline"] == "#ffffff"
     win.parts_panel._set_crop(first, "none"); pump(app); assert "slice_crop" not in win.parts_panel.part(first)

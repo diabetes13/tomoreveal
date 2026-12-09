@@ -270,7 +270,7 @@ class SliceCrop(Mode):
         if part is None:
             return
         old = part.get("slice_crop") if isinstance(part.get("slice_crop"), dict) else {}
-        part["slice_crop"] = dict({"outside": self.outside, "dim": 0.3, "outline": None}, **old, **got[0])
+        part["slice_crop"] = {"outside": self.outside, "dim": 0.3, "outline": None, **old, **got[0]}  # (not dict(..., **old, **new): both hold x, y)
         win.editor.commit(select=self.part, show=self.part)
         win.say("The slice is cropped to the frame you drew in this part.", "ok")
 

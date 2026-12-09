@@ -2,6 +2,10 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 18 left out (2026-12-09)
+
+You said the export (web page or model file) isn't needed, so PLAN-3.7 ends with Phase 17.
+
 ## Phase 17: the movie of a saved project from the command line; a faster final render (2026-12-09)
 
 **What was built** (branch `free-rotation`), with your answers (no Spartan; the options as proposed; moved files

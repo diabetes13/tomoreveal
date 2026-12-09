@@ -58,6 +58,9 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-09: Phase 18 left out
+- The user does not need the export (web page or model file): "no they dont need it". PLAN-3.7 ends with Phase 17.
+
 ### 2026-12-09: Phase 17: command line and a faster final render (Stop for the user's check)
 - Answers ("Yes, as suggested"): no Spartan; options as proposed; --data-folder else a message; processor-side speed-ups only.
 - Done: `prepare.py` (thresholds_wanted, surface_params, part_flats_wanted, find_sources, open_project, make_ready; the window calls them), `cli.cmd_render` / `parts_wanted`, `encode.Pipe` sends frames from a thread; flying edges measured and not adopted.

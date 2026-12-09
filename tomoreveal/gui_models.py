@@ -241,6 +241,8 @@ def model_rows(win, form, key):
 
     def restand(axis=None, spin=None):
         mm = M.find(win.spec, mid); o = ((mm or {}).get("place") or {}).get("on")
+        if mm is None:  # (gone meanwhile, for example by Undo)
+            return
         if not o or o.get("structure") is None:
             mm["place"] = {**(mm.get("place") or {}), "on": {**(o or {}), "axis": axis or (o or {}).get("axis", "z"),
                                                               "spin": (o or {}).get("spin", 0.0) if spin is None else spin}}

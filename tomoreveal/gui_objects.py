@@ -24,7 +24,10 @@ def object_rows(panel, pid, p, form):
     m = ob.move_of(p)
 
     def change(fn, rebuild=False):
-        cur = copy.deepcopy(panel.part(pid).get("object_move") or ob.new_move([])); fn(cur)
+        part = panel.part(pid)
+        if part is None:  # (the part is gone meanwhile, for example by Undo)
+            return
+        cur = copy.deepcopy(part.get("object_move") or ob.new_move([])); fn(cur)
         panel.set(pid, "object_move", cur, rebuild=rebuild)
     pick = QtW.QPushButton("Pick objects..." if not m else f"{len(m['items'])} picked: change...")
     pick.setToolTip("Click the objects that should move while everything else stays still (Shift-click: the whole structure)")

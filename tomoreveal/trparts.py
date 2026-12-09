@@ -120,10 +120,19 @@ def read(path):
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError) as e:
-        raise UserError(f"{os.path.basename(path)} can't be read as a parts file ({e.__class__.__name__}).")
+        print(f"  note: {os.path.basename(path)}: {type(e).__name__}: {e}")  # (the details, for a bug report)
+        raise UserError(f"{os.path.basename(path)} can't be read as a parts file.")
     if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("parts"), list):
         raise UserError(f"{os.path.basename(path)} is not a TomoReveal parts file.")
-    if int(data.get("schema", 0)) > SCHEMA:
+    try:
+        schema = int(data.get("schema", 0))
+    except (TypeError, ValueError):
+        raise UserError(f"{os.path.basename(path)} is damaged (its schema is not a number).") from None
+    if not isinstance(data.get("source"), dict):
+        data["source"] = {}
+    if not all(isinstance(p, dict) and p.get("id") for p in data["parts"]):
+        raise UserError(f"{os.path.basename(path)} is damaged (a part without an id).")
+    if schema > SCHEMA:
         raise UserError(f"{os.path.basename(path)} was written by a newer TomoReveal ({data.get('app')}). Update TomoReveal to import it.")
     base = os.path.dirname(os.path.abspath(path))
     from .project import card_pictures
@@ -168,12 +177,20 @@ def match(data, here):
 
 def all_matched(data, mapping, grid):
     """Whether nothing needs asking: every structure found under its own key, the same grid, and no look in the file."""
-    return (all(mapping.get(k) == k for k in data.get("structures") or {}) and list(data["source"].get("grid") or []) == list(grid)
+    return (all(mapping.get(k) == k for k in data.get("structures") or {}) and list((data.get("source") or {}).get("grid") or []) == list(grid)
             and not data.get("look"))
 
 
+def _gone(v, mapping):
+    """A structure left out (matched to None): its key itself, or an item naming it ({"structure": key, ...})."""
+    if isinstance(v, str):
+        return v in mapping and mapping[v] is None
+    return isinstance(v, dict) and isinstance(v.get("structure"), str) and mapping.get(v["structure"], "") is None
+
+
 def _renamed(obj, mapping):
-    """obj with structure keys renamed (strings and dict keys); keys left out (None) are dropped from lists and dicts."""
+    """obj with structure keys renamed (strings and dict keys); keys left out (None) are dropped from lists and dicts,
+    also where they are a value ({"class": key}, review 2026-12-09: they stayed as the other project's key)."""
     if isinstance(obj, dict):
         out = {}
         for k, v in obj.items():
@@ -181,10 +198,12 @@ def _renamed(obj, mapping):
                 if mapping[k] is None:
                     continue
                 k = mapping[k]
+            if isinstance(v, str) and _gone(v, mapping):
+                continue
             out[k] = _renamed(v, mapping)
         return out
     if isinstance(obj, list):
-        return [_renamed(v, mapping) for v in obj if not (isinstance(v, str) and v in mapping and mapping[v] is None)]
+        return [_renamed(v, mapping) for v in obj if not _gone(v, mapping)]
     if isinstance(obj, str) and obj in mapping and mapping[obj] is not None:
         return mapping[obj]
     return obj
@@ -224,6 +243,15 @@ def imported(spec, data, mapping, positions="scale", take_look=False, after=None
     piece = {"shots": copy.deepcopy(data["parts"]), "annotations": copy.deepcopy(data.get("annotations") or []),
              "cuts": copy.deepcopy(data.get("cuts") or []), "models": copy.deepcopy(data.get("models") or [])}
     piece = _renamed(piece, {k: v for k, v in mapping.items() if v != k})
+    have_model = {(m.get("path"), m.get("id")) for m in spec.get("models") or [] if isinstance(m, dict)}
+    ids_here = {m.get("id") for m in spec.get("models") or [] if isinstance(m, dict)}
+    for m in piece["models"]:  # the same id for another file: a new id, and its structure key renamed with it
+        if isinstance(m, dict) and m.get("id") in ids_here and (m.get("path"), m.get("id")) not in have_model:
+            from .models import new_id  # (review 2026-12-09: two models shared one structure key)
+            old = m["id"]; m["id"] = new_id()
+            rn = {f"model:{old}#1": f"model:{m['id']}#1"}
+            for k in ("shots", "annotations", "cuts"):
+                piece[k] = _renamed(piece[k], rn)
     src = data.get("source") or {}
     if grid is not None and positions != "same":
         place_points(piece, positions, src.get("grid"), grid, src.get("clip"), spec.get("clip"))
@@ -267,7 +295,6 @@ def imported(spec, data, mapping, positions="scale", take_look=False, after=None
         spec.setdefault("annotations", []).extend(piece["annotations"])
     if piece["cuts"]:
         spec.setdefault("cuts", []).extend(piece["cuts"])
-    have_model = {(m.get("path"), m.get("id")) for m in spec.get("models") or [] if isinstance(m, dict)}
     new_models = [m for m in piece["models"] if (m.get("path"), m.get("id")) not in have_model]
     if new_models:
         spec.setdefault("models", []).extend(new_models)

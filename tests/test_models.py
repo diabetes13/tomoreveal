@@ -241,3 +241,16 @@ def test_adding_and_placing_in_the_window(window, pdb, monkeypatch):
     assert not M.models_of(win.spec) and win.st.ds.id_of(key) is None
     assert win.editor.history.pos == h0
     assert not errs, errs
+
+
+def test_a_model_too_big_for_the_memory_gets_a_note(monkeypatch, tmp_path):
+    """Review 2026-12-09: placing built float64 points for the model's whole box with no memory check."""
+    from tomoreveal import dragonfly, models as M
+    monkeypatch.setattr(dragonfly, "free_memory", lambda: 1000)
+    path = str(tmp_path / "ball.pdb")
+    with open(path, "w", encoding="utf-8") as f:
+        for i in range(30):
+            f.write("ATOM  %5d  CA  ALA A%4d    %8.3f%8.3f%8.3f  1.00  0.00           C\n" % (i + 1, i + 1, 3.8 * i, 0.0, 0.0))
+    mf = M.read(path)
+    with pytest.raises(tr.UserError, match="too many to place"):
+        M.voxel_mask(mf, {}, {"centre": [20.0, 20.0, 20.0]}, 1.0, (60, 60, 200))

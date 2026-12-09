@@ -79,6 +79,35 @@ def test_matching_and_positions():
     assert q["shots"][0]["waypoints"][0]["point"] == pytest.approx([110.0, 60.0, 10.0])
 
 
+def test_left_out_structures_and_clashing_models_and_damaged_files(tmp_path):
+    """Review 2026-12-09: a left-out structure stayed where it was a value (a close-up's target), a model with an id
+    already used here shared its structure key, and a damaged file gave a traceback."""
+    piece = {"shots": [{"id": "p", "type": "focus", "target": {"class": "a#3", "component": 1},
+                        "look": {"outline_only": ["a#3", "a#1"]}, "object_move": {"items": [{"structure": "a#3", "component": 2},
+                                                                                             {"structure": "a#1", "component": 1}]}}]}
+    r = T._renamed(piece, {"a#1": "b#1", "a#3": None})["shots"][0]
+    assert "class" not in r["target"] and r["look"]["outline_only"] == ["b#1"]
+    assert r["object_move"]["items"] == [{"structure": "b#1", "component": 1}]
+    spec = {"shots": [{"id": "x", "type": "hold"}], "models": [{"id": "m1", "path": "/here/a.pdb"}]}
+    data = {"format": T.FORMAT, "schema": 1, "source": {}, "structures": {},
+            "parts": [{"id": "p", "type": "focus", "target": {"items": [{"structure": "model:m1#1", "component": None}]}}],
+            "models": [{"id": "m1", "path": "/there/b.pdb"}]}
+    out, ids = T.imported(spec, data, {}, positions="same")
+    other = next(m for m in out["models"] if m["path"] == "/there/b.pdb")
+    assert other["id"] != "m1" and len({m["id"] for m in out["models"]}) == 2
+    assert out["shots"][1]["target"]["items"][0]["structure"] == f"model:{other['id']}#1"
+    for bad in ({"format": T.FORMAT, "schema": "one", "parts": []}, {"format": T.FORMAT, "parts": [{"type": "hold"}]}):
+        f = tmp_path / "bad.trparts"; f.write_text(json.dumps(bad), encoding="utf-8")
+        with pytest.raises(UserError, match="damaged"):
+            T.read(str(f))
+    f.write_text(json.dumps({"format": T.FORMAT, "schema": 1, "parts": []}), encoding="utf-8")
+    assert T.all_matched(T.read(str(f)), {}, (1, 1, 1)) is False
+    f.write_text("{not json", encoding="utf-8")
+    with pytest.raises(UserError) as e:
+        T.read(str(f))
+    assert "Error" not in str(e.value)
+
+
 QtCore = pytest.importorskip("PySide6.QtCore")
 from test_navigate import pump, window  # noqa: E402,F401 (fixture)
 

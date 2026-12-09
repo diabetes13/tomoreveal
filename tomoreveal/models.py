@@ -130,7 +130,9 @@ def read(path):
     except UserError:
         raise
     except Exception as e:  # noqa: BLE001 (any reader error is the file's)
-        raise UserError(f"{os.path.basename(path)} could not be read as a model ({type(e).__name__}: {e})") from None
+        print(f"  note: {os.path.basename(path)}: {type(e).__name__}: {e}")  # (the details, for a bug report)
+        raise UserError(f"{os.path.basename(path)} could not be read as a model: it may be damaged, or in a form "
+                        "TomoReveal doesn't know.") from None
     if len(_FILES) > 8:
         _FILES.clear()
     _FILES[key] = mf
@@ -348,6 +350,12 @@ def voxel_mask(mf, look, place, vox, shape):
     a = np.maximum(np.floor(gp.min(0)).astype(int), 0); b = np.minimum(np.ceil(gp.max(0)).astype(int) + 1, np.array(shape[::-1]))
     if np.any(b <= a):
         return None, None
+    need = float(np.prod((b - a).astype(float))) * 8 * 8  # (points as float64 x y z, the field value, the mask: about 8 x 8 bytes)
+    from .dragonfly import free_memory
+    free = free_memory()
+    if free is not None and need > 0.6 * free:  # review 2026-12-09: no check, many GB for a big model on a fine grid
+        raise UserError(f"The model covers {int(np.prod(b - a)):,} voxels of the tomogram, too many to place with the "
+                        f"memory free now ({free / 1e9:.1f} GB). Use the Data step's Size: half, or a smaller model.")
     xs, ys, zs = (np.arange(a[i], b[i]) for i in range(3))
     Z, Y, X = np.meshgrid(zs, ys, xs, indexing="ij")
     pts = np.stack([X.ravel(), Y.ravel(), Z.ravel()], 1).astype(float)

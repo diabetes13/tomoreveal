@@ -62,7 +62,7 @@ def export(win, pid):
                              data_files=[s["path"] for s in sources(win.st)])
         T.write(got["path"], data)
     except (UserError, OSError) as e:
-        win.say(str(e) if isinstance(e, UserError) else f"The parts could not be saved: {e.strerror or e}.", "error"); return None
+        win.say(str(e) if isinstance(e, UserError) else f"The parts could not be saved: {e.strerror or e}.", "err"); return None
     n = b - a + 1
     win.say(f"Exported {n} part{'s' if n != 1 else ''} to {os.path.basename(got['path'])}.", "ok")
     return got["path"]
@@ -130,7 +130,7 @@ def import_file(win, path=None):
     try:
         data = T.read(path)
     except UserError as e:
-        win.say(str(e), "error"); return None
+        win.say(str(e), "err"); return None
     mapping = T.match(data, here_structures(win))
     if T.all_matched(data, mapping, win.st.ds.shape):
         got = dict(mapping=mapping, positions="same", look=False)

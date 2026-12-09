@@ -78,31 +78,46 @@ class Reader:
 
     def __init__(self, path):
         self.path = path; self.info = probe(path); self.gen = None; self.at = -1; self.last = None
+        self.frames = self.info["frames"]  # until the end of the pictures is found (the sound may last longer)
 
     def _start(self, index):
         import imageio_ffmpeg
         self.close()
-        t = index / self.info["fps"]
-        self.gen = imageio_ffmpeg.read_frames(self.path, input_params=["-ss", f"{t:.4f}"] if t > 0 else [])
+        fps = self.info["fps"]; t = index / fps
+        # frames at a steady rate, so frame i is the picture at i / fps also in files whose rate changes (screen and phone
+        # recordings; review 2026-12-09: they drifted)
+        self.gen = imageio_ffmpeg.read_frames(self.path, input_params=["-ss", f"{t:.4f}"] if t > 0 else [],
+                                              output_params=["-r", f"{fps:.6f}"])
         next(self.gen)  # (the facts)
         self.at = index - 1; self.last = None
 
-    def frame(self, index):
-        """The picture (h, w, 3 uint8) of frame `index` of the file (the last one past its end)."""
-        index = int(min(max(0, index), self.info["frames"] - 1))
-        if index == self.at and self.last is not None:
-            return self.last
-        if self.gen is None or index < self.at or index - self.at > SKIP_AHEAD:
-            self._start(index)
+    def _read_to(self, index):
         w, h = self.info["size"]
         while self.at < index:
             try:
                 raw = next(self.gen)
             except StopIteration:
-                break
+                return False
             self.at += 1; self.last = np.frombuffer(raw, np.uint8).reshape(h, w, 3)
-        if self.last is None:  # (past the end of the stream)
-            self._start(max(0, index - 1)); return self.frame(max(0, index - 1)) if index > 0 else np.zeros((h, w, 3), np.uint8)
+        return True
+
+    def frame(self, index):
+        """The picture (h, w, 3 uint8) of frame `index` of the file (the last one past its end)."""
+        index = int(min(max(0, index), self.frames - 1))
+        if index == self.at and self.last is not None:
+            return self.last
+        if self.gen is None or index < self.at or index - self.at > SKIP_AHEAD:
+            self._start(index)
+        if self._read_to(index):
+            return self.last
+        # The pictures end before the file says (its length counts the sound too; review 2026-12-09: one FFmpeg start
+        # per missing frame, then a RecursionError). Read once from the start to find the last picture, and remember it.
+        if self.last is None:
+            self._start(0); self._read_to(index)
+        if self.last is None:
+            w, h = self.info["size"]
+            return np.zeros((h, w, 3), np.uint8)
+        self.frames = self.at + 1
         return self.last
 
     def close(self):
@@ -117,13 +132,15 @@ class Reader:
 _READERS = {}
 
 
-def reader(path):
-    r = _READERS.get(path)
+def reader(path, use="movie"):
+    """The reader of a file for one use: the movie (and the preview) reads on frame by frame; the timeline's pictures
+    ("timeline") jump about, so they have their own (review 2026-12-09: they made the movie's reader start again)."""
+    key = (path, use); r = _READERS.get(key)
     if r is None:
-        if len(_READERS) >= 4:
-            for p in list(_READERS)[:len(_READERS) - 3]:
+        if len(_READERS) >= 6:
+            for p in list(_READERS)[:len(_READERS) - 5]:
                 _READERS.pop(p).close()
-        r = _READERS[path] = Reader(path)
+        r = _READERS[key] = Reader(path)
     return r
 
 

@@ -47,6 +47,23 @@ def test_probe_and_reading_frames(movie_file, tmp_path):
         C.probe(str(tmp_path / "gone.mp4"))
 
 
+def test_sound_longer_than_the_pictures(movie_file, tmp_path):
+    """Review 2026-12-09: the file's length counts the sound; past the last picture the reader started FFmpeg once per
+    missing frame (and hit Python's recursion limit with a few seconds more sound)."""
+    import subprocess
+    import imageio_ffmpeg
+    path = str(tmp_path / "long_sound.mp4")
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-i", movie_file, "-f", "lavfi", "-i",
+                    "sine=frequency=440:duration=40", "-c:v", "copy", "-c:a", "aac", path], check=True)
+    assert C.probe(path)["duration"] > 30  # (the sound's length)
+    r = C.Reader(path); starts = []; real = r._start
+    r._start = lambda i: (starts.append(i), real(i))
+    for i in (10, 60, 900, 1000, 950):  # past the last picture
+        assert stripe_width(r.frame(i)) == pytest.approx(6 * min(i, N_FILE - 1) + 4, abs=3), i
+    assert len(starts) <= 4 and r.frames == N_FILE
+    r.close()
+
+
 def test_fit_and_fill():
     img = np.full((240, 320, 3), 200, np.uint8)
     fit = C.placed(img, (640, 360), "fit", (0, 0, 0))

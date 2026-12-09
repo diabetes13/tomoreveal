@@ -470,7 +470,7 @@ class TimelineCanvas(QtW.QWidget):
                     left -= 1
                     try:
                         from .gui_widgets import to_qimage
-                        img = to_qimage(C.placed(C.reader(part["path"]).frame(int(t * C.reader(part["path"]).info["fps"])), (int(tw), int(h)), "fill"))
+                        img = to_qimage(C.placed(C.reader(part["path"], "timeline").frame(int(t * C.reader(part["path"], "timeline").info["fps"])), (int(tw), int(h)), "fill"))
                     except Exception:  # noqa: BLE001 (a missing file: no pictures, the block says its name)
                         img = False
                     if len(self._thumbs) > 400:

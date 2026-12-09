@@ -1287,7 +1287,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
             c = getattr(self, "_legend_col", {}).get(kk)
             return "#%02x%02x%02x" % tuple(int(round(255 * v)) for v in c) if c is not None else \
                 class_spec(spec, ds, kk).get("color", ds.classes[kk]["color"])
-        pvis = s.get("vis") or {}  # hidden in this part (3.6)
+        pvis = {k: v for k, v in (s.get("vis") or {}).items() if k not in (s.get("near") or ())}  # hidden in this part (3.6)
+        # (3.13: not the structures faded only because the camera passes them in a fly-through)
 
         def leaves(kk):  # in a close-up, the rows of the structures that are greyed or hidden
             hid = isinstance(mode, dict) and (mode.get("each") or {}).get(ds.classes[kk]["key"]) == "hide"

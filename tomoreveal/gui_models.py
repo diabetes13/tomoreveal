@@ -287,6 +287,66 @@ def model_rows(win, form, key):
     for s in rot:
         s.editingFinished.connect(turned)
     form.addRow("Rotation", flow_row(*rot))
+    form.addRow("Shown in", parts_button(win, key))  # 3.13 (the user's question): only some parts of the movie
     rm = QtW.QPushButton("Remove model"); rm.setToolTip("Remove this model from the project (the file is not touched)")
     rm.clicked.connect(lambda _=False: remove(win, mid))
     form.addRow("", rm)
+
+
+def shown_parts(spec, key):
+    """The parts (that are on) in which a structure is not hidden by the part's own choice (part["each"])."""
+    return [p for p in spec.get("shots") or [] if p.get("on", True) and (p.get("each") or {}).get(key) != "hide"]
+
+
+def parts_text(spec, key):
+    on = [p for p in spec.get("shots") or [] if p.get("on", True)]; ids = [p["id"] for p in spec.get("shots") or []]
+    shown = shown_parts(spec, key)
+    if len(shown) == len(on):
+        return "all parts"
+    if not shown:
+        return "no part"
+    return "part" + ("s " if len(shown) > 1 else " ") + ", ".join(str(ids.index(p["id"]) + 1) for p in shown)
+
+
+def parts_button(win, key):
+    """'Shown in: all parts ▾': a menu of the movie's parts, ticked where the model shows (one Undo step a click).
+    The same as its eye per part in the Structures and Movie steps."""
+    from .gui_theme import part_icon
+    from .gui_visibility import set_hidden
+    from .storyboard import part_name
+    b = QtW.QToolButton(); b.setPopupMode(QtW.QToolButton.InstantPopup); b.setText(parts_text(win.spec, key) + "  ")
+    b.setToolTip("The parts of the movie this model is in. Untick a part to leave the model out of it (it fades out "
+                 "and in at the part's edges, like a structure hidden with its eye in that part).")
+    m = QtW.QMenu(b); m.setToolTipsVisible(True); b.setMenu(m)
+
+    def fill():
+        m.clear()
+        a = m.addAction("All parts", lambda: (show_everywhere(win, key), _done()))
+        a.setToolTip("Show the model in every part")
+        m.addSeparator()
+        for i, p in enumerate(win.spec.get("shots") or []):
+            if not p.get("on", True):
+                continue
+            act = m.addAction(part_icon(p), f"{i + 1}  {part_name(p, win.spec, win.st.ds)}")
+            act.setCheckable(True); act.setChecked((p.get("each") or {}).get(key) != "hide")
+            act.toggled.connect(lambda on, pid=p["id"]: (set_hidden(win, pid, key, not on), _done()))
+
+    def _done():
+        b.setText(parts_text(win.spec, key) + "  ")
+    m.aboutToShow.connect(fill); b.fill = fill
+    return b
+
+
+def show_everywhere(win, key):
+    """The model in every part again: one Undo step."""
+    changed = False
+    for p in win.spec.get("shots") or []:
+        each = p.get("each") or {}
+        if each.get(key) == "hide":
+            each = {k: v for k, v in each.items() if k != key}; changed = True
+            if each:
+                p["each"] = each
+            else:
+                p.pop("each", None)
+    if changed:
+        win.editor.commit()

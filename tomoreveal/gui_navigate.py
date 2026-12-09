@@ -456,8 +456,13 @@ class Navigator:
         else:
             self.apply(v, quick=False)
         self.win.editor.record_pending(); self.win.prev.update()
+        cube = getattr(self.win, "view_cube", None)
+        if cube is not None:
+            cube.place()  # (3.13: shows or hides Back to the middle)
         if P is None:
             self.win.say("The view turns around the middle of the segmentation again.", "ok")
+        else:
+            self.win.say("The view now turns around this point.", None, ("Back to the middle", self.reset_pivot))
 
     def turn_by(self, dx=0.0, dy=0.0, roll=0.0):
         """Turn the view on screen as a drag of dx, dy degrees would (or roll, counter-clockwise positive), gliding."""

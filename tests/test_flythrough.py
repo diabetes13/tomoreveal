@@ -72,10 +72,31 @@ def test_structures_fade_while_the_camera_passes_close(ds):
     assert not main[0].get("vis")  # far outside: nothing fades
     assert not any(f.get("vis") for f in plan.frames[:a])  # other parts are unchanged
     k = next(iter(ds.meshes)); key = ds.key_of(k); f, b = fl.structure_field(ds, k)
-    for g in main:
+    far = fl.FADE_FAR * float(np.linalg.norm(np.array(ds.shape[::-1], float)))
+    for g in main:  # (smoothed over time: only well away from it is nothing hidden)
         d = fl.distance_at(f, b, g["pose"]["pos"]); hide = (g.get("vis") or {}).get(key, 0.0)
-        far = fl.FADE_FAR * float(np.linalg.norm(np.array(ds.shape[::-1], float)))
-        assert (hide == 0.0) == (d >= far - 1e-6) or hide < 1e-3
+        if d >= 2 * far:
+            assert hide < 0.05
+    # 3.13 fix: no flicker (the coarse map made the amounts jump between frames), and the legend keeps the rows
+    for key2 in {kk for g in main for kk in (g.get("vis") or {})}:
+        h = [(g.get("vis") or {}).get(key2, 0.0) for g in main]
+        assert max(abs(x - y) for x, y in zip(h, h[1:])) < 0.12, key2
+    assert all(set(g.get("near") or ()) <= set(g.get("vis") or {}) for g in main) and any(g.get("near") for g in main)
+
+
+def test_a_fade_still_on_at_the_end_eases_out(ds):
+    """3.13 fix: a structure still faded on the fly-through's last frame came back at once in the next part."""
+    spec = tr.default_spec(ds); lo, hi = box(ds)
+    p = sb.new_part("path", source=dict(kind="points", items=[]), interp=2, seconds=4, fade_near=True,
+                    waypoints=fl.flight_points(spec, ds, lo, hi, "top", "middle", "middle", "straight"))
+    spec["shots"] = [p, sb.new_part("hold", seconds=2)]
+    plan = sb.build_plan(spec, ds); fr = plan.frames
+    last = max(i for i, g in enumerate(fr) if g.get("part") == p["id"])
+    before = fr[last].get("vis") or {}
+    key, v = max(before.items(), key=lambda kv: kv[1])
+    assert v > 0.2  # (it ends inside the volume, next to a structure)
+    after = [(g.get("vis") or {}).get(key, 0.0) for g in fr[last + 1:last + 1 + round(fl.FADE_EDGE * plan.fps) + 2]]
+    assert after[0] > 0.8 * v and after[-1] < 1e-3 and all(x >= y - 1e-9 for x, y in zip(after, after[1:]))
 
 
 def test_a_project_that_fades_requires_it(ds):

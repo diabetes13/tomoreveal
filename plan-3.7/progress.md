@@ -58,6 +58,11 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-09: Fixes after 3.13.0 (the user's first try)
+- Done: Back to the middle button (`CentreChip`), a model's Shown in parts (`gui_models.parts_button`), fly-through fades smooth / eased at the ends / legend rows kept (`flythrough.fade_frames`, frames `near`), a part's Tomogram row in plain words (`parts.tomo_change`; the user's reminder of 2026-12-07, done).
+- Tests: `tests/test_user_fixes_313.py`, `test_flythrough.py` (+2 checks). Full suite: see the commit.
+- Next: Phase 16 mock-ups (the user said "go to the next steps").
+
 ### 2026-12-09: Release 3.13.0 (Phases 14–15; the plan's "3.11.0")
 - Done on "Release them": README pictures 37 (models) and 38 (clips), CHANGELOG 3.13.0, version 3.13.0, benchmarks against 3.12.0 (nothing slower beyond noise). Not tagged, merged or pushed.
 - Next: the user's checks; Phase 16 (movie cache), mock-ups first, when the user says.

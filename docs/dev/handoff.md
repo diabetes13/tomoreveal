@@ -2,6 +2,30 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## After 3.13.0: fixes from your first try (2026-12-09)
+
+**What you asked.** A way back after double-clicking a turning centre; a model in some parts only; glitches in the
+fly-through and labels; then the Tomogram fade wording (approved mock-up `handoff/tomofade-mockups.md`).
+
+**What was done** (branch `free-rotation`):
+- **Back to the middle** button beside the view cube while the view turns around a double-clicked point (also the
+  message's action, and C as before). `gui_viewcube.CentreChip` (`win.centre_chip`).
+- **Shown in** in a model's settings: the movie's parts with a tick each (= its eye per part, `part["each"]`); All
+  parts is one Undo step. `gui_models.parts_button`.
+- **Fly-through** (found in your autosaved movie, part 5): the fades near the camera flickered (up to about 20 % per
+  frame, from the coarse distance map read at the nearest point): now read smoothly and smoothed over 0.15 s (at most
+  about 6 % per frame in your movie); the vesicles were still a third faded on the last frame and came back at once:
+  a fade now eases out over 0.6 s (and in, before the part); the legend no longer closes the rows of structures only
+  faded for the camera (frames `near`).
+- **Tomogram row**: "as in the Look step (shown)", Change: over the first … s / over the whole part, and one line
+  (`parts.tomo_change`), the Change row greyed when it can't act.
+
+**Checks.** `tests/test_user_fixes_313.py` (4), two new fly-through tests, `test_models` checks the Shown in row.
+Full suite: see the commit message.
+
+**Not found.** Other label glitches than the legend rows: if you saw something else (a label jumping, overlapping,
+or wrong in one part), tell me which part and where.
+
 ## Release 3.13.0 (PLAN-3.7 Phases 14–15): on "Release them" (2026-12-09)
 
 **What was done.** Branch `free-rotation` (worktree `TomoReveal-phase5`). README: two pictures from the demo

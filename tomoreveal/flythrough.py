@@ -17,6 +17,8 @@ DIRS = {"front": np.array([0.0, 1.0, 0.0]), "side": np.array([1.0, 0.0, 0.0]), "
 AXIS = {"front": 1, "side": 0, "top": 2}  # (x, y, z index of the direction)
 FADE_FAR = 0.06   # a structure starts to fade this far from the camera (share of the box diagonal) ...
 FADE_NEAR = 0.3   # ... and is gone at this share of that distance
+FADE_SMOOTH = 0.15  # seconds: the fades are smoothed over time (the coarse distance map made them flicker, 3.13 fix)
+FADE_EDGE = 0.6     # seconds: a fade still on where the part starts or ends eases in before it / out after it
 GRID_MAX = 2.0e6  # voxels of the coarse grid
 
 
@@ -70,9 +72,16 @@ def distance_at(field, b, P):
     way to the grid)."""
     nz, ny, nx = field.shape
     q = np.array([P[2], P[1], P[0]], float) / b
-    c = np.clip(np.round(q).astype(int), 0, [nz - 1, ny - 1, nx - 1])
-    out = float(np.linalg.norm((q - c) * b))
-    return float(field[tuple(c)]) + out
+    top = np.array([nz - 1, ny - 1, nx - 1], float)
+    qc = np.clip(q, 0, top); out = float(np.linalg.norm((q - qc) * b))
+    i0 = np.minimum(np.floor(qc).astype(int), np.maximum(0, top.astype(int) - 1)); w = qc - i0  # (between grid points: no steps)
+    i1 = np.minimum(i0 + 1, top.astype(int)); val = 0.0
+    for dz in (0, 1):
+        for dy in (0, 1):
+            for dx in (0, 1):
+                c = (i1[0] if dz else i0[0], i1[1] if dy else i0[1], i1[2] if dx else i0[2])
+                val += float(field[c]) * (w[0] if dz else 1 - w[0]) * (w[1] if dy else 1 - w[1]) * (w[2] if dx else 1 - w[2])
+    return val + out
 
 
 def widest_gap(spec, ds, lo, hi, start="front", end="middle"):
@@ -155,19 +164,46 @@ def fade_frames(spec, ds, frames):
     shape = ds.shape; diag = float(np.linalg.norm(np.array(shape[::-1], float)))
     far = FADE_FAR * diag; near = FADE_NEAR * far; b = _step(shape)
     fields = {k: structure_field(ds, k, b)[0] for k in keys}
-    for f in frames:
-        if f.get("part") not in parts or f.get("phase") not in ("main", "pause", "transition") or f.get("card"):
-            continue
-        P = (f.get("pose") or {}).get("pos")
-        if P is None:
-            continue
-        vis = dict(f.get("vis") or {})
-        for k in keys:
-            d = distance_at(fields[k], b, P)
-            x = min(1.0, max(0.0, (d - near) / max(1e-6, far - near)))
-            hide = 1.0 - x * x * (3 - 2 * x)
+    fps = float(spec.get("output", {}).get("fps") or 30)
+    runs, cur = [], None  # stretches of frames of one fading part, in order
+    for i, f in enumerate(frames):
+        ok = (f.get("part") in parts and f.get("phase") in ("main", "pause", "transition") and not f.get("card")
+              and (f.get("pose") or {}).get("pos") is not None)
+        if ok and cur is not None and cur[1] == f["part"] and cur[0][-1] == i - 1:
+            cur[0].append(i)
+        elif ok:
+            cur = ([i], f["part"]); runs.append(cur)
+    near_of = {}  # frame index -> {key: hidden amount from the fade}
+    sig = max(0.5, FADE_SMOOTH * fps); edge = max(1, int(round(FADE_EDGE * fps)))
+    for idx, _ in runs:
+        H = np.zeros((len(idx), len(keys)))
+        for r, i in enumerate(idx):
+            P = frames[i]["pose"]["pos"]
+            for c, k in enumerate(keys):
+                x = min(1.0, max(0.0, (distance_at(fields[k], b, P) - near) / max(1e-6, far - near)))
+                H[r, c] = 1.0 - x * x * (3 - 2 * x)
+        if len(idx) > 2:  # smoothed over time, the ends held
+            from scipy.ndimage import gaussian_filter1d
+            H = np.clip(gaussian_filter1d(H, sig, axis=0, mode="nearest"), 0.0, 1.0)
+        for r, i in enumerate(idx):
+            near_of[i] = {ds.key_of(k): float(H[r, c]) for c, k in enumerate(keys)}
+        for side, at, step in (("end", idx[-1], 1), ("start", idx[0], -1)):  # eased out after it / in before it
+            last = H[-1] if side == "end" else H[0]
+            for n in range(1, edge + 1):
+                j = at + step * n
+                if not (0 <= j < len(frames)) or frames[j].get("card") or j in near_of:
+                    break
+                u = n / edge; a = 1.0 - u * u * (3 - 2 * u)
+                near_of[j] = {ds.key_of(k): float(last[c] * a) for c, k in enumerate(keys)}
+    for i, amounts in near_of.items():
+        f = frames[i]; vis = dict(f.get("vis") or {}); near_keys = []
+        for key, hide in amounts.items():
             if hide > 1e-4:
-                key = ds.key_of(k)
-                vis[key] = round(max(float(vis.get(key, 0.0)), hide), 4)
+                own = float(vis.get(key, 0.0))
+                if hide >= own:
+                    near_keys.append(key)
+                vis[key] = round(max(own, hide), 4)
         if vis:
             f["vis"] = vis
+        if near_keys:
+            f["near"] = sorted(near_keys)  # (the legend keeps these rows: the structure is only out of the camera's way)

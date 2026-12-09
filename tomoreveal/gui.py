@@ -485,6 +485,8 @@ def build_gui(args):
             self.nav = Navigator(self); self.prev.nav = self.nav
             from .gui_viewcube import ViewCube
             self.view_cube = ViewCube(self.prev, self); self.prev.cube = self.view_cube  # (free rotation Phase 4)
+            from .gui_viewcube import CentreChip
+            self.centre_chip = CentreChip(self.prev, self)  # 3.13: back from a double-clicked turning centre
             self._path_sel = None; self.path_edit_paused = None; self.point_panel = PointPanel(self)
             self._path_more = []; self._line_hover = None; self.points_table = None  # PLAN-3.7 9.3
             rl.addWidget(self.prev, 1)
@@ -1690,38 +1692,59 @@ def build_gui(args):
             self.spec["classes"][k][key] = v; self.schedule()
 
         def _tomo_row(self, sh, index=None):
-            """'Tomogram: as default / shown / faded / hidden' for one shot, with the faded opacity and the fade time."""
-            t = shot_tomogram(sh)
-
-            def put(**kw):
-                sh["tomogram"] = dict(shot_tomogram(sh), **kw); sh.pop("slice", None); self.schedule()
+            """A part's tomogram: 'as in the Look step (…) / shown / faded / hidden' with the faded opacity; then how the
+            change at its start goes (over the first … s, or over the whole part) and one plain line saying what really
+            happens, greyed out when it can't act (3.13, the user's wish: the fade looked active when it was not)."""
+            from .parts import default_opacity, tomo_change, tomo_level_words
+            t = shot_tomogram(sh); pid = sh.get("id")
+            has_t = bool(self.info and self.info.get("has_tomogram"))
             from .gui_widgets import FlowLayout
-            w = QtW.QWidget(); row = FlowLayout(w)  # (3.7: goes on in a second line in the narrow inspector)
+            w = QtW.QWidget(); col = QtW.QVBoxLayout(w); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(4)
+            top = QtW.QWidget(); row = FlowLayout(top)  # (3.7: goes on in a second line in the narrow inspector)
             row.addWidget(QtW.QLabel("Tomogram"))
-            cb = QtW.QComboBox()
-            for text, mode in (("as default", "default"), ("shown", "shown"), ("faded", "faded"), ("hidden", "hidden")):
+            cb = QtW.QComboBox(); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            look = tomo_level_words(default_opacity(self.spec or {}, has_t))
+            for text, mode in ((f"as in the Look step ({look})", "default"), ("shown", "shown"), ("faded", "faded"), ("hidden", "hidden")):
                 cb.addItem(text, mode)
             cb.setCurrentIndex(max(0, cb.findData(t["mode"])))
+            cb.setToolTip("How this part shows the tomogram slice. 'As in the Look step' follows the Look step's Tomogram "
+                          "settings, which hold for the whole movie.")
             op = QtW.QSpinBox(); op.setRange(0, 100); op.setSuffix(" %"); op.setValue(int(round(100 * t["opacity"])))
             op.setToolTip("Opacity of the faded tomogram"); op.setVisible(t["mode"] == "faded")
-            fade = QtW.QDoubleSpinBox(); fade.setRange(0, 10); fade.setSingleStep(0.25); fade.setPrefix("fade "); fade.setSuffix(" s")
-            fade.setValue(float(t["fade"])); fade.setToolTip("How long the change takes at the start of this shot")
+            row.addWidget(cb); row.addWidget(op)
+            low = QtW.QWidget(); row2 = FlowLayout(low)
+            row2.addWidget(QtW.QLabel("Change"))
+            how = QtW.QComboBox(); how.addItem("over the first", "start"); how.addItem("over the whole part", "whole")
+            how.setCurrentIndex(1 if t.get("whole") else 0)
+            how.setToolTip("When the tomogram changes from how the part before showed it: in the first seconds of this "
+                           "part, or slowly over the whole part (good for a slide that reveals the segmentation while "
+                           "the tomogram fades away)")
+            fade = QtW.QDoubleSpinBox(); fade.setRange(0, 10); fade.setSingleStep(0.25); fade.setSuffix(" s")
+            fade.setValue(float(t["fade"])); fade.setVisible(not t.get("whole"))
+            fade.setToolTip("How long the change takes at the start of this part")
+            row2.addWidget(how); row2.addWidget(fade)
+            line = QtW.QLabel(); line.setWordWrap(True); line.setStyleSheet(DIM)
+            line.setToolTip("What happens to the tomogram at the start of this part, worked out from the movie")
+            col.addWidget(top); col.addWidget(low); col.addWidget(line)
+
+            def sync_line():
+                q = self.parts_panel.part(pid) if pid else sh
+                text, acts = tomo_change(self.spec or {}, self.timeline.canvas.plan, pid, has_t) if q is not None else ("", True)
+                line.setText(text); line.setVisible(bool(text)); low.setEnabled(acts)
+
+            def put(**kw):
+                sh["tomogram"] = dict(shot_tomogram(sh), **kw); sh.pop("slice", None); self.schedule(); sync_line()
 
             def mode_changed(j):
                 put(mode=cb.itemData(j)); op.setVisible(cb.itemData(j) == "faded"); self._sweep_hint()
             cb.activated.connect(mode_changed)
             op.valueChanged.connect(lambda v: put(opacity=v / 100))
             fade.valueChanged.connect(lambda v: put(fade=float(v)))
-            whole = QtW.QCheckBox("whole part"); whole.setChecked(bool(t.get("whole")))
-            whole.setToolTip("Change the tomogram slowly over the whole part instead of in the first seconds. Good for a slide that "
-                             "reveals the segmentation while the tomogram fades away.")
-            fade.setEnabled(not whole.isChecked())
 
-            def whole_changed(on):
-                put(whole=bool(on)); fade.setEnabled(not on)
-            whole.toggled.connect(whole_changed)
-            row.addWidget(cb); row.addWidget(op); row.addWidget(fade); row.addWidget(whole)
-            has_t = bool(self.info and self.info.get("has_tomogram"))
+            def how_changed(j):
+                whole = how.itemData(j) == "whole"; fade.setVisible(not whole); put(whole=whole)
+            how.activated.connect(how_changed)
+            sync_line(); w.sync_line = sync_line
             w.setEnabled(has_t); w.setToolTip("" if has_t else "needs a tomogram")
             return w
 
@@ -2089,6 +2112,12 @@ def build_gui(args):
             if self.selected_part not in {p["id"] for p in self.spec["shots"]}:
                 self.selected_part = None
             self.timeline.set_plan(plan, self.spec, self.st.ds); self.timeline.set_frame(i); self.timeline.set_selected(self.selected_part)
+            pp = self.parts_panel; r = pp.rows.get(pp.open_id) or {}
+            if getattr(r.get("tomo"), "sync_line", None) is not None:
+                try:
+                    r["tomo"].sync_line()  # (3.13: the line follows changes to the parts before it)
+                except RuntimeError:  # (its widget was replaced meanwhile)
+                    pass
             self.parts_panel.refresh_lines()  # the notes come from this plan
             vp = self.view_part(); ep = self.editing_path()
             note = (f"Changing the view of part {self.spec['shots'].index(vp) + 1}" if vp else

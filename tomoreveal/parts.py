@@ -381,6 +381,40 @@ def default_opacity(spec, has_tomo=True):
     return float(min(1.0, max(0.0, t.get("opacity", 1.0)))) if t.get("show", True) else 0.0
 
 
+def tomo_level_words(x):
+    return "hidden" if x <= 0.005 else "shown" if x >= 0.995 else f"faded to {int(round(100 * x))} %"
+
+
+def tomo_change(spec, plan, pid, has_tomo=True):
+    """(text, acts) for a part's Tomogram row (3.13, the user's wish): what the change at its start really does. acts
+    False when the fade time can't do anything: the first part, the same look as before, or right after a close-up
+    (its flight back makes the change)."""
+    shots = spec.get("shots") or []; ids = [p.get("id") for p in shots]
+    part = next((p for p in shots if p.get("id") == pid), None)
+    if part is None or plan is None or not has_tomo:
+        return "", True
+    idx = [i for i, f in enumerate(plan.frames) if f.get("part") == pid]
+    if not idx:
+        return "", True
+    t = shot_tomogram(part)
+    target = {"default": default_opacity(spec, has_tomo), "shown": 1.0, "hidden": 0.0}.get(t["mode"], float(min(1.0, max(0.0, t["opacity"]))))
+    if idx[0] == 0:
+        return "The movie starts like this.", False
+    prev = plan.frames[idx[0] - 1]; qid = prev.get("part"); q = next((p for p in shots if p.get("id") == qid), None)
+    n = ids.index(qid) + 1 if qid in ids else None; name = f"part {n}" if n else "the part before"
+    if q is not None and q.get("type") == "focus":
+        return "The flight back from the close-up already makes this change.", False
+    before = float(prev.get("slice", target))
+    if abs(before - target) < 0.01:
+        return f"Same as {name}: nothing changes.", False
+    if t.get("whole"):
+        secs = float(part.get("seconds", 5)) + float(part.get("pause_before") or 0)
+        how = f"slowly over the whole part ({secs:.0f} s)"
+    else:
+        how = f"over {float(t['fade']):g} s"
+    return f"From {name} ({tomo_level_words(before)}) to {tomo_level_words(target).replace('faded to ', '')}, {how}.", True
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # Movie parts. spec["shots"] is the ordered list of parts; each has an "id" and a "type":
 #   slide     the slice moves from `from` to `to` ("first", "last", "current" or a slice number), showing structures

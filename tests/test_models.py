@@ -232,6 +232,7 @@ def test_adding_and_placing_in_the_window(window, pdb, monkeypatch):
             if w.isVisibleTo(page) and not isinstance(w.parent(), QtW.QAbstractSpinBox)]
     assert rows and all(w.toolTip() for w in rows), [type(w).__name__ for w in rows if not w.toolTip()]
     assert any(isinstance(w, QtW.QPushButton) and w.text() == "Place by a click…" for w in rows)
+    assert any(isinstance(w, QtW.QToolButton) and w.text().strip() == "all parts" for w in page.findChildren(QtW.QToolButton))  # 3.13
     assert not any(isinstance(w, QtW.QComboBox) and w.findText("Flat sheet, even thickness") >= 0 for w in rows)  # (no surface rows)
     # undo: the place, then the model
     win.editor.undo(); wait()

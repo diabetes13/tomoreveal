@@ -222,6 +222,7 @@ A **clip** is a finished piece of video. **Right-click a part on the timeline �
 
 - A model is shown like a structure: a row in the Structures step and the legend, an eye per part, close-ups, arrows, cuts, turning objects and the surface styles all work with it.
 - It is drawn from its own surface, made at its own resolution in Å and scaled with the tomogram's voxel size, so its detail is kept even when the tomogram has 10–20 Å voxels.
+- **Shown in** (in its Model settings) chooses the parts of the movie it is in: untick a part to leave it out there (the same as its eye in that part).
 - Its settings (Structures step, select it ▸ **Model**): **Draw as** a molecular surface at a resolution (8 Å by default; 15–20 Å looks like a tomogram's density), a backbone tube or atoms as balls (atomic models); **Contour** (maps); **Colours**: one colour or by chain; **Place by a click…** with the axis that points up and a turn about it; **Position** (voxels) and **Rotation** (degrees) typed.
 - **Flip** and **Open at** (Data step) move the model with the tomogram. A flip mirrors where it is, never the model itself, so a protein keeps its hand.
 - The project keeps the model's path, not its data; a moved file is found again like the data files. The methods file names the model file and how it was drawn and placed.
@@ -347,7 +348,7 @@ The **Movie** step's **+ Add a part** button opens a menu of the kinds of part, 
 | Right drag (or middle drag, or Shift + left drag) | Moves the view sideways and up and down; the spot under the mouse stays under it |
 | Mouse wheel | Zooms towards the spot under the mouse (in a close-up it says to set the close-up's zoom in its settings instead) |
 | Ctrl + right drag up or down | Zooms smoothly |
-| Double-click a structure | The view turns around that spot from now on; **C** goes back to the middle of the segmentation (Alt + double-click: a point on the slice) |
+| Double-click a structure | The view turns around that spot from now on; **C**, or the **Back to the middle** button that shows beside the view cube, goes back to the middle of the segmentation (Alt + double-click: a point on the slice) |
 | Right click (without moving) | A menu: centre here, look from above / the side / the front, fit everything, fit the clip box, zoom to / hide / show only / close-up of the structure under the mouse, add an arrow or text here, use this view for the selected part, undo or redo |
 | Arrow keys, Shift + arrow keys, Ctrl + Shift + ← → | Move, turn 15°, roll 15° (click the preview first) |
 | + and −, F, Home | Zoom in and out, fit everything, back to the main view |
@@ -513,12 +514,12 @@ In the **Look** step, the section **Tomogram slice** on the right sets the defau
 
 Each part of the movie has its own **Tomogram** choice in its settings:
 
-- **as default**: as set in the Look step.
+- **as in the Look step**: as set there (what that is now is shown in brackets).
 - **shown**: fully visible.
 - **faded**: see-through, with the opacity that you set for this part.
 - **hidden**: not shown, so only the structures are visible.
 
-The change happens at the start of the part, over the **fade** time (0.5 s unless you change it). For example, set the overview to **hidden** to let the tomogram fade out after the reveal. If you hide the tomogram during a slide up, a grey line warns you that this part then shows nothing.
+**Change** says how it goes from the way the part before showed the tomogram: **over the first** few seconds of this part (0.5 s unless you change it), or **over the whole part**. A line under it says what really happens, for example "From part 2 (hidden) to shown, over 3 s". The Change row is greyed out when it can't do anything: in the first part, when the part before showed the tomogram the same way, and right after a close-up (the flight back already makes the change). For example, set the overview to **hidden** to let the tomogram fade out after the reveal. If you hide the tomogram during a slide up, a grey line warns you that this part then shows nothing.
 
 #### Title and end cards
 

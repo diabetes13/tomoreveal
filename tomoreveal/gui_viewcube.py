@@ -46,6 +46,41 @@ def corner(win):
     return "bottom-right"
 
 
+class CentreChip(QtW.QPushButton):
+    """3.13 (the user's wish): while the view turns around a point set by a double-click, a button on the preview takes
+    it back to turning around the middle (as C and the right-click menu do). Next to the view cube; never in a movie."""
+
+    def __init__(self, prev, win):
+        super().__init__("\u2299  Back to the middle", prev); self.prev, self.win = prev, win
+        self.setToolTip("The view turns around the point you double-clicked. Click to turn around the middle of the "
+                        "segmentation again (key C).")
+        self.setCursor(QtC.Qt.PointingHandCursor); self.setVisible(False)
+        self.clicked.connect(lambda: self.win.nav.reset_pivot() if self.win.nav is not None else None)
+
+    def wanted(self):
+        w = self.win
+        if not (bool(w.spec) and w.nav is not None and w.gen is None and self.prev.image_px() is not None):
+            return False
+        try:
+            return gt.set_point(w.nav.view()) is not None
+        except Exception:  # noqa: BLE001 (no view yet)
+            return False
+
+    def place(self, c, x, y, cube_on):
+        """Beside the view cube in corner c (x, y = the cube's place), or in that corner when the cube is hidden."""
+        on = self.wanted(); self.setVisible(on)
+        if not on:
+            return
+        self.adjustSize(); a, b = self.prev.to_widget(0, 0), self.prev.to_widget(1, 1)
+        if cube_on:
+            px = x + SIZE - self.width() if c.endswith("right") else x
+            py = y - self.height() - 2 if c.startswith("bottom") else y + SIZE + 2
+        else:
+            px = a.x() + MARGIN if c.endswith("left") else b.x() - self.width() - MARGIN
+            py = a.y() + MARGIN if c.startswith("top") else b.y() - self.height() - MARGIN
+        self.move(int(px), int(py)); self.raise_()
+
+
 class ViewCube(QtW.QWidget):
     def __init__(self, prev, win):
         super().__init__(prev); self.prev, self.win = prev, win
@@ -64,13 +99,20 @@ class ViewCube(QtW.QWidget):
 
     def place(self):
         on = self.wanted(); self.setVisible(on)
-        if not on:
+        chip = getattr(self.win, "centre_chip", None)
+        if not on and (chip is None or self.win.spec is None or self.prev.image_px() is None):
+            if chip is not None:
+                chip.setVisible(False)
             return
         c = corner(self.win); a, b = self.prev.to_widget(0, 0), self.prev.to_widget(1, 1)
         x = a.x() + MARGIN if c.endswith("left") else b.x() - SIZE - MARGIN
         y = a.y() + MARGIN if c.startswith("top") else b.y() - SIZE - MARGIN
         if c == "top-right":  # (the ? button sits there)
             y += 24
+        if chip is not None:  # 3.13: Back to the middle, beside the cube
+            chip.place(c, x, y, on)
+        if not on:
+            return
         self.move(int(x), int(y)); self.raise_(); self.update()
 
     def camera(self):

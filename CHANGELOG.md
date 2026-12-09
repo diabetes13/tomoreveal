@@ -1,5 +1,12 @@
 # Change log
 
+## Not released yet (after 3.13.0: from your first try)
+
+- **Back to the middle**: after you double-click a structure to turn around it, a button beside the view cube (and in the message) turns around the middle again, as **C** does.
+- **Models in some parts only**: a model's settings have **Shown in**, a list of the parts with a tick each (the same as its eye in each part).
+- **A part's Tomogram row says what it does**: "as in the Look step (shown)", a **Change** row (over the first … s, or over the whole part) and a line such as "From part 2 (hidden) to shown, over 3 s"; the Change row is greyed out when it can't act (first part, same look as before, right after a close-up).
+- **Fly-throughs**: structures fading near the camera no longer flicker (the fades are smooth over time), a fade still on at the end eases out over 0.6 s instead of jumping back, and the legend keeps those structures' rows (no rows closing and moving while the camera passes).
+
 ## 3.13.0 (2026-12-09)
 
 ### What older projects notice

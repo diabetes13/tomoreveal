@@ -1006,6 +1006,7 @@ def build_gui(args):
                     if self._job_cancel:
                         raise UserError("Cancelled: nothing was changed.")
                     log(m)
+                checked.cancelled = lambda: self._job_cancel  # flat sheets made during a load check it (3.7 3.2.2)
                 with st._rollback():
                     return fn(checked)
             self.worker = Worker(job); self._then = then
@@ -1325,9 +1326,13 @@ def build_gui(args):
             else:
                 self._flat_busy.pop(key, None)
 
-        def cancel_flat(self):
-            """Cancel: the helper is ended at once; Surface goes back to what it was (3.7 3.1.5)."""
-            self._flat_cancel = True
+        def cancel_flat(self, key=None):
+            """Cancel: the helper is ended at once; Surface goes back to what it was (3.7 3.1.5). With a key: that
+            structure's sheet only; the others in the same job are still made."""
+            if key is None:
+                self._flat_cancel = True
+            else:
+                self._flat_cancel_keys = set(getattr(self, "_flat_cancel_keys", set())) | {key}
 
         def _param_changed(self, key, name, v):
             self.spec["classes"][key][name] = v; self._param_pending[key] = True; self.param_timer.start(); self.schedule()
@@ -1341,10 +1346,12 @@ def build_gui(args):
             made in a worker thread, so the window keeps answering; they are swapped in when they are ready."""
             if self.busy or self.gen is not None or (self._surf_worker is not None and self._surf_worker.isRunning()):
                 running = getattr(self, "_surf_todo", None) or []
-                if self.spec and any(want.get("flat") and self._wanted_params(c, self.spec) != want  # 3.7 3.2.3: a newer
-                                     for key, want, _ in running for c in (self.info or {}).get("structures", [])  # request
-                                     if c["key"] == key):  # replaces an older flat sheet still being made
-                    self._flat_cancel = True; self._flat_superseded = True
+                newer = {key for key, want, _ in running if want.get("flat") and self.spec  # 3.7 3.2.3: a newer request
+                         for c in (self.info or {}).get("structures", [])  # replaces an older flat sheet still being made
+                         if c["key"] == key and self._wanted_params(c, self.spec) != want}
+                if newer:  # only those sheets stop; the others in the job are still made
+                    self._flat_cancel_keys = set(getattr(self, "_flat_cancel_keys", set())) | newer
+                    self._flat_superseded = set(getattr(self, "_flat_superseded", None) or set()) | newer
                 self.param_timer.start(); return
             if not self.spec or not self.info:
                 return

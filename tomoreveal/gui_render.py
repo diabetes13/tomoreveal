@@ -60,7 +60,16 @@ def _while_running(win, worker, text):
 
 
 def _surfaces(win, spec):
-    """Wait until the surfaces of these settings are made, and swap them in."""
+    """Wait until the surfaces of these settings are made, and swap them in. A cancelled movie stops a flat sheet."""
+    try:
+        yield from _surfaces_steps(win, spec)
+    finally:
+        w = win._surf_worker
+        if w is not None and w.isRunning():
+            win._flat_cancel = True
+
+
+def _surfaces_steps(win, spec):
     asked = False
     while True:
         yield from _while_running(win, win._surf_worker, "Finishing the new surfaces ...")
@@ -73,8 +82,9 @@ def _surfaces(win, spec):
                 name = (spec["classes"].get(key) or {}).get("name", key)
                 raise UserError(f"The surface of {name} could not be made, so there is no movie: {why}")
         if asked:
-            raise win._surf_worker.error or UserError("The new surfaces could not be made.")
-        start_surfaces(win, todo); asked = True
+            err = win._surf_worker.error if win._surf_worker is not None else None
+            raise err or UserError("The new surfaces could not be made.")
+        start_surfaces(win, todo, spec); asked = True
 
 
 from .prepare import part_flats_wanted  # noqa: E402 (PLAN-3.7 17.1: moved, still imported from here)
@@ -148,9 +158,11 @@ def _undo_flat(win, key):
     sc = win.spec["classes"][key]
     sc["soften"] = ds.param(k, "soften")
     win.sync_surface_controls()
+    if getattr(win, "editor", None) is not None:  # its own undo step, so Undo does not start the long job again
+        win.editor.record()
 
 
-def flat_sizes(win, todo):
+def flat_sizes(win, todo, spec=None):
     """Before flat sheets are made (3.7 3.1.3): when one may need more than 60 % of the free memory, ask: half size,
     anyway, or cancel. Returns the todo list to make (half size changes that structure's settings)."""
     from . import flat_process as fp
@@ -166,24 +178,30 @@ def flat_sizes(win, todo):
             out.append((key, want, ck)); continue
         ans = win.project.ask_flat_size(_name(win, key), tb[0], tb[1], fp.estimate(box, half=True))
         if ans == "cancel":
-            _undo_flat(win, key); continue
+            _undo_flat(win, key)
+            if spec is not None:  # Make movie: its copy of the settings still asks for the sheet
+                raise UserError(f"The movie was stopped: the flat sheet for {_name(win, key)} was not made.")
+            continue
         if ans == "half":
             flat["half"] = True; win.spec["classes"][key]["flat"] = flat; win.editor.record()
+            if spec is not None and key in spec["classes"]:  # and the movie's copy, so it waits for this one
+                spec["classes"][key]["flat"] = dict(flat)
             want = dict(want, flat=flat_key(flat)); ck = ds._cache_key(k, params=want)
         out.append((key, want, ck))
     return out
 
 
-def start_surfaces(win, todo):
+def start_surfaces(win, todo, spec=None):
     """Make these surfaces in a worker thread; the window swaps them in when they are ready (unless a movie waits for them).
     Flat sheets (3.7 3.1): made in the helper process, with progress and Cancel in the structure's settings; a failed or
     cancelled one puts Surface back to what it was."""
     from . import flat_process as fp
     from .volumes import FLAT
-    todo = flat_sizes(win, todo)
+    todo = flat_sizes(win, todo, spec)
     if not todo:
         return win._params_ready()
-    ds = win.st.ds; win.say("Making the new surfaces ..."); win._flat_cancel = False; win._flat_superseded = False
+    ds = win.st.ds; win.say("Making the new surfaces ..."); win._flat_cancel = False; win._flat_superseded = set()
+    win._flat_cancel_keys = set()  # Cancel in one structure's settings stops that sheet only
     win._surf_todo = todo
     names = {key: _name(win, key) for key, _, _ in todo}
 
@@ -195,7 +213,8 @@ def start_surfaces(win, todo):
                 if flat:
                     log(FLAT_TAG + key + "\x00" + "Making the flat sheet ...")
                 with fp.watch(progress=(lambda text, key=key: log(FLAT_TAG + key + "\x00" + text)) if flat else None,
-                              cancelled=lambda: win._flat_cancel, name=names[key]):
+                              cancelled=lambda key=key: win._flat_cancel or key in win._flat_cancel_keys,
+                              name=names[key]):
                     ds.make_surface(key, params=want)
                 if flat:
                     done_flat.append((names[key], time.monotonic() - t0))
@@ -211,8 +230,12 @@ def start_surfaces(win, todo):
     def done(res):
         why, undo, done_flat = res
         win._surf_todo = None
-        if getattr(win, "_flat_superseded", False):  # stopped for a newer request: that one starts next, nothing to undo
-            win._flat_superseded = False; undo = []; why = ""
+        newer = getattr(win, "_flat_superseded", None) or set()
+        if newer:  # stopped for a newer request: that one starts next, nothing to undo for it
+            win._flat_superseded = set()
+            if set(undo) <= newer:
+                why = ""
+            undo = [k for k in undo if k not in newer]
         for key in undo:
             _undo_flat(win, key)
         if win.gen is None or not why:  # Make movie says it itself

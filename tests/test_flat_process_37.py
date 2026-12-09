@@ -88,3 +88,35 @@ def test_estimate_and_free_memory():
     assert fp.estimate((100, 100, 100), half=True) < fp.estimate((100, 100, 100))
     assert fp.too_big((10, 10, 10)) is None
     assert fp.too_big((4000, 4000, 4000)) is not None or fp.free_memory() is None
+
+
+def test_merged_points_drop_the_unused_ones():
+    import numpy as np
+    from tomoreveal.flat_membrane import _merge_points
+    v = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1e-6], [5, 5, 5]], float)
+    f = np.array([[0, 1, 2], [0, 3, 4]])  # the second face loses a corner (3 = 0): point 4 is no longer used
+    v2, f2 = _merge_points(v, f)
+    assert len(f2) == 1 and len(v2) == 3 and f2.max() == 2
+
+
+def test_progress_runs_once(monkeypatch):
+    assert "measuring piece 2 of 5" in fp.progress_text("field", 2, 5)
+    assert "drawing piece 2 of 5" in fp.progress_text("surface", 2, 5)
+
+
+def test_left_over_masks_are_removed(tmp_path):
+    import os
+    dead = tmp_path / "flat-mask-999999999-abcd1234.npy"; dead.write_bytes(b"x")
+    mine = tmp_path / f"flat-mask-{os.getpid()}-abcd1234.npy"; mine.write_bytes(b"x")
+    other = tmp_path / "notes.txt"; other.write_text("x")
+    fp.clear_stale(str(tmp_path))
+    assert not dead.exists() and mine.exists() and other.exists()
+
+
+def test_the_helper_does_not_load_the_renderer():
+    import subprocess
+    import sys
+    code = ("import sys, tomoreveal.flat_process, tomoreveal.flat_membrane; "
+            "print(any(m in sys.modules for m in ('vtk', 'tomoreveal.render', 'tomoreveal.studio')))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+    assert out.strip() == "False"

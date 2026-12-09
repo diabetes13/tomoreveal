@@ -85,7 +85,7 @@ def test_failure_message_and_surface_back(win, monkeypatch):
     key = choose_flat(app, w)
     wait(app, w)
     assert 'The flat sheet for "membrane" could not be made: the computer ran out of memory' in w.msg_lbl.text()
-    assert w.spec["classes"][key]["soften"] != FLAT and w.isVisible() is False or True  # the window goes on
+    assert w.spec["classes"][key]["soften"] != FLAT  # Surface went back; the window goes on
     assert not errs, errs
 
 
@@ -111,4 +111,38 @@ def test_memory_question_cancel(win, monkeypatch):
     key = choose_flat(app, w)
     wait(app, w)
     assert w.spec["classes"][key]["soften"] != FLAT
+    assert not errs, errs
+
+
+def _flat_todo(w, key):
+    import copy
+    from tomoreveal.gui_render import surfaces_wanted
+    w.spec["classes"][key]["soften"] = FLAT; w.spec["classes"][key]["flat"] = {}
+    spec = copy.deepcopy(w.spec)  # the movie's own copy
+    return spec, [t for t in surfaces_wanted(w, spec) if t[0] == key]
+
+
+def test_memory_question_during_make_movie(win, monkeypatch):
+    """Review note 1: the movie's own copy of the settings follows "half size"; "cancel" stops it with a plain message."""
+    from tomoreveal.common import UserError
+    from tomoreveal.gui_render import flat_sizes
+    app, w, errs = win
+    key = next(c["key"] for c in w.info["structures"] if c["name"] == "membrane")
+    monkeypatch.setattr(fp, "too_big", lambda box: (18e9, 12e9))
+    spec, todo = _flat_todo(w, key); assert todo
+    monkeypatch.setattr(type(w.project), "ask_flat_size", lambda self, *a: "half")
+    flat_sizes(w, todo, spec)
+    assert spec["classes"][key]["flat"]["half"] is True and w.spec["classes"][key]["flat"]["half"] is True
+    spec, todo = _flat_todo(w, key)
+    monkeypatch.setattr(type(w.project), "ask_flat_size", lambda self, *a: "cancel")
+    with pytest.raises(UserError, match="flat sheet for membrane was not made"):
+        flat_sizes(w, todo, spec)
+    assert not errs, errs
+
+
+def test_cancel_in_one_structure_stops_only_its_sheet(win):
+    app, w, errs = win
+    w._flat_cancel = False; w._flat_cancel_keys = set()
+    w.cancel_flat("a#1")
+    assert w._flat_cancel is False and w._flat_cancel_keys == {"a#1"}
     assert not errs, errs

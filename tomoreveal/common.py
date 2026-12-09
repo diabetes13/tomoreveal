@@ -43,3 +43,36 @@ def read_json(path):
 def hex2rgb(c):
     from PIL import ImageColor
     return tuple(v / 255.0 for v in ImageColor.getrgb(c)[:3])
+
+
+def free_memory():
+    """Bytes of memory free for a new job now (Linux MemAvailable, Windows and macOS through their own calls); None
+    when it can't be told (the one copy: flat sheets, sessions and models use it)."""
+    import sys
+    try:
+        if sys.platform.startswith("linux"):
+            with open("/proc/meminfo", encoding="utf-8") as f:
+                for line in f:
+                    if line.startswith("MemAvailable:"):
+                        return int(line.split()[1]) * 1024
+        elif sys.platform == "win32":
+            import ctypes
+
+            class MS(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong), ("ullTotalPhys", ctypes.c_ulonglong),
+                            ("ullAvailPhys", ctypes.c_ulonglong), ("ullTotalPageFile", ctypes.c_ulonglong),
+                            ("ullAvailPageFile", ctypes.c_ulonglong), ("ullTotalVirtual", ctypes.c_ulonglong),
+                            ("ullAvailVirtual", ctypes.c_ulonglong), ("sullAvailExtendedVirtual", ctypes.c_ulonglong)]
+            m = MS(); m.dwLength = ctypes.sizeof(MS)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+                return int(m.ullAvailPhys)
+        elif sys.platform == "darwin":
+            import subprocess
+            out = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=5).stdout
+            page = int(out.split("page size of")[1].split()[0]) if "page size of" in out else 4096
+            n = sum(int(line.split(":")[1].strip().rstrip(".")) for line in out.splitlines()
+                    if line.startswith(("Pages free", "Pages inactive", "Pages speculative")))
+            return n * page
+    except Exception:
+        return None
+    return None

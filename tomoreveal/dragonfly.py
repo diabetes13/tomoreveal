@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from .common import PALETTE, UserError, ZMAGIC, label_dtype
+from .common import PALETTE, UserError, ZMAGIC, free_memory, label_dtype
 
 # what a cut-off, overwritten or otherwise unexpected file raises while it is parsed
 _PARSE_ERRORS = (struct.error, KeyError, IndexError, TypeError, ValueError, AttributeError, ZeroDivisionError, OverflowError,
@@ -33,21 +33,6 @@ def _damaged(path):
 # A damaged file can claim any size or label number; these limits turn that into a message instead of a full memory.
 MAX_LABELS = 65535  # above this, a class table lists only the labels that are there, not every number up to the largest
 ZSTD_MAX_RATIO = 32768  # one zstd block of 128 KiB can shrink to 4 bytes at most
-
-
-def free_memory():
-    """Bytes of memory free for a new array (Linux: MemAvailable), or None where that cannot be found out."""
-    try:
-        with open("/proc/meminfo") as f:
-            for line in f:
-                if line.startswith("MemAvailable:"):
-                    return int(line.split()[1]) * 1024
-    except OSError:
-        pass
-    try:
-        return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
-    except (ValueError, OSError, AttributeError):
-        return None
 
 
 def _gb(n):

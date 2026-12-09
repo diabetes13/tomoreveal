@@ -205,7 +205,8 @@ def _merge_points(v, f):
     _, first, inv = np.unique(key, return_index=True, return_inverse=True)
     f2 = inv.ravel()[f]
     good = (f2[:, 0] != f2[:, 1]) & (f2[:, 1] != f2[:, 2]) & (f2[:, 0] != f2[:, 2])
-    return v[first], f2[good]
+    f2 = f2[good]; used, f3 = np.unique(f2, return_inverse=True)  # points no face uses any more are dropped too
+    return v[first][used], f3.reshape(f2.shape)
 
 
 def _field_tiles(P, region, T, off_zyx):
@@ -242,7 +243,7 @@ def _no_mark(name, i=None, n=None):
     pass
 
 
-def flat_surface(mask, off_zyx, full_shape=None, flat=None, smooth=20, step=1, info=None, flip=None, mark=None):
+def flat_surface(mask, off_zyx, full_shape=None, flat=None, smooth=20, step=1, info=None, flip=None, mark=None, min_piece=MIN_PIECE):
     """The flat-sheet surface of a boolean (z, y, x) mask, in (x, y, z) voxel coordinates (a pyvista PolyData), or
     None. info (dict): gets "thickness" (voxels, the one used), "measured" and "pieces". flip: see offsets().
     mark(name): called as each step begins (pieces, field, surface, smoothing, decimation, small pieces, normals):
@@ -259,11 +260,11 @@ def flat_surface(mask, off_zyx, full_shape=None, flat=None, smooth=20, step=1, i
     for i, sl in enumerate(objs, start=1):
         if sl is None:
             continue
-        (big if int((lab[sl] == i).sum()) >= MIN_PIECE else small).append((i, sl))
+        (big if int((lab[sl] == i).sum()) >= min_piece else small).append((i, sl))
     mids, ts, ws = [], [], []
     mark("field")
     for j, (i, sl) in enumerate(big, start=1):
-        mark("field", j, len(big) + len(small))
+        mark("field", j, len(big))  # the bar: measuring is its first half, drawing its second
         crop = tuple(slice(s.start, s.stop) for s in sl)
         pc = np.pad(lab[crop] == i, pad); mc = np.pad(mask[crop] & (lab[crop] == i), pad)
         fl = None if flip is None else np.pad(flip[crop], pad)
@@ -276,7 +277,7 @@ def flat_surface(mask, off_zyx, full_shape=None, flat=None, smooth=20, step=1, i
     T = max(1.0, st["thickness"] or measured or 2.0)
     parts = []
     for j, (P, region, off) in enumerate(mids, start=1):
-        mark("surface", len(big) - len(mids) + j, len(big) + len(small))
+        mark("surface", len(big) - len(mids) + j, len(big))
         v, f = _field_tiles(P, region, T, np.asarray(off_zyx) + np.asarray(off))
         if v is None:
             continue

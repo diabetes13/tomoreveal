@@ -178,7 +178,7 @@ class LoadingIndicator(QtW.QFrame):
         self.label.setMaximumWidth(360)
         v.addWidget(self.shape, 0, QtC.Qt.AlignHCenter); v.addWidget(self.label)
         self.cancel_btn = QtW.QPushButton("Cancel"); self.cancel_btn.hide()  # 3.7 3.2.2: stop reading; nothing changes
-        self.cancel_btn.setToolTip("Stop reading the files: everything stays as it was before")
+        self.cancel_btn.setToolTip("Stop this job (reading files, flipping, changing the size): everything stays as it was before")
         self.cancel_btn.clicked.connect(lambda: self._cancel() if self._cancel else None); self._cancel = None
         v.addWidget(self.cancel_btn, 0, QtC.Qt.AlignHCenter)
         self._t = 0.0; self.timer = QtC.QTimer(self); self.timer.setInterval(33); self.timer.timeout.connect(self._tick)

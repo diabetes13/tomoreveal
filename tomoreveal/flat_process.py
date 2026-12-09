@@ -23,7 +23,7 @@ import uuid
 
 import numpy as np
 
-from .common import UserError
+from .common import UserError, free_memory  # noqa: F401 (one copy, shared with dragonfly)
 
 BYTES_PER_VOXEL = 66      # measured with flat-bench (Phase 3): the Hessian field of the largest piece's box dominates
 BASE_BYTES = 0.6e9        # the helper's own libraries
@@ -36,38 +36,6 @@ class FlatFailed(UserError):
 
 class Cancelled(UserError):
     """The user cancelled the flat sheet."""
-
-
-def free_memory():
-    """Bytes of memory free for a new job now (Linux MemAvailable, Windows and macOS through their own calls); None
-    when it can't be told. No new dependency (psutil was planned; this is all that is needed)."""
-    try:
-        if sys.platform.startswith("linux"):
-            with open("/proc/meminfo", encoding="utf-8") as f:
-                for line in f:
-                    if line.startswith("MemAvailable:"):
-                        return int(line.split()[1]) * 1024
-        elif sys.platform == "win32":
-            import ctypes
-
-            class MS(ctypes.Structure):
-                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong), ("ullTotalPhys", ctypes.c_ulonglong),
-                            ("ullAvailPhys", ctypes.c_ulonglong), ("ullTotalPageFile", ctypes.c_ulonglong),
-                            ("ullAvailPageFile", ctypes.c_ulonglong), ("ullTotalVirtual", ctypes.c_ulonglong),
-                            ("ullAvailVirtual", ctypes.c_ulonglong), ("sullAvailExtendedVirtual", ctypes.c_ulonglong)]
-            m = MS(); m.dwLength = ctypes.sizeof(MS)
-            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
-                return int(m.ullAvailPhys)
-        elif sys.platform == "darwin":
-            import subprocess
-            out = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=5).stdout
-            page = int(out.split("page size of")[1].split()[0]) if "page size of" in out else 4096
-            n = sum(int(line.split(":")[1].strip().rstrip(".")) for line in out.splitlines()
-                    if line.startswith(("Pages free", "Pages inactive", "Pages speculative")))
-            return n * page
-    except Exception:
-        return None
-    return None
 
 
 def estimate(box_shape, half=False):
@@ -152,9 +120,12 @@ def _child(conn):
                 off = [o / 2.0 for o in off]; shape = None if shape is None else [math.ceil(s / 2) for s in shape]
                 if flat.get("thickness"):
                     flat["thickness"] = float(flat["thickness"]) / 2.0
+                if flat.get("gaps"):  # gaps and the smallest piece are in full voxels too
+                    flat["gaps"] = max(1, int(round(int(flat["gaps"]) / 2.0)))
                 mask = m
             info = {}
-            pd = fm.flat_surface(np.asarray(mask), off, shape, flat, job["smooth"], job["step"], info=info, mark=mark)
+            pd = fm.flat_surface(np.asarray(mask), off, shape, flat, job["smooth"], job["step"], info=info, mark=mark,
+                                 min_piece=max(1, fm.MIN_PIECE // 8) if job.get("half") else fm.MIN_PIECE)
             if pd is None:
                 conn.send(("none",)); continue
             pts = np.asarray(pd.points, np.float32)
@@ -226,7 +197,7 @@ class FlatHelper:
         from .project import data_dir
         w = _watching(); progress, cancelled = w.get("progress"), w.get("cancelled")
         name = w.get("name") or "this structure"
-        folder = os.path.join(data_dir(), "tmp"); os.makedirs(folder, exist_ok=True)
+        folder = os.path.join(data_dir(), "tmp"); os.makedirs(folder, exist_ok=True); clear_stale(folder)
         path = os.path.join(folder, f"flat-mask-{os.getpid()}-{uuid.uuid4().hex[:8]}.npy")
         np.save(path, np.ascontiguousarray(mask, bool))
         from .flat_membrane import settings
@@ -269,6 +240,10 @@ class FlatHelper:
                     for k, v in fd.items():
                         pd.field_data[k] = v
                     return pd
+        except BaseException as exc:  # a progress or cancel callback raised (a load's Cancel): the helper is still
+            if not isinstance(exc, (Cancelled, FlatFailed)):  # busy with this job, so its answer must never reach the next
+                self.stop()
+            raise
         finally:
             if limit:  # the limit stays on the helper's process: the next job gets a new helper
                 self.stop()
@@ -283,14 +258,48 @@ def progress_text(name, i=None, n=None):
              "smoothing": "smoothing", "decimation": "simplifying", "small pieces": "small pieces", "normals": "finishing",
              "done": "finishing"}
     if i is not None and n:
-        return f"Making the flat sheet: piece {int(i)} of {int(n)}"
+        verb = "drawing" if name == "surface" else "measuring"
+        return f"Making the flat sheet: {verb} piece {int(i)} of {int(n)}"
     return f"Making the flat sheet: {words.get(name, name)}"
+
+
+def _alive(pid):
+    if pid == os.getpid():
+        return True
+    if sys.platform == "win32":
+        return None  # not told cheaply: the file's age decides
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def clear_stale(folder):
+    """Masks left by a window that was killed during a flat sheet (its process is gone, or the file is a day old)."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    for n in names:
+        if not (n.startswith("flat-mask-") and n.endswith(".npy")):
+            continue
+        p = os.path.join(folder, n)
+        try:
+            pid = int(n.split("-")[2])
+            alive = _alive(pid)
+            if alive is False or (alive is None and time.time() - os.path.getmtime(p) > 86400):
+                os.remove(p)
+        except (ValueError, IndexError, OSError):
+            continue
 
 
 def died_message(name, code):
     if code == "memory" or code in (-9, 137) or (isinstance(code, int) and code < 0 and abs(code) == 9):
         return (f"The flat sheet for \"{name}\" could not be made: the computer ran out of memory. "
-                "Try Fill gaps: small, or Data step ▸ Size: half.")
+                "Try Make it at half size, or Fill gaps: small.")
     return f"The flat sheet for \"{name}\" could not be made: its helper stopped unexpectedly. Try again."
 
 

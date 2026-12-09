@@ -563,6 +563,22 @@ class Dataset:
         if m is not None:
             self.meshes[k] = m
 
+    def _flat_mesh(self, k, log):
+        """A flat sheet while loading: in the helper, stopped by the job's Cancel. When it can't be made, the usual
+        surface shows for now (the window offers the sheet again, with the memory question)."""
+        from . import flat_process as fp
+        name = self.classes[k]["name"]
+        try:
+            with fp.watch(progress=lambda t: log(f"{name}: " + t.replace("Making the flat sheet: ", "flat sheet, ")),
+                          cancelled=getattr(log, "cancelled", None), name=name):
+                self._mesh(k)
+        except fp.FlatFailed as exc:
+            log(str(exc) + " The usual surface is shown for now.")
+            if self.classes[k]["key"] not in self.removed:
+                m = self.make_surface(k, 0)
+                if m is not None:
+                    self.meshes[k] = m
+
     def build_meshes(self, log=print):
         """Surfaces of every shown structure, one after another, each kept on disk for the next time (3.6).
         Measured on a 1.5 GB session (15 structures): threads gave nothing (the libraries hold Python's lock) and
@@ -575,7 +591,10 @@ class Dataset:
         for i, k in enumerate(todo, 1):
             if len(todo) > 1:  # 3.6: stages with times while loading
                 log(f"building surfaces {i}/{len(todo)}: {self.classes[k]['name']} ... ({time.monotonic() - t0:.0f} s)")
-            self._mesh(k)
+            if self.param(k, "soften") == FLAT:  # a flat sheet: progress, Cancel; out of memory = the usual surface
+                self._flat_mesh(k, log)
+            else:
+                self._mesh(k)
         hits = getattr(self, "disk_hits", 0) - hits0
         log(f"built {len(self.meshes)} surfaces in {time.monotonic() - t0:.1f} s" + (f" ({hits} kept from an earlier time)" if hits else ""))
 

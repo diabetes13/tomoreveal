@@ -58,8 +58,9 @@ class FlatProgress(QtW.QFrame):
             self.t0 = time.monotonic(); self.timer.start(); self._tick()
         self.text.setText(text)
         m = re.search(r"piece (\d+) of (\d+)", text)
-        if m:
-            self.bar.setRange(0, int(m.group(2))); self.bar.setValue(int(m.group(1)) - 1)
+        if m:  # measuring fills the first half of the bar, drawing the second (it used to run twice)
+            i, n = int(m.group(1)), int(m.group(2))
+            self.bar.setRange(0, 2 * n); self.bar.setValue(i - 1 + (n if "drawing" in text else 0))
         elif "piece" not in text:
             self.bar.setRange(0, 0)  # busy
 
@@ -133,7 +134,7 @@ def flat_rows(win, key, sc, f):
         note.setText(("Measured thickness: " + f"{me:.2f} voxels" + nm(win, me) + ". " if me else "")
                      + f"A smooth model of the membrane with even thickness; gaps up to {cur['gaps']} voxels are filled. "
                      "Use the other levels to show the segmentation as it is." + half)
-    prog = FlatProgress(lambda: win.cancel_flat())
+    prog = FlatProgress(lambda: win.cancel_flat(key))
     f.addRow(prog)
     refresh()
     rows = FlatRows(f, [gaps, fl, th, note], refresh, prog)

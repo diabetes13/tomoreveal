@@ -2,6 +2,17 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Release 3.14.0 (2026-12-09): Phases 16–17 and the fixes from your first try
+
+Set on `free-rotation` on your word ("Release them"); not tagged, merged or pushed. Your checklist:
+
+1. **Back to the middle:** double-click a structure, turn, then click the button beside the view cube. It turns around the middle again.
+2. **Model in some parts:** a model's **Shown in** list. Untick a part, and the model is gone there only.
+3. **Tomogram row:** in a part's settings, the line says what the tomogram does; try **Change**.
+4. **Fly-through:** no flicker as structures fade near the camera, no jump at the end, the legend stays still.
+5. **Reuse:** Edit ▸ Preferences ▸ Making movies ▸ Reuse unchanged parts. Make a movie, change one part's caption, make it again: the end says how many frames were reused, and the movie plays the same apart from that part.
+6. **Command line:** `PYTHONPATH=. python -m tomoreveal render your_project.tomoreveal --quality draft` in `TomoReveal-phase5`; compare with Make movie.
+
 ## Phase 18 left out (2026-12-09)
 
 You said the export (web page or model file) isn't needed, so PLAN-3.7 ends with Phase 17.

@@ -1,6 +1,6 @@
 # Change log
 
-## Not released yet (after 3.13.0)
+## 3.14.0 (2026-12-09)
 
 ### Make again only what changed (PLAN-3.7 Phase 16)
 

@@ -156,3 +156,23 @@ def test_edit_menu_lock_all_and_undo(window):
     win.editor.redo(); pump(app)
     assert all(edits.part_locked(p) for p in win.spec["shots"])
     assert not errors, errors
+
+
+def test_a_flip_moves_a_locked_part_too(window):
+    """Review 2026-12-09 (a suspected problem, not real: a flip starts a new history): a locked part moves with a flip."""
+    from PySide6 import QtCore
+    from tomoreveal import storyboard as sb
+    app, win, errors = window
+    ds = win.st.ds; key = next(c["key"] for c in ds.classes.values() if c["name"] == "vesicles")
+    f = sb.new_part("overview", seconds=2); f["centre"] = [10.0, 20.0, 5.0]
+    win.editor.insert(f, "start"); pump(app); pid = f["id"]; win.editor.set_lock(pid); pump(app)
+    nx = ds.shape[2]
+    loop = QtCore.QEventLoop(); win.flip_volume(("x",)); win.worker.finished.connect(loop.quit)
+    if win.worker.isRunning():
+        loop.exec()
+    pump(app, 40)
+    g = win.parts_panel.part(pid)
+    assert edits.part_locked(g) and g["centre"][0] == nx - 1 - 10.0 and g["centre"][1:] == [20.0, 5.0]
+    win.editor.record(); pump(app)  # (a later step must not put it back either)
+    assert win.parts_panel.part(pid)["centre"][0] == nx - 1 - 10.0
+    assert not errors, errors

@@ -607,13 +607,21 @@ class MovieEditor(QtC.QObject):
         can = getattr(self.win, "_can_edit", None)
         return can() if can is not None else True
 
+    def _settle(self):
+        """A view still gliding (view cube, Home, F, the wheel) ends first, at its end view, as one undo step of its own
+        (review 2026-12-09: a glide that went on after Undo wrote its view into the restored settings)."""
+        nav = getattr(self.win, "nav", None)
+        if nav is not None and getattr(nav, "_anim", None) is not None:
+            nav.finish()
+        self.record_pending()
+
     def undo(self):
         if self.spec is not None and self.free():  # (while nothing is shown, a kept movie keeps its history)
-            self.record_pending(); self._restore(self.history.undo())
+            self._settle(); self._restore(self.history.undo())
 
     def redo(self):
         if self.spec is not None and self.free():
-            self.record_pending(); self._restore(self.history.redo())
+            self._settle(); self._restore(self.history.redo())
 
     def record_pending(self):
         """A change still waiting for the history timer is one undo step of its own."""

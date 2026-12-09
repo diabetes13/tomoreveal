@@ -146,3 +146,22 @@ def test_menu_entries(window, monkeypatch):
         assert t in seen, seen
     assert any(t.startswith("Zoom to") for t in seen) and any(t.startswith("Show only") for t in seen)
     assert not errors, errors
+
+
+def test_undo_during_a_glide_ends_it_first(window):
+    """Review 2026-12-09: Undo while the view was still gliding restored the settings, then the glide wrote its end view
+    into them (half redone, a new step, the redo lost)."""
+    app, win, errors = window
+    show_main(app, win); win.editor.record_pending()
+    v0 = dict(win.spec["view"])
+    win.set_view(tilt=20.0, az=40.0); win.editor.record_pending(); pump(app)  # one step to undo
+    v1 = dict(win.spec["view"])
+    win.nav.glide(dict(v1, tilt=70.0, az=-30.0), seconds=10.0); pump(app, 3)  # still gliding
+    assert win.nav._anim is not None
+    win.editor.undo(); pump(app, 10)  # takes back the glide (its end view was one step)
+    assert win.nav._anim is None and abs(win.spec["view"]["tilt"] - v1["tilt"]) < 1e-6
+    win.editor.undo(); pump(app, 10)
+    assert abs(win.spec["view"]["tilt"] - v0.get("tilt", 42.0)) < 1e-6
+    win.editor.redo(); win.editor.redo(); pump(app, 10)
+    assert abs(win.spec["view"]["tilt"] - 70.0) < 1e-6  # the redo branch is still there
+    assert not errors, errors

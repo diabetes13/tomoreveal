@@ -67,6 +67,13 @@ class MeshStyles:
         """act._cb_rgb: N x 3 colours (0..1) for `mesh`, blended towards the actor's colour where the part greys or tints
         the structure; None for its own colour."""
         cb = ss.colour_of(st)
+        if cb is None and mesh is not None and "model_rgb" in mesh.point_data and mesh.n_points:  # PLAN-3.7 14: a model
+            rgb = np.asarray(mesh.point_data["model_rgb"], np.float32) / 255.0                    # coloured by chain
+            own = np.asarray(self._legend_col.get(kk, act.GetProperty().GetColor()), np.float32)
+            col = np.asarray(act.GetProperty().GetColor(), np.float32); d = float(np.linalg.norm(col - own))
+            if d > 1e-3:
+                t = min(1.0, d / 0.3); rgb = (1 - t) * rgb + t * col[None, :]
+            act._cb_rgb = rgb; act._cb_for = mesh; return
         if cb is None or mesh is None or mesh.n_points == 0:
             act._cb_rgb = None; return
         try:

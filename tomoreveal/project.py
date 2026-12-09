@@ -69,6 +69,8 @@ FEATURES = {
                     lambda spec: _text_styles_used(spec)),  # draw plain text and plain lines
     "surface_styles": ("mesh styles or colours from a measurement",  # PLAN-3.7 12: an older version would draw
                        lambda spec: _styles_used(spec)),  # plain surfaces
+    "models": ("models (atomic models, maps or meshes)",  # PLAN-3.7 14: an older version would leave them out
+               lambda spec: any(isinstance(m, dict) and m.get("id") for m in spec.get("models") or [])),
     "slice_axis": ("slides along X or Y",  # PLAN-3.7 10.2: an older version would slide along Z
                    lambda spec: any(isinstance(p, dict) and p.get("type") == "slide" and p.get("slice_axis") in ("x", "y")
                                     for p in spec.get("shots") or [])),
@@ -225,11 +227,20 @@ def card_pictures(spec):
     return list(dict.fromkeys(out))
 
 
+def model_files(spec):
+    """PLAN-3.7 14: the paths of the project's model files (found again like data files; never loaded as data)."""
+    return list(dict.fromkeys(m["path"] for m in (spec or {}).get("models") or [] if isinstance(m, dict) and m.get("path")))
+
+
+EXTRA_KINDS = ("image", "model")  # files of a project that are not data sources (card pictures, models)
+
+
 def make_project(state, spec, ui=None, extra=None):
     """Project data for what is loaded (source_state) plus the movie settings, with plain entries (see with_file_facts).
     `extra`: unknown keys read earlier, kept. The thresholds of score volumes are those of the settings (the data may
     follow a moment later); the entries have them too, for 3.5.0."""
     data = dict(extra or {}); pictures = [dict(key="image:" + p, kind="image", path=p) for p in card_pictures(spec)]
+    pictures += [dict(key="modelfile:" + p, kind="model", path=p) for p in model_files(spec)]  # PLAN-3.7 14
     sources = [dict(e) for e in state["sources"]]
     for e in sources:
         thr = ((spec or {}).get("classes") or {}).get(f"{e['key']}#1", {}).get("threshold") if e["kind"] == "scores" else None
@@ -256,7 +267,7 @@ def saved_state(data, resolved):
     elsewhere are where they are now."""
     m = path_mapping(resolved)
     state = remap({k: data.get(k) for k in ("sources", "tomogram_source", "tomogram_auto", "segmentation_enabled")}, m)
-    state["sources"] = [dict(e, path=m.get(e["path"], e["path"])) for e in state["sources"] if e.get("kind") != "image"]
+    state["sources"] = [dict(e, path=m.get(e["path"], e["path"])) for e in state["sources"] if e.get("kind") not in EXTRA_KINDS]
     return state
 
 
@@ -361,7 +372,7 @@ def load_into(st, data, resolved, log=print):
 
 def _load_into(st, data, resolved, log):
     mapping = path_mapping(resolved)
-    use = [r for r in resolved if r.get("path") and r["entry"].get("kind") != "image"]
+    use = [r for r in resolved if r.get("path") and r["entry"].get("kind") not in EXTRA_KINDS]
     paths = [st._norm(r["path"]) for r in use]  # the same spelling as Studio's source keys
     kinds = {st._norm(r["path"]): r["entry"].get("kind") for r in use}
     st._register(paths, as_features=[p for p in paths if kinds[p] == "scores"],
@@ -409,6 +420,9 @@ def project_spec(data, resolved):
             for b in p.get("blocks", []):
                 if b.get("path") in m:
                     b["path"] = m[b["path"]]
+    for mo in sp.get("models") or []:  # PLAN-3.7 14: model files found somewhere else
+        if isinstance(mo, dict) and mo.get("path") in m:
+            mo["path"] = m[mo["path"]]
     return sp
 
 

@@ -32,6 +32,9 @@ def sources(st):
                     "scores": "segmentation (scores)"}.get(s.get("kind"), "segmentation")
             if not any(o["path"] == s["path"] and o["kind"] == kind for o in out):
                 out.append(dict(kind=kind, path=s["path"]))
+    for m in getattr(st, "models", None) or []:  # PLAN-3.7 14
+        if m.get("path") and m.get("id") not in (getattr(st, "model_notes", None) or {}):
+            out.append(dict(kind="model", path=m["path"]))
     for o in out:
         o["name"] = os.path.basename(o["path"])
     return out
@@ -178,11 +181,42 @@ def paragraph(spec, ds, srcs=None):
         files = " and ".join(segs) if segs else BLANK
         s.append(f"Surfaces were made from {files} by marching cubes, {main}" + (f"; {flat}." if flat else "."))
     s += _colour_words(spec, ds)  # PLAN-3.7 12
+    s += _model_words(spec, ds)  # PLAN-3.7 14
     o = spec.get("output") or {}; size = o.get("size") or [None, None]
     w, h = (int(size[0]) // 2 * 2, int(size[1]) // 2 * 2) if size[0] and size[1] else (BLANK, BLANK)
     s.append(f"Movies were rendered at {w} × {h} pixels and {o.get('fps', BLANK)} frames per second and encoded as "
              f"{_encoding_words(spec)}.")
     return " ".join(s)
+
+
+def _model_words(spec, ds):
+    """PLAN-3.7 14: one sentence per model shown: its file, how it was drawn, how it was placed."""
+    from . import models as M
+    shown = {c["key"] for c in (getattr(ds, "classes", None) or {}).values() if c.get("kind") == "model"}
+    out = []
+    for m in M.models_of(spec):
+        if M.key_of(m) not in shown:
+            continue
+        name = os.path.basename(m.get("path") or "") or BLANK; lk = m.get("look") or {}
+        if m.get("kind") == "atoms":
+            how = {"tube": "a tube through the backbone (Cα atoms)", "balls": "atoms as balls"}.get(
+                lk.get("draw"), f"a molecular surface at {float(lk.get('resolution') or M.RESOLUTION):g} Å resolution "
+                                "(the sum of a Gaussian for each atom)")
+            what = f"The atomic model {name} was drawn as {how}"
+        elif m.get("kind") == "map":
+            c = lk.get("contour")
+            what = f"The density map {name} was drawn as a surface at contour level {('%.4g' % c) if c is not None else 'the 96th percentile of its values'}"
+        else:
+            what = f"The mesh {name} was drawn as it is"
+        on = (m.get("place") or {}).get("on")
+        where = ""
+        if isinstance(on, dict) and on.get("structure"):
+            sname = ((spec.get("classes") or {}).get(on["structure"]) or {}).get("name") or on["structure"].split("#")[-1]
+            where = f", placed by hand standing on the surface of {sname}"
+        elif m.get("place"):
+            where = ", placed by hand"
+        out.append(what + where + ".")
+    return out
 
 
 def _colour_words(spec, ds):

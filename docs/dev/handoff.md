@@ -2,6 +2,32 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## Phase 14: models (2026-12-09)
+
+**What was built.** Branch `free-rotation` (worktree `TomoReveal-phase5`), with your answers (gemmi added, drawn
+from its own surface, one colour by default, placed by a click on a surface).
+- Data step ▸ **Models ▸ + Add model…**: PDB / mmCIF, maps (MRC, MAP, CCP4, .map.gz) and meshes (OBJ, STL, PLY, VTK).
+  Then click a structure: the model stands on its surface (Shift-click: just put it there; Esc: it stays in the middle).
+- It is a structure: Structures row (under its file name), legend, eyes, close-ups, arrows, cuts, turns, styles.
+- Its settings (Structures step ▸ **Model**): Draw as (molecular surface at a resolution, backbone tube, atoms as
+  balls), Contour (maps), Colours (one / by chain), Place by a click… (axis up, turn), Position, Rotation, Remove.
+- Flip / Open at move it; a flip never mirrors the model. Projects keep its path; the methods file names it.
+- gemmi was installed into your `tomoreveal` environment (only gemmi, 4.2 MB) and is in `environment.yml`.
+
+**Checks.** `tests/test_models.py` (9 tests, a made-up 2-chain right-handed helix model written by the test).
+Full suite: see the commit message. Pictures from the demo with a made-up trimer: `handoff/phase14-window.png`
+(a close-up of the model standing on the membrane, coloured by chain, its settings),
+`handoff/phase14-window-data.png` (the Models list and the click banner).
+
+**Not covered.** No real PDB or EMDB file yet (send one when you have it); only software rendering. Maps larger
+than 1 GB are read at half size (not tried on a real one).
+
+**User check (in the window, demo or your data):**
+1. Data step ▸ + Add model…, choose a PDB / mmCIF file; click on a membrane: it stands on it.
+2. Structures step, select it: try Draw as, Colours ▸ by chain, Z up / X up, a turn of 90°.
+3. Add a close-up of it; hide it with its eye in one part; Flip X in the Data step: it moves, and its hand stays.
+4. Save, close and open the project; Ctrl+Z after each change.
+
 ## Phase 14 Stop: design note and mock-ups of models (2026-12-09)
 
 Design note `docs/dev/models.md`; pictures of a made-up trimer (not a real protein) in `handoff/`:

@@ -40,7 +40,8 @@ def structure_field(ds, k, b=None):
     from scipy import ndimage
     b = b or _step(ds.shape)
     cache = ds.__dict__.setdefault("_fly_fields", {})
-    src = ds.scores[k] if k in getattr(ds, "scores", {}) else (getattr(ds, "_labels", {}) or {}).get(k)
+    src = ds.scores[k] if k in getattr(ds, "scores", {}) else (getattr(ds, "_labels", {}) or {}).get(k) or \
+        (getattr(ds, "_models", {}) or {}).get(k)
     hit = cache.get((k, b))
     if hit is not None and hit[0] is src and hit[1] == ds.bbox.get(k):  # (the same data: not after a flip, a new threshold)
         return hit[2], b

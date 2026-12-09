@@ -190,6 +190,10 @@ def flip_spec(spec, shape, axes):
                     p[key] = n[slice_axis(p)] - 1 - v                   # "last" stay the bottom and the top)
     from .cuts import flip_cuts
     flip_cuts(spec, shape, axes)  # PLAN-3.7 10.1
+    from .models import flip_place
+    for mo in spec.get("models") or []:  # PLAN-3.7 14: the place mirrored, the model turned (never mirrored)
+        if isinstance(mo, dict) and mo.get("place"):
+            mo["place"] = flip_place(mo["place"], axes, shape)
     c = spec.get("clip")
     if isinstance(c, dict):
         for a in axes:
@@ -252,6 +256,10 @@ def bin_spec(spec, r, shape=None):
                         reg[a] = [one(v, a) for v in reg[a]]
     from .cuts import bin_cuts
     bin_cuts(spec, r, shape)  # PLAN-3.7 10.1
+    from .models import bin_place
+    for mo in spec.get("models") or []:  # PLAN-3.7 14
+        if isinstance(mo, dict) and mo.get("place"):
+            mo["place"] = bin_place(mo["place"], r)
     c = spec.get("clip")
     if isinstance(c, dict):
         for a in "xyz":
@@ -554,6 +562,9 @@ def merge_settings(spec, new, same_grid=True):
     migrate_spec(spec)
     if not same_grid:  # the slice range and the clip box belonged to the old grid
         spec["clip"] = None; spec["z_range"] = None
+        for mo in spec.get("models") or []:  # PLAN-3.7 14: so did a model's place (it starts in the middle again)
+            if isinstance(mo, dict):
+                mo["place"] = None
         from .cuts import reset_positions
         reset_positions(spec)  # PLAN-3.7 10.1: boxes and points of cuts too
         for p in spec["shots"]:

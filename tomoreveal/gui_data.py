@@ -112,6 +112,7 @@ class DataPanel(QtW.QWidget):
         self.seg_shared = dim("", wrap=False); self.seg_shared.setContentsMargins(8, 0, 0, 0); lay.addWidget(self.seg_shared)
         self.seg_w = QtW.QWidget(); self.seg_lay = QtW.QVBoxLayout(self.seg_w); self.seg_lay.setContentsMargins(4, 0, 0, 0)
         lay.addWidget(self.seg_w)
+        self.models_slot = QtW.QVBoxLayout(); self.models_slot.setContentsMargins(0, 0, 0, 0); lay.addLayout(self.models_slot)  # PLAN-3.7 14
         self.hint = dim("Click a file to rename it, use it as the other kind, or remove it (on the right of the picture).")
         lay.addWidget(self.hint)
         lay.addStretch(1)

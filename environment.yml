@@ -16,5 +16,6 @@ dependencies:
   - mrcfile
   - tifffile
   - zstandard
+  - gemmi            # PLAN-3.7 14: atomic models (.pdb, .cif)
   - pillow
   - pytest

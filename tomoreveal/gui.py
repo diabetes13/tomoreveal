@@ -337,6 +337,9 @@ def build_gui(args):
                         names.pop(key, None)
                     win.editor.record(); win.schedule()
             self.data = DataPanel(self.st, self.run_job, self.settings, self.load_demo, names=Names()); lay.addWidget(self.data)
+            from .gui_models import ModelsBox  # PLAN-3.7 14: + Add model… and the list of models
+            self.models_box = ModelsBox(self); self.data.models_slot.addWidget(self.models_box); self.models_box.setVisible(False)
+            self._model_place = None; self._models_sent = None
             self.data.on_select = self.select_file
             # 3.7: the settings of the data are in the inspector (Data step, no file selected): Scale, Orientation,
             # Size, Keep only a part; a clicked file has a page of its own
@@ -1177,6 +1180,7 @@ def build_gui(args):
             self.coach_closed, self.steps_seen, self.saved_movie_spec = set(), set(), None  # (3.7: they belong to the project)
             self.st.reset(); self.info = self.spec = None
             self.editor.reset_history(); self.data.refresh(self.st.info()); self.project.forget(); self.show_empty()
+            self._models_sent = None; self.models_box.refresh()
 
         def apply_info(self, info, keep_message=False):
             prev = self.info
@@ -1250,47 +1254,51 @@ def build_gui(args):
             if c["kind"] == "score":
                 f.addRow("Threshold", slider(1, 19, (sc.get("threshold") or c["threshold"] or 0.5) * 20, lambda x: f"{x / 20:.2f}",
                                              lambda x, k=k: self._thr_changed(k, x / 20)))
-            f = section("Surface", "struct_surface")
-            from .volumes import FLAT, SURFACES
-            so = QtW.QComboBox(); so.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            for t, _ in SURFACES:
-                so.addItem(t)
-            so.setCurrentIndex(next((i for i, (_, d) in enumerate(SURFACES) if d == int(sc.get("soften", 0) or 0)), 0))
-            so.setToolTip("Smoother surface: takes away the bumps and ridges a segmentation leaves, for example on membranes. "
-                          "'Much' can lose parts thinner than 2 voxels. 'Flat sheet' (3.6): a smooth model of a membrane with "
-                          "even thickness; gaps are filled. Use the other levels to show the segmentation as it is.")
+            if c["kind"] == "model":  # PLAN-3.7 14: how it is drawn and where it is, instead of the surface settings
+                from .gui_models import model_rows
+                model_rows(self, section("Model", "struct_model"), k)
+            else:
+                f = section("Surface", "struct_surface")
+                from .volumes import FLAT, SURFACES
+                so = QtW.QComboBox(); so.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+                for t, _ in SURFACES:
+                    so.addItem(t)
+                so.setCurrentIndex(next((i for i, (_, d) in enumerate(SURFACES) if d == int(sc.get("soften", 0) or 0)), 0))
+                so.setToolTip("Smoother surface: takes away the bumps and ridges a segmentation leaves, for example on membranes. "
+                              "'Much' can lose parts thinner than 2 voxels. 'Flat sheet' (3.6): a smooth model of a membrane with "
+                              "even thickness; gaps are filled. Use the other levels to show the segmentation as it is.")
 
-            def chose(i, k=k):
-                flat_box.setVisible(SURFACES[i][1] == FLAT); self._param_changed(k, "soften", SURFACES[i][1])
-            so.activated.connect(chose); self._soften_cb[k] = so
-            f.addRow("Smoother surface", so)
-            from .gui_fold import Fold
-            fine = Fold("Smoothing steps", "struct_smoothing", tip="The number of smoothing steps after the surface is made "
-                        "(fine-tuning of the smoother surface)")
-            sm = QtW.QSpinBox(); sm.setRange(0, 200); sm.setValue(int(sc.get("smoothing", self.st.ds.smooth) if sc.get("smoothing") is not None else self.st.ds.smooth))
-            sm.setToolTip("Surface smoothing steps; 0 shows the raw voxel steps")
-            sm.valueChanged.connect(lambda val, k=k: self._param_changed(k, "smoothing", int(val)))
-            fine.form.addRow("Steps", sm); f.addRow(fine)
-            from .gui_flat import flat_rows
-            flat_box = flat_rows(self, k, sc, f); flat_box.setVisible(int(sc.get("soften", 0) or 0) == FLAT)
-            if not hasattr(self, "_flat_box"):
-                self._flat_box = {}
-            self._flat_box[k] = flat_box
-            if getattr(self, "_flat_busy", {}).get(k):  # rebuilt while its flat sheet is being made (3.7 3.1.5)
-                flat_box.show_progress(self._flat_busy[k])
-            sp = QtW.QSpinBox(); sp.setRange(0, 10_000_000); sp.setSingleStep(10); sp.setSuffix(" voxels"); sp.setSpecialValueText("keep all")
-            sp.setValue(int(sc.get("min_object_voxels", 0) or 0))
-            sp.setToolTip("Leave out separate bits smaller than this. Helps with noisy segmentations.")
-            sp.valueChanged.connect(lambda val, k=k: self._param_changed(k, "min_object_voxels", int(val)))
-            f.addRow("Remove specks smaller than", sp)
-            de = QtW.QComboBox(); de.addItem("full", 1); de.addItem("half (faster)", 2)
-            de.setCurrentIndex(1 if sc.get("detail") == 2 else 0)
-            kk = self.st.ds.id_of(k); m = self.st.ds.meshes.get(kk) if kk is not None else None
-            tri = f" It has {m.n_cells / 1e6:.1f} million triangles now." if m is not None else ""
-            de.setToolTip("Surface detail: 'half' makes the surface on every second voxel, with about 4 times fewer "
-                          "triangles, so large structures draw much faster; small details get rounder." + tri)
-            de.activated.connect(lambda i, k=k, de=de: self._param_changed(k, "detail", 2 if de.itemData(i) == 2 else None))
-            f.addRow("Detail", de)
+                def chose(i, k=k):
+                    flat_box.setVisible(SURFACES[i][1] == FLAT); self._param_changed(k, "soften", SURFACES[i][1])
+                so.activated.connect(chose); self._soften_cb[k] = so
+                f.addRow("Smoother surface", so)
+                from .gui_fold import Fold
+                fine = Fold("Smoothing steps", "struct_smoothing", tip="The number of smoothing steps after the surface is made "
+                            "(fine-tuning of the smoother surface)")
+                sm = QtW.QSpinBox(); sm.setRange(0, 200); sm.setValue(int(sc.get("smoothing", self.st.ds.smooth) if sc.get("smoothing") is not None else self.st.ds.smooth))
+                sm.setToolTip("Surface smoothing steps; 0 shows the raw voxel steps")
+                sm.valueChanged.connect(lambda val, k=k: self._param_changed(k, "smoothing", int(val)))
+                fine.form.addRow("Steps", sm); f.addRow(fine)
+                from .gui_flat import flat_rows
+                flat_box = flat_rows(self, k, sc, f); flat_box.setVisible(int(sc.get("soften", 0) or 0) == FLAT)
+                if not hasattr(self, "_flat_box"):
+                    self._flat_box = {}
+                self._flat_box[k] = flat_box
+                if getattr(self, "_flat_busy", {}).get(k):  # rebuilt while its flat sheet is being made (3.7 3.1.5)
+                    flat_box.show_progress(self._flat_busy[k])
+                sp = QtW.QSpinBox(); sp.setRange(0, 10_000_000); sp.setSingleStep(10); sp.setSuffix(" voxels"); sp.setSpecialValueText("keep all")
+                sp.setValue(int(sc.get("min_object_voxels", 0) or 0))
+                sp.setToolTip("Leave out separate bits smaller than this. Helps with noisy segmentations.")
+                sp.valueChanged.connect(lambda val, k=k: self._param_changed(k, "min_object_voxels", int(val)))
+                f.addRow("Remove specks smaller than", sp)
+                de = QtW.QComboBox(); de.addItem("full", 1); de.addItem("half (faster)", 2)
+                de.setCurrentIndex(1 if sc.get("detail") == 2 else 0)
+                kk = self.st.ds.id_of(k); m = self.st.ds.meshes.get(kk) if kk is not None else None
+                tri = f" It has {m.n_cells / 1e6:.1f} million triangles now." if m is not None else ""
+                de.setToolTip("Surface detail: 'half' makes the surface on every second voxel, with about 4 times fewer "
+                              "triangles, so large structures draw much faster; small details get rounder." + tri)
+                de.activated.connect(lambda i, k=k, de=de: self._param_changed(k, "detail", 2 if de.itemData(i) == 2 else None))
+                f.addRow("Detail", de)
             style_rows(self, section("Style", "struct_style"), k)
             from .gui_look import membrane_row
             membrane_row(self, section("In the look", "struct_look"), k, self.spec["classes"].get(k, {}).get("name", c.get("name", "")), label="")
@@ -1612,6 +1620,8 @@ def build_gui(args):
             self._sync_params(ready_only=True)
             from .gui_structures import sync_removed
             sync_removed(self)  # 5.3: surfaces in step with the removed structures (also after undo)
+            from .gui_models import sync as sync_models
+            sync_models(self); self.models_box.refresh()  # PLAN-3.7 14: models placed as the settings say (also after undo)
             self._struct_rows(); refresh_eyes(self)
             from .cuts import find as _find_cut  # PLAN-3.7 10.1 (also after undo: a cut may be gone or back)
             if self.selected_cut is not None and _find_cut(self.spec, self.selected_cut) is None:

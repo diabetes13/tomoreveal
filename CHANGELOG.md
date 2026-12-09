@@ -1,5 +1,18 @@
 # Change log
 
+## Not released yet (PLAN-3.7 Phase 14)
+
+### What older projects notice
+
+Nothing: their movies and pictures are unchanged. A project with a model can't be opened by TomoReveal 3.12.0 or older: it says it needs a newer TomoReveal instead of leaving the model out. Reading PDB and mmCIF files needs the package gemmi (now in `environment.yml`): run `conda env update -n tomoreveal -f environment.yml` once after updating.
+
+### Models (Phase 14)
+
+- **Data step ▸ Models ▸ + Add model…**: an atomic model (`.pdb`, `.cif`), a density map (`.map`, `.mrc`, `.ccp4`, `.map.gz`) or a mesh (`.obj`, `.stl`, `.ply`, `.vtk`) you have. Click a spot on a structure and the model stands on its surface there (Shift-click: just put it there).
+- A model is one more structure: a Structures row, a legend row, eyes per part, close-ups, arrows, cuts, object turns and surface styles.
+- Drawn from its own surface (molecular surface at a resolution, backbone tube, atoms as balls; a map at a contour level), in Å scaled by the voxel size; one colour or by chain. Position and rotation can be typed.
+- A flip mirrors the model's place, never the model, so a protein keeps its hand. The project keeps the file's path (found again when moved), and the methods file names it.
+
 ## 3.12.0 (2026-12-09)
 
 ### What older projects notice

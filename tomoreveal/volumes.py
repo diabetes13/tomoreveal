@@ -257,6 +257,7 @@ class Dataset:
         self.flip = ()  # axes of the volume shown flipped (3.5): a subset of "x", "y", "z"
         self.classes, self.bbox, self.meshes, self.scores, self._comp, self._lev = {}, {}, {}, {}, {}, {}
         self._labels = {}      # structure id -> (label array of its source, label value)
+        self._models = {}      # PLAN-3.7 14: structure id -> (cropped mask z, y, x; offset z, y, x; drawn mesh) of a model
         self._mesh_cache = {}  # _cache_key() -> surface, kept while sources change
         self._piece_cache = {}  # 3.7 1.2: objects cut out of a flat sheet, (sheet key, objects, kind) -> (sheet, piece)
         self._mesh_lock = threading.Lock()  # surfaces and paths are also made in worker threads of the window: frozen()
@@ -330,11 +331,24 @@ class Dataset:
         return self.classes[k]["key"]
 
     def mask(self, k, sl=None):
+        if k in self._models:  # PLAN-3.7 14: a model's cropped mask, read through its offset
+            return self._model_mask(k, sl)
         if k in self.scores:
             f = self.scores[k]; a = f["arr"] if sl is None else f["arr"][sl]
             return a >= f["thr"] * f["scale"]
         lab, v = self._labels[k]
         return (lab if sl is None else lab[sl]) == v
+
+    def _model_mask(self, k, sl):
+        crop, off, _m = self._models[k]; shape = self._shape
+        sl = tuple(sl or ()) + (slice(None),) * (3 - len(sl or ()))
+        rng = [s.indices(n)[:2] for s, n in zip(sl, shape)]
+        out = np.zeros([b - a for a, b in rng], bool)
+        src = [(max(a, o), min(b, o + n)) for (a, b), o, n in zip(rng, off, crop.shape)]
+        if all(b > a for a, b in src):
+            out[tuple(slice(a - r[0], b - r[0]) for (a, b), r in zip(src, rng))] = \
+                crop[tuple(slice(a - o, b - o) for (a, b), o in zip(src, off))]
+        return out
 
     @staticmethod
     def label_stats(lab):
@@ -356,12 +370,21 @@ class Dataset:
              dict(kind="scores", key, title, arr, scale, thr, name, color) for one easymode / Ais score volume.
         A label source may carry "_stats" = label_stats(arr); it is computed and stored there when missing. "version" names
         the voxels in arr (new_version()); together with the flip it is the "data" of each structure."""
-        structs, bbox, scores, labels = {}, {}, {}, {}
+        structs, bbox, scores, labels, models = {}, {}, {}, {}, {}
         k = 0
         for src in sources:
             if src.get("version") is None:
                 src["version"] = new_version()
             data = (src["version"], self.flip)
+            if src["kind"] == "model":  # PLAN-3.7 14: one structure, drawn from its own mesh, a cropped mask for the rest
+                if src.get("mask") is None:
+                    continue
+                k += 1; crop, off = src["mask"], tuple(int(v) for v in src["off"])
+                structs[k] = dict(key=f"{src['key']}#1", name=src["name"], color=src.get("color") or PALETTE[(k - 1) % len(PALETTE)],
+                                  kind="model", background=False, hidden=False, named=True, voxels=int(crop.sum()), label=1,
+                                  source=src["key"], source_title=src.get("title", ""), data=data)
+                bbox[k] = tuple(slice(o, o + n) for o, n in zip(off, crop.shape)); models[k] = (crop, off, src["mesh"])
+                continue
             if src["kind"] == "scores":
                 k += 1; scores[k] = dict(src)  # its own: the source's arr may be replaced while a worker reads this one
                 voxels, bbox[k] = self._score_box(src, src["thr"])
@@ -387,14 +410,14 @@ class Dataset:
                 c["named"] = c.get("named", True)
                 structs[k] = c; bbox[k] = boxes[v - 1]; labels[k] = (lab, v)
         with self._mesh_lock:
-            self.classes, self.bbox, self.scores, self._labels = structs, bbox, scores, labels
+            self.classes, self.bbox, self.scores, self._labels, self._models = structs, bbox, scores, labels, models
             self._shape = tuple(shape) if shape is not None else (tuple(sources[0]["arr"].shape) if sources else None)
             self.seg_name = ", ".join(s.get("title", "") for s in sources); self._seg_vox = vox; self.vox = self._tomo_vox or vox
             self._comp, self.path_cache, self.meshes = {}, {}, {}
             for k in structs:  # surfaces made earlier for the same structure are reused
                 if structs[k]["key"] in self.removed:
                     continue
-                m = self._mesh_cache.get(self._cache_key(k))
+                m = models[k][2] if k in models else self._mesh_cache.get(self._cache_key(k))
                 if m is not None:
                     self.meshes[k] = m
 
@@ -432,6 +455,8 @@ class Dataset:
         ds = self.frozen(); k = ds.id_of(ref)
         if k is None:
             return None
+        if k in ds._models:  # PLAN-3.7 14: a model's own surface (no soften levels, no flat sheet)
+            return ds._models[k][2]
         ck = ds._cache_key(k, soften, params)
         with self._mesh_lock:
             if ck in self._mesh_cache:
@@ -475,6 +500,8 @@ class Dataset:
         return m
 
     def surface_ready(self, k, soften=None, params=None):
+        if k in self._models:
+            return True
         return self._cache_key(k, soften, params) in self._mesh_cache
 
     def needs_surface(self, k, params=None):
@@ -599,6 +626,8 @@ class Dataset:
         """The surface of one connected object of structure k. A structure drawn as a flat sheet: the object's piece cut
         out of the structure's sheet (3.7 1.2, R10), so it matches the sheet; plain=True: its ordinary surface instead
         (drawn meanwhile in the window, until the piece is ready)."""
+        if k in self._models:  # a model is one object: its own surface
+            return self._models[k][2]
         so = self.param(k, "soften") if soften is None else int(soften)
         if so == FLAT and not plain:
             m = self.flat_piece(k, (int(cid),), soften=so)

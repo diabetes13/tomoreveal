@@ -31,7 +31,7 @@ It reads this file first in every new session, to see where things stand.
 | [12](phase-12-surface-styles.md) Surface styles | done, user check waiting | | |
 | [13](phase-13-arrows-and-text.md) Arrows and text | done, user check waiting | 9 Dec 2026 | |
 | Release 3.10.0 | done as 3.12.0 | 9 Dec 2026 | Phases 12–13 |
-| [14](phase-14-models.md) Models | waiting for mock-up approval | 9 Dec 2026 | |
+| [14](phase-14-models.md) Models | done, user check waiting | 9 Dec 2026 | |
 | [15](phase-15-export-import-parts.md) Export and import parts | not started | | |
 | Release 3.11.0 | not started | | |
 | [16](phase-16-movie-cache.md) Movie cache | not started | | |
@@ -57,6 +57,14 @@ Template:
 - User check: waiting / done (what the user said).
 - Next: the next phase, or what is needed from the user first.
 ```
+
+### 2026-12-09: Phase 14: models (Stop for the user's check)
+- Answers (2026-12-09, "Yes, as suggested"): gemmi installed and added; drawn from its own surface; one colour by default; placed by a click on a surface; tests with a made-up file until the user sends an example.
+- Done: `models.py`, `gui_models.py`; Studio / Dataset model sources; project files, flip / bin / merge; methods sentence; feature `models`; README Models section, Supported files row; `environment.yml` and `pyproject.toml` list gemmi.
+- Tests: `tests/test_models.py` (9: looks, Å → voxels and the mask, a map's origin, standing on a surface, a flip keeps the hand, a model as a structure, notes, project / flip / methods, adding and placing in the window with undo); `test_requires` now uses a future feature name. Full suite: see the commit.
+- Changed for old projects: none.
+- Not done: a real PDB / EMDB file (the user sends one later); download by ID, particle lists, a drag handle (Stretch); Smoother surface and Flat sheet are not offered for models.
+- Next: the user's check, then Phase 15.
 
 ### 2026-12-09: Phase 14 Stop: design note and mock-ups
 - Done: `docs/dev/models.md` (a model = one more structure: drawn from its own fine surface, a cropped voxel mask with its offset for framing, objects, shadows, picking; keys `model:<id>#1`; places where the mask is not enough). Pictures of a made-up trimer: `handoff/phase14-looks.png`, `phase14-on-membrane.png`, `phase14-fine-vs-voxels.png`; layouts and five questions in `handoff/phase14-mockups.md`.

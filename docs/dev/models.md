@@ -1,6 +1,6 @@
 # Models in TomoReveal (PLAN-3.7 Phase 14, R7): design note
 
-Status: proposal for the Phase 14 Stop (2026-12-09). Files only: no download by ID, no particle lists, no hand test
+Status: built in Phase 14 (2026-12-09) as proposed; the user's answers: gemmi added, drawn from its own surface, one colour by default, placing by a click on a surface. Files only: no download by ID, no particle lists, no hand test
 yet (answers to question 10, `docs/dev/plan-3.7-answers.md`).
 
 ## What a model is
@@ -69,3 +69,18 @@ model data. Found again like data files (`project.resolve_sources` / `locate`) w
 
 Download by ID (PDB / EMDB), particle lists (RELION `.star`, CSV), copies sharing one surface, a 3-axis drag
 handle, the user's hand test. They stay in the plan's Stretch list.
+
+## As built
+
+- `models.py` (no Qt): `read` (cached), `field`, `drawn`, `placed` (winding matched to `volumes.surface` by the signed
+  volume of a small sphere, `ref_winding`), `voxel_mask` (samples the field at the grid's voxel centres),
+  `stand_on` / `put_at` / `normal_at`, `flip_place` (M R M), `bin_place`.
+- `Studio.set_models(models, vox)` → `_model_parts` (each model's source made again only when its settings, the grid or
+  the voxel size change; `model_notes` say why one is not shown) → `Dataset.set_segmentation` sources of kind
+  `"model"` → `_models[k] = (crop, offset, mesh)`; `mask` / `make_surface` / `comp_mesh` / `surface_ready` read them.
+- Chain colours: point array `model_rgb` on the placed mesh, used by `render_styles._colour_by` like colour-by colours.
+- Project: `model_files` → source entries of kind `"model"` (`EXTRA_KINDS`, never loaded as data), `project_spec`
+  rewrites moved paths; `flip_spec`, `bin_spec`, `merge_settings` (a new grid: the place goes back to the middle).
+- Window (`gui_models.py`): `ModelsBox` (`win.models_box`, Data step), `add` (`ask_file`, replaced in tests),
+  `sync` (in `build_controls`, also after undo: `st.set_models` in `run_job` when spec["models"] or the voxel size
+  changed), `PlaceModel` click mode, `model_rows` (the Model section instead of Surface).

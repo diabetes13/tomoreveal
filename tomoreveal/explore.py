@@ -34,7 +34,7 @@ def structure_layers(ds, spec, k):
         if not cs.get("show", not (c["background"] or c.get("hidden"))):
             continue
         col = hex2rgb(cs.get("color", c["color"]))
-        if c["kind"] == "score":
+        if c["kind"] in ("score", "model"):  # (PLAN-3.7 14: a model's voxels too)
             m = ds.mask(sid, (slice(k, k + 1),))[0]
             layers[("score", sid)] = (m.astype(np.int32) * sid, {sid: col})
         else:
@@ -89,7 +89,7 @@ def readout(ds, spec, k, x, y):
         cs = class_spec(spec, ds, sid)
         if not cs.get("show", True):
             continue
-        if c["kind"] == "score":
+        if c["kind"] in ("score", "model"):
             hit = bool(ds.mask(sid, (slice(k, k + 1), slice(int(y), int(y) + 1), slice(int(x), int(x) + 1))).any())
         else:
             lab, v = ds._labels[sid]; hit = lab[k, int(y), int(x)] == v

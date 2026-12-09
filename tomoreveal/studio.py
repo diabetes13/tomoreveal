@@ -27,7 +27,8 @@ from .volumes import (Dataset, bin_volume, binned_shape, clean_labels, guess_kin
 
 # what _init_sources creates: the whole state of the loaded sources, which a failed change puts back
 _SOURCE_STATE = ("ds", "sessions", "tomo_files", "seg_sources", "hidden", "tomo_source", "_tomo_auto", "_tomo_loaded",
-                 "_seg_loaded", "_matches", "_stale", "match_note", "bin", "_tomo_native")
+                 "_seg_loaded", "_matches", "_stale", "match_note", "bin", "_tomo_native", "models", "model_vox", "_model_src",
+                 "model_notes")
 
 
 def _atomic(method):
@@ -398,7 +399,9 @@ class Studio:
         for s in self.seg_sources:
             self._place(s, ref, ref_name, tf, log)
         use = [s for s in self.seg_sources if s["enabled"] and s["usable"]]
-        sig = (tuple((s["key"], s["version"]) for s in use), tuple(ref) if ref is not None else None, self.keep_background, self.flip, self.bin)
+        mparts = self._model_parts(binned_shape(ref, self.bin) if ref is not None else None, log)
+        sig = (tuple((s["key"], s["version"]) for s in use), tuple(ref) if ref is not None else None, self.keep_background, self.flip, self.bin,
+               tuple((p["key"], p["version"]) for p in mparts))
         if sig != self._seg_loaded:
             parts = []
             for s in use:
@@ -406,6 +409,7 @@ class Studio:
                     parts.append(dict(s, arr=self._flipped(s["arr"]), _stats=None, **({} if s["kind"] in ("labels", "scores") else {"kind": "labels"})))
                 else:
                     parts.append(s if s["kind"] in ("labels", "scores") else dict(s, kind="labels"))
+            parts += mparts
             self.ds.set_segmentation(parts, vox=self._vox(next((s["vox"] for s in use if s.get("vox")), None)),
                                      keep_background=self.keep_background, shape=binned_shape(ref, self.bin) if ref is not None else None)
             for s, part in zip(use, parts):  # keep label statistics for the next rebuild
@@ -419,6 +423,49 @@ class Studio:
         if make_renderer:
             self.ensure_renderer()
         return self.info()
+
+    @_atomic
+    def set_models(self, models, vox=None, log=print, make_renderer=True):
+        """PLAN-3.7 14: the project's models (spec["models"]) and the voxel size (Å) they are placed with."""
+        import copy as _copy
+        self.models = _copy.deepcopy([m for m in (models or []) if isinstance(m, dict) and m.get("id")]); self.model_vox = vox
+        return self._update(log, make_renderer)
+
+    def _model_parts(self, shape, log):
+        """The models as sources of Dataset.set_segmentation (made again only when a model's settings change)."""
+        from . import models as M
+        from .volumes import new_version
+        out, notes, keep = [], {}, {}
+        vox = self.model_vox or self.ds.vox
+        for m in self.models:
+            if shape is None:
+                notes[m["id"]] = "open a tomogram or a segmentation first: a model is placed on its grid"; continue
+            if not vox:
+                notes[m["id"]] = "set the voxel size first (Data step): a model is in Å"; continue
+            try:
+                st = os.stat(m["path"])
+            except OSError:
+                notes[m["id"]] = f"the file {m['path']} can't be found"; continue
+            place = m.get("place") or dict(centre=[(n - 1) / 2 for n in shape[::-1]], rot=[1.0, 0.0, 0.0, 0.0])
+            look = m.get("look") or {}
+            sig = (m["path"], st.st_size, st.st_mtime, repr(sorted(look.items())), repr(place), tuple(shape), float(vox), m.get("name"))
+            got = self._model_src.get(m["id"])
+            if got is None or got[0] != sig:
+                try:
+                    mf = M.read(m["path"])
+                    mesh = M.placed(M.drawn(mf, look), mf, place, vox, colour=look.get("colour"))
+                    crop, off = M.voxel_mask(mf, look, place, vox, shape)
+                except UserError as e:
+                    notes[m["id"]] = str(e); continue
+                if crop is None:
+                    notes[m["id"]] = "it is outside the volume: place it again"; continue
+                got = (sig, dict(kind="model", key=f"model:{m['id']}", title=os.path.basename(m["path"]), name=m.get("name") or "model",
+                                 mesh=mesh, mask=crop, off=off, version=new_version(), summary=mf.summary()))
+            keep[m["id"]] = got; out.append(got[1])
+        self._model_src = keep; self.model_notes = notes
+        for mid, why in notes.items():
+            log(f"model not shown: {why}")
+        return out
 
     def set_removed(self, keys):
         """PLAN-3.7 5.3: the structures removed from the project (keys). Their surfaces and 3D objects go at once (on the
@@ -487,6 +534,10 @@ class Studio:
         self._matches = {}; self._stale = False; self.match_note = ""
         self._tomo_native = None  # the tomogram's grid before "Open smaller"
         self.bin = 1    # 3.6 "Open smaller": shown at 1/2 or 1/4 size in every direction (2 or 4); the files are unchanged
+        self.models = []        # PLAN-3.7 14: the project's models (spec["models"], copied); placed on the grid as shown
+        self.model_vox = None   # Å per voxel of the grid as shown, for models (the window's voxel size, else the files')
+        self._model_src = {}    # model id -> (settings signature, its source for Dataset.set_segmentation)
+        self.model_notes = {}   # model id -> why it is not shown (missing file, no voxel size)
 
     FLIP_AXES = {"z": 0, "y": 1, "x": 2}  # numpy axis of each (arrays are z, y, x)
 

@@ -203,6 +203,17 @@ Sometimes the image is changed during the import into Dragonfly: it is cropped, 
 - The single-slice previews that Dragonfly's Segmentation Wizard leaves in a session, and Dragonfly's undo copies, are not listed. A grey line says how many were left out.
 - **Remove** unloads a file or a session. Your files on disk are not touched.
 
+#### Models
+
+**Data step ▸ Models ▸ + Add model…** opens a model file you have: an atomic model (`.pdb`, `.cif`), a density map (`.map`, `.mrc`, `.ccp4`, `.map.gz`, for example from EMDB) or a mesh (`.obj`, `.stl`, `.ply`, `.vtk`, for example a surface saved from ChimeraX). Then **click a spot on a structure**: the model stands on its surface there, its Z axis pointing away from it (Shift-click: its middle goes to the spot; Esc: it stays in the middle of the volume).
+
+- A model is shown like a structure: a row in the Structures step and the legend, an eye per part, close-ups, arrows, cuts, turning objects and the surface styles all work with it.
+- It is drawn from its own surface, made at its own resolution in Å and scaled with the tomogram's voxel size, so its detail is kept even when the tomogram has 10–20 Å voxels.
+- Its settings (Structures step, select it ▸ **Model**): **Draw as** a molecular surface at a resolution (8 Å by default; 15–20 Å looks like a tomogram's density), a backbone tube or atoms as balls (atomic models); **Contour** (maps); **Colours**: one colour or by chain; **Place by a click…** with the axis that points up and a turn about it; **Position** (voxels) and **Rotation** (degrees) typed.
+- **Flip** and **Open at** (Data step) move the model with the tomogram. A flip mirrors where it is, never the model itself, so a protein keeps its hand.
+- The project keeps the model's path, not its data; a moved file is found again like the data files. The methods file names the model file and how it was drawn and placed.
+- Reading PDB and mmCIF files needs the package gemmi. It is in `environment.yml`; after updating TomoReveal, run `conda env update -n tomoreveal -f environment.yml` once (or the installer script again).
+
 #### Keep only a part (clip)
 
 In the settings of the data (Data step, on the right), **Keep only a part** keeps only a part of the tomogram, as with the clip box in Dragonfly. Each bar has two handles. Drag them to set the range that you keep along X, Y and Z. The parts outside the range are not shown in the preview or in the movie. The slice moves only through the Z range that you keep, and **Slices in the movie** sets the first and last slice of the slice sweep.
@@ -613,10 +624,11 @@ The button at the top right switches between a light and a dark window. **View �
 | Dragonfly session | `.ORSSession` | Multi-ROIs, ROIs and the saved images |
 | Label volume | `.mrc` `.tif` with whole numbers | One number for each structure. Put a `.json` file with the same name next to it to give names and colours: `{"1": {"name": "membrane", "color": "#d7566e"}}` |
 | easymode or Ais output | `name__feature.mrc` | One file for each structure. Scores as int8 (0 to 127), uint16 (0 to 255) or float32 (0 to 1). |
+| Model | `.pdb` `.cif` `.mmcif` (atomic models), `.map` `.mrc` `.ccp4` `.map.gz` (density maps), `.obj` `.stl` `.ply` `.vtk` (meshes) | Data step ▸ **+ Add model…**. Coordinates in Å; placed on the tomogram's grid with its voxel size. |
 
 The tomogram and the segmentation must show the same volume, and so must several segmentations that are switched on together. A segmentation at a different binning of the same volume is resampled. For Dragonfly sessions, see [Choose the tomogram and the segmentations](#2-choose-the-tomogram-and-the-segmentations).
 
-These files are not supported: Dragonfly `.ORSObject` files, Amira `.am`, IMOD `.mod`, and particle coordinate files such as `.star`.
+These files are not supported: Dragonfly `.ORSObject` files, Amira `.am`, IMOD `.mod`, and particle coordinate files such as `.star` (models are placed one at a time).
 
 ## Update an installation
 

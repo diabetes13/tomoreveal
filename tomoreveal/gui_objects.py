@@ -35,11 +35,16 @@ def object_rows(panel, pid, p, form):
     stop.clicked.connect(lambda: panel.set(pid, "object_move", None, rebuild=True))
     form.addRow("Move an object", flow_row(pick, stop))
     kind = _combo([(ob.KIND_WORDS[k], k) for k in ob.KINDS], m["move"]["kind"], "How the objects move during this part. "
-                  "Turn: by the angle, and they stay turned in the parts after it. Spin: whole turns. Rock: back and forth.")
+                  "Turn: by the angle, and they stay turned in the parts after it. Spin: whole turns. Rock: back and forth. "
+                  "Lift out: they rise out of the tomogram, turn, and come back. Explode: each object moves away from "
+                  "the middle of them all, and back.")
     kind.activated.connect(lambda i: change(lambda o: o.setdefault("move", {}).__setitem__("kind", kind.itemData(i)), True))
     axis = _combo([("around Z", "z"), ("around X", "x"), ("around Y", "y")], m["move"]["axis"] if m["move"]["axis"] in ("x", "y", "z") else "z",
                   "The axis they turn around, through their middle")
     axis.activated.connect(lambda i: change(lambda o: o.setdefault("move", {}).__setitem__("axis", axis.itemData(i))))
+    k0 = m["move"]["kind"]
+    if k0 in ("lift", "explode"):  # after PLAN-3.7 (11.5)
+        _lift_rows(m, kind, change, form); _note(form); return
     ws = [kind, axis]
     if m["move"]["kind"] == "spin":
         turns = QtW.QDoubleSpinBox(); turns.setRange(0.5, 10); turns.setSingleStep(0.5); turns.setSuffix(" turns")
@@ -67,10 +72,44 @@ def object_rows(panel, pid, p, form):
     speed = _combo([("gently", "gentle"), ("steadily", "steady")], m["ease"], "Gently: starts and stops slowly (turn and spin)")
     speed.activated.connect(lambda i: change(lambda o: o.__setitem__("ease", speed.itemData(i))))
     form.addRow("", flow_row(cut, speed))
+    _note(form)
+
+
+def _note(form):
     note = QtW.QLabel("They are drawn without soft shadows while they move; arrows pinned to them follow.")
     note.setWordWrap(True)
     from .gui_theme import DIM
     note.setStyleSheet(DIM); form.addRow(note)
+
+
+def _lift_rows(m, kind, change, form):
+    """11.5: Lift out (how high, the turn while up, a shadow) and Explode (how far); both: come back at the end."""
+    lift = m["move"]["kind"] == "lift"
+    far = QtW.QDoubleSpinBox(); far.setRange(0.2, 10.0); far.setSingleStep(0.1); far.setDecimals(1)
+    far.setSuffix(" × its height" if lift else " × its distance")
+    far.setValue(m["height"] if lift else m["far"])
+    far.setToolTip("How high they rise, in their own heights" if lift else
+                   "How far each object moves, in its distance from the middle of them all (1: twice as far out as it is)")
+    far.editingFinished.connect(lambda: change(lambda o: o.__setitem__("height" if lift else "far", float(far.value()))))
+    ws = [kind, far]
+    if lift:
+        ang = QtW.QSpinBox(); ang.setRange(0, 720); ang.setSuffix("° turn"); ang.setValue(int(round(m["angle"])))
+        ang.setToolTip("How far they turn around Z while they are up (0: no turn)")
+        ang.editingFinished.connect(lambda: change(lambda o: o.__setitem__("angle", float(ang.value()))))
+        ws.append(ang)
+    form.addRow("Move", flow_row(*ws))
+    back = QtW.QCheckBox("Go back at the end"); back.setChecked(m["back"])
+    back.setToolTip("Back in their place at the end of the part; off: they stay " + ("up" if lift else "apart")
+                    + " in the parts after it, until another part moves them")
+    back.toggled.connect(lambda on: change(lambda o: o.__setitem__("back", bool(on))))
+    ws = [back]
+    if lift:
+        sh = QtW.QCheckBox("Shadow on the slice"); sh.setChecked(m["shadow"])
+        sh.setToolTip("A soft shadow on the slice below them while they are up (the Look step's slice shadows, when on, "
+                      "already show one)")
+        sh.toggled.connect(lambda on: change(lambda o: o.__setitem__("shadow", bool(on))))
+        ws.append(sh)
+    form.addRow("", flow_row(*ws))
 
 
 def go_row(panel, pid, p, form):

@@ -29,6 +29,8 @@ FEATURES = {
              lambda spec: any(isinstance(p, dict) and isinstance(p.get("span"), dict) for p in spec.get("shots") or [])),
     "cuts": ("cuts of some structures (boxes, planes, slabs, wedges)",  # PLAN-3.7 10.1: an older version would show
              lambda spec: bool(spec.get("cuts"))),                    # them whole
+    "solid_caps": ("solid cut faces",  # after PLAN-3.7 (10.4.2): an older version would leave the cut open
+                   lambda spec: any(isinstance(c, dict) and c.get("cap") == "solid" for c in spec.get("cuts") or [])),
     "removed_structures": ("structures removed from the project",  # 5.3: an older version would bring them back
                            lambda spec: bool(spec.get("removed"))),
     "structure_order": ("an order of the structures",  # 5.1: the legend would be in another order
@@ -56,10 +58,20 @@ FEATURES = {
     "slice_crop": ("the slice cropped in some parts",  # PLAN-3.7 10.5: an older version would show the whole slice
                    lambda spec: any(isinstance(p, dict) and isinstance(p.get("slice_crop"), dict)
                                     for p in spec.get("shots") or [])),
+    "any_angle": ("slides along any angle",  # after PLAN-3.7 (10.2.5): an older version would slide along Z
+                  lambda spec: any(isinstance(p, dict) and p.get("type") == "slide" and p.get("slice_axis") == "any"
+                                   for p in spec.get("shots") or [])),
+    "inset": ("a zoomed-in picture of a slice crop",  # after PLAN-3.7 (10.5.2): an older version would leave it out
+              lambda spec: any(isinstance(p, dict) and isinstance(p.get("slice_crop"), dict)
+                               and isinstance(p["slice_crop"].get("inset"), dict) for p in spec.get("shots") or [])),
     "slice_thickness": ("slices averaged over their neighbours",  # PLAN-3.7 10.6: an older version would show one slice
                         lambda spec: (((spec.get("style") or {}).get("slice_thickness") or 1) != 1
                                       or any(isinstance(p, dict) and p.get("slice_thickness") not in (None, 1)
                                              for p in spec.get("shots") or []))),
+    "lift_explode": ("objects lifted out or moved apart",  # after PLAN-3.7 (11.5): an older version would spin them
+                     lambda spec: any(isinstance(p, dict) and isinstance(p.get("object_move"), dict)
+                                      and ((p["object_move"].get("move") or {}).get("kind") in ("lift", "explode"))
+                                      for p in spec.get("shots") or [])),
     "object_moves": ("objects that turn on their own",  # PLAN-3.7 11.1: an older version would leave them still
                      lambda spec: any(isinstance(p, dict) and isinstance(p.get("object_move"), dict) and p["object_move"].get("items")
                                       for p in spec.get("shots") or [])),

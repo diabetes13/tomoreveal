@@ -15,6 +15,7 @@ from .parts import (  # most of them are used from here by other modules and tes
     closeup_others, default_opacity, default_parts, default_spec, each_of, flip_spec, focus_box, focus_shot,
     hidden_in, image_block, make_target, _mark_label, merge_settings, migrate_spec, new_id, new_part, others_choice,
     others_of, part_name, part_region, set_others_choice, shot_tomogram, slice_axis, slice_crop, slice_region, target_items, text_block, tomogram_setting)
+from .parts import plane_range, slice_angle  # (after PLAN-3.7: slides along any angle)
 from .paths import PathPending, path_poses
 from .transitions import ease_curve, lerp_camera, smooth01, transition_of, with_end_ease
 
@@ -515,8 +516,12 @@ def build_plan(spec, ds):
     def side_slide(part, n, tr):
         """A slide along X or Y: frames carry "ax" (the axis) and "ak" (the section's number along it), and their
         reveal / cut follow that axis; the Z slice ("k") stays where it is and is not drawn meanwhile."""
-        ax = slice_axis(part); i = "xyz".index(ax); m = (nx, ny)[i]
-        r0, r1 = (int(cb[0][i]), int(cb[1][i])) if cb else (0, m - 1)
+        nrm = slice_angle(part)  # (after PLAN-3.7, 10.2.5: along any angle, "ak" = distance from the middle along "an")
+        if nrm is not None:
+            ax = "any"; r0, r1 = (round(v, 2) for v in plane_range(nrm, ds.shape, cb))
+        else:
+            ax = slice_axis(part); i = "xyz".index(ax); m = (nx, ny)[i]
+            r0, r1 = (int(cb[0][i]), int(cb[1][i])) if cb else (0, m - 1)
         def no(x, cur):
             if x == "first":
                 return r0
@@ -524,6 +529,8 @@ def build_plan(spec, ds):
                 return r1
             if x == "current" or x is None:
                 return cur
+            if nrm is not None:
+                return float(min(r1, max(r0, float(x))))
             return int(min(m - 1, max(0, int(x))))
         show = part.get("structures", "keep")
         if (not has_tomo and show == "none") or (not has_seg and show in ("above", "all")):
@@ -538,7 +545,11 @@ def build_plan(spec, ds):
             show, dict(reveal=st["reveal"], cut="all" if st["reveal"] else None))
         t = part.get("transition"); back = st["e"] > 0; t = (CLOSEUP_TRANSITION if back else OTHER_TRANSITION) if t is None else float(t)
         A = overlap(tr, t); start_fade(part)
-        slide = (lambda u, a=a, b=b: dict(ax=ax, ak=a + int(round(u * (b - a))), **rv))
+        if nrm is not None:
+            an = [round(float(v), 6) for v in nrm]
+            slide = (lambda u, a=a, b=b: dict(ax="any", an=an, ak=round(a + u * (b - a), 3), **rv))
+        else:
+            slide = (lambda u, a=a, b=b: dict(ax=ax, ak=a + int(round(u * (b - a))), **rv))
         pb = _pause_frames(fps, part.get("pause_before"))
         slide_w = with_end_ease(slide, part)
         vw = part.get("view") or None
@@ -578,7 +589,7 @@ def build_plan(spec, ds):
         org = begun.setdefault(cur["owner"], {}) if sp is not None else {}
         split["same_tomo"] = org.get("tomo") == shot_tomogram(part); org["tomo"] = shot_tomogram(part)
         tr = transition_of(part)
-        if typ == "slide" and slice_axis(part) != "z":  # PLAN-3.7 10.2: a side section of the tomogram moving along X or Y
+        if typ == "slide" and (slice_axis(part) != "z" or slice_angle(part) is not None):  # PLAN-3.7 10.2: X, Y or any angle
             side_slide(part, n, tr)
         elif typ == "slide":
             show = part.get("structures", "keep")
@@ -978,7 +989,7 @@ def state_key(s):
         extra += (round(float(p["fov"]), 3),)
     if p.get("pos") is not None:  # camera paths and the 3.5 wiggle give the camera position and up direction themselves
         extra += (tuple(np.round(np.asarray(p["pos"], float), 2)), tuple(np.round(np.asarray(p["up"], float), 4)))
-    if s.get("ax"):  # PLAN-3.7 10.2: a section along X or Y
-        extra += (s["ax"], s["ak"])
+    if s.get("ax"):  # PLAN-3.7 10.2: a section along X or Y (or any angle: its direction too)
+        extra += (s["ax"], s["ak"]) + ((tuple(s["an"]),) if s.get("an") else ())
     return extra + (s["k"], s["reveal"], s.get("cut"), round(s["slice"], 3), round(s["e"], 3), json.dumps(s["target"], sort_keys=True), oth,
             s["caption"], tuple(np.round(p["c"], 2)), round(p["tilt"], 3), round(p["az"] % 360.0, 3), round(p["dist"], 2))

@@ -1,6 +1,7 @@
 """Editing the movie: adding, removing, reordering, splitting parts, undo and redo, and the parts list of the Movie step."""
 import copy
 
+import numpy as np
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
 from . import edits, gui_clicks as clk, moves, orient, storyboard as sb
@@ -773,6 +774,9 @@ class MovieEditor(QtC.QObject):
             from . import gui_clips  # PLAN-3.7 15
             ex = m.addAction("Export as a clip\u2026", lambda: gui_clips.export(self.win, pid))
             ex.setToolTip("Save this part (or a stretch of parts) as a movie file, to use as a clip in another movie")
+            from . import gui_trparts  # PLAN-3.7 15 (.trparts)
+            et = m.addAction("Export parts\u2026", lambda: gui_trparts.export(self.win, pid))
+            et.setToolTip("Save this part (or a stretch of parts) with its arrows, text and cuts, to import into another project")
             m.addSeparator(); m.addAction("Delete", lambda: self.delete(pid))
         m.exec(pos)
 
@@ -830,7 +834,8 @@ def _spin(lo, hi, value, on_change, step=0.5, suffix=" s", decimals=2, special=N
 
 
 SLIDE_ENDS = (("first slice", "first"), ("last slice", "last"), ("where the slice is", "current"), ("a slice number", "number"))
-SLIDE_AXES = (("Z (through the slices)", "z"), ("X (a side section)", "x"), ("Y (a side section)", "y"))
+SLIDE_AXES = (("Z (through the slices)", "z"), ("X (a side section)", "x"), ("Y (a side section)", "y"),
+              ("any angle", "any"))
 STRUCTURES = (("hidden", "none"), ("above the slice", "above"), ("all", "all"), ("leave as they are", "keep"))
 MOTIONS = (("still", "none"), ("rock", "rock"), ("full spin", "spin"))
 # rows of a part's settings that go under "More settings" (3.5), by part type; the unnamed rows after one go with it
@@ -1512,20 +1517,29 @@ class PartsPanel(QtW.QWidget):
                     pass
 
     def _slide_rows(self, pid, p, form):
-        from .parts import slice_axis
+        from .parts import slice_angle, slice_axis
         dims = (self.win.info or {}).get("dims", [1, 1, 1]); ax = slice_axis(p)
+        tilted = slice_angle(p) is not None  # (after PLAN-3.7, 10.2.5)
         nz = dims["xyz".index(ax)] if len(dims) == 3 else 1
         # PLAN-3.7 10.2: along Z (through the slices, as always), or a side section moving along X or Y
-        along = _combo(SLIDE_AXES, ax, lambda v: self.set_many(pid, {
+        along = _combo(SLIDE_AXES, "any" if tilted else ax, lambda v: self.set_many(pid, {
             "slice_axis": None if v == "z" else v,
-            **{k: ("first" if k == "from" else "last") for k in ("from", "to") if isinstance(p.get(k), int)}}))
+            "slice_angle": (p.get("slice_angle") or {"tilt": 30.0, "turn": 0.0}) if v == "any" else None,
+            **{k: ("first" if k == "from" else "last") for k in ("from", "to") if isinstance(p.get(k), (int, float))
+               and not isinstance(p.get(k), bool)}}, rebuild=True))
         along.setToolTip("Z: the slice moves up or down through the tomogram, as always. X or Y: a side section of the "
-                         "tomogram moves across it, and the structures show beyond it. The 2D slices view stays on Z.")
+                         "tomogram moves across it, and the structures show beyond it. Any angle: a plane tilted as you "
+                         "choose sweeps through it. The 2D slices view stays on Z.")
         reg = sb.slice_region(p)
         if reg is not None:  # PLAN-3.7 10.5: a close-up of a region of the slice (along Z only)
             self._region_rows(pid, p, form, reg); return
         form.addRow("Slide along", along)
+        if tilted:
+            self._angle_rows(pid, p, form)
         for key, label, choices in (("from", "From", SLIDE_ENDS), ("to", "To", SLIDE_ENDS[:2] + SLIDE_ENDS[3:])):
+            if tilted:  # (the plane's own first and last place; no numbers)
+                choices = tuple((t.replace("slice", "place").replace("where the place is", "where it is"), d)
+                                for t, d in choices if d != "number")
             val = p.get(key); mode = "number" if isinstance(val, int) else val
             row = QtW.QWidget(); h = QtW.QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0)
             num = QtW.QSpinBox(); num.setRange(1, nz); num.setPrefix("slice " if ax == "z" else f"{ax} ")
@@ -1541,6 +1555,30 @@ class PartsPanel(QtW.QWidget):
         form.addRow("Pause after", _spin(0, 10, float(p.get("pause_after", 0)), lambda v: self.set(pid, "pause_after", v), step=0.25))
 
     CROP_OUTLINES = (("no outline", None), ("white outline", "#ffffff"), ("amber outline", "#f0b41e"), ("black outline", "#000000"))
+
+    def _angle_rows(self, pid, p, form):
+        """10.2.5: the plane's direction, typed (tilt from Z, turn around Z) or taken from the camera."""
+        a = p.get("slice_angle") or {}
+        tilt = QtW.QDoubleSpinBox(); tilt.setRange(0.0, 180.0); tilt.setDecimals(0); tilt.setSuffix("° tilt")
+        tilt.setValue(float(a.get("tilt", 30.0))); tilt.setToolTip("How far the plane leans from a flat Z slice (0°: flat, 90°: upright)")
+        turn = QtW.QDoubleSpinBox(); turn.setRange(0.0, 359.0); turn.setDecimals(0); turn.setSuffix("° turn"); turn.setWrapping(True)
+        turn.setValue(float(a.get("turn", 0.0)) % 360.0); turn.setToolTip("Which way it leans, turned around Z from X")
+
+        def put():
+            self.set(pid, "slice_angle", {"tilt": float(tilt.value()), "turn": float(turn.value())})
+        tilt.editingFinished.connect(put); turn.editingFinished.connect(put)
+        cam = QtW.QPushButton("Use the camera's direction")
+        cam.setToolTip("The plane faces you as the preview shows the tomogram now (the slide moves towards you)")
+        cam.clicked.connect(lambda: self._angle_from_camera(pid))
+        form.addRow("Angle", _hrow(tilt, turn)); form.addRow("", _hrow(cam))
+
+    def _angle_from_camera(self, pid):
+        from .parts import angle_of
+        ren = self.win.st.ren
+        if ren is None:
+            return
+        c = ren.pl.camera; d = np.asarray(c.position, float) - np.asarray(c.focal_point, float)
+        self.set(pid, "slice_angle", angle_of(d), rebuild=True)
 
     def _crop_rows(self, pid, p, form):
         """Slice crop (10.5 D2): the slice only inside a frame drawn on it; outside hidden, dimmed or blurred."""
@@ -1563,6 +1601,22 @@ class PartsPanel(QtW.QWidget):
             dim.setToolTip("How much of the slice shows outside the frame (0 %: only the background)")
             dim.editingFinished.connect(lambda: self._set_crop(pid, dim=dim.value() / 100.0)); ws.append(dim)
         form.addRow("", _hrow(*ws))
+        ins = c.get("inset") if isinstance(c.get("inset"), dict) else None  # 10.5.2: a zoomed-in picture in a corner
+        on = QtW.QCheckBox("Inset"); on.setChecked(ins is not None)
+        on.setToolTip("A zoomed-in picture of the crop in a corner box, with lines to it (each frame is drawn twice while it shows)")
+        on.toggled.connect(lambda v: self._set_crop(pid, inset=({"corner": "br", "size": 0.3, "lines": True} if v else None)))
+        if ins is None:
+            form.addRow("", _hrow(on)); return
+        corner = _combo((("top right", "tr"), ("top left", "tl"), ("bottom right", "br"), ("bottom left", "bl")),
+                        ins.get("corner", "br"), lambda v: self._set_crop(pid, inset=dict(ins, corner=v)))
+        corner.setToolTip("The corner of the picture the inset sits in")
+        size = QtW.QSpinBox(); size.setRange(10, 60); size.setSuffix(" % wide"); size.setValue(int(round(100 * float(ins.get("size", 0.3)))))
+        size.setToolTip("How wide the inset is, as a share of the picture's width")
+        size.editingFinished.connect(lambda: self._set_crop(pid, inset=dict(ins, size=size.value() / 100.0)))
+        lines = QtW.QCheckBox("Lines"); lines.setChecked(bool(ins.get("lines", True)))
+        lines.setToolTip("Two lines from the crop to the inset, and a line around the crop")
+        lines.toggled.connect(lambda v: self._set_crop(pid, inset=dict(ins, lines=bool(v))))
+        form.addRow("", _hrow(on, corner, size, lines))
 
     def _set_crop(self, pid, outside=None, **kw):
         p = self.part(pid)

@@ -537,6 +537,9 @@ class OverlayDrag(QtC.QObject):
         m = w.clicks.mode
         if m is not None and not (isinstance(m, PathPoints) and (self.hit(f) or "").startswith(("marker:", "look:"))):
             return False  # a click mode is on: the click is for it (numbered path points stay draggable while adding points)
+        cd = getattr(w, "cut_drag", None)
+        if m is None and cd is not None and cd.press(f, mods):  # a selected cut's faces (after PLAN-3.7)
+            self.drag = dict(name="cut", mode="cut"); return True
         am = getattr(w, "ann_mouse", None)
         if am is not None and am.press(self, f, mods):  # arrows and text boxes (3.5) are on top
             self.drag = dict(name="ann", mode="ann"); return True
@@ -602,6 +605,8 @@ class OverlayDrag(QtC.QObject):
             return
         if d["mode"] == "ann":
             w.ann_mouse.move(self, f, mods); return
+        if d["mode"] == "cut":
+            w.cut_drag.move(f, mods); return
         if d["mode"] == "locked":
             if not d["said"]:
                 d["said"] = True; w.editor.is_locked(item=d["name"])
@@ -685,6 +690,8 @@ class OverlayDrag(QtC.QObject):
             w = self.win; w.req = {"frame": w.frame}; w.do_preview(); w.prev.update()  # drawn in its new place, at once
         if d["mode"] == "ann":
             self.win.ann_mouse.release(self); return
+        if d["mode"] == "cut":
+            self.win.cut_drag.release(); return
         if name.startswith(("marker:", "look:")):
             p = self.path_part()
             if p is not None:
@@ -722,6 +729,10 @@ class OverlayDrag(QtC.QObject):
             self.hover_name = name; self.win.prev.update()
         if self.win.clicks.mode is not None:  # it keeps its cross
             return
+        if name is None and f is not None and getattr(self.win, "cut_drag", None) is not None:  # a cut's handle
+            from .gui_cutdrag import handle_at
+            if handle_at(self.win, self.win.prev, self.win.prev.to_widget(*f)) is not None:
+                self.win.prev.setCursor(QtC.Qt.SizeAllCursor); return
         self.win.prev.setCursor(QtC.Qt.SizeFDiagCursor if on_h else QtC.Qt.SizeAllCursor if name else QtC.Qt.ArrowCursor)
 
     def context(self, f, gpos):

@@ -1,0 +1,148 @@
+"""Export and import parts in the window (PLAN-3.7 Phase 15, built after 3.14.0): a part's right-click ▸ Export parts…
+(from / to, as Export as a clip), File ▸ Import parts… or a .trparts file dropped on the window. The matching dialog
+shows only when something differs (structures, tomogram size, a look in the file). One Undo step."""
+import os
+
+from PySide6 import QtWidgets as QtW
+
+from . import trparts as T
+from .common import UserError
+
+
+def ask_export(win, pid):
+    """{first, last, path, look} or None (tests replace this)."""
+    from .gui_theme import part_icon
+    from .gui_widgets import flow_row
+    from .parts import part_name
+    shots = win.spec["shots"]; ids = [q["id"] for q in shots]
+    d = QtW.QDialog(win); d.setWindowTitle("Export parts"); form = QtW.QFormLayout(d)
+    first, last = QtW.QComboBox(), QtW.QComboBox()
+    for i, q in enumerate(shots):
+        for cb in (first, last):
+            cb.addItem(part_icon(q), f"{i + 1} {part_name(q)}", q["id"])
+    i0 = ids.index(pid) if pid in ids else 0
+    first.setCurrentIndex(i0); last.setCurrentIndex(i0)
+    first.setToolTip("The first part to export"); last.setToolTip("The last part to export (the parts between go too)")
+    form.addRow("Parts", flow_row(first, QtW.QLabel("to"), last))
+    folder = os.path.abspath(os.path.expanduser(win.folder_le.text().strip() or win.st.outdir))
+    path = QtW.QLineEdit(os.path.join(folder, os.path.splitext(win.movie_name())[0] + "_parts.trparts"))
+    path.setToolTip("Where the parts file is saved (card pictures go into a folder beside it)")
+    pick = QtW.QPushButton("Choose…"); pick.setToolTip("Choose the file")
+
+    def choose():
+        f, _ = QtW.QFileDialog.getSaveFileName(d, "Export parts", path.text(), "TomoReveal parts (*.trparts)")
+        if f:
+            path.setText(f if f.lower().endswith(".trparts") else f + ".trparts")
+    pick.clicked.connect(choose)
+    form.addRow("File", flow_row(path, pick))
+    look = QtW.QCheckBox("Include the movie's look"); look.setToolTip(
+        "Also save the Look step's settings, so another project can take them when it imports these parts")
+    form.addRow("", look)
+    btns = QtW.QDialogButtonBox(QtW.QDialogButtonBox.Cancel); go = btns.addButton("Export", QtW.QDialogButtonBox.AcceptRole)
+    go.setToolTip("Save the parts, with their arrows, text, cuts and models")
+    btns.accepted.connect(d.accept); btns.rejected.connect(d.reject); form.addRow(btns)
+    if d.exec() != QtW.QDialog.Accepted or not path.text().strip():
+        return None
+    return dict(first=first.currentData(), last=last.currentData(), path=os.path.abspath(os.path.expanduser(path.text().strip())),
+                look=look.isChecked())
+
+
+def export(win, pid):
+    """Right-click a part ▸ Export parts…"""
+    import tomoreveal.gui_trparts as me
+    got = me.ask_export(win, pid)
+    if not got:
+        return None
+    ids = [q["id"] for q in win.spec["shots"]]
+    a, b = sorted((ids.index(got["first"]), ids.index(got["last"])))
+    from .methods import sources
+    try:
+        data = T.export_data(win.spec, win.st.ds, ids[a:b + 1], look=got["look"],
+                             project=os.path.basename(win.project.path) if getattr(win.project, "path", None) else None,
+                             data_files=[s["path"] for s in sources(win.st)])
+        T.write(got["path"], data)
+    except (UserError, OSError) as e:
+        win.say(str(e) if isinstance(e, UserError) else f"The parts could not be saved: {e.strerror or e}.", "error"); return None
+    n = b - a + 1
+    win.say(f"Exported {n} part{'s' if n != 1 else ''} to {os.path.basename(got['path'])}.", "ok")
+    return got["path"]
+
+
+def ask_file(win):
+    """The .trparts file to import (tests replace this)."""
+    path, _ = QtW.QFileDialog.getOpenFileName(win, "Import parts", os.path.expanduser("~"), "TomoReveal parts (*.trparts)")
+    return path or None
+
+
+def here_structures(win):
+    """{key: {name, colour}} of this project's structures (the ones not removed)."""
+    gone = set(win.spec.get("removed") or [])
+    return {c["key"]: {"name": (win.spec.get("classes") or {}).get(c["key"], {}).get("name") or c["name"],
+                       "colour": (win.spec.get("classes") or {}).get(c["key"], {}).get("color") or c.get("color")}
+            for c in win.st.ds.classes.values() if c["key"] not in gone}
+
+
+def ask_import(win, data, mapping):
+    """{mapping, positions, look} or None (tests replace this). Structures matched by key, name or colour first."""
+    from .gui_widgets import flow_row
+    here = here_structures(win); n = len(data["parts"])
+    d = QtW.QDialog(win); d.setWindowTitle(f"Import {n} part{'s' if n != 1 else ''}"); form = QtW.QFormLayout(d)
+    combos = {}
+    for k, s in (data.get("structures") or {}).items():
+        cb = QtW.QComboBox(); cb.addItem("Leave out", None)
+        for hk, hv in here.items():
+            cb.addItem(hv["name"], hk)
+        cb.setCurrentIndex(max(0, cb.findData(mapping.get(k))))
+        cb.setToolTip(f"Which structure here stands for {s.get('name') or k} in the imported parts (Leave out: they skip it)")
+        cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        combos[k] = cb; form.addRow(s.get("name") or k, cb)
+    pos = QtW.QComboBox()
+    for key, text in T.POSITIONS.items():
+        pos.addItem(text, key)
+    same_grid = list((data.get("source") or {}).get("grid") or []) == list(win.st.ds.shape)
+    pos.setCurrentIndex(pos.findData("same" if same_grid else "scale"))
+    pos.setToolTip("Same voxels: camera points, arrows and cuts keep their numbers. Scale to this tomogram: they stretch with "
+                   "its size. Relative to the clip box: they keep their place in the kept part of the tomogram.")
+    form.addRow("Positions", pos)
+    look = QtW.QComboBox(); look.addItem("Keep this project's look", False)
+    look.setToolTip("Whether the imported parts bring the look of the movie they come from")
+    if data.get("look"):
+        look.addItem("Take the file's look", True)
+    else:
+        look.setEnabled(False)
+    form.addRow("Look", flow_row(look))
+    btns = QtW.QDialogButtonBox(QtW.QDialogButtonBox.Cancel); go = btns.addButton("Import", QtW.QDialogButtonBox.AcceptRole)
+    go.setToolTip("Put the parts after the part under the playhead")
+    btns.accepted.connect(d.accept); btns.rejected.connect(d.reject); form.addRow(btns)
+    if d.exec() != QtW.QDialog.Accepted:
+        return None
+    return dict(mapping={k: cb.currentData() for k, cb in combos.items()}, positions=pos.currentData(), look=bool(look.currentData()))
+
+
+def import_file(win, path=None):
+    """File ▸ Import parts…: the parts after the part under the playhead, one Undo step. Returns the new part ids."""
+    import tomoreveal.gui_trparts as me
+    if win.spec is None or win.st.ds is None or not win._can_edit():
+        return None
+    path = path or me.ask_file(win)
+    if not path:
+        return None
+    try:
+        data = T.read(path)
+    except UserError as e:
+        win.say(str(e), "error"); return None
+    mapping = T.match(data, here_structures(win))
+    if T.all_matched(data, mapping, win.st.ds.shape):
+        got = dict(mapping=mapping, positions="same", look=False)
+    else:
+        got = me.ask_import(win, data, mapping)
+        if not got:
+            return None
+    from . import storyboard as sb
+    after = sb.part_at_frame(win.editor.plan, win.timeline.frame) if win.editor.plan is not None else None
+    new, ids = T.imported(win.spec, data, got["mapping"], got["positions"], got["look"], after, win.st.ds.shape)
+    win.spec.clear(); win.spec.update(new)  # (widgets keep the same settings object)
+    win.editor.commit(select=ids[0] if ids else None)
+    n = len(ids)
+    win.say(f"Imported {n} part{'s' if n != 1 else ''} from {os.path.basename(path)}.", "ok")
+    return ids

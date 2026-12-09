@@ -2,6 +2,28 @@
 
 Newest at the top. One entry at the end of every phase and every Stop.
 
+## After 3.14.0: the six window items built ("Yes, as suggested", 2026-12-09)
+
+Built on `free-rotation` with your answers (darker solid faces, Scale to this tomogram, each object apart, nothing
+extra for any angle, inset with lines, one check list). Not released, tagged, merged or pushed. Your checklist:
+
+1. **Drag a cut:** Structures step, select a cut (a box): drag one of its squares in the picture; Shift-drag moves the
+   whole box. The X / Y / Z numbers follow; Ctrl+Z undoes the whole drag.
+2. **Solid faces:** in the same cut, **Cut faces ▸ solid**: the opening is closed with a flat, slightly darker face.
+3. **Export / import parts:** right-click a part ▸ **Export parts…**; open another project (or the same one) and
+   **File ▸ Import parts…**. With another tomogram, check that the structures and positions are matched as you expect.
+4. **Lift out / Explode:** a part's **Move an object ▸ Pick objects…**, then **lift out** (a vesicle rises, turns, and
+   comes back with a shadow) or **explode** (pick a whole structure with Shift-click: its objects move apart).
+5. **Inset:** a part's **More settings ▸ Slice crop**, draw a frame, tick **Inset**: a zoomed-in corner box (bottom right
+   at first, because the legend is top right) with lines.
+6. **Any angle:** a slide's **Slide along ▸ any angle**, then tilt / turn, or **Use the camera's direction**.
+
+Left out, or different from the mock-ups: the any-angle plane is set by typing or from the camera, not yet by dragging
+a handle in the picture; a lift turns only around Z; explode moves the objects of a whole structure through its
+surface (one picture), and objects picked one by one each by their own; with an any-angle slide, the clip box's lower Z
+face does not cut the structures. Default explode distance 0.6 × (at 1 ×, the outer vesicles of the demo left the
+picture).
+
 ## After 3.14.0: the put-off items (2026-12-09)
 
 You said "do all these". Done: the setup warning (already fixed in 3.10.0); `tomoreveal render` without a screen now

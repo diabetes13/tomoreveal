@@ -111,3 +111,7 @@ def private_data_dir(tmp_path_factory):
     gm.ask_flythrough = lambda win: None  # PLAN-3.7 9.4 (tests set their own answer)
     gm.ask_cut_open = lambda win, structures=None, peel=False: None  # PLAN-3.7 10.3
     gm.exec_menu = lambda menu, pos: None
+    import tomoreveal.gui_trparts as gt  # PLAN-3.7 15 (tests set their own answers)
+    gt.ask_export = lambda win, pid: None
+    gt.ask_import = lambda win, data, mapping: None
+    gt.ask_file = lambda win: None

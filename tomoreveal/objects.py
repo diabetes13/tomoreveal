@@ -9,6 +9,12 @@ part["object_move"] = {"items": [{"structure": key, "component": int or None}],
 Frames of that part (and, after a Turn, the frames that follow until another part moves the same objects) get
 "om" = {"items": [[key, component]], "R": 3x3 rotation, "c": centre, "cut": normal or None}.
 
+After PLAN-3.7 (11.5): kind "lift" (the objects rise by "height" × their own height, turn by "angle" about Z while up,
+and come down again when "back"; "shadow": a soft shadow on the slice below them) adds "t" = [0, 0, dz] and "shadow"
+(0..1) to "om"; kind "explode" (each object of the chosen structures moves away from their common middle, "far" × its
+distance from it, and back when "back") adds "ex" = {"a": 0..1, "far"}. Without "back" they stay up / apart, as a Turn
+stays turned.
+
 part["go"] = "fade" (missing: as always) / "shrink" / "sink" / "pop": how the structures the part hides go (and come
 back); frames get "vgo" = {key: style} where a structure is on its way, only when some part chooses other than fade.
 """
@@ -16,10 +22,11 @@ import math
 
 import numpy as np
 
-KINDS = ("turn", "spin", "rock", "wobble")
+KINDS = ("turn", "spin", "rock", "wobble", "lift", "explode")
 KIND_WORDS = {"turn": "turn (and stay turned)", "spin": "spin (whole turns)", "rock": "rock (back and forth)",
-              "wobble": "wobble"}
-DEFAULT_ANGLE = {"turn": 90.0, "rock": 30.0, "wobble": 15.0, "spin": 360.0}
+              "wobble": "wobble", "lift": "lift out", "explode": "explode (move apart)"}
+DEFAULT_ANGLE = {"turn": 90.0, "rock": 30.0, "wobble": 15.0, "spin": 360.0, "lift": 180.0, "explode": 0.0}
+STAYS = ("turn",)  # kinds that keep their end after the part (lift / explode too when they don't go back)
 GO_STYLES = (("fade", "fade"), ("shrink", "shrink"), ("sink into the slice", "sink"), ("pop", "pop"))
 
 
@@ -36,7 +43,28 @@ def move_of(part):
         mv["kind"] = "spin"
     mv.setdefault("axis", "z"); mv.setdefault("turns", 1.0); mv.setdefault("cycles", 1.0)
     ang = om.get("angle"); ang = DEFAULT_ANGLE[mv["kind"]] if ang is None else float(ang)
-    return dict(items=items, move=mv, angle=ang, centre=om.get("centre"), cut=om.get("cut"), ease=om.get("ease", "gentle"))
+    return dict(items=items, move=mv, angle=ang, centre=om.get("centre"), cut=om.get("cut"), ease=om.get("ease", "gentle"),
+                height=float(om.get("height", 1.5)), back=bool(om.get("back", True)), shadow=bool(om.get("shadow", True)),
+                far=float(om.get("far", 0.6)))
+
+
+def stays(om):
+    """Whether the objects keep the end of this move after the part."""
+    return om["move"]["kind"] in STAYS or (om["move"]["kind"] in ("lift", "explode") and not om["back"])
+
+
+def lift_explode(om, u):
+    """(rise 0..1, turn 0..1) of a lift, or (apart 0..1, 0) of an explode, u of the way through the part: out over the
+    first 30 % (explode 35 %), back over the last 30 % when it goes back, gently."""
+    from .transitions import smooth01
+    u = min(1.0, max(0.0, float(u))); go = 0.3 if om["move"]["kind"] == "lift" else 0.35
+    out = smooth01(min(1.0, u / go))
+    if om["back"]:
+        out *= 1.0 - smooth01(min(1.0, max(0.0, (u - (1.0 - go)) / go)))
+        turn = smooth01(min(1.0, max(0.0, (u - go) / max(1e-9, 1.0 - 2 * go))))
+    else:
+        turn = smooth01(min(1.0, max(0.0, (u - go) / max(1e-9, 1.0 - go))))
+    return out, turn
 
 
 def new_move(items, kind="spin", axis="z"):
@@ -66,6 +94,11 @@ def rotation(om):
     """u (0..1 over the part's main frames) -> 3x3 rotation of the objects."""
     from .moves import rotation_fn
     from .transitions import smooth01
+    if om["move"]["kind"] == "explode":
+        return lambda u: np.eye(3)
+    if om["move"]["kind"] == "lift":  # a turn about Z while up
+        turn = rotation_fn({"kind": "turn", "axis": "z"}, om["angle"], np.array([0, 0, 1.0]))
+        return lambda u: turn(lift_explode(om, u)[1])
     rot = rotation_fn(om["move"], om["angle"], axis_of(om["move"]["axis"]))
     if om["ease"] == "gentle" and om["move"]["kind"] in ("turn", "spin"):
         return lambda u: rot(smooth01(min(1.0, max(0.0, u))))
@@ -93,14 +126,25 @@ def frame_moves(spec, ds, frames):
         rot = rotation(om); a, b = m[0], m[-1]
         cut = (om.get("cut") or {}).get("normal") if isinstance(om.get("cut"), dict) else None
         items = [[k, comp] for k, comp in om["items"]]
+        kind = om["move"]["kind"]
+        if kind == "lift":
+            lo, hi = ds.targets_box({"items": [{"structure": k, "component": comp} for k, comp in om["items"]]}, pad=False)
+            rise = om["height"] * (float(hi[2]) - float(lo[2]) + 1.0)
 
         def put(i, u):
             R = rot(u)
-            frames[i]["om"] = {"items": items, "R": np.round(R, 6).tolist(), "c": [round(float(v), 3) for v in c],
-                               "cut": cut}
+            f = frames[i]["om"] = {"items": items, "R": np.round(R, 6).tolist(), "c": [round(float(v), 3) for v in c],
+                                   "cut": cut}
+            if kind == "lift":
+                up = lift_explode(om, u)[0]
+                f["t"] = [0.0, 0.0, round(rise * up, 3)]
+                if om["shadow"]:
+                    f["shadow"] = round(up, 4)
+            elif kind == "explode":
+                f["ex"] = {"a": round(lift_explode(om, u)[0], 5), "far": om["far"]}
         for i in idx:
             put(i, 0.0 if i < a else 1.0 if i >= b else (i - a) / max(1, b - a))
-        if om["move"]["kind"] == "turn":  # it stays turned until another part moves the same objects
+        if stays(om):  # it stays turned (up, apart) until another part moves the same objects
             keys = {(k, comp) for k, comp in om["items"]}
             for i in range(idx[-1] + 1, len(frames)):
                 o = frames[i].get("om")
@@ -119,14 +163,27 @@ def moved_point(s, anc, xyz):
     for k, comp in om["items"]:
         if k == anc["structure"] and (comp is None or comp == anc.get("component")):
             R, c = np.asarray(om["R"], float), np.asarray(om["c"], float)
-            return [float(v) for v in R @ (np.asarray(xyz, float) - c) + c]
+            return [float(v) for v in R @ (np.asarray(xyz, float) - c) + c + np.asarray(om.get("t") or [0, 0, 0], float)]
     return xyz
 
 
-def matrix(R, c, scale=1.0):
-    """4x4 matrix turning (and scaling) about c."""
+def matrix(R, c, scale=1.0, t=None):
+    """4x4 matrix turning (and scaling) about c, then moving by t."""
     M = np.eye(4); M[:3, :3] = np.asarray(R, float) * scale; M[:3, 3] = np.asarray(c, float) - M[:3, :3] @ np.asarray(c, float)
+    if t is not None:
+        M[:3, 3] += np.asarray(t, float)
     return M
+
+
+def object_centres(ds, k):
+    """{object id: middle [x, y, z]} of the objects of structure number k."""
+    _, objs, _ = ds.components(k); sl = ds.bbox[k]
+    off = np.array([sl[2].start, sl[1].start, sl[0].start], float); out = {}
+    for i, o in enumerate(objs, start=1):
+        if o is not None:
+            out[i] = off + np.array([(o[2].start + o[2].stop - 1) / 2.0, (o[1].start + o[1].stop - 1) / 2.0,
+                                     (o[0].start + o[0].stop - 1) / 2.0])
+    return out
 
 
 # ---- 11.4 how structures come and go

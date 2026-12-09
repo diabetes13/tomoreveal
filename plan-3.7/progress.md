@@ -58,6 +58,11 @@ Template:
 - Next: the next phase, or what is needed from the user first.
 ```
 
+### 2026-12-09: the six put-off window items built ("Yes, as suggested")
+- Done: 10.1.5 `cuts.handles` / `dragged`, `gui_cutdrag.py` (CutDrag in OverlayDrag); 10.4.2 `cap` "solid" (`Renderer._cap_kind`, flat unlit inner faces, `CAP_SOLID`), feature `solid_caps`; 15 `.trparts` (`trparts.py`, `gui_trparts.py`, `parts.rescale_spec` shared with `bin_spec`, `cuts.rescale_cuts`, `models.rescale_place`); 11.5 kinds lift / explode (`objects.lift_explode`, frames `om.t` / `om.shadow` / `om.ex`, `Renderer._exploded`, `_lifted_points`), feature `lift_explode`; 10.5.2 inset (`crop["inset"]`, `Renderer._inset_picture` / `_put_inset`), feature `inset`; 10.2.5 any angle (`slice_axis` "any" + `slice_angle`, `parts.slice_angle` / `plane_range` / `angle_of`, frames `ax` "any" + `an` + float `ak`, `Renderer._angle_slice`), feature `any_angle`.
+- Tests: `test_cut_drag.py`, `test_solid_caps.py`, `test_trparts.py`, `test_lift_explode.py`, `test_inset.py`, `test_any_angle.py`.
+- Not done: dragging the any-angle plane's handle; a lift turning around other axes.
+
 ### 2026-12-09: the put-off items ("do all these")
 - Done: setup warning (already fixed in 3.10.0); EGL for `tomoreveal render` without a screen (`render.card_without_screen`, `use_card_without_screen`, `no_screen`; test `test_without_a_screen`); NVENC measured, not adopted (performance.md).
 - Stop: mock-ups `handoff/extras-mockups.md` (10.4.2 solid caps, 15 `.trparts`, 11.5 lift out / explode, 10.2.5 any angle, 10.5.2 inset, 10.1.5 dragging cut faces), six questions.

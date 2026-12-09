@@ -2,6 +2,15 @@
 
 ## Not released yet (after 3.14.0)
 
+The things put off during PLAN-3.7, built from their mock-ups:
+
+- **Drag a cut in the picture**: a selected cut shows handles over the preview; drag a box's faces, a plane's point along its direction, Shift-drag the whole box. The numbers follow; one Undo step per drag.
+- **Solid cut faces**: a cut's **Cut faces** can be **solid**: the opening is closed with a flat face a little darker than the structure (a hollow one shows a ring). Drawn at once, also while the cut moves.
+- **Export and import parts** (`.trparts`): right-click a part ▸ **Export parts…**; **File ▸ Import parts…** or drop the file on the window. Structures matched by key, name or colour; positions the same, scaled to this tomogram, or relative to the clip box; the look kept or taken.
+- **Lift out** and **Explode** in **Move an object**: objects rise out of the tomogram, turn and come back (a soft shadow on the slice below), or every object moves away from the middle and back.
+- **The inset**: a slice crop can show a zoomed-in picture of itself in a corner box, with lines to it.
+- **Slide along any angle**: a tilted plane sweeps through the tomogram (the slice resampled on it), set by typed angles or the camera's direction.
+
 - **`tomoreveal render` on a computer without a screen** (for example over ssh) now draws on the graphics card when it can draw without a window, as fast as with a screen (8 ms instead of about 60 ms per HD frame on the demo); otherwise on the processor, and it says so. `--headless` still means the processor.
 
 ## 3.14.0 (2026-12-09)

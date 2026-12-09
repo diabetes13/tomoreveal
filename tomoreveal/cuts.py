@@ -291,6 +291,51 @@ def wedge_planes(cut, grid):
     return point_of(cut, grid), -perp(t0), perp(t1)
 
 
+# ---- dragging a cut in the picture (after PLAN-3.7: 10.1.5)
+def handles(cut, grid):
+    """[(name, point, direction)] a cut can be dragged by: a box's six faces ("x0", "x1", ... along their axis) and its
+    middle ("all", any way); a plane's or slab's point along its normal ("along"); a wedge's point ("all")."""
+    if cut["shape"] == "box":
+        r = np.asarray(box_range(cut, grid)); mid = r.mean(axis=1); out = []
+        for i, a in enumerate("xyz"):
+            for j, side in ((0, -0.5), (1, 0.5)):
+                p = mid.copy(); p[i] = r[i][j] + side; d = np.zeros(3); d[i] = 1.0
+                out.append((f"{a}{j}", p, d))
+        return out + [("all", mid, None)]
+    p = point_of(cut, grid)
+    if cut["shape"] in ("plane", "slab"):
+        return [("along", p, normal_of(cut))]
+    return [("all", p, None)]
+
+
+def dragged(cut, name, delta, grid):
+    """The cut moved by a 3D delta (voxels) on handle `name`; faces stay inside the tomogram and a box at least one
+    voxel thick. Changes the cut in place and returns it."""
+    nz, ny, nx = grid; n = {"x": nx, "y": ny, "z": nz}; delta = np.asarray(delta, float)
+    if cut["shape"] == "box":
+        r = box_range(cut, grid); b = cut.setdefault("box", {})
+        axes = "xyz" if name == "all" else name[0]
+        for a in axes:
+            i = AXES[a]; lo, hi = r[i]; top = n[a] - 1.0
+            if name == "all":
+                if not b.get(a):
+                    continue  # (a side at the whole range stays whole)
+                step = min(max(delta[i], -lo), top - hi); lo, hi = lo + step, hi + step
+            elif name[1] == "0":
+                lo = min(max(0.0, lo + delta[i]), hi - 1.0)
+            else:
+                hi = max(min(top, hi + delta[i]), lo + 1.0)
+            b[a] = [int(round(lo)), int(round(hi))]
+        return cut
+    pl = cut.setdefault("plane", {}); p = point_of(cut, grid)
+    if name == "along":
+        nrm = normal_of(cut); delta = nrm * float(delta @ nrm)
+    q = p + delta
+    q = np.minimum(np.maximum(q, 0.0), [nx - 1.0, ny - 1.0, nz - 1.0])
+    pl["point"] = [round(float(v), 2) for v in q]
+    return cut
+
+
 # ---- settings that move with the grid
 def _with_starts(spec):
     """Every cut, then every custom start of a moving cut (with its cut's shape, axis and angle to read)."""
@@ -329,19 +374,24 @@ def flip_cuts(spec, grid, axes):
 
 
 def bin_cuts(spec, r, grid=None):
+    rescale_cuts(spec, lambda p: [float(v) * r for v in p], lambda d: float(d) * r, lambda v, a: v * r, grid)
+
+
+def rescale_cuts(spec, to_point, to_length, to_index, grid=None):
+    """Cuts moved with the rest of the settings (parts.rescale_spec)."""
     top = None if grid is None else {"x": grid[2] - 1, "y": grid[1] - 1, "z": grid[0] - 1}
     for c, _own in _with_starts(spec):
         for b in (c.get("box") or {}, c.get("within") or {}):
             for a in "xyz":
                 if b.get(a):
-                    b[a] = [int(round(v * r)) for v in b[a]]
+                    b[a] = [int(round(to_index(v, a))) for v in b[a]]
                     if top:
                         b[a] = [max(0, min(top[a], v)) for v in b[a]]
         pl = c.get("plane")
         if isinstance(pl, dict) and pl.get("point") is not None:
-            pl["point"] = [float(v) * r for v in pl["point"]]
+            pl["point"] = to_point(pl["point"])
         if c.get("width") is not None:
-            c["width"] = float(c["width"]) * r
+            c["width"] = to_length(c["width"])
 
 
 def reset_positions(spec):

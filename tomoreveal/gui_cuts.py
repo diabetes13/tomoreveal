@@ -189,10 +189,12 @@ class CutSettings(QtW.QWidget):
             st.valueChanged.connect(lambda v: self.change(lambda c: c.__setitem__("start", float(v))))
             self.form.addRow("Angle", flow_row(ang, QtW.QLabel("around"), ax, QtW.QLabel("turned"), st))
         faces = QtW.QComboBox()  # PLAN-3.7 10.4: the inside of what the cut opens
-        faces.addItem("open (as cut)", "none"); faces.addItem("pale inside", "pale")
-        faces.setCurrentIndex(1 if c.get("cap") == "pale" else 0)
+        faces.addItem("open (as cut)", "none"); faces.addItem("pale inside", "pale"); faces.addItem("solid", "solid")
+        faces.setCurrentIndex({"pale": 1, "solid": 2}.get(c.get("cap"), 0))
         faces.setToolTip("Open: you look into the structure and see its far wall from inside, in its own colour. Pale inside: "
-                         "the inside of the opened structure is drawn in a pale tint of its colour, so the cut is easy to see.")
+                         "the inside of the opened structure is drawn in a pale tint of its colour, so the cut is easy to see. "
+                         "Solid: the cut is closed with a flat face, a little darker than the structure (a hollow one "
+                         "shows a ring).")
         faces.activated.connect(lambda i: self.change(lambda c: c.__setitem__("cap", faces.itemData(i))))
         self.form.addRow("Cut faces", faces)
         frame = QtW.QCheckBox("Show its frame in the preview"); frame.setChecked(bool(c.get("show_frame", True)))

@@ -207,6 +207,8 @@ Sometimes the image is changed during the import into Dragonfly: it is cropped, 
 
 A **clip** is a finished piece of video. **Right-click a part on the timeline ▸ Export as a clip…** saves that part, or a stretch of parts (choose the first and the last), as an MP4 of high quality, with or without the labels; it is made like a movie, with progress and Cancel. Beside it, a small `name.clip.json` notes where it came from (project, parts, size, voxel size).
 
+**Parts to reuse in another project.** **Right-click a part ▸ Export parts…** saves that part, or a stretch of parts, to a `.trparts` file with the arrows and text shown in them, their cuts and models, and (if you tick it) the movie's look; card pictures go into a folder beside it. **File ▸ Import parts…** (or drop the file on the window) puts them after the part under the playhead, as one Undo step. When something differs, a dialog asks: which structure here stands for each one in the file (matched by name or colour first; **Leave out** skips it), where positions go (**Same voxels**, **Scale to this tomogram**, or **Relative to the clip box**), and whose look to keep.
+
 **+ Add a part ▸ Video clip…** puts a clip, or any other movie file, into this movie after the part under the playhead.
 - It plays at its own speed. **Use from / to** (or drag the yellow ends of its block on the timeline) plays a stretch of it; Split cuts it in two.
 - **Fit** shows the whole clip, with bands in the background colour when its shape differs; **fill** leaves no bands and cuts off its edges.
@@ -271,7 +273,8 @@ Under the structures, **Cuts** lists what cuts the picture. The first line is **
 - **Cuts**: **Everything (all structures and the slice)**, or tick the structures it cuts (and **the slice**); the others stay whole. So the outer membrane can be cut open while the proteins inside stay whole.
 - **Keep**: what stays: inside the box or outside it (a hole); the side a plane faces or the other side; inside a slab or outside it; everything but the wedge (cut away) or only the wedge.
 - **X**, **Y**, **Z** of a box (**whole**, or from and to in voxels); **Through** (the middle, or a point you type) and **Faces** (across X, Y or Z, or a direction of your own) of a plane or slab; the **Thickness** of a slab; the **Angle** of a wedge, the axis it opens **around**, and how far it is **turned**.
-- **Cut faces**: **open (as cut)**, or **pale inside**: where the cut opens a structure, the cut material and its inside are drawn in a pale tint of its colour, so the cut is easy to see (not on see-through structures).
+- **Cut faces**: **open (as cut)**, **pale inside** (where the cut opens a structure, the cut material and its inside are drawn in a pale tint of its colour, so the cut is easy to see), or **solid** (the cut is closed with a flat face a little darker than the structure; a hollow structure shows a ring). Not on see-through structures.
+- **Drag the cut in the picture**: with a cut selected, its handles show over the preview: drag a box's face (a square) to move that face, a plane's or slab's point along its direction; Shift-drag a box (or drag its ring) to move all of it. The typed numbers follow; one drag is one Undo step; a locked cut stays.
 - **Show its frame in the preview**: a dashed outline while you work, never in the movie.
 - Boxes (and planes across X, Y or Z) are drawn as quickly as the clip box. The other cuts are worked out once on the processor and kept; the slice is cut by boxes only.
 
@@ -284,7 +287,7 @@ A cut can also **move** during a part: in the part's settings, **Moves** says ho
 **+ Add a part ▸ Reveal** offers:
 
 - **Slide back, revealing the segmentation**: the slice slides down through the tomogram and the structures appear above it (as always).
-- **A wall sweeps along X** / **along Y**: a side section of the tomogram sweeps across, and the structures appear behind it. Any slide can do this: **Slide along** Z, X or Y in its settings; its slice numbers then count along that axis (the label reads "x 120/256"). These sections are drawn in the movie preview and the movie; the **Slices** view stays on Z and says so.
+- **A wall sweeps along X** / **along Y**: a side section of the tomogram sweeps across, and the structures appear behind it. Any slide can do this: **Slide along** Z, X or Y in its settings; its slice numbers then count along that axis (the label reads "x 120/256"). **Any angle**: a plane tilted as you choose (**tilt** from flat, **turn** around Z, or **Use the camera's direction**) sweeps through the tomogram, with the tomogram resampled on it (the label reads "plane 40/301"). These sections are drawn in the movie preview and the movie; the **Slices** view stays on Z and says so.
 - **Walls close in**: a new box cut closes in from the edges of the volume to the middle half.
 - **A box opens**: a new box cut opens a hole in the middle, growing from nothing.
 
@@ -303,7 +306,7 @@ The cut is an ordinary cut in **Structures ▸ Cuts**, so its angle, where it fa
 #### A region of the slice
 
 - **+ Add a part ▸ Close-up ▸ a region of the slice I draw…**: draw a frame on the slice in the preview. The camera flies in and that region fills the picture, seen from the top, with the structures hidden and a scale bar. In its settings: the **Slice**, the **Region** (typed in voxels, or **Draw it again…**), **Show the whole slice**, the structures, and the view (tilt, turn, zoom).
-- **Slice crop** in any part's settings: draw a frame on the slice; outside it the slice is **hidden**, **dimmed** (how much shows) or **blurred**, with no outline or a white, amber or black one. The camera does not move.
+- **Slice crop** in any part's settings: draw a frame on the slice; outside it the slice is **hidden**, **dimmed** (how much shows) or **blurred**, with no outline or a white, amber or black one. The camera does not move. **Inset**: a zoomed-in picture of the crop in a corner box (which corner, how wide), with **Lines** from the crop to it; each frame is drawn twice while it shows.
 
 #### Slice thickness
 
@@ -315,6 +318,7 @@ The cut is an ordinary cut in **Structures ▸ Cuts**, so its angle, where it fa
 
 - **Move an object**, in a close-up's, overview's or hold's settings: **Pick objects…**, then click the objects in the preview (click one again to take it out; Shift-click takes the whole structure; Esc when done). They **turn** (and stay turned in the parts after it), **spin**, **rock** or **wobble** around Z, X or Y through their middle, gently or steadily, while the camera and everything else stay still.
 - **Cut in half, facing the camera**: a plane fixed to the objects, so the cut piece turns with its pale inside showing.
+- **Lift out**: the objects rise out of the tomogram (**× their height**), turn around Z while up (**° turn**), and come back (**Go back at the end**; off: they stay up in the parts after it), with a soft **Shadow on the slice** below them. **Explode**: each object of the picked structures moves away from the middle of them all (**× its distance**), and back.
 - **+ Add a part ▸ Close-up ▸ Turn an object…**: click an object; a close-up in which it turns once.
 - Arrows and text pinned to a moving object go with it. Moving objects are drawn without soft shadows.
 - **Hidden ones go by**, in any part that hides structures (the eye): **fade** (as always), **shrink**, **sink into the slice**, or **pop**. Coming back after the part is the same backwards.

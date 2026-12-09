@@ -70,6 +70,34 @@ def slice_axis(p):
     return a if a in ("x", "y") else "z"
 
 
+def slice_angle(p):
+    """After PLAN-3.7 (10.2.5): the unit normal of a slide along any angle (part["slice_axis"] "any" with
+    part["slice_angle"] = {"tilt": degrees from Z, "turn": degrees around Z from X}), or None."""
+    if (p or {}).get("slice_axis") != "any":
+        return None
+    a = p.get("slice_angle") if isinstance(p.get("slice_angle"), dict) else {}
+    t, f = np.radians(float(a.get("tilt", 30.0))), np.radians(float(a.get("turn", 0.0)))
+    return np.array([np.sin(t) * np.cos(f), np.sin(t) * np.sin(f), np.cos(t)])
+
+
+def angle_of(n):
+    """{"tilt", "turn"} (degrees, rounded) of a direction (the camera's, for example)."""
+    n = np.asarray(n, float); n = n / (np.linalg.norm(n) or 1.0)
+    if n[2] < 0:
+        n = -n  # (a plane facing down is the same plane: structures above it show)
+    return {"tilt": round(float(np.degrees(np.arccos(min(1.0, n[2])))), 1),
+            "turn": round(float(np.degrees(np.arctan2(n[1], n[0]))) % 360.0, 1)}
+
+
+def plane_range(n, shape, box=None):
+    """(first, last) distance along n from the middle of the tomogram that a plane facing n passes through the
+    tomogram (or the clip box ((x0, y0, z0), (x1, y1, z1)))."""
+    nz, ny, nx = shape; mid = np.array([(nx - 1) / 2.0, (ny - 1) / 2.0, (nz - 1) / 2.0])
+    (x0, y0, z0), (x1, y1, z1) = box if box else ((0, 0, 0), (nx - 1, ny - 1, nz - 1))
+    d = [float((np.array([x, y, z], float) - mid) @ n) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+    return min(d), max(d)
+
+
 def slice_region(p):
     """PLAN-3.7 10.5: ((x0, y0), (x1, y1)) of the region of the slice a slide shows close up, or None."""
     r = (p or {}).get("slice_region")
@@ -184,7 +212,14 @@ def flip_spec(spec, shape, axes):
                 for a in ("x", "y"):
                     if a in axes and reg.get(a):
                         lo, hi = reg[a]; reg[a] = [n[a] - 1 - hi, n[a] - 1 - lo]
-        if p.get("type") == "slide" and slice_axis(p) in axes:  # (10.2: numbers count along the slide's own axis)
+        nrm = slice_angle(p) if p.get("type") == "slide" else None
+        if nrm is not None:  # (10.2.5: the plane's direction flips with the volume; distances from the middle stay)
+            for a in axes:
+                nrm[{"x": 0, "y": 1, "z": 2}[a]] *= -1.0
+            t = float(np.degrees(np.arccos(max(-1.0, min(1.0, nrm[2])))))
+            f = float(np.degrees(np.arctan2(nrm[1], nrm[0]))) % 360.0
+            p["slice_angle"] = {"tilt": round(t, 4), "turn": round(f, 4)}
+        elif p.get("type") == "slide" and slice_axis(p) in axes:  # (10.2: numbers count along the slide's own axis)
             for key in ("from", "to"):
                 v = p.get(key)
                 if isinstance(v, int) and not isinstance(v, bool):  # a chosen slice stays the same slice ("first" and
@@ -211,13 +246,24 @@ def bin_spec(spec, r, shape=None):
     still mean the same places. shape: the new grid (nz, ny, nx), to keep numbers inside it."""
     if r == 1:
         return spec
+    rescale_spec(spec, lambda p: [float(v) * r for v in p], lambda d: float(d) * r, lambda v, a: int(v) * r, shape)
+    for cl in (spec.get("classes") or {}).values():  # sizes in voxels: the same objects are left out
+        if isinstance(cl, dict) and cl.get("min_object_voxels"):
+            cl["min_object_voxels"] = max(1, int(round(float(cl["min_object_voxels"]) * r ** 3)))
+    return spec
+
+
+def rescale_spec(spec, to_point, to_length, to_index, shape=None):
+    """Every position in the settings moved: to_point maps a point [x, y, z] (voxels), to_length a distance, to_index(v,
+    axis) a voxel number along "x" / "y" / "z" (rounded and kept inside `shape` here). Used by half size (bin_spec) and
+    by importing parts onto another tomogram (trparts). Directions stay as they are."""
     top = None if shape is None else {"x": shape[2] - 1, "y": shape[1] - 1, "z": shape[0] - 1}
 
     def pt(p):
-        return None if p is None else [float(v) * r for v in p]
+        return None if p is None else to_point(p)
 
     def one(v, a):
-        v = int(round(int(v) * r))
+        v = int(round(to_index(v, a)))
         return max(0, min(top[a], v)) if top else max(0, v)
     for a in spec.get("annotations") or []:
         for anc in [a.get("anchor"), a.get("pin")] + list(a.get("more") or []):
@@ -243,11 +289,13 @@ def bin_spec(spec, r, shape=None):
             om["centre"] = pt(om["centre"])
         cam = p.get("camera")
         if p.get("type") == "path" and isinstance(cam, dict) and cam.get("distance") is not None:
-            cam["distance"] = float(cam["distance"]) * r  # in units of 60 voxels: the same distance in nm
+            cam["distance"] = to_length(cam["distance"])  # in units of 60 voxels: the same distance in nm
         if p.get("type") == "slide":
             for key in ("from", "to"):
                 v = p.get(key)
-                if isinstance(v, int) and not isinstance(v, bool):
+                if slice_angle(p) is not None and isinstance(v, (int, float)) and not isinstance(v, bool):
+                    p[key] = to_length(v)  # (10.2.5: a distance from the middle along the plane's direction)
+                elif isinstance(v, int) and not isinstance(v, bool):
                     p[key] = one(v, slice_axis(p))
         for rk in ("slice_region", "slice_crop"):  # 10.5
             reg = p.get(rk)
@@ -255,12 +303,12 @@ def bin_spec(spec, r, shape=None):
                 for a in ("x", "y"):
                     if reg.get(a):
                         reg[a] = [one(v, a) for v in reg[a]]
-    from .cuts import bin_cuts
-    bin_cuts(spec, r, shape)  # PLAN-3.7 10.1
-    from .models import bin_place
+    from .cuts import rescale_cuts
+    rescale_cuts(spec, to_point, to_length, to_index, shape)  # PLAN-3.7 10.1
+    from .models import rescale_place
     for mo in spec.get("models") or []:  # PLAN-3.7 14
         if isinstance(mo, dict) and mo.get("place"):
-            mo["place"] = bin_place(mo["place"], r)
+            mo["place"] = rescale_place(mo["place"], to_point)
     c = spec.get("clip")
     if isinstance(c, dict):
         for a in "xyz":
@@ -268,15 +316,12 @@ def bin_spec(spec, r, shape=None):
                 c[a] = [one(c[a][0], a), one(c[a][1], a)]
     if spec.get("z_range"):
         spec["z_range"] = [one(spec["z_range"][0], "z"), one(spec["z_range"][1], "z")]
-    for cl in (spec.get("classes") or {}).values():  # sizes in voxels: the same objects are left out
-        if isinstance(cl, dict) and cl.get("min_object_voxels"):
-            cl["min_object_voxels"] = max(1, int(round(float(cl["min_object_voxels"]) * r ** 3)))
     styles = [(cl or {}).get("style") for cl in (spec.get("classes") or {}).values() if isinstance(cl, dict)]
     styles += [v for p in spec.get("shots") or [] if isinstance(p, dict)
                for v in (((p.get("look") or {}).get("styles") or {}).values() if isinstance(p.get("look"), dict) else ())]
     for st in styles:  # PLAN-3.7 12: mesh lines the same distance apart in nm
         if isinstance(st, dict) and st.get("spacing"):
-            st["spacing"] = max(0.5, float(st["spacing"]) * r)
+            st["spacing"] = max(0.5, to_length(st["spacing"]))
     return spec
 
 
@@ -627,6 +672,11 @@ def part_name(p, spec=None, ds=None):
         return f"Close-up of the slice{f' {k + 1}' if isinstance(k, int) else ''} (x {x0 + 1:.0f}–{x1 + 1:.0f}, y {y0 + 1:.0f}–{y1 + 1:.0f})"
     if t == "slide":
         f, to, s = p.get("from"), p.get("to"), p.get("structures"); ax = slice_axis(p)
+        if slice_angle(p) is not None:  # 10.2.5
+            a = p.get("slice_angle") or {}
+            what = {"above": "structures beyond", "none": "no structures", "all": "all structures", "keep": ""}[s or "keep"]
+            return (f"Slide at an angle (tilt {float(a.get('tilt', 30)):.0f}°, turn {float(a.get('turn', 0)):.0f}°)"
+                    + (f" ({what})" if what else ""))
         if (f, to, s) == ("first", "last", "none") and ax == "z":
             return "Slide up through the slices"
         if (f, to, s) == ("last", "first", "above") and ax == "z":

@@ -131,6 +131,10 @@ class ProjectManager(QtC.QObject):
         m.addSeparator()
         self.act_merge = m.addAction("Merge layer movies...", lambda: self.win.export.merge_dialog())
         self.act_merge.setToolTip("Lay separate arrow and label movies back over their 3D movie, into one MP4 (no drawing again)")
+        from . import gui_trparts  # PLAN-3.7 15
+        self.act_import_parts = m.addAction("Import parts...", lambda: gui_trparts.import_file(self.win))
+        self.act_import_parts.setToolTip("Bring in parts exported from another project (.trparts), after the part under "
+                                         "the playhead")
         from .gui_prefs import clear_cache
         self.act_clear_pieces = m.addAction("Clear the movie cache...", lambda: clear_cache(self.win))
         self.act_clear_pieces.setToolTip("Remove the kept pieces of earlier movies (Preferences ▸ Reuse unchanged parts "

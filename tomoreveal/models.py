@@ -440,11 +440,16 @@ def flip_place(place, axes, shape):
 
 def bin_place(place, r):
     """Open smaller: positions times r (r = old bin / new bin)."""
+    return rescale_place(place, lambda p: [float(v) * r for v in p])
+
+
+def rescale_place(place, to_point):
+    """A model's place with its points moved (parts.rescale_spec)."""
     if not place:
         return place
     out = dict(place)
     if out.get("centre") is not None:
-        out["centre"] = [round(float(v) * r, 3) for v in out["centre"]]
+        out["centre"] = [round(float(v), 3) for v in to_point(out["centre"])]
     if isinstance(out.get("on"), dict) and out["on"].get("point") is not None:
-        out["on"] = dict(out["on"], point=[round(float(v) * r, 3) for v in out["on"]["point"]])
+        out["on"] = dict(out["on"], point=[round(float(v), 3) for v in to_point(out["on"]["point"])])
     return out

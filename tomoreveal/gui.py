@@ -475,6 +475,8 @@ def build_gui(args):
             from .gui_drawing import DrawBar, Pen  # 3.6: drawing arrows and shapes (R17)
             self.drawbar = DrawBar(self); rl.addWidget(self.drawbar); self.pen = Pen(self); self.prev.pen = self.pen
             self.prev.overlay = OverlayDrag(self)
+            from .gui_cutdrag import CutDrag
+            self.cut_drag = CutDrag(self)  # (after PLAN-3.7: a cut's faces dragged in the picture)
             self.prev.clicked.connect(self.on_click); self.prev.dragged.connect(self.on_drag)
             self.prev.released.connect(self.on_release); self.prev.wheel.connect(self.on_wheel)
             self.clicks = ClickModes(self); self.prev.boxed.connect(self.clicks.boxed)  # the click mode in the preview, if any
@@ -982,6 +984,10 @@ def build_gui(args):
             self.empty.set_drop(False)
             paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
             projects = [p for p in paths if p.lower().endswith(".tomoreveal")]
+            parts = [p for p in paths if p.lower().endswith(".trparts")]
+            if parts and not projects:  # PLAN-3.7 15: exported parts
+                from .gui_trparts import import_file
+                e.acceptProposedAction(); import_file(self, parts[0]); return
             if projects:
                 e.acceptProposedAction(); self.project.open(projects[0])
             elif paths:

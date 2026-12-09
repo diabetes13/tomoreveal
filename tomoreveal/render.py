@@ -1,6 +1,7 @@
 """Off-screen 3D drawing of one frame (see movie.py for writing movies)."""
 import glob
 import json
+import math
 import os
 import sys
 
@@ -411,6 +412,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
             return blend(a_img, b_img, q, "dissolve", transparent)
         if s.get("card"):
             return self.draw_card(s, spec, size, aa, transparent, annotate)
+        inset = self._inset_picture(s, spec, size, aa, transparent, preview)  # 10.5.2 (drawn first: the camera stays the frame's)
         self._depth, self._depth_ok, self._last_id = None, False, None
         if size != self.size:
             self.pl.window_size = list(size); self.size = size
@@ -460,14 +462,21 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
         # No depth peeling for a see-through slice alone: with software rendering (VTK 9.6, OSMesa, 3.2) it hid the slice
         # in frames drawn without anti-aliasing. Plain blending looks right for the slice.
         ax = s.get("ax") if s.get("ax") in ("x", "y") else None  # PLAN-3.7 10.2: a section along X or Y instead
-        self.slice_actor.SetVisibility(show_slice and ax is None); self.slice_actor.GetProperty().SetOpacity(float(s["slice"]))
+        tilted = s.get("ax") == "any" and s.get("an") is not None  # (after PLAN-3.7, 10.2.5: along any angle)
+        flat_z = ax is None and not tilted  # the ordinary Z slice
+        self.slice_actor.SetVisibility(show_slice and flat_z); self.slice_actor.GetProperty().SetOpacity(float(s["slice"]))
         # the cutting plane keeps what lies above it: structures above the slice, all of them, or none
         cut = s.get("cut") or ("above" if s["reveal"] else "none")
         cb = clip_box(spec, self.shape); far = 1e9
         (x0, y0, z0), (x1, y1, z1) = cb if cb else ((-far, -far, -far), (far, far, far))
         for p, o in zip(self.cplanes, ((x0 - 0.5, 0, 0), (x1 + 0.5, 0, 0), (0, y0 - 0.5, 0), (0, y1 + 0.5, 0), (0, 0, z1 + 0.5))):
             p.SetOrigin(*o)
-        if ax is None:
+        if tilted:  # the reveal plane faces the slide's direction (the clip box's lower Z face is not used meanwhile)
+            self._axis_planes(2); n = np.asarray(s["an"], float); n = n / (np.linalg.norm(n) or 1.0)
+            mid = np.array([(self.shape[2] - 1) / 2.0, (self.shape[1] - 1) / 2.0, (self.shape[0] - 1) / 2.0])
+            d = {"above": float(s["ak"]) + 0.5, "all": -1e5}.get(cut, 1e5)
+            self.plane.SetNormal(*n); self.plane.SetOrigin(*(mid + n * d)); self._plane_axis = None
+        elif ax is None:
             self._axis_planes(2)
             self.plane.SetOrigin(0, 0, max({"above": k + 0.5, "all": -10.0}.get(cut, self.shape[0] + 10), z0 - 0.5))
         else:  # the reveal plane faces along the axis; that axis's lower clip face (now merged into it) takes the lower Z face
@@ -476,8 +485,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
             o = [0.0, 0.0, 0.0]; o[i] = max({"above": ak + 0.5, "all": -10.0}.get(cut, self.shape[2 - i] + 10), lo_i - 0.5)
             self.plane.SetOrigin(*o); self.cplanes[2 * i].SetOrigin(0, 0, z0 - 0.5)
         self._side_slice(s, ax, show_slice, (x0, y0, z0, x1, y1, z1), con, inv)
+        self._angle_slice(s if tilted else None, show_slice, z0, con, inv)
         self._sync_cut_planes()  # PLAN-3.7 10.1: boxes of some structures tighten their own planes
-        self._crop_outline(k, show_slice and ax is None)  # 10.5 D2
+        self._crop_outline(k, show_slice and flat_z)  # 10.5 D2
         # structures
         e, tgt, mode = float(s["e"]), s["target"], s["others"]
         items = self._focus_items(tgt)
@@ -550,7 +560,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
         self._cull_lines()  # 12: mesh lines on the far side of their surfaces are hidden
         self._show_path(s, spec, preview)
         self._apply_lighting(lk)
-        self._apply_slice_texture(s, spec, lk, show_slice and ax is None, cb)
+        self._apply_slice_texture(s, spec, lk, show_slice and flat_z, cb)
         self._vig = self._vignette_state(s, spec, lk, size)
         if rough and self._vig is not None:
             self._vig = dict(self._vig, blur=0.0)  # (the background blur waits for the full picture)
@@ -567,12 +577,78 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
             restore_unlit(lit)
         self._depth_ok = True  # scene_depth() may be asked from now on
         fr_img = self._effects(fr_img, s, spec, size, L35, transparent, preview)
+        if inset is not None:
+            fr_img = self._put_inset(fr_img, inset, transparent)
         if not annotate:
             return fr_img
         img = self.annotate(fr_img, s, spec, size, show_slice, transparent)
         if self._path3d:
             self._project_path(size)
         return img
+
+    # ---- 10.5.2: the inset, a zoomed-in picture of a slice crop in a corner box with lines to it
+    INSET_CORNERS = ("tr", "tl", "br", "bl")
+
+    def _inset_picture(self, s, spec, size, aa, transparent, preview):
+        """(picture, box (x0, y0, x1, y1) px, crop corners px) of a crop's inset, or None. The same frame seen from the
+        same direction, aimed at the crop's middle on the slice and as close as it needs to fill the box."""
+        c = s.get("crop") if isinstance(s.get("crop"), dict) else None
+        ins = c.get("inset") if c else None
+        if not isinstance(ins, dict) or getattr(self, "_insetting", False) or s.get("ax") is not None or not c.get("x"):
+            return None
+        from .camera import pose_camera, project
+        W, H = size; frac = min(0.6, max(0.1, float(ins.get("size", 0.3))))
+        w = int(W * frac) // 2 * 2; h = int(round(w * H / W)) // 2 * 2
+        if w < 16 or h < 16:
+            return None
+        fr = self._framer(spec, size); pos, focal, up, angle, scale = pose_camera(fr, s["pose"])
+        k = float(s["k"]) + 0.5; (x0, x1), (y0, y1) = c["x"], c["y"]
+        corners = [np.array([x, y, k], float) for x, y in ((x0 - 0.5, y0 - 0.5), (x1 + 0.5, y0 - 0.5), (x1 + 0.5, y1 + 0.5), (x0 - 0.5, y1 + 0.5))]
+        px = []
+        for P in corners:
+            fx, fy, ok = project(fr, s["pose"], P, W / H)
+            if not ok:
+                return None
+            px.append((fx * W, fy * H))
+        mid = np.mean(corners, axis=0); d = pos - focal; dist = float(np.linalg.norm(d)) or 1.0; d = d / dist
+        half = 0.5 * float(np.linalg.norm(corners[2] - corners[0])) * 1.05
+        pose = dict(s["pose"]); pose.update(c=[float(v) for v in mid], up=[float(v) for v in up], free=True)
+        pose.pop("tilt", None); pose.pop("az", None)
+        if scale is not None:
+            pose["scale"] = half; pose["pos"] = [float(v) for v in mid + d * dist]
+        else:
+            dd = half / math.tan(math.radians(angle) / 2.0); pose["pos"] = [float(v) for v in mid + d * dd]; pose["dist"] = dd
+        crop = dict(c); crop.pop("inset", None)
+        self._insetting = True
+        try:
+            img = self.draw(dict(s, pose=pose, crop=crop), spec, (w, h), aa, transparent, annotate=False, preview=preview)
+        finally:
+            self._insetting = False
+        corner = ins.get("corner") if ins.get("corner") in self.INSET_CORNERS else "br"
+        m = int(round(0.03 * H)); bx = W - m - w if corner[1] == "r" else m; by = m if corner[0] == "t" else H - m - h
+        return img, (bx, by, bx + w, by + h), px, corner, bool(ins.get("lines", True))
+
+    def _put_inset(self, fr_img, inset, transparent):
+        """The inset laid over the frame, with a white frame and (when asked) two lines from the crop to it."""
+        from PIL import Image, ImageDraw
+        img, (bx, by, bx2, by2), px, corner, lines = inset
+        base = Image.fromarray(fr_img); H = base.height; lw = max(1, int(round(2 * H / 1080)))
+        base.paste(Image.fromarray(img), (bx, by))
+        dr = ImageDraw.Draw(base)
+        col = (255, 255, 255, 255) if base.mode == "RGBA" else (255, 255, 255)
+        halo = (0, 0, 0, 160) if base.mode == "RGBA" else (0, 0, 0)
+        if lines:
+            xs, ys = [p[0] for p in px], [p[1] for p in px]
+            a, b = (min(xs), min(ys)), (max(xs), max(ys))
+            if corner in ("tr", "bl"):  # lines that don't cross the crop or the box
+                pairs = [((a[0], a[1]), (bx, by)), ((b[0], b[1]), (bx2, by2))]
+            else:
+                pairs = [((b[0], a[1]), (bx2, by)), ((a[0], b[1]), (bx, by2))]
+            for p, q in pairs:
+                dr.line([p, q], fill=halo, width=lw + 2); dr.line([p, q], fill=col, width=lw)
+            dr.line([px[0], px[1], px[2], px[3], px[0]], fill=col, width=lw)
+        dr.rectangle([bx, by, bx2 - 1, by2 - 1], outline=col, width=lw)
+        return np.asarray(base)
 
     def _set_peeling(self, on):
         """Depth peeling for see-through structures, set up by hand (3.5 phase 1A). PyVista's enable_depth_peeling()
@@ -954,6 +1030,51 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
         self._slice_at = (i, float(ak), [(max(0.0, l - 0.5) if l > -1e8 else 0.0, min(nn[j] - 1.0, h + 0.5) if h < 1e8 else nn[j] - 1.0)
                                          for j, (l, h) in enumerate(((x0, x1), (y0, y1), (z0, z1)))])
 
+    ANGLE_PX = 1024  # the longest side of a section along any angle, in samples (larger tomograms: a coarser step)
+
+    def _angle_slice(self, s, show, z0, con, inv):
+        """10.2.5: the grey section on a plane at any angle (the tomogram resampled on it, nothing outside), drawn
+        instead of the Z slice, clipped by the clip box."""
+        act = getattr(self, "angle_actor", None)
+        if s is None or not show or self.ds.tomo is None:
+            if act is not None:
+                act.SetVisibility(False)
+            return
+        ds, pv, vtk = self.ds, self.pv, self.vtk; nz, ny, nx = self.shape
+        L = float(np.linalg.norm([nx, ny, nz])); step = max(1.0, L / self.ANGLE_PX); m = int(math.ceil(L / step)) + 1
+        if act is None or act._img.dimensions[:2] != (m, m):
+            if act is not None:
+                self.pl.remove_actor(act, render=False)
+            img = pv.ImageData(dimensions=(m, m, 1), spacing=(step, step, 1), origin=(0, 0, 0))
+            img.point_data["I"] = np.full(img.n_points, np.nan, np.float32)
+            act = self.pl.add_mesh(img, scalars="I", cmap="gray", clim=(0, 255), lighting=False, show_scalar_bar=False,
+                                   nan_opacity=0.0, pickable=False, render=False)
+            act._img, act._key = img, None
+            for p in self.cplanes:  # (the clip box: x, y and the top; its own lower Z face)
+                act.mapper.AddClippingPlane(p)
+            act._z0 = vtk.vtkPlane(); act._z0.SetNormal(0, 0, 1); act.mapper.AddClippingPlane(act._z0)
+            self.angle_actor = act
+        n = np.asarray(s["an"], float); n = n / (np.linalg.norm(n) or 1.0)
+        e1 = np.cross(n, [0.0, 0.0, 1.0] if abs(n[2]) < 0.9 else [1.0, 0.0, 0.0]); e1 /= np.linalg.norm(e1); e2 = np.cross(n, e1)
+        mid = np.array([(nx - 1) / 2.0, (ny - 1) / 2.0, (nz - 1) / 2.0]); ak = float(s["ak"])
+        o = mid + n * ak - (m - 1) / 2.0 * step * (e1 + e2)
+        key = (round(ak, 2), tuple(np.round(n, 6)), tuple(con), inv, id(ds.tomo), ds.tomo_version, ds.flip, m)
+        if key != act._key or getattr(act, "_src", None) is not ds.tomo:
+            from scipy.ndimage import map_coordinates
+            t = np.arange(m, dtype=np.float32) * step
+            P = o[:, None, None] + e1[:, None, None] * t[None, None, :] + e2[:, None, None] * t[None, :, None]  # (3, j, i)
+            v = map_coordinates(ds.tomo, [P[2], P[1], P[0]], order=1, mode="constant", cval=np.nan, prefilter=False)
+            lo, hi = ds.levels(con[0], con[1])
+            g = np.clip((v.astype(np.float32) - lo) * (255.0 / (hi - lo)), 0, 255)
+            g = 255.0 - g if inv else g
+            act._img.point_data["I"] = g.ravel().astype(np.float32); act._key, act._src = key, ds.tomo
+        M = vtk.vtkMatrix4x4()
+        for r in range(3):
+            M.SetElement(r, 0, e1[r]); M.SetElement(r, 1, e2[r]); M.SetElement(r, 2, n[r]); M.SetElement(r, 3, o[r])
+        act.SetUserMatrix(M); act._z0.SetOrigin(0, 0, z0 - 0.5 if z0 > -1e8 else -1e5)
+        act.SetVisibility(True); act.GetProperty().SetOpacity(float(s["slice"]))
+        self._slice_at = (2, None)
+
     def _crop_outline(self, k, show):
         """10.5 D2: a line around the crop of the slice, in the colour the part chose (none: no line)."""
         crop = self._crop_now; a = getattr(self, "crop_actor", None)
@@ -976,7 +1097,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
 
     def slice_visible(self):
         """Whether a slice (Z, or a section along X or Y) is drawn in the last frame."""
-        return self.slice_actor.GetVisibility() or any(a.GetVisibility() for a in getattr(self, "side_actors", {}).values())
+        aa = getattr(self, "angle_actor", None)
+        return (self.slice_actor.GetVisibility() or any(a.GetVisibility() for a in getattr(self, "side_actors", {}).values())
+                or (aa is not None and aa.GetVisibility()))
 
     # ---- PLAN-3.7 10.1: cuts
     _CUT_NORMALS = ((0, 0, 1), (1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, -1))  # reveal, x-, x+, y-, y+, z+
@@ -1084,7 +1207,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
         if not om:
             return translucent
         R, c, n = np.asarray(om["R"], float), np.asarray(om["c"], float), om.get("cut")
-        M = matrix(R, c)
+        M = matrix(R, c, t=om.get("t"))  # (11.5: a lift moves them up too)
+        ex = om.get("ex")  # 11.5: explode, each object its own way
         byk = {}
         for key, comp in om["items"]:
             k = ds.id_of(key)
@@ -1093,6 +1217,12 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
         for k, comps in byk.items():
             sa = self.actors[k]
             if not sa.GetVisibility():
+                continue
+            if ex is not None and any(cid is None for cid in comps):  # every object of the structure moves apart
+                m = self._exploded(k, self.mesh_of(k), c, float(ex["a"]) * float(ex.get("far", 1.0)))
+                if m is not sa._shown_mesh:
+                    sa.mapper.SetInputData(m); sa._shown_mesh = m
+                sa._rest = True; sa._moving = True
                 continue
             if any(cid is None for cid in comps):  # the whole structure turns
                 if n is not None:
@@ -1119,16 +1249,82 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
                 op = min(op, sa.GetProperty().GetOpacity())
                 act.SetVisibility(True); act.GetProperty().SetColor(*col); set_opacity(act, op)
                 translucent |= op < 0.999
-                self._set_matrix(act, M); act._moving = True
+                Mi = M
+                if ex is not None:  # 11.5: this object moves away from the middle
+                    from .objects import object_centres
+                    oc = object_centres(ds, k).get(cid)
+                    if oc is not None:
+                        Mi = matrix(np.eye(3), c, t=(oc - c) * float(ex["a"]) * float(ex.get("far", 1.0)))
+                self._set_matrix(act, Mi); act._moving = True
         return translucent
+
+    def _lifted_points(self, om):
+        """11.5: the surface points of the objects a lift moves, moved above every slice (for their shadow)."""
+        from .surface_styles import object_of_points
+        out = []; byk = {}
+        for key, comp in om.get("items") or []:
+            k = self.ds.id_of(key)
+            if k is not None and self.mesh_of(k) is not None:
+                byk.setdefault(k, []).append(comp)
+        cache = self.__dict__.setdefault("_lift_cache", {})
+        for k, comps in byk.items():
+            mesh = self.mesh_of(k); ck = (k, tuple(sorted(-1 if c is None else int(c) for c in comps)))
+            hit = cache.get(ck)
+            if hit is None or hit[0] is not mesh:
+                pts = np.asarray(mesh.points, np.float32)
+                if not any(c is None for c in comps):
+                    pts = pts[np.isin(object_of_points(self.ds, k, pts), [int(c) for c in comps])]
+                p = pts.copy(); p[:, 2] = self.shape[0] + 1.0
+                hit = cache[ck] = (mesh, p)
+            if len(hit[1]):
+                out.append(hit[1])
+        return out
+
+    def _exploded(self, k, mesh, c, amount):
+        """11.5: structure k's surface with every object moved away from c by `amount` × its distance from it (one
+        copy per amount; the object of each point found once per surface)."""
+        if amount <= 0.0 or mesh is None:
+            return mesh
+        cache = self.__dict__.setdefault("_ex_cache", {})
+        base = cache.get(("ids", k))
+        if base is None or base[0] is not mesh:
+            from .objects import object_centres
+            from .surface_styles import object_of_points
+            pts = np.asarray(mesh.points, float); ids = object_of_points(self.ds, k, pts)
+            cen = object_centres(self.ds, k); table = np.zeros((int(ids.max(initial=0)) + 1, 3))
+            for i, p in cen.items():
+                if i < len(table):
+                    table[i] = p
+            base = (mesh, pts, ids, table, ids > 0); cache.clear(); cache[("ids", k)] = base
+        _, pts, ids, table, has = base
+        key = (k, id(mesh), tuple(np.round(c, 2)), round(amount, 4))
+        hit = cache.get(key)
+        if hit is not None:
+            return hit
+        off = (table[ids] - c) * amount; off[~has] = 0.0
+        from vtkmodules.util.numpy_support import numpy_to_vtk
+        out = mesh.copy(deep=False); vp = self.vtk.vtkPoints()  # (points of its own: a shallow copy shares them)
+        vp.SetData(numpy_to_vtk(np.ascontiguousarray((pts + off).astype(np.asarray(mesh.points).dtype)), deep=True))
+        out.SetPoints(vp)
+        if len(cache) > 16:
+            cache.pop(next(k2 for k2 in cache if k2[0] != "ids"))
+        cache[key] = out
+        return out
 
     # ---- PLAN-3.7 10.4: pale inner faces
     CAP_WHITE = 0.6  # how far the inner face's colour goes towards white
+    CAP_SOLID = 0.72  # after PLAN-3.7 (10.4.2): a solid face is the structure's colour this much as bright
 
     def _capped(self, k):
-        """Whether a cut that asks for pale faces cuts structure k in this frame."""
+        """Whether a cut that asks for pale or solid faces cuts structure k in this frame."""
+        return self._cap_kind(k) is not None
+
+    def _cap_kind(self, k):
+        """'solid' when a cut cutting structure k asks for solid faces, else 'pale' when one asks for pale, else None."""
+        k = k[0] if isinstance(k, tuple) else k
         key = self.ds.classes[k]["key"]
-        return any(c.get("cap") == "pale" and cutm.applies(c, key) for c in self._cuts_now or [])
+        kinds = {c.get("cap") for c in self._cuts_now or [] if cutm.applies(c, key)}
+        return "solid" if "solid" in kinds else "pale" if "pale" in kinds else None
 
     def _apply_caps(self):
         """Where a cut opens a structure, its inside shows. Our surfaces are wound inwards, so from inside one sees the
@@ -1162,8 +1358,14 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
             if inner.GetMapper().GetClippingPlanes() is not act.GetMapper().GetClippingPlanes():
                 inner.GetMapper().SetClippingPlanes(act.GetMapper().GetClippingPlanes())
             pr, ip = act.GetProperty(), inner.GetProperty()
-            col = np.array(pr.GetColor()); ip.SetColor(*(col + (1.0 - col) * self.CAP_WHITE))
-            ip.SetOpacity(pr.GetOpacity()); ip.SetAmbient(max(0.35, pr.GetAmbient())); ip.SetDiffuse(pr.GetDiffuse())
+            col = np.array(pr.GetColor())
+            if self._cap_kind(key) == "solid" and not getattr(act, "_om_cut", False):
+                # (10.4.2) one flat colour, no shading: through the opening the inside reads as a flat face, and a
+                # hollow structure's lumen keeps its own lit wall, so it shows as a ring
+                ip.SetColor(*(col * self.CAP_SOLID)); ip.SetAmbient(1.0); ip.SetDiffuse(0.0)
+            else:
+                ip.SetColor(*(col + (1.0 - col) * self.CAP_WHITE)); ip.SetAmbient(max(0.35, pr.GetAmbient())); ip.SetDiffuse(pr.GetDiffuse())
+            ip.SetOpacity(pr.GetOpacity())
             ip.SetSpecular(0.0); ip.SetBackfaceCulling(True); ip.SetFrontfaceCulling(False)
             pr.SetFrontfaceCulling(True)
             self._set_matrix(inner, getattr(act, "_om_M", None))  # (Phase 11: turning with its object)
@@ -1278,6 +1480,10 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
         crop = self._crop_now if self._crop_now is not None and self._crop_now.get("outside") in ("dim", "blur") else None
         bg = spec.get("style", {}).get("bg", "#000000")
         key = (key, json.dumps(crop, sort_keys=True) if crop else None, bg if crop else None)  # (10.5)
+        om = s.get("om") or {}
+        lifted = float(om.get("shadow") or 0.0) if show_slice and not on else 0.0  # 11.5: a lift's own soft shadow
+        if lifted > 0.0:
+            key = (key, "lift", json.dumps(om.get("items")), round(lifted, 3), int(s["k"]))
         if key == self._shadow_key and (not on or all(a is b for a, b in zip(getattr(self, "_shadow_src", []), [m for _, m in vis]))):
             return
         g = self._slice_grey
@@ -1286,6 +1492,12 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
             m = shadow_mask([mm.points for _, mm in vis], int(s["k"]), v, self.shape, float(sh["softness"]), clip=cb)
             if m is not None:
                 g = (g.astype(np.float32) * (1.0 - float(sh["strength"]) * m)).astype(np.uint8)
+        if lifted > 0.0:
+            from .look import shadow_mask
+            pts = self._lifted_points(om)
+            m = shadow_mask(pts, int(s["k"]), (0.0, 0.0, 1.0), self.shape, 8.0) if pts else None
+            if m is not None:
+                g = (g.astype(np.float32) * (1.0 - 0.45 * lifted * m)).astype(np.uint8)
         if crop is not None:
             g = crop_outside(g, crop, hex2rgb(bg))
         self.img.point_data["I"] = g.ravel(); self._shadow_key = key; self._shadow_src = [m for _, m in vis] if on else []
@@ -1312,6 +1524,11 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
         if s.get("ax") in ("x", "y"):  # PLAN-3.7 10.2: numbers along the section's own axis ("x 120/708")
             k = int(s["ak"]); nz = self.shape[2 - "xyz".index(s["ax"])]
             fmt = fmt.replace("slice", s["ax"]) if "slice" in fmt else f"{s['ax']} " + fmt
+        elif s.get("ax") == "any" and s.get("an") is not None:  # 10.2.5: planes along its own direction ("plane 40/310")
+            from .parts import plane_range
+            lo, hi = plane_range(np.asarray(s["an"], float), self.shape)
+            k = int(round(float(s["ak"]) - lo)); nz = int(round(hi - lo)) + 1
+            fmt = fmt.replace("slice", "plane") if "slice" in fmt else "plane " + fmt
         txt = fmt.replace("{k}", str(k + 1)).replace("{n}", str(nz))
         vox = ov.voxel_size(spec, ds)
         if sl.get("show_depth") and vox:

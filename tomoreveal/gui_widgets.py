@@ -254,6 +254,8 @@ class Preview(QtW.QLabel):
             if self.nav is not None:  # PLAN-3.7 10.1: outlines of the cuts
                 from .gui_cuts import paint_frames
                 paint_frames(p, self, self.nav.win)
+                from .gui_cutdrag import paint as paint_cut_handles
+                paint_cut_handles(p, self, self.nav.win)
             paint_marker(p, self, self.nav); paint_ring(p, self, self.nav); p.end()
 
     def mousePressEvent(self, e):

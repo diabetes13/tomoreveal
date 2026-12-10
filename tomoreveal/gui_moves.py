@@ -201,6 +201,20 @@ def _refill(win, pid):
         pp.fill_details(pid)
 
 
+def level_point(ren, fx, fy, first, ds):
+    """The point under the mouse on the level (height) of the first point, or None when that level is seen edge on: no
+    crossing, or one outside the volume (more than half its size away), as when looking from the side."""
+    pt = ren.to_plane(fx, fy, float(first[2]))
+    if pt is None:
+        return None
+    shape = np.asarray(getattr(ds, "shape", (0, 0, 0)), float)[::-1] if ds is not None else None  # (x, y, z)
+    if shape is not None and shape.size == 3 and shape.max() > 0:
+        lo, hi = -0.5 * shape, 1.5 * shape
+        if np.any(np.asarray(pt, float) < lo) or np.any(np.asarray(pt, float) > hi):
+            return None
+    return pt
+
+
 class AxisPoints(Mode):
     """'Click two points': the camera turns around the line through two clicked points."""
     main = False; stays = True
@@ -211,9 +225,10 @@ class AxisPoints(Mode):
 
     def click(self, win, fx, fy):
         ren = win.st.ren
+        pt = None
         if ren is not None and self.first is not None:  # the second point at the first one's height: a level axis
-            pt = ren.to_plane(fx, fy, float(self.first[2]))  # (a structure behind would put it at another depth)
-        else:
+            pt = level_point(ren, fx, fy, self.first, win.st.ds)  # (a structure behind would put it at another depth)
+        if pt is None:  # the first click, or the level seen edge on (from the side): the point clicked
             pt = ren.pick_point(fx, fy) if ren is not None else None
         if pt is None or win.parts_panel.part(self.part) is None:
             win.say("Nothing there. Click on a structure or on the slice.", "err"); return True

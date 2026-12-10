@@ -67,20 +67,22 @@ def ask_still(win):
 
 def picture_size(win, spec, want):
     """Pixels of the picture: the movie's size, a fixed size, or a width with the movie's shape."""
+    qw, qh = movie_size(win)
     if want is None:
-        from .estimate import QUALITIES
-        i = win.quality_cb.currentIndex() if hasattr(win, "quality_cb") else 1
-        return QUALITIES[max(0, min(i, len(QUALITIES) - 1))][1]
+        return qw, qh
     w, h = want
     if h is None:
-        from .estimate import QUALITIES
-        i = win.quality_cb.currentIndex() if hasattr(win, "quality_cb") else 1
-        qw, qh = QUALITIES[max(0, min(i, len(QUALITIES) - 1))][1]
         h = int(round(w * qh / qw))
     w, h = int(w), int(h)
     if max(w, h) > MAX_PX:  # (a square or a tall movie's shape)
         k = MAX_PX / max(w, h); w, h = int(w * k), int(h * k)
     return w, h
+
+
+def movie_size(win):
+    """The Make movie step's size: the quality box's own value (one place decides it)."""
+    wh = win.quality_cb.currentData() if hasattr(win, "quality_cb") else None
+    return tuple(int(v) for v in wh) if wh else (1920, 1080)
 
 
 def smoothing(size):

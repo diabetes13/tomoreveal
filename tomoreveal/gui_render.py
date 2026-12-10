@@ -65,8 +65,8 @@ def _surfaces(win, spec):
         yield from _surfaces_steps(win, spec)
     finally:
         w = win._surf_worker
-        if w is not None and w.isRunning():
-            win._flat_cancel = True
+        if w is not None and w.isRunning():  # the movie was cancelled: the sheet stops, the structure keeps its choice
+            win._flat_cancel = True; win._flat_keep_choice = True
 
 
 def _surfaces_steps(win, spec):
@@ -202,6 +202,7 @@ def start_surfaces(win, todo, spec=None):
         return win._params_ready()
     ds = win.st.ds; win.say("Making the new surfaces ..."); win._flat_cancel = False; win._flat_superseded = set()
     win._flat_cancel_keys = set()  # Cancel in one structure's settings stops that sheet only
+    win._flat_keep_choice = False
     win._surf_todo = todo
     names = {key: _name(win, key) for key, _, _ in todo}
 
@@ -230,6 +231,8 @@ def start_surfaces(win, todo, spec=None):
     def done(res):
         why, undo, done_flat = res
         win._surf_todo = None
+        if getattr(win, "_flat_keep_choice", False):  # stopped by a cancelled movie: Surface stays as chosen (made later)
+            win._flat_keep_choice = False; undo = []; why = ""
         newer = getattr(win, "_flat_superseded", None) or set()
         if newer:  # stopped for a newer request: that one starts next, nothing to undo for it
             win._flat_superseded = set()

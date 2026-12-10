@@ -30,12 +30,18 @@ def test_a_damaged_font_cache_is_scanned_again(tmp_path, monkeypatch):
 
 def test_a_font_asked_for_while_the_scan_runs_does_not_wait(monkeypatch):
     monkeypatch.setattr(fonts, "_TABLE", None); fonts._CACHE.clear()
-    fonts._LOCK.acquire()
+    import threading
+    held, go = threading.Event(), threading.Event()
+
+    def scan():  # another thread holds the lock, as the background scan does
+        with fonts._LOCK:
+            held.set(); go.wait(10)
+    t = threading.Thread(target=scan); t.start(); held.wait(10)
     try:
         f, _ = fonts.face("Some Font", 14)
         assert f is not None and ("Some Font", 14, False, False) not in fonts._CACHE  # not remembered
     finally:
-        fonts._LOCK.release()
+        go.set(); t.join()
 
 
 def test_roll_alone_is_a_different_pose():

@@ -120,3 +120,32 @@ def test_the_helper_does_not_load_the_renderer():
             "print(any(m in sys.modules for m in ('vtk', 'tomoreveal.render', 'tomoreveal.studio')))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
     assert out.strip() == "False"
+
+
+def test_flat_sheets_while_loading(demo, tmp_path, monkeypatch):
+    """Review 2026-12-10: during a load, out of memory gives the usual surface; the job's Cancel stops the helper."""
+    import time
+    from tomoreveal import volumes
+    from tomoreveal.studio import Studio
+    monkeypatch.setenv("TOMOREVEAL_DATA_DIR", str(tmp_path / "d"))
+    st = Studio(headless=True); st.load([demo["tomogram"], demo["labels"]], log=lambda m: None, make_renderer=False)
+    ds = st.ds; k = next(k for k, c in ds.classes.items() if c["name"] == "membrane"); key = ds.classes[k]["key"]
+    ds.params.setdefault(key, {})["soften"] = volumes.FLAT; ds.meshes.pop(k, None)
+
+    def oom(self, *a, **kw):
+        raise fp.FlatFailed('The flat sheet for "membrane" could not be made: the computer ran out of memory.')
+    monkeypatch.setattr(fp.FlatHelper, "make", oom)
+    said = []; ds.build_meshes(said.append)
+    assert k in ds.meshes and any("usual surface" in m for m in said)
+    real = fp.helper  # (the real helper, slowed down)
+    monkeypatch.undo(); monkeypatch.setenv("TOMOREVEAL_DATA_DIR", str(tmp_path / "d"))
+    slow = fp.FlatHelper.make
+    monkeypatch.setattr(fp.FlatHelper, "make", lambda self, *a, **kw: slow(self, *a, **dict(kw, sleep=30)))
+    ds.meshes.pop(k, None); t0 = time.time()
+
+    def log(m):
+        pass
+    log.cancelled = lambda: time.time() - t0 > 1
+    with pytest.raises(fp.Cancelled):
+        ds.build_meshes(log)
+    assert time.time() - t0 < 10 and real is fp.helper

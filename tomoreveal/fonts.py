@@ -15,7 +15,7 @@ COMMON = ("DejaVu Sans", "DejaVu Serif", "Liberation Sans", "Liberation Serif", 
           "Georgia", "Verdana", "Calibri", "Cambria", "Segoe UI", "Lato", "Noto Sans", "Noto Serif", "Open Sans",
           "Roboto", "Source Sans Pro", "Source Sans 3", "Ubuntu", "Fira Sans", "IBM Plex Sans", "Inter")
 EXTS = (".ttf", ".otf", ".ttc", ".otc")
-_LOCK = threading.Lock()
+_LOCK = threading.RLock()  # (face() holds it around table(): no gap for the scan to start in)
 _TABLE = None
 _MISSING = set()
 _CACHE = {}
@@ -178,12 +178,13 @@ def face(family, px, bold=False, italic=False):
     if not _new_pillow():  # Pillow before 10.1 takes whole pixel sizes only
         px = max(1, int(round(px)))
     if family not in (None, "", "DejaVu Sans"):
-        if _TABLE is None and not _LOCK.acquire(blocking=False):  # still being scanned: never wait for it (the window
-            keep = False                                            # would freeze); the usual font until it is ready
+        if not _LOCK.acquire(blocking=False):  # being scanned: never wait for it (the window would freeze); the usual
+            keep = False                        # font until it is ready
         else:
-            if _TABLE is None:
+            try:
+                f = table().get(family)
+            finally:
                 _LOCK.release()
-            f = table().get(family)
             if f is None:
                 _MISSING.add(family)
             else:

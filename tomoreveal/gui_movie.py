@@ -667,6 +667,9 @@ class MovieEditor(QtC.QObject):
         if spec is None:
             return
         spec = edits.keep_locked(self.win.spec, spec); self.history.replace_current(spec)  # (still locked: kept as it is)
+        pp = getattr(self.win, "parts_panel", None)
+        if pp is not None:
+            pp._both_for = None  # (after Undo / Redo, a split piece's change asks again)
         self.hist_timer.stop(); self.win.spec = spec; self.win._sync_thresholds()
         self.win.build_controls(); self.win.schedule(0); self.refresh_buttons()
 

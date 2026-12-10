@@ -3,6 +3,7 @@ Parts are always found by their id, never by their position in the list."""
 import copy
 
 from .common import UserError
+from .parts import span_of
 from .storyboard import build_plan, main_range, make_target, merge_settings, migrate_spec, new_id, target_items
 
 
@@ -256,13 +257,11 @@ def split_part(spec, ds, part_id, frame):
     if p["type"] == "hold":  # the camera holds still: the length is shared; the span is kept for what moves in it (objects
         # turning, structures peeling: review 2026-12-09), the plan's camera ignores it
         f = j / m; first["seconds"] = secs * f; second["seconds"] = secs * (1 - f)
-        sp = p.get("span") if isinstance(p.get("span"), dict) else dict(of=m, **{"from": 0, "to": m - 1})
-        of, i0, i1 = int(sp["of"]), int(sp["from"]), int(sp["to"])
+        of, i0, i1 = span_of(p, m)
         cut = min(i1, max(i0 + 1, int(round(i0 + j * (i1 - i0) / max(1, m - 1)))))
         first["span"] = dict(of=of, **{"from": i0, "to": cut - 1}); second["span"] = dict(of=of, **{"from": cut, "to": i1})
     else:
-        sp = p.get("span") if isinstance(p.get("span"), dict) else dict(of=m, **{"from": 0, "to": m - 1})
-        of, i0, i1 = int(sp["of"]), int(sp["from"]), int(sp["to"])
+        of, i0, i1 = span_of(p, m)
         cut = int(round(i0 + j * (i1 - i0) / max(1, m - 1)))  # the original's frame the second piece starts on
         cut = min(i1, max(i0 + 1, cut))
         first["span"] = dict(of=of, **{"from": i0, "to": cut - 1}); second["span"] = dict(of=of, **{"from": cut, "to": i1})

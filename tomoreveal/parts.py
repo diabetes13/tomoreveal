@@ -74,6 +74,35 @@ def span_u(part, j, n):
     return (a + (b - a) * j / max(1, n - 1)) / max(1, of - 1)
 
 
+def span_of(part, m):
+    """(of, from, to) of a split part's stretch (docs/dev/split.md); a whole part of m frames: (m, 0, m - 1)."""
+    sp = part.get("span") if isinstance(part.get("span"), dict) else None
+    if sp is None:
+        return m, 0, m - 1
+    return int(sp.get("of", m)), int(sp.get("from", 0)), int(sp.get("to", int(sp.get("of", m)) - 1))
+
+
+def part_frames(part, fps):
+    """Frames of a part's main phase from its length (at least one; 0.1 s at the least, as the plan does)."""
+    return max(1, round(fps * max(0.1, float(part.get("seconds", 5)))))
+
+
+def carried_frames(shots, i, own, fps):
+    """A piece of a split part (shots[i], `own` frames) and the pieces right after it that carry its motion on: their
+    frames together (a whole-part fade runs over all of them, review 2026-12-09). The later pieces follow on without a
+    gap in the original's frames and are switched on."""
+    first = shots[i]; owner = first.get("split_from") or first.get("id"); total, prev = own, first
+    for q in shots[i + 1:]:
+        if not q.get("on", True):
+            continue
+        sq, sp = q.get("span"), prev.get("span")
+        if not (isinstance(sq, dict) and isinstance(sp, dict) and q.get("split_from") == owner
+                and int(sq.get("from", -1)) == int(sp.get("to", -2)) + 1):
+            break
+        total += part_frames(q, fps); prev = q
+    return total
+
+
 def slice_axis(p):
     """The axis a slide moves along (PLAN-3.7 10.2): "z" (as always), or "x" / "y" (a side section of the tomogram)."""
     a = (p or {}).get("slice_axis")

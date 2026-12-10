@@ -16,8 +16,9 @@ from .parts import (  # most of them are used from here by other modules and tes
     hidden_in, image_block, make_target, _mark_label, merge_settings, migrate_spec, new_id, new_part, others_choice,
     others_of, part_name, part_region, set_others_choice, shot_tomogram, slice_axis, slice_crop, slice_region, target_items, text_block, tomogram_setting)
 from .parts import plane_range, slice_angle  # (after PLAN-3.7: slides along any angle)
+from .parts import carried_frames  # (split parts)
 from .paths import PathPending, path_poses
-from .transitions import ease_curve, lerp_camera, smooth01, transition_of, with_end_ease
+from .transitions import ease_curve, lerp_camera, same_camera_pose, smooth01, transition_of, with_end_ease
 
 
 def clip_box(spec, shape):
@@ -247,13 +248,6 @@ class Plan:
         return len(self.frames)
 
 
-def _same_pose(a, b):
-    return (np.allclose(a["c"], b["c"]) and abs(a["tilt"] - b["tilt"]) < 1e-6 and abs(((a["az"] - b["az"] + 180) % 360) - 180) < 1e-6
-            and abs(a["dist"] - b["dist"]) < 1e-6
-            and all(np.allclose(a[f], b[f]) if f in a and f in b else (f not in a and f not in b)
-                    for f in ("up", "pos")))  # free views (and paths): a different roll is a different pose
-
-
 def build_plan(spec, ds):
     """Settings -> Plan. Parts may come in any order; each starts where the previous one ended, and a transition is
     inserted when the camera, the slice or the close-up emphasis must change first."""
@@ -354,26 +348,13 @@ def build_plan(spec, ds):
         """Whose depth range a part shows: a piece of a split part shows its original's."""
         return cur.get("owner") or cur["id"]
 
-    def fade_frames():
-        """A piece of a split part fading over the whole part: its own frames plus those of the pieces that carry it on
-        right after it (review 2026-12-09: the fade ended with the first piece); a piece alone, its own."""
-        total, prev = split["own"], shots[cur["index"]]
-        for q in shots[cur["index"] + 1:]:
-            if not q.get("on", True):
-                continue
-            sq, sp = q.get("span"), prev.get("span")
-            if not (isinstance(sq, dict) and isinstance(sp, dict) and q.get("split_from") == cur["owner"]
-                    and int(sq.get("from", -1)) == int(sp.get("to", -2)) + 1):
-                break
-            total += max(1, round(fps * max(0.1, float(q.get("seconds", 5))))); prev = q
-        return total
-
     def start_fade(part, fade=None):
         if split["cont"] and split["same_tomo"]:  # the next piece of a split part: the fade begun before carries on
             return
         t = shot_tomogram(part); f = t["fade"] if fade is None else fade
         if fade is None and t.get("whole"):  # fade gently over the whole part (for example while the segmentation is revealed)
-            secs = (fade_frames() if split["span"] is not None else fps * float(part.get("seconds", 5))) / fps
+            own = carried_frames(shots, cur["index"], split["own"], fps) if split["span"] is not None else None
+            secs = (own / fps) if own is not None else float(part.get("seconds", 5))
             f = secs + float(part.get("pause_before") or 0)
         ramp.clear(); ramp.update(made=0, s0=st["slice"], s1=target_of(part), n=max(1, round(fps * max(0.0, float(f)))))
 
@@ -443,7 +424,7 @@ def build_plan(spec, ds):
         if not st["reveal"]:
             st.update(reveal=True, cut="all")
 
-    same_pose = _same_pose
+    same_pose = same_camera_pose
 
     def take_previous(m):
         """Overlap with the previous part: take back its last m frames (they become the start of the transition)."""

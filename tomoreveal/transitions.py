@@ -113,3 +113,12 @@ def with_end_ease(fn, part):
     if how not in ("gentle", "very_gentle"):
         return fn
     return lambda u, fn=fn, how=how: fn(ease_curve(u, "sudden", how))
+
+
+def same_camera_pose(a, b):
+    """Two camera poses are the same (no flight between them); a different roll (free views, paths) is different."""
+    import numpy as np
+    return (np.allclose(a["c"], b["c"]) and abs(a["tilt"] - b["tilt"]) < 1e-6 and abs(((a["az"] - b["az"] + 180) % 360) - 180) < 1e-6
+            and abs(a["dist"] - b["dist"]) < 1e-6
+            and all(np.allclose(a[f], b[f]) if f in a and f in b else (f not in a and f not in b)
+                    for f in ("up", "pos")))  # free views (and paths): a different roll is a different pose

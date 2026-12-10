@@ -50,9 +50,10 @@ def test_roll_alone_is_a_different_pose():
     from tomoreveal.demo import make_demo  # noqa: F401 (the plan below needs no data)
     a = {"c": np.zeros(3), "tilt": 30.0, "az": 10.0, "dist": 100.0, "up": [0, 0, 1], "pos": [0, 0, 100]}
     b = copy.deepcopy(a); b["up"] = [0, 1, 0]
-    assert sb._same_pose(a, a) and not sb._same_pose(a, b)
+    from tomoreveal.transitions import same_camera_pose as same
+    assert same(a, a) and not same(a, b)
     old = {k: v for k, v in a.items() if k not in ("up", "pos")}
-    assert sb._same_pose(old, copy.deepcopy(old))
+    assert same(old, copy.deepcopy(old))
 
 
 def test_spins_and_rocks_keep_one_speed():

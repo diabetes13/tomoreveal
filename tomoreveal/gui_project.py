@@ -129,6 +129,9 @@ class ProjectManager(QtC.QObject):
         self.act_save_as = m.addAction("Save as...", self.save_as, QtG.QKeySequence("Ctrl+Shift+S"))
         self.act_revert = m.addAction("Revert to saved", self.revert)
         m.addSeparator()
+        from . import gui_still
+        self.act_picture = m.addAction("Save picture...", lambda: gui_still.save_picture(self.win))
+        self.act_picture.setToolTip("Save the frame at the playhead as a PNG, TIFF or SVG picture, drawn like the movie")
         self.act_merge = m.addAction("Merge layer movies...", lambda: self.win.export.merge_dialog())
         self.act_merge.setToolTip("Lay separate arrow and label movies back over their 3D movie, into one MP4 (no drawing again)")
         from . import gui_trparts  # PLAN-3.7 15

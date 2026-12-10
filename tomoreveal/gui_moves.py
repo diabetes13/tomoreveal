@@ -105,7 +105,7 @@ def move_rows(panel, pid, p, form):
             for b, n in zip(boxes, "xyz"):
                 b.setPrefix(f"{n} ")
             two = QtW.QPushButton("Click two points"); two.setCheckable(True)
-            two.setToolTip("Click two points in the preview (on structures or the slice): the camera turns around the "
+            two.setToolTip("Click two points in the preview (on structures or the slice): the second is put at the first one's height, and the camera turns around the "
                            "line through them. Esc cancels.")
             win.clicks.follow(two, lambda m: isinstance(m, AxisPoints) and m.part == pid)
             two.toggled.connect(lambda on: win.clicks.start(AxisPoints(pid)) if on else win.clicks.end())
@@ -207,12 +207,16 @@ class AxisPoints(Mode):
         self.part = part; self.first = None
 
     def click(self, win, fx, fy):
-        pt = win.st.ren.pick_point(fx, fy) if win.st.ren is not None else None
+        ren = win.st.ren
+        if ren is not None and self.first is not None:  # the second point at the first one's height: a level axis
+            pt = ren.to_plane(fx, fy, float(self.first[2]))  # (a structure behind would put it at another depth)
+        else:
+            pt = ren.pick_point(fx, fy) if ren is not None else None
         if pt is None or win.parts_panel.part(self.part) is None:
             win.say("Nothing there. Click on a structure or on the slice.", "err"); return True
         if self.first is None:
             self.first = np.asarray(pt, float)
-            win.banner.show_text("Now click the second point of the axis.") if hasattr(win, "banner") else win.say("Now click the second point.")
+            win.banner.show_text("Now click the second point of the axis (at the same height as the first).") if hasattr(win, "banner") else win.say("Now click the second point.")
             return True
         d = np.asarray(pt, float) - self.first
         if np.linalg.norm(d) < 1.0:

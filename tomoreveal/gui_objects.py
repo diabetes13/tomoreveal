@@ -11,6 +11,7 @@ from .gui_widgets import flow_row
 
 def _combo(items, current, tip):
     cb = QtW.QComboBox(); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    cb.setMinimumContentsLength(10)  # (without it the boxes shrank to an unreadable 30 px in the inspector)
     for t, d in items:
         cb.addItem(t, d)
     cb.setCurrentIndex(max(0, cb.findData(current))); cb.setToolTip(tip)
@@ -59,7 +60,8 @@ def object_rows(panel, pid, p, form):
         ang.setToolTip("How far they turn (rock and wobble: how far to each side)")
         ang.editingFinished.connect(lambda: change(lambda o: o.__setitem__("angle", float(ang.value()))))
         ws.append(ang)
-    form.addRow("Move", flow_row(*ws))
+    form.addRow("Move", kind); form.addRow("Axis", axis)  # one setting per row: side by side they were cut off
+    form.addRow("Turns" if m["move"]["kind"] == "spin" else "How far", ws[2])
     cut = _combo([("no cut", "none"), ("cut in half, facing the camera", "plane")], "plane" if m.get("cut") else "none",
                  "Cut the objects in half with a plane fixed to them, so the cut piece turns with its inside showing "
                  "(the cut face is pale)")
@@ -74,7 +76,7 @@ def object_rows(panel, pid, p, form):
     cut.activated.connect(set_cut)
     speed = _combo([("gently", "gentle"), ("steadily", "steady")], m["ease"], "Gently: starts and stops slowly (turn and spin)")
     speed.activated.connect(lambda i: change(lambda o: o.__setitem__("ease", speed.itemData(i))))
-    form.addRow("", flow_row(cut, speed))
+    form.addRow("Cut", cut); form.addRow("Speed", speed)
     _note(form)
 
 
@@ -100,7 +102,9 @@ def _lift_rows(m, kind, change, form):
         ang.setToolTip("How far they turn around Z while they are up (0: no turn)")
         ang.editingFinished.connect(lambda: change(lambda o: o.__setitem__("angle", float(ang.value()))))
         ws.append(ang)
-    form.addRow("Move", flow_row(*ws))
+    form.addRow("Move", kind); form.addRow("How high" if lift else "How far", far)  # one per row (side by side: cut off)
+    if lift:
+        form.addRow("Turn", ang)
     back = QtW.QCheckBox("Go back at the end"); back.setChecked(m["back"])
     back.setToolTip("Back in their place at the end of the part; off: they stay " + ("up" if lift else "apart")
                     + " in the parts after it, until another part moves them")
@@ -112,7 +116,8 @@ def _lift_rows(m, kind, change, form):
                       "already show one)")
         sh.toggled.connect(lambda on: change(lambda o: o.__setitem__("shadow", bool(on))))
         ws.append(sh)
-    form.addRow("", flow_row(*ws))
+    for w in ws:
+        form.addRow("", w)
 
 
 def go_row(panel, pid, p, form):

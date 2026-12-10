@@ -193,15 +193,12 @@ RENDER_QUALITY = {"draft": (960, 540), "hd": (1920, 1080), "4k": (3840, 2160)}
 def _window_pieces():
     """--reuse: the same kept pieces as the window (its Preferences folder and size), else the usual folder."""
     from . import pieces as P
-    out = dict(dir=None, limit_gb=P.DEFAULT_GB)
     try:
         from PySide6 import QtCore
-        s = QtCore.QSettings("TomoReveal", "TomoReveal")
-        out["dir"] = s.value("movie/cache_dir", "") or None
-        out["limit_gb"] = float(s.value("movie/cache_gb", P.DEFAULT_GB) or P.DEFAULT_GB)
+        _, folder, gb = P.cache_prefs(QtCore.QSettings("TomoReveal", "TomoReveal").value)
     except Exception:  # noqa: BLE001 (no Qt, or a damaged settings file: the usual folder)
-        pass
-    return out
+        folder, gb = None, P.DEFAULT_GB
+    return dict(dir=folder, limit_gb=gb)
 
 
 def cmd_render(args):

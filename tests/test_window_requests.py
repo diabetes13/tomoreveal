@@ -163,3 +163,20 @@ def test_render_reuse_uses_the_windows_folder(tmp_path):
         assert got["dir"] == str(tmp_path / "pieces") and got["limit_gb"] == 7
     finally:
         s.remove("movie/cache_dir"); s.remove("movie/cache_gb"); s.sync()
+
+
+def test_cache_settings_read_one_way(tmp_path):
+    """Review 2026-12-10 (T4): the window and `tomoreveal render` read the cache settings through pieces.cache_prefs."""
+    from tomoreveal import pieces as P
+    vals = {"movie/reuse": "true", "movie/cache_dir": str(tmp_path), "movie/cache_gb": "0"}
+    assert P.cache_prefs(lambda k, d=None: vals.get(k, d)) == (True, str(tmp_path), None)
+    assert P.cache_prefs(lambda k, d=None: d) == (False, None, P.DEFAULT_GB)
+
+
+def test_window_part_defaults_rule():
+    """Review 2026-12-10 (T3): the rule itself, without the window."""
+    from tomoreveal.parts import new_part, shot_tomogram, tomogram_setting, window_part_defaults
+    for kind in ("overview", "hold"):
+        assert shot_tomogram(window_part_defaults(new_part(kind), True))["mode"] == "hidden"
+    assert shot_tomogram(window_part_defaults(new_part("overview"), False))["mode"] == "default"  # no tomogram
+    assert shot_tomogram(window_part_defaults(new_part("hold", tomogram=tomogram_setting("shown")), True))["mode"] == "shown"

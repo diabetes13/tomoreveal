@@ -1922,14 +1922,8 @@ def build_gui(args):
         def movie_cache_prefs(self):
             """Preferences ▸ Making movies (PLAN-3.7 16): (reuse unchanged parts, folder or None = TomoReveal's own,
             size limit in GB or None = no limit)."""
-            s = self.settings
-            on = s.value("movie/reuse", False, type=bool)
-            folder = s.value("movie/cache_dir", "") or None
-            try:
-                gb = int(float(s.value("movie/cache_gb", 20)))
-            except (TypeError, ValueError):
-                gb = 20
-            return on, folder, (gb if gb > 0 else None)
+            from .pieces import cache_prefs
+            return cache_prefs(self.settings.value)
 
         def preview_prefs(self):
             """Preferences ▸ the picture while you move things (3.7 4.1): (while moving: "same" / "classic" / "full",

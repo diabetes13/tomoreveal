@@ -128,38 +128,27 @@ def ask_split_change(win, part):
     return "both" if box.clickedButton() is both else "own" if box.clickedButton() is own else None
 
 
-def hide_tomogram(win, part):
-    """A new part that is not a slide shows only the segmentation (the user's choice): its tomogram starts hidden.
-    Parts that ask for the slice on purpose (a close-up of the slice: mode "shown") keep it."""
-    from .parts import shot_tomogram, tomogram_setting
-    if part.get("type") in ("slide", "card", "clip") or not (win.info or {}).get("has_tomogram"):
-        return
-    if shot_tomogram(part).get("mode", "default") == "default":
-        part["tomogram"] = tomogram_setting("hidden")
-
-
 class StayOpenMenu(QtW.QMenu):
     """A menu of tick boxes that stays open while they are ticked; it closes on a click outside or Esc (the user
     found the "Outline these" list closing at every tick unfriendly). `after` refills the ticks after a change."""
     after = None
 
+    def _tick(self, a):
+        """Tick or untick a and stay open; False when a is not a tick box (the menu does what it always does)."""
+        if a is None or not a.isEnabled() or not a.isCheckable():
+            return False
+        a.trigger()
+        if self.after is not None:
+            QtC.QTimer.singleShot(0, self.after)
+        return True
+
     def mouseReleaseEvent(self, e):  # noqa: N802
-        a = self.actionAt(e.position().toPoint())
-        if a is not None and a.isEnabled() and a.isCheckable():
-            a.trigger()
-            if self.after is not None:
-                QtC.QTimer.singleShot(0, self.after)
-            return
-        super().mouseReleaseEvent(e)
+        if not self._tick(self.actionAt(e.position().toPoint())):
+            super().mouseReleaseEvent(e)
 
     def keyPressEvent(self, e):  # noqa: N802 (Return / Space tick the item under the keyboard, menu stays open)
-        a = self.activeAction()
-        if e.key() in (QtC.Qt.Key_Return, QtC.Qt.Key_Enter, QtC.Qt.Key_Space) and a is not None and a.isCheckable():
-            a.trigger()
-            if self.after is not None:
-                QtC.QTimer.singleShot(0, self.after)
-            return
-        super().keyPressEvent(e)
+        if not (e.key() in (QtC.Qt.Key_Return, QtC.Qt.Key_Enter, QtC.Qt.Key_Space) and self._tick(self.activeAction())):
+            super().keyPressEvent(e)
 
 
 class MovieEditor(QtC.QObject):
@@ -385,7 +374,8 @@ class MovieEditor(QtC.QObject):
         if after not in (None, "start") and after not in [p["id"] for p in self.spec["shots"]]:
             after = None  # that part was undone or deleted since: put it at the playhead instead
         after = after or self.anchor()
-        hide_tomogram(self.win, part)
+        from .parts import window_part_defaults
+        window_part_defaults(part, bool((self.win.info or {}).get("has_tomogram")))  # (a part made in the window)
         edits.insert_part(self.spec, part, after=after)
         self.commit(select=part["id"], show=part["id"])
 
@@ -669,7 +659,7 @@ class MovieEditor(QtC.QObject):
         spec = edits.keep_locked(self.win.spec, spec); self.history.replace_current(spec)  # (still locked: kept as it is)
         pp = getattr(self.win, "parts_panel", None)
         if pp is not None:
-            pp._both_for = None  # (after Undo / Redo, a split piece's change asks again)
+            pp.forget_split_answer()  # (after Undo / Redo, a split piece's change asks again)
         self.hist_timer.stop(); self.win.spec = spec; self.win._sync_thresholds()
         self.win.build_controls(); self.win.schedule(0); self.refresh_buttons()
 
@@ -1149,6 +1139,10 @@ class PartsPanel(QtW.QWidget):
             self.fill_details(pid)
         elif self._filled is not None and self._filled[0] == pid:
             self._filled = (pid, self._detail_key(pid))  # the box that changed already shows the new value
+
+    def forget_split_answer(self):
+        """'Change both halves' is asked again at the next change of a split piece."""
+        self._both_for = None
 
     def fill_details(self, pid):
         """Make the settings of one part (again)."""

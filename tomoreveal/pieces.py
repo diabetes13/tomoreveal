@@ -147,6 +147,19 @@ def piece_key(spec, frames, a, b, ctx, blur=False, digests=None):
 
 # ---- the store ----
 
+def cache_prefs(value):
+    """Preferences ▸ Making movies, from a settings getter value(key, default) (QSettings.value): (reuse on, folder or
+    None = TomoReveal's own, size limit in GB or None = no limit). The window and `tomoreveal render --reuse` both read
+    the settings through here (review 2026-12-10, T4)."""
+    on = str(value("movie/reuse", False)).lower() in ("true", "1")
+    folder = value("movie/cache_dir", "") or None
+    try:
+        gb = int(float(value("movie/cache_gb", DEFAULT_GB)))
+    except (TypeError, ValueError):
+        gb = DEFAULT_GB
+    return on, folder, (gb if gb > 0 else None)
+
+
 def store_dir(base=None):
     """The store: always a folder of its own ("movie_pieces") inside the folder chosen in Preferences (or TomoReveal's own
     folder), never the chosen folder itself: clear() and prune() remove what is in the store."""

@@ -585,12 +585,24 @@ def new_part(kind, **fields):
     return p
 
 
+WINDOW_TOMOGRAM_PARTS = ("overview", "focus", "hold", "path")  # (not slides, cards, clips)
+
+
+def window_part_defaults(part, has_tomogram):
+    """What a part added in the window starts with (the user's choice, 2026-12-10): a close-up, overview, hold or path
+    shows only the segmentation, so its tomogram starts hidden. A part that asks for the slice itself (mode "shown",
+    the close-up of a slice) keeps it; the command line and old movies are not touched."""
+    if has_tomogram and part.get("type") in WINDOW_TOMOGRAM_PARTS and shot_tomogram(part).get("mode", "default") == "default":
+        part["tomogram"] = tomogram_setting("hidden")
+    return part
+
+
 def _keeps_going(p):
     """A spin or a rock: motion that should keep its speed (no slowing at the start or the end)."""
     from .moves import move_of
     try:
         return move_of(p)["kind"] in ("spin", "rock")
-    except Exception:  # noqa: BLE001 (an unusual part: as before)
+    except (KeyError, TypeError, ValueError):  # (a damaged part: as before)
         return False
 
 

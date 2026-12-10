@@ -93,6 +93,7 @@ def test_a_locked_part_keeps_its_move(window):
     r = rows(app, win, pid)
     win.editor.set_lock(pid=pid, on=True); pump(app)
     before = dict(win.parts_panel.part(pid))
-    choose(app, r["Camera movement"], "bank")
+    assert r["Camera movement"].findData("bank") < 0  # not offered (rock around the viewing direction does it)
+    choose(app, r["Camera movement"], "wobble")
     assert win.parts_panel.part(pid).get("move") == before.get("move") and win.parts_panel.part(pid).get("motion") == before.get("motion")
     assert not errors, errors

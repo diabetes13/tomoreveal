@@ -103,15 +103,28 @@ class PickBanner(_Floating):
         super().__init__(parent)
         h = QtW.QHBoxLayout(self); h.setContentsMargins(14, 6, 6, 6); h.setSpacing(10)
         self.icon = QtW.QLabel(""); self.label = QtW.QLabel(""); _bold(self.label)
-        esc = QtW.QLabel("Esc"); esc.setObjectName("keycap")
+        self.label.setWordWrap(True)  # a long message goes on in a second line (it was cut off at the banner's width)
+        esc = self.esc = QtW.QLabel("Esc"); esc.setObjectName("keycap")
         self.close_btn = QtW.QToolButton(); self.close_btn.setAutoRaise(True); set_icon(self.close_btn, "close", 18, "on-tertiary-container")
         self.close_btn.setToolTip("Stop: a click moves the view again"); self.close_btn.clicked.connect(on_close)
         self.close_btn.setFocusPolicy(QtC.Qt.NoFocus); self.close_btn.setAccessibleName("Stop")
         for w in (self.icon, self.label, esc, self.close_btn):
             h.addWidget(w)
+        h.setStretchFactor(self.label, 1); esc.setSizePolicy(QtW.QSizePolicy.Fixed, QtW.QSizePolicy.Fixed)
 
     def top_y(self):
         return 52
+
+    def place(self):
+        """As wide as the text needs up to 560 px; then high enough for the wrapped lines."""
+        p = self.parentWidget(); m = self.layout().contentsMargins()
+        others = (sum(w.sizeHint().width() for w in (self.icon, self.esc, self.close_btn))
+                  + 3 * self.layout().spacing() + m.left() + m.right())
+        fm = self.label.fontMetrics(); want = fm.horizontalAdvance(self.label.text()) + others + 8
+        w = min(want, max(200, p.width() - 32), 560)
+        h = max(self.layout().heightForWidth(w), self.sizeHint().height()) if self.layout().hasHeightForWidth() else self.sizeHint().height()
+        self.resize(w, h)
+        self.move(max(8, (p.width() - w) // 2), max(4, self.top_y())); self.raise_()
 
     def show_text(self, text):
         if not text:

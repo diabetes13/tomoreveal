@@ -116,7 +116,8 @@ def test_arc_flies_higher(studio):
 def test_slow_down_at_the_end(studio):
     spec = tr.default_spec(studio.ds)
     p = sb.new_part("overview", motion="spin", seconds=2)
-    assert p["ease_end"] == "gentle" and "ease_end" not in sb.as_legacy(p)
+    assert p["ease_end"] == "sudden" and "ease_end" not in sb.as_legacy(p)  # a new spin keeps its speed (the user's choice)
+    p["ease_end"] = "gentle"  # asked for in its settings: it slows down
     spec["shots"] = [p]
     az = [f["pose"]["az"] for f in sb.build_plan(spec, studio.ds).frames if f["phase"] == "main"]
     step = [abs(((y - x + 180) % 360) - 180) for x, y in zip(az, az[1:])]

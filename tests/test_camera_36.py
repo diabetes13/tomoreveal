@@ -173,6 +173,8 @@ def test_spin_around_the_screens_vertical_after_a_drag(studio):
 def test_rocks_and_spins_start_gently(studio):
     ds = studio.ds
     spec = tr.default_spec(ds); p = sb.new_part("overview", motion="rock", angle=30, seconds=4); spec["shots"] = [p]
+    assert p["ease_start"] == "sudden"  # new rocks keep one speed (the user's choice); asked for, they start gently:
+    p["ease_start"] = "gentle"
     az = [f["pose"]["az"] for f in _main(sb.build_plan(spec, ds), p)]
     speed = np.abs(np.diff(az))
     assert speed[0] < 0.1 * speed.max()

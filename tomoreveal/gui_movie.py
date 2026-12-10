@@ -128,6 +128,40 @@ def ask_split_change(win, part):
     return "both" if box.clickedButton() is both else "own" if box.clickedButton() is own else None
 
 
+def hide_tomogram(win, part):
+    """A new part that is not a slide shows only the segmentation (the user's choice): its tomogram starts hidden.
+    Parts that ask for the slice on purpose (a close-up of the slice: mode "shown") keep it."""
+    from .parts import shot_tomogram, tomogram_setting
+    if part.get("type") in ("slide", "card", "clip") or not (win.info or {}).get("has_tomogram"):
+        return
+    if shot_tomogram(part).get("mode", "default") == "default":
+        part["tomogram"] = tomogram_setting("hidden")
+
+
+class StayOpenMenu(QtW.QMenu):
+    """A menu of tick boxes that stays open while they are ticked; it closes on a click outside or Esc (the user
+    found the "Outline these" list closing at every tick unfriendly). `after` refills the ticks after a change."""
+    after = None
+
+    def mouseReleaseEvent(self, e):  # noqa: N802
+        a = self.actionAt(e.position().toPoint())
+        if a is not None and a.isEnabled() and a.isCheckable():
+            a.trigger()
+            if self.after is not None:
+                QtC.QTimer.singleShot(0, self.after)
+            return
+        super().mouseReleaseEvent(e)
+
+    def keyPressEvent(self, e):  # noqa: N802 (Return / Space tick the item under the keyboard, menu stays open)
+        a = self.activeAction()
+        if e.key() in (QtC.Qt.Key_Return, QtC.Qt.Key_Enter, QtC.Qt.Key_Space) and a is not None and a.isCheckable():
+            a.trigger()
+            if self.after is not None:
+                QtC.QTimer.singleShot(0, self.after)
+            return
+        super().keyPressEvent(e)
+
+
 class MovieEditor(QtC.QObject):
     """Every change to the parts goes through here: one storyboard edit function, then one undo step."""
 
@@ -351,6 +385,7 @@ class MovieEditor(QtC.QObject):
         if after not in (None, "start") and after not in [p["id"] for p in self.spec["shots"]]:
             after = None  # that part was undone or deleted since: put it at the playhead instead
         after = after or self.anchor()
+        hide_tomogram(self.win, part)
         edits.insert_part(self.spec, part, after=after)
         self.commit(select=part["id"], show=part["id"])
 
@@ -372,7 +407,7 @@ class MovieEditor(QtC.QObject):
             p["from"] = p["to"] = k; p["tomogram"] = dict(p["tomogram"], mode="shown")
             self.insert(p, after)
             self.win.say("Added one slice seen from the top. With this part selected, scroll to zoom and right-drag to move "
-                         "to the area you want; tick 'Lock the view of this part' when it looks right. Add arrows with a "
+                         "to the area you want; lock the part when it looks right. Add arrows with a "
                          "right-click.", "ok")
         elif kind in ("reveal_x", "reveal_y"):  # PLAN-3.7 10.2: the reveal along X or Y
             v = self.spec["view"]  # a view of its own, turned a little, so the section is not seen edge on
@@ -1319,7 +1354,7 @@ class PartsPanel(QtW.QWidget):
     def _outline_only_button(self, pid, choose):
         """Which structures get an outline in this part: every one (as in the Structures step) or the ticked ones only."""
         b = QtW.QToolButton(); b.setPopupMode(QtW.QToolButton.InstantPopup)
-        b.setToolButtonStyle(QtC.Qt.ToolButtonTextOnly); menu = QtW.QMenu(b); b.setMenu(menu)
+        b.setToolButtonStyle(QtC.Qt.ToolButtonTextOnly); menu = StayOpenMenu(b); b.setMenu(menu)
         b.setToolTip("Outlines on some structures only, in this part: tick the ones to outline. 'Every structure' follows the "
                      "outline boxes in the Structures step. If outlines are off, picking structures turns them on (medium) "
                      "in this part.")
@@ -1371,7 +1406,7 @@ class PartsPanel(QtW.QWidget):
                 on = (c["key"] in only) if only is not None else not (self.win.spec.get("classes", {}).get(c["key"]) or {}).get("no_outline")
                 a = menu.addAction(self._name(c["key"])); a.setCheckable(True); a.setChecked(on)
                 a.toggled.connect(lambda v, key=c["key"]: toggle(key, v))
-        menu.aboutToShow.connect(fill); label()
+        menu.aboutToShow.connect(fill); menu.after = fill; label()
         return b
 
     def _clip_length(self, pid, v):
@@ -1434,7 +1469,11 @@ class PartsPanel(QtW.QWidget):
         r["transition_rows"] = (head, kind, secs, leave, arrive, op, on, path)
 
     def _lock_row(self, pid, p, form):
-        """Lock the view of this part: it keeps its camera however the preview is moved, and the preview cannot move it."""
+        """Lock the view of this part: it keeps its camera however the preview is moved, and the preview cannot move it.
+        Shown only for a part locked this way before (older projects), so it can be unticked: 'Lock this part' at the
+        top of the settings does the same and more (the user found two locks confusing)."""
+        if not p.get("locked"):
+            return
         cb = QtW.QCheckBox("Lock the view of this part"); cb.setChecked(bool(p.get("locked")))
         cb.setToolTip("The part keeps the camera position it has now, whatever happens to the main view, and moving around in "
                       "the preview cannot change it by accident while the playhead is in this part. Untick to change it again.")

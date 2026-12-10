@@ -55,6 +55,7 @@ here in the same commit.
 | `Esc` | an angle box (Turn around X / Y / Z, Roll) | Give back the angle shown before typing | `gui_viewcube.AngleBox.keyPressEvent` |
 | `Esc` | the label editor over the preview | Drop what was typed and close it | `gui_annotations.LabelEditor` |
 | `Enter` | the label editor over the preview | Keep the text | `gui_annotations.LabelEditor` (Qt's own) |
+| `Enter` / `Return` / `Space` | a list of tick boxes that stays open ("Outline these") | Tick or untick, the list stays open | `gui_movie.StayOpenMenu.keyPressEvent` |
 | `Enter` / `Return` | a one-line text field with B / I buttons (PLAN-3.7 13.2: arrow labels, title, structure names) | Keep the text | `gui_richtext._Edit.keyPressEvent` |
 | `Ctrl+B` / `Ctrl+I` | a text field with B / I buttons | Bold / italic for the selected words | `gui_richtext._Edit.keyPressEvent` (`QKeySequence.Bold` / `Italic`) |
 

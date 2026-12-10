@@ -63,6 +63,8 @@ def set_move(panel, pid, extra=None, **change):
         up["angle"] = moves.default_angle(p, mv["kind"])
     if mv["kind"] == "turn" and old_kind != "turn":
         up["ease_start"] = "gentle"; up["ease_end"] = "gentle"
+    if mv["kind"] in ("spin", "rock") and old_kind != mv["kind"]:  # one speed to the end (the user's choice); the
+        up["ease_start"] = "sudden"; up["ease_end"] = "sudden"     # part's Slow down rows can still change it
     up.update(extra or {})
     panel.set_many(pid, up, rebuild=True)
 
@@ -72,7 +74,8 @@ def move_rows(panel, pid, p, form):
     close-up. The rows shown follow the kind."""
     win = panel.win; focus = p.get("type") == "focus"
     mv = moves.move_of(p); kind = mv["kind"]
-    form.addRow("Camera movement", _combo(KINDS_CLOSEUP if focus else KINDS_OVERVIEW, kind,
+    kinds = [k for k in (KINDS_CLOSEUP if focus else KINDS_OVERVIEW) if k[1] != "bank" or kind == "bank"]  # Bank:
+    form.addRow("Camera movement", _combo(kinds, kind,  # rock around the viewing direction does the same (kept for old parts)
                                           lambda v: set_move(panel, pid, kind=v),
                                           "How the camera moves during this part. " + KIND_TIPS.get(kind, "")))
     if kind in ("none", "wiggle"):

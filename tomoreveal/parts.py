@@ -549,7 +549,20 @@ def new_part(kind, **fields):
     if p["type"] == "overview":  # 3.6
         p.update(steady_zoom=True, centre="shown", ease_start="gentle", auto_flight=True)
     p.update(fields)
+    if p["type"] in ("overview", "focus") and _keeps_going(p):  # a spin or rock keeps one speed to its end (the user:
+        for k in ("ease_start", "ease_end"):                     # "slowing down at the end", "the speed is uneven")
+            if k not in fields and k in p:
+                p[k] = "sudden"
     return p
+
+
+def _keeps_going(p):
+    """A spin or a rock: motion that should keep its speed (no slowing at the start or the end)."""
+    from .moves import move_of
+    try:
+        return move_of(p)["kind"] in ("spin", "rock")
+    except Exception:  # noqa: BLE001 (an unusual part: as before)
+        return False
 
 
 # Settings that 3.5 gives new parts, and that parts saved before 3.5 lack (missing = the old behaviour).

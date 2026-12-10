@@ -164,7 +164,7 @@ def test_move_an_object_in_the_window(window, monkeypatch):
     win.clicks.end(); win.select_part(pid); pump(app)
     page = win.inspector.pages["part"]["page"]
     assert page.minimumSizeHint().width() <= 360
-    kind = next(c for c in page.findChildren(QtW.QComboBox) if c.findData("rock") >= 0 and c.findData("bank") < 0)  # (not the camera's)
+    kind = next(c for c in page.findChildren(QtW.QComboBox) if c.findData("lift") >= 0)  # (not the camera's)
     kind.setCurrentIndex(kind.findData("turn")); kind.activated.emit(kind.currentIndex()); win.editor.record_pending(); pump(app)
     assert win.parts_panel.part(pid)["object_move"]["move"]["kind"] == "turn"
     page = win.inspector.pages["part"]["page"]

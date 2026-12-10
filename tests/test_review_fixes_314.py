@@ -47,3 +47,11 @@ def test_roll_alone_is_a_different_pose():
     assert sb._same_pose(a, a) and not sb._same_pose(a, b)
     old = {k: v for k, v in a.items() if k not in ("up", "pos")}
     assert sb._same_pose(old, copy.deepcopy(old))
+
+
+def test_spins_and_rocks_keep_one_speed():
+    from tomoreveal.storyboard import new_part
+    assert new_part("overview", motion="spin")["ease_end"] == "sudden"
+    assert new_part("overview", motion="rock")["ease_start"] == "sudden"
+    assert new_part("overview", motion="none")["ease_end"] == "gentle"
+    assert new_part("overview", motion="spin", ease_end="gentle")["ease_end"] == "gentle"  # asked for: kept

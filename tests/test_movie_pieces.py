@@ -160,3 +160,18 @@ def _window_check(app, win, errs, tmp_path, monkeypatch):
     make(app, win)
     assert "0 frames made" in win.status_lbl.text() and "reused" in win.status_lbl.text()
     assert not errs, errs
+
+
+def test_clear_and_prune_never_follow_a_link(tmp_path):
+    """Review 2026-12-10 (A1): a link inside the store led Clear and prune to someone else's folders."""
+    import os
+    from tomoreveal import pieces as P
+    other = tmp_path / "my_work" / "results"; other.mkdir(parents=True); (other / "meta.json").write_text("{}")
+    os.utime(other / "meta.json", (1, 1))
+    root = P.store_dir(str(tmp_path / "chosen")); os.makedirs(root)
+    os.symlink(tmp_path / "my_work", os.path.join(root, "ab"))
+    os.makedirs(os.path.join(root, "cd")); os.symlink(other, os.path.join(root, "cd", "linked"))
+    P.prune(str(tmp_path / "chosen"), limit_gb=0)
+    assert other.is_dir()
+    P.clear(str(tmp_path / "chosen"))
+    assert other.is_dir() and (other / "meta.json").is_file()

@@ -268,9 +268,13 @@ def _alive(pid):
         return True
     if sys.platform == "win32":
         return None  # not told cheaply: the file's age decides
+    if pid <= 0:
+        return True  # (0 and below name process groups: such a file is left alone)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
+        return False
+    except OverflowError:  # (no process can have that number: a stray file, review 2026-12-10)
         return False
     except OSError:
         return True

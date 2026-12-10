@@ -149,3 +149,13 @@ def test_flat_sheets_while_loading(demo, tmp_path, monkeypatch):
     with pytest.raises(fp.Cancelled):
         ds.build_meshes(log)
     assert time.time() - t0 < 10 and real is fp.helper
+
+
+def test_odd_mask_names_are_handled(tmp_path):
+    """Review 2026-12-10 (A2): a huge number in a leftover's name stopped every flat sheet."""
+    names = ["flat-mask-4194304999-a.npy", "flat-mask-0-a.npy", "flat-mask--5-a.npy", "flat-mask-x-a.npy"]
+    for n in names:
+        (tmp_path / n).write_bytes(b"x")
+    fp.clear_stale(str(tmp_path))
+    left = sorted(p.name for p in tmp_path.iterdir())
+    assert "flat-mask-4194304999-a.npy" not in left and "flat-mask-0-a.npy" in left

@@ -157,8 +157,18 @@ def store_dir(base=None):
 
 
 def _is_piece(d):
-    """A folder that the store made: it holds a meta.json (only these are ever removed)."""
-    return os.path.isdir(d) and os.path.isfile(os.path.join(d, "meta.json"))
+    """A folder that the store made: it holds a meta.json (only these are ever removed). Never a link: a link inside the
+    store leads to someone else's files (review 2026-12-10: Clear and prune deleted folders outside the store)."""
+    return not os.path.islink(d) and os.path.isdir(d) and os.path.isfile(os.path.join(d, "meta.json"))
+
+
+def _subfolders(root):
+    """The store's two-letter folders, never through a link."""
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return []
+    return [n for n in names if n != "tmp" and not os.path.islink(os.path.join(root, n)) and os.path.isdir(os.path.join(root, n))]
 
 
 def piece_dir(base, key):
@@ -230,9 +240,7 @@ def prune(base=None, limit_gb=DEFAULT_GB, keep=()):
     if limit_gb is None:
         return 0
     root = store_dir(base); items = []
-    for sub in os.listdir(root) if os.path.isdir(root) else []:
-        if sub == "tmp" or not os.path.isdir(os.path.join(root, sub)):
-            continue
+    for sub in _subfolders(root):
         for key in os.listdir(os.path.join(root, sub)):
             d = os.path.join(root, sub, key)
             if not _is_piece(d):  # (anything else in the folder is left alone)
@@ -241,7 +249,8 @@ def prune(base=None, limit_gb=DEFAULT_GB, keep=()):
                 t = os.path.getmtime(os.path.join(d, "meta.json"))
             except OSError:
                 t = 0
-            size = sum(os.path.getsize(os.path.join(dp, nm)) for dp, _, ns in os.walk(d) for nm in ns)
+            size = sum(os.path.getsize(os.path.join(dp, nm)) for dp, _, ns in os.walk(d) for nm in ns
+                       if not os.path.islink(os.path.join(dp, nm)))
             items.append((t, size, key, d))
     total = sum(s for _, s, _, _ in items); limit = float(limit_gb) * 1e9; removed = 0
     for t, size, key, d in sorted(items):
@@ -258,12 +267,11 @@ def clear(base=None):
     root = store_dir(base)
     if not os.path.isdir(root):
         return
-    for sub in os.listdir(root):
+    t = os.path.join(root, "tmp")
+    if os.path.isdir(t) and not os.path.islink(t):
+        shutil.rmtree(t, ignore_errors=True)
+    for sub in _subfolders(root):
         d = os.path.join(root, sub)
-        if sub == "tmp" and os.path.isdir(d):
-            shutil.rmtree(d, ignore_errors=True); continue
-        if not os.path.isdir(d):
-            continue
         for key in os.listdir(d):
             if _is_piece(os.path.join(d, key)):
                 shutil.rmtree(os.path.join(d, key), ignore_errors=True)

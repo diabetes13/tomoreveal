@@ -1,5 +1,5 @@
 """File ▸ Save picture...: the frame at the playhead as a PNG, TIFF or SVG picture, drawn like a movie frame (the
-movie's look and smoothing, no preview helpers). The SVG holds the drawn picture (a 3D picture has no lines to keep);
+movie's look, the best smoothing, no preview helpers), up to 8192 px, with a resolution (dpi) written in the file. The SVG holds the drawn picture (a 3D picture has no lines to keep);
 it opens in Inkscape and Illustrator, where text and arrows can be added on top."""
 import base64
 import io
@@ -10,8 +10,13 @@ from PySide6 import QtWidgets as QtW
 FORMATS = (("PNG picture (.png)", "png"), ("TIFF picture (.tif), for journals", "tif"),
            ("SVG for Illustrator / Inkscape (.svg, the picture inside)", "svg"))
 SIZES = (("as the movie", None), ("HD 1920 × 1080", (1920, 1080)), ("4K 3840 × 2160", (3840, 2160)),
-         ("print, 6000 px wide", (6000, None)), ("square 2000 × 2000", (2000, 2000)))
+         ("print, 6000 px wide", (6000, None)), ("8K 7680 × 4320", (7680, 4320)), ("square 2000 × 2000", (2000, 2000)),
+         ("square 4000 × 4000", (4000, 4000)), ("a width I type", "custom"))
+DPIS = (150, 300, 600, 1200)
 DPI = 300
+MAX_PX = 8192     # measured: larger pictures came out as one corner of the scene (the drawing's own limit)
+BEST_PX = 6000    # best smoothing up to this side: above it (7680) it broke the drawing until a restart; at 8K
+#                   without smoothing the edges are too fine to see
 
 
 def ask_still(win):
@@ -28,9 +33,19 @@ def ask_still(win):
         size.addItem(t, v)
     size.setToolTip("The size in pixels. 'As the movie' uses the Make movie step's quality; the others keep the "
                     "movie's shape where only the width is given")
+    width = QtW.QSpinBox(); width.setRange(500, MAX_PX); width.setSingleStep(500); width.setValue(5000)
+    width.setSuffix(" px wide"); width.setEnabled(False)
+    width.setToolTip(f"The width in pixels (at most {MAX_PX}); the height keeps the movie's shape")
+    size.currentIndexChanged.connect(lambda i: width.setEnabled(size.itemData(i) == "custom"))
+    dpi = QtW.QComboBox()
+    for v in DPIS:
+        dpi.addItem(f"{v} dpi", v)
+    dpi.setCurrentIndex(DPIS.index(DPI))
+    dpi.setToolTip("The resolution written in the file, for journals and printing: with 300 dpi, 3000 px print 25 cm wide; "
+                   "with 600 dpi, 12.7 cm. It does not change the pixels: choose the size for that")
     clear = QtW.QCheckBox("Transparent background")
     clear.setToolTip("No background colour: the structures and the slice on a see-through background (PNG, TIFF, SVG)")
-    f.addRow("Format", fmt); f.addRow("Size", size); f.addRow("", clear)
+    f.addRow("Format", fmt); f.addRow("Size", size); f.addRow("", width); f.addRow("Resolution", dpi); f.addRow("", clear)
     bb = QtW.QDialogButtonBox(QtW.QDialogButtonBox.Save | QtW.QDialogButtonBox.Cancel)
     bb.button(QtW.QDialogButtonBox.Save).setToolTip("Choose where to save the picture")
     bb.button(QtW.QDialogButtonBox.Cancel).setToolTip("Close without saving")
@@ -46,7 +61,8 @@ def ask_still(win):
         return None
     if not path.lower().endswith("." + ext) and not (ext == "tif" and path.lower().endswith(".tiff")):
         path += "." + ext
-    return path, ext, size.currentData(), clear.isChecked()
+    want = (int(width.value()), None) if size.currentData() == "custom" else size.currentData()
+    return path, ext, want, clear.isChecked(), int(dpi.currentData())
 
 
 def picture_size(win, spec, want):
@@ -61,26 +77,34 @@ def picture_size(win, spec, want):
         i = win.quality_cb.currentIndex() if hasattr(win, "quality_cb") else 1
         qw, qh = QUALITIES[max(0, min(i, len(QUALITIES) - 1))][1]
         h = int(round(w * qh / qw))
-    return int(w), int(h)
+    w, h = int(w), int(h)
+    if max(w, h) > MAX_PX:  # (a square or a tall movie's shape)
+        k = MAX_PX / max(w, h); w, h = int(w * k), int(h * k)
+    return w, h
 
 
-def write(img, path, ext, transparent):
+def smoothing(size):
+    """Best smoothing (supersampling) up to BEST_PX, none above it (see BEST_PX)."""
+    return "ssaa" if max(size) <= BEST_PX else "off"
+
+
+def write(img, path, ext, transparent, dpi=DPI):
     """Write the picture (an RGB or RGBA array). Only the chosen file is written."""
     import numpy as np
     from PIL import Image
     a = np.ascontiguousarray(img[..., :4] if transparent and img.shape[-1] == 4 else img[..., :3]).astype(np.uint8)
     pic = Image.fromarray(a)
     if ext == "png":
-        pic.save(path, dpi=(DPI, DPI))
+        pic.save(path, dpi=(dpi, dpi))
     elif ext == "tif":
-        pic.save(path, dpi=(DPI, DPI), compression="tiff_lzw")
+        pic.save(path, dpi=(dpi, dpi), compression="tiff_lzw")
     else:
         buf = io.BytesIO(); pic.save(buf, format="PNG")
         w, h = pic.size; data = base64.b64encode(buf.getvalue()).decode("ascii")
         with open(path, "w", encoding="utf-8") as f:
             f.write(f'<?xml version="1.0" encoding="UTF-8"?>\n'
                     f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
-                    f'width="{w}" height="{h}" viewBox="0 0 {w} {h}">\n'
+                    f'width="{w * 72.0 / dpi:.2f}pt" height="{h * 72.0 / dpi:.2f}pt" viewBox="0 0 {w} {h}">\n'
                     f'  <title>TomoReveal picture</title>\n'
                     f'  <image width="{w}" height="{h}" xlink:href="data:image/png;base64,{data}"/>\n</svg>\n')
 
@@ -89,7 +113,6 @@ def save_picture(win):
     """File ▸ Save picture...: asks, draws the frame at the playhead at that size, writes it, says where."""
     import tomoreveal.gui_still as me
     from .common import UserError
-    from .look import look_settings
     if win.spec is None or win.st.ren is None or not win.st.can_show:
         win.say("Load data first: the picture is the frame at the playhead.", "err"); return None
     if win.gen is not None:
@@ -97,22 +120,22 @@ def save_picture(win):
     got = me.ask_still(win)
     if got is None:
         return None
-    path, ext, want, transparent = got
+    path, ext, want, transparent, *more = got; dpi = int(more[0]) if more else DPI
     spec = win.spec_for(); plan, i = win.st.plan_frame(spec, {"t": win.frame / max(1, win.total - 1)})
     size = picture_size(win, spec, want); ren = win.st.ren
     win.say("Drawing the picture ...")
     try:
         ren.reset_frame_state(); old = ren.text_ref_h; ren.text_ref_h = None
         try:
-            img = ren.draw(plan.frames[i], spec, size, aa=look_settings(spec)["aa"]["movie"], transparent=transparent)
+            img = ren.draw(plan.frames[i], spec, size, aa=smoothing(size), transparent=transparent)  # (best, whatever the movie)
         finally:
             ren.text_ref_h = old; ren.reset_frame_state()
-        write(img, path, ext, transparent)
+        write(img, path, ext, transparent, dpi)
     except OSError as exc:
         win.say(f"The picture could not be saved: {exc.strerror or exc}", "err"); return None
     except UserError as exc:
         win.say(str(exc), "err"); return None
     finally:
         win.schedule()
-    win.say(f"Picture saved: {os.path.basename(path)} ({size[0]} × {size[1]})", "ok")
+    win.say(f"Picture saved: {os.path.basename(path)} ({size[0]} × {size[1]}, {dpi} dpi)", "ok")
     return path

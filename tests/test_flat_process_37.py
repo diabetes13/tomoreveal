@@ -159,3 +159,13 @@ def test_odd_mask_names_are_handled(tmp_path):
     fp.clear_stale(str(tmp_path))
     left = sorted(p.name for p in tmp_path.iterdir())
     assert "flat-mask-4194304999-a.npy" not in left and "flat-mask-0-a.npy" in left
+
+
+def test_flat_stop_reasons():
+    """Review 2026-12-10 (T2): only the user's Cancel puts Surface back; the first reason counts."""
+    s = fp.FlatStop()
+    assert not s.stopped("a")
+    s.stop("a"); s.stop("b", "newer"); s.stop("b", "user")
+    assert s.stopped("a") and not s.keeps_choice("a") and s.keeps_choice("b") and not s.stopped("c")
+    s.stop(None, "movie")
+    assert s.stopped("c") and s.keeps_choice("c") and not s.keeps_choice("a")

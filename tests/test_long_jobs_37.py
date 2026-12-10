@@ -98,7 +98,7 @@ def test_newer_flat_request_replaces_the_older(app_win, demo, monkeypatch):
         app.processEvents(); QtCore.QThread.msleep(10)
     monkeypatch.setattr(fp.FlatHelper, "make", real)  # the newer one is quick
     w._param_changed(key, "flat", {"gaps": 1}); w.param_timer.stop(); w.apply_params()  # a newer request
-    assert w._flat_superseded and w._flat_superseded <= w._flat_cancel_keys
+    assert w.flat_stop.reason(key) == "newer" and w.flat_stop.keeps_choice(key)
     run_until_idle(app, w)
     w.param_timer.stop(); w.apply_params(); run_until_idle(app, w)
     k = w.st.ds.id_of(key)

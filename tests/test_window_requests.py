@@ -117,9 +117,10 @@ def test_held_keys_are_let_go_when_the_window_is_left(win):
 
 def test_closing_stops_a_long_job(win):
     app, w, errs = win
-    w._job_cancel = False; w._flat_cancel = False
+    from tomoreveal.flat_process import FlatStop
+    w._job_cancel = False; w.flat_stop = FlatStop()
     w.close(); pump(app)
-    assert w._job_cancel and w._flat_cancel
+    assert w._job_cancel and w.flat_stop.stopped("any") and w.flat_stop.reason("any") == "close"
 
 
 def test_after_undo_a_split_piece_asks_again(win):

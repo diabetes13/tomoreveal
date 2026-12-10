@@ -142,9 +142,9 @@ def test_memory_question_during_make_movie(win, monkeypatch):
 
 def test_cancel_in_one_structure_stops_only_its_sheet(win):
     app, w, errs = win
-    w._flat_cancel = False; w._flat_cancel_keys = set()
+    w.flat_stop = fp.FlatStop()
     w.cancel_flat("a#1")
-    assert w._flat_cancel is False and w._flat_cancel_keys == {"a#1"}
+    assert w.flat_stop.stopped("a#1") and not w.flat_stop.stopped("b#1") and not w.flat_stop.keeps_choice("a#1")
     assert not errs, errs
 
 
@@ -158,7 +158,7 @@ def test_a_cancelled_movie_keeps_the_flat_choice(win, monkeypatch):
     t0 = time.time()
     while not getattr(w, "_flat_busy", {}).get(key) and time.time() - t0 < 30:
         app.processEvents()
-    w._flat_cancel = True; w._flat_keep_choice = True  # as _surfaces does when the movie is cancelled
+    w.flat_stop.stop(None, "movie")  # as _surfaces does when the movie is cancelled
     wait(app, w)
     assert time.time() - t0 < 25 and w.spec["classes"][key]["soften"] == FLAT
     assert not errs, errs

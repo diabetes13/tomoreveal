@@ -38,6 +38,29 @@ class Cancelled(UserError):
     """The user cancelled the flat sheet."""
 
 
+class FlatStop:
+    """Who stopped which flat sheet of one job, and why (review 2026-12-10, T2: this replaced four loose window flags).
+    key None = every sheet of the job. Reasons: "user" (Cancel; Surface goes back), "newer" (a newer request replaces
+    it), "movie" (a cancelled movie) and "close" (the window closes): those keep the structure's choice."""
+    KEEPS_CHOICE = ("newer", "movie", "close")
+
+    def __init__(self):
+        self.why = {}
+
+    def stop(self, key=None, why="user"):
+        self.why.setdefault(key, why)  # (the first reason counts)
+
+    def stopped(self, key=None):
+        return None in self.why or key in self.why
+
+    def reason(self, key):
+        return self.why.get(key, self.why.get(None))
+
+    def keeps_choice(self, key):
+        """A sheet stopped for another reason than the user's Cancel: Surface stays as chosen."""
+        return self.reason(key) in self.KEEPS_CHOICE
+
+
 def estimate(box_shape, half=False):
     """Bytes a flat sheet of a structure in a box of this shape (z, y, x) needs at most (the largest piece's box is at
     most the structure's box). Half size: 8 times fewer voxels."""

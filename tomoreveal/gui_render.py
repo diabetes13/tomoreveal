@@ -66,7 +66,7 @@ def _surfaces(win, spec):
     finally:
         w = win._surf_worker
         if w is not None and w.isRunning():  # the movie was cancelled: the sheet stops, the structure keeps its choice
-            win._flat_cancel = True; win._flat_keep_choice = True
+            win.flat_stop.stop(None, "movie")
 
 
 def _surfaces_steps(win, spec):
@@ -100,14 +100,14 @@ def _part_flats(win, spec):
     todo = part_flats_wanted(ren, spec, build_plan(spec, ds))
     if not todo:
         return
-    win._flat_cancel = False; text = ["Making the flat sheets the movie needs ..."]
+    win.flat_stop = stop = fp.FlatStop(); text = ["Making the flat sheets the movie needs ..."]
 
     def work(log):
         for i, k in enumerate(todo):
             name = ds.classes[k]["name"]; pre = f"Flat sheet for {name}" + (f" ({i + 1} of {len(todo)})" if len(todo) > 1 else "")
             log(pre + " ...")
             with fp.watch(progress=lambda t, pre=pre: log(f"{pre}: " + t.replace("Making the flat sheet: ", "")),
-                          cancelled=lambda: win._flat_cancel, name=name):
+                          cancelled=stop.stopped, name=name):
                 ds.make_surface(k, FLAT)
         return True
     w = win._surf_worker = Worker(work); w.log.connect(while_alive(win, lambda t: text.__setitem__(0, t))); w.start()
@@ -117,7 +117,7 @@ def _part_flats(win, spec):
             yield None
     finally:
         if w.isRunning():  # the movie was cancelled: the helper is ended at once
-            win._flat_cancel = True; w.wait()
+            stop.stop(None, "movie"); w.wait()
     if w.error is not None:
         raise w.error if isinstance(w.error, UserError) else UserError(f"The flat sheets could not be made: {w.error}")
 
@@ -200,9 +200,7 @@ def start_surfaces(win, todo, spec=None):
     todo = flat_sizes(win, todo, spec)
     if not todo:
         return win._params_ready()
-    ds = win.st.ds; win.say("Making the new surfaces ..."); win._flat_cancel = False; win._flat_superseded = set()
-    win._flat_cancel_keys = set()  # Cancel in one structure's settings stops that sheet only
-    win._flat_keep_choice = False
+    ds = win.st.ds; win.say("Making the new surfaces ..."); win.flat_stop = stop = fp.FlatStop()
     win._surf_todo = todo
     names = {key: _name(win, key) for key, _, _ in todo}
 
@@ -214,7 +212,7 @@ def start_surfaces(win, todo, spec=None):
                 if flat:
                     log(FLAT_TAG + key + "\x00" + "Making the flat sheet ...")
                 with fp.watch(progress=(lambda text, key=key: log(FLAT_TAG + key + "\x00" + text)) if flat else None,
-                              cancelled=lambda key=key: win._flat_cancel or key in win._flat_cancel_keys,
+                              cancelled=lambda key=key: stop.stopped(key),
                               name=names[key]):
                     ds.make_surface(key, params=want)
                 if flat:
@@ -231,14 +229,10 @@ def start_surfaces(win, todo, spec=None):
     def done(res):
         why, undo, done_flat = res
         win._surf_todo = None
-        if getattr(win, "_flat_keep_choice", False):  # stopped by a cancelled movie: Surface stays as chosen (made later)
-            win._flat_keep_choice = False; undo = []; why = ""
-        newer = getattr(win, "_flat_superseded", None) or set()
-        if newer:  # stopped for a newer request: that one starts next, nothing to undo for it
-            win._flat_superseded = set()
-            if set(undo) <= newer:
-                why = ""
-            undo = [k for k in undo if k not in newer]
+        kept = [k for k in undo if stop.keeps_choice(k)]  # stopped by a newer request, a cancelled movie or closing:
+        if kept and len(kept) == len(undo):                 # Surface stays as chosen; nothing to say
+            why = ""
+        undo = [k for k in undo if k not in kept]
         for key in undo:
             _undo_flat(win, key)
         if win.gen is None or not why:  # Make movie says it itself

@@ -100,6 +100,8 @@ def build_gui(args):
             self.selected_cut = None  # PLAN-3.7 10.1: the cut whose settings are shown
             self._insp_last = "part"; self.selected_file = None  # what was selected last: the inspector shows it ("part" or "structure")
             self._param_pending = {}; self._soften_cb = {}; self._surf_worker = None; self._shadow_worker = None; self._shade_worker = None
+            from .flat_process import FlatStop
+            self.flat_stop = FlatStop()  # who stopped which flat sheet of the running job (a new one per job)
             self._surf_failed = {}  # structure key -> (the settings (a cache key) whose surface could not be made, why)
             self.setWindowTitle("TomoReveal"); self.setAcceptDrops(True)
             free = QtW.QApplication.primaryScreen().availableGeometry()  # never larger than the screen's free area
@@ -1330,10 +1332,7 @@ def build_gui(args):
         def cancel_flat(self, key=None):
             """Cancel: the helper is ended at once; Surface goes back to what it was (3.7 3.1.5). With a key: that
             structure's sheet only; the others in the same job are still made."""
-            if key is None:
-                self._flat_cancel = True
-            else:
-                self._flat_cancel_keys = set(getattr(self, "_flat_cancel_keys", set())) | {key}
+            self.flat_stop.stop(key, "user")
 
         def _param_changed(self, key, name, v):
             self.spec["classes"][key][name] = v; self._param_pending[key] = True; self.param_timer.start(); self.schedule()
@@ -1350,9 +1349,8 @@ def build_gui(args):
                 newer = {key for key, want, _ in running if want.get("flat") and self.spec  # 3.7 3.2.3: a newer request
                          for c in (self.info or {}).get("structures", [])  # replaces an older flat sheet still being made
                          if c["key"] == key and self._wanted_params(c, self.spec) != want}
-                if newer:  # only those sheets stop; the others in the job are still made
-                    self._flat_cancel_keys = set(getattr(self, "_flat_cancel_keys", set())) | newer
-                    self._flat_superseded = set(getattr(self, "_flat_superseded", None) or set()) | newer
+                for key in newer:  # only those sheets stop; the others in the job are still made
+                    self.flat_stop.stop(key, "newer")
                 self.param_timer.start(); return
             if not self.spec or not self.info:
                 return
@@ -2167,7 +2165,7 @@ def build_gui(args):
             ds = self.st.ds; todo = [(k, ds.key_of(k), lvl) for k, lvl in sorted(ren.surfaces_pending) if k in ds.classes]
             pieces = [p for p in sorted(ren.pieces_pending, key=str) if p[0] in ds.classes]  # 3.7 1.2
             ren.surfaces_pending = set(); ren.pieces_pending = set()
-            flats = [k for k, _, lvl in todo if lvl == FLAT]; self._flat_cancel = False
+            flats = [k for k, _, lvl in todo if lvl == FLAT]; self.flat_stop = stop = fp.FlatStop()
 
             def work(log):  # 3.7 3.3: a part's flat sheets are made in the helper process, with progress and Cancel
                 failed, made = [], []
@@ -2177,7 +2175,7 @@ def build_gui(args):
                         name = ds.classes[k]["name"]
                         with fp.watch(progress=(lambda t, name=name: log(f"Flat sheet for {name}: "
                                                                           + t.replace("Making the flat sheet: ", "")))
-                                      if lvl == FLAT else None, cancelled=lambda: self._flat_cancel, name=name):
+                                      if lvl == FLAT else None, cancelled=stop.stopped, name=name):
                             ds.make_surface(key, lvl)
                         if lvl == FLAT:
                             made.append((name, time.monotonic() - t0))
@@ -2623,7 +2621,7 @@ def build_gui(args):
             if getattr(self, "_hang_watch", None) is not None:  # closing may wait for a load: not a freeze
                 import faulthandler
                 self._hang_watch.stop(); faulthandler.cancel_dump_traceback_later()
-            self._job_cancel = True; self._flat_cancel = True  # a long load or a flat sheet stops at its next check
+            self._job_cancel = True; self.flat_stop.stop(None, "close")  # a long load or a flat sheet stops at its next check
             if self.worker is not None and self.worker.isRunning():  # let the load end, but never make a renderer for it
                 self.worker.let_go(); self.hide(); self.worker.wait()
             self.param_timer.stop()

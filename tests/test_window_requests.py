@@ -39,7 +39,9 @@ def test_new_parts_hide_the_tomogram_and_the_movie_ends_on_its_last_part(win):
     w.editor.add("overview"); pump(app)
     assert shot_tomogram(w.spec["shots"][-1] if w.spec["shots"][-1]["type"] == "overview"
                          else next(p for p in reversed(w.spec["shots"]) if p["type"] == "overview"))["mode"] == "hidden"
-    w.editor.add("slice_close"); pump(app)  # a close-up of the slice asks for it: kept
+    w.editor.add("slice_close"); pump(app)  # a close-up of the slice asks for it: kept (2026-12-13: drawn on the slice)
+    assert w.fresh is not None and w.fresh["kind"] == "slice"
+    w.clicks.boxed(0.3, 0.3, 0.7, 0.7); pump(app)
     p = next(p for p in w.spec["shots"] if (p.get("tomogram") or {}).get("mode") == "shown")
     assert p is not None
     n = len(w.spec["shots"]); w.editor.add("slide"); pump(app)

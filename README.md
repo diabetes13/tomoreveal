@@ -305,7 +305,7 @@ The cut is an ordinary cut in **Structures ▸ Cuts**, so its angle, where it fa
 
 #### A region of the slice
 
-- **+ Add a part ▸ Close-up ▸ a region of the slice I draw…**: draw a frame on the slice in the preview. The camera flies in and that region fills the picture, seen from the top, with the structures hidden and a scale bar. In its settings: the **Slice**, the **Region** (typed in voxels, or **Draw it again…**), **Show the whole slice**, the structures, and the view (tilt, turn, zoom).
+- **+ Add a part ▸ One slice, zoomed in**: draw a frame on the slice, shown alone from the top on a fresh view (it was Close-up ▸ a region of the slice I draw…). The camera flies in and that region fills the picture, seen from the top, with the structures hidden and a scale bar. In its settings: the **Slice**, the **Region** (typed in voxels, or **Draw it again…**), **Show the whole slice**, the structures, and the view (tilt, turn, zoom).
 - **Slice crop** in any part's settings: draw a frame on the slice; outside it the slice is **hidden**, **dimmed** (how much shows) or **blurred**, with no outline or a white, amber or black one. The camera does not move. **Inset**: a zoomed-in picture of the crop in a corner box (which corner, how wide), with **Lines** from the crop to it; each frame is drawn twice while it shows.
 
 #### Slice thickness
@@ -339,7 +339,7 @@ Three buttons pass what you found to the movie: **Start the slice sweep here**, 
 
 ### Step 3: Movie
 
-The **Movie** step's **+ Add a part** button opens a menu of the kinds of part, each with a small picture: **Slide up**, **Reveal**, **Overview**, **Close-up**, **Close-up of what I click**, **View from here**, **One slice**, **Camera path**, **Hold** and **Card**. Choosing one adds that part after the part under the playhead and selects it; a kind that can't be used now is greyed out and says why (for example "Needs a segmentation"). Close-up, Camera path and Card have a submenu. Under them, **Parts of the movie** lists the parts in order, one line each with its colour, number, name, length and a switch; click a line for its settings on the right, right-click it to duplicate, move or delete it. **Return to the overview at the end** and the eyes of the selected part follow.
+The **Movie** step's **+ Add a part** button opens a menu of the kinds of part, each with a small picture: **Slide up**, **Reveal**, **Overview**, **Close-up**, **Close-up of what I click**, **View from here**, **One slice, zoomed in**, **Camera path**, **Hold** and **Card**. Choosing one adds that part after the part under the playhead and selects it; a kind that can't be used now is greyed out and says why (for example "Needs a segmentation"). Close-up, Camera path and Card have a submenu. Under them, **Parts of the movie** lists the parts in order, one line each with its colour, number, name, length and a switch; click a line for its settings on the right, right-click it to duplicate, move or delete it. **Return to the overview at the end** and the eyes of the selected part follow.
 
 #### The view
 **Main view**, folded at the foot of the Movie step, sets the main view: click a view button, or use the **Tilt**, **Rotate** and **Zoom** bars. Or move around in the preview with the mouse:

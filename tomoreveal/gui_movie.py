@@ -389,16 +389,9 @@ class MovieEditor(QtC.QObject):
         elif kind == "view":  # the camera position of the main view as it is now
             v = self.spec["view"]
             self.insert(sb.new_part("view", view=dict(tilt=float(v["tilt"]), az=float(v["az"]), zoom=float(v["zoom"]), **orient.free_keys(v))), after)
-        elif kind == "slice_close":  # the slice at the playhead, seen from the top, as a view of its own (3.5)
-            v = self.spec["view"]; plan = self.win.timeline.canvas.plan; f = self.win.frame
-            k = int(plan.frames[f]["k"]) if plan is not None and 0 <= f < len(plan.frames) else "current"
-            p = sb.new_part("slide_up", seconds=4, pause_before=0.0, pause_after=0.0, structures="none", caption="",
-                            view=dict(tilt=0.0, az=float(v["az"]), zoom=max(1.5, float(v.get("zoom", 1.0)))))
-            p["from"] = p["to"] = k; p["tomogram"] = dict(p["tomogram"], mode="shown")
-            self.insert(p, after)
-            self.win.say("Added one slice seen from the top. With this part selected, scroll to zoom and right-drag to move "
-                         "to the area you want; lock the part when it looks right. Add arrows with a "
-                         "right-click.", "ok")
+        elif kind == "slice_close":  # one slice zoomed in (2026-12-13: merged with "a region of the slice I draw"):
+            # draw the area on the slice, on a fresh view from the top; the part flies in and the area fills the picture
+            self.win.clicks.start(clk.SliceRegion(None, after or self.anchor()))
         elif kind in ("reveal_x", "reveal_y"):  # PLAN-3.7 10.2: the reveal along X or Y
             v = self.spec["view"]  # a view of its own, turned a little, so the section is not seen edge on
             view = dict(tilt=float(v.get("tilt", 42)), az=float(v.get("az", 0)) - 40.0, zoom=float(v.get("zoom", 1.0)))
@@ -717,8 +710,8 @@ class MovieEditor(QtC.QObject):
             need = "needs a tomogram" if kind == "slide_up" and not has_t else "needs a segmentation" if kind == "reveal" and not has_s else ""
             a.setEnabled(not need); a.setToolTip(need)
             if kind == "slice_close":
-                a.setToolTip("The slice at the playhead on its own, seen from the top and zoomed in, with a view of its own. "
-                             "Zoom and move to the area you want to show, lock the view, and add arrows and text.")
+                a.setToolTip("One slice on its own, zoomed in: draw a frame around the area on the slice (shown from the "
+                             "top); the camera flies in and that area fills the picture. Esc cancels.")
                 a.setEnabled(has_t)
             if kind == "view":
                 a.setToolTip("A still view with its own camera position; drag in the preview to change it. "
@@ -783,8 +776,7 @@ class MovieEditor(QtC.QObject):
         sub.addSeparator()
         sub.addAction("an object I click in the preview...", lambda: self.pick_closeup(after))
         sub.addAction("a region I draw in the preview...", lambda: self.win.clicks.start(clk.Region(None, after or self.anchor())))
-        a = sub.addAction("a region of the slice I draw...", lambda: self.win.clicks.start(clk.SliceRegion(None, after or self.anchor())))
-        a.setToolTip("Draw a frame on the slice in the preview: the camera flies in and the slice fills the picture")  # 10.5
+        # (a region of the slice: + Add a part ▸ One slice, zoomed in, since 2026-12-13)
         sub.addSeparator()  # PLAN-3.7 10.3: reveal the inside
         a = sub.addAction("Cut it open...", lambda: self.cut_open(None, after))
         a.setToolTip("A close-up of a structure with a quarter of it cut away, so what is inside shows")

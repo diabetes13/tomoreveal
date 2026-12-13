@@ -182,7 +182,7 @@ PART_TILES = (("slide_up", "Slide up", "Through the slices"),
               ("closeup", "Close-up", "Of one structure"),
               ("pick", "Close-up of what I click", "Click a structure in the preview"),
               ("view", "View from here", "A still view, as the camera is now"),
-              ("slice_close", "One slice", "Zoomed in, from the top"),
+              ("slice_close", "One slice, zoomed in", "Draw the area on the slice"),
               ("path", "Camera path", "Along a structure, or through points"),
               ("hold", "Hold", "A pause"),
               ("card", "Card", "Title, thank you, or your own text"),
@@ -201,8 +201,8 @@ class PartGallery(QtW.QWidget):
             "pick": "Then click a structure, or one object of it, in the preview. Esc cancels.",
             "view": "A still view with its own camera position; drag in the preview to change it. Two in a row make "
                     "the camera fly from one to the other.",
-            "slice_close": "The slice at the playhead on its own, seen from the top and zoomed in. Zoom and move to the "
-                           "area you want, lock the view, and add arrows and text.",
+            "slice_close": "One slice on its own, zoomed in: draw a frame around the area on the slice (shown from the "
+                           "top) and the camera flies in until it fills the picture. Esc cancels.",
             "path": "The camera glides along a structure, such as a membrane, or flies through points you set",
             "hold": "Nothing moves for a moment",
             "card": "A card with text: a title at the start, a thank you at the end, or one of your own",

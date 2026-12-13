@@ -14,9 +14,13 @@ here in the same commit.
 | `Ctrl+Shift+Z` `Ctrl+Y` | everywhere except text fields (Edit menu, 3.7) | Redo | `gui.Main._menus` |
 | `Ctrl+D` | everywhere (Edit menu, 3.7) | Duplicate the selected part | `gui.Main._menus` |
 | `Alt+Up` `Alt+Down` | Structures step, not in a text field (PLAN-3.7 5.1) | Move the selected structures up / down in the order | `gui_structures.install` |
-| `Esc` | main window | Ends, in this order, the first that is on: a click mode; editing from above; a drawing tool (back to Select); editing a camera path | `gui.Main.keyPressEvent` |
+| `Esc` | main window | Ends, in this order, the first that is on: a click mode; turning a model with the mouse; editing from above; a drawing tool (back to Select); editing a camera path | `gui.Main.keyPressEvent` |
 | `Ctrl+Shift+P` | everywhere (View menu, 2026-12-13) | Photo mode on / off | `gui.Main._menus` |
 | `Space` | photo mode | Take a picture (saved at once, numbered) | `gui_photo.Photo.key` |
+| `Ctrl+F` | everywhere (Edit menu, 2026-12-13) | Search: puts the cursor in the search field of the app bar | `gui_search.install` |
+| `↓` `↑` | the search field | Move through the results | `gui_search.SearchBox.keyPressEvent` |
+| `Enter` / `Return` | the search field | Go to the chosen result | `gui_search.SearchBox.keyPressEvent` |
+| `Esc` | the search field | Close the results and empty the field | `gui_search.SearchBox.keyPressEvent` |
 | `Esc` | photo mode, no click mode on | Leave photo mode | `gui_photo.Photo.key` |
 | `←` `→` `↑` `↓` | preview | Move the view (pan) | `gui_navigate.Navigator.key` |
 | `Shift` + `←` `→` | preview | Turn 15° around the screen's up-down line (upright turning: around the tomogram's Z) | `gui_navigate.Navigator.key` → `gui_turn.key_turn` |

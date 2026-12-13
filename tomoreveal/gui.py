@@ -118,6 +118,8 @@ def build_gui(args):
             self.param_timer.timeout.connect(self.apply_params)
             self.render_timer = QtC.QTimer(self); self.render_timer.setInterval(0); self.render_timer.timeout.connect(self._render_step)
             self._build(); self._menus(); self.editor = MovieEditor(self); self.show_empty()
+            from .gui_search import install as install_search
+            install_search(self)  # 2026-12-13: Edit ▸ Find… (Ctrl+F) and the search field in the app bar
             from .gui_structures import install as structure_keys
             structure_keys(self)  # 5.1: Alt+↑ / Alt+↓ move the selected structures
             self.project = ProjectManager(self, getattr(args, "files", None) or ())

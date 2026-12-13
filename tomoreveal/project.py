@@ -29,6 +29,12 @@ FEATURES = {
              lambda spec: any(isinstance(p, dict) and isinstance(p.get("span"), dict) for p in spec.get("shots") or [])),
     "cuts": ("cuts of some structures (boxes, planes, slabs, wedges)",  # PLAN-3.7 10.1: an older version would show
              lambda spec: bool(spec.get("cuts"))),                    # them whole
+    "colour_tuning": ("brighter, darker or stronger structure colours",  # 2026-12-13: an older version would draw
+                      lambda spec: any(abs(float((((spec.get("look") or {}).get("style35") or {}).get(k, 1.0)) or 1.0) - 1.0) > 1e-6
+                                       for k in ("brightness", "colour_strength"))),  # the colours as they are
+    "model_closeup": ("models with more detail from close up",  # 2026-12-13: an older version would keep the far view
+                      lambda spec: any(isinstance(m, dict) and ((m.get("look") or {}).get("close") or "same") != "same"
+                                       for m in spec.get("models") or [])),
     "tilted_boxes": ("cut boxes tilted to an angle",  # 2026-12-13: an older version would cut with a straight box
                      lambda spec: any(isinstance(c, dict) and isinstance(c.get("tilted"), dict) for c in spec.get("cuts") or [])),
     "solid_caps": ("solid cut faces",  # after PLAN-3.7 (10.4.2): an older version would leave the cut open

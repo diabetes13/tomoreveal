@@ -174,7 +174,8 @@ FADES = (("off", "off"), ("light", "light"), ("medium", "medium"), ("strong", "s
 FADE_AMOUNT = {"off": 0.0, "light": 0.25, "medium": 0.5, "strong": 0.7}
 STYLE35_DEFAULTS = dict(preset="classic", background=None, shadow="none", reach="normal", outline="off", outline_colour="dark",
                         between=False, glass=False, glass_opacity=0.3, glass_colour="#e6dcc4", depth_fade="off", lighting=False,
-                        richer=False, glass_outline="all", material="normal", pastel=False, membrane_colour=None)
+                        richer=False, glass_outline="all", material="normal", pastel=False, membrane_colour=None,
+                        brightness=1.0, colour_strength=1.0)  # (2026-12-13: 1 = the colours as they are)
 LOOK_PRESETS = {
     "classic": dict(background="black", shadow="none", outline="off", between=False, glass=False, depth_fade="off", lighting=False, richer=False),
     "soft": dict(background="white", shadow="medium", outline="thin", outline_colour="dark", between=True, glass=False, depth_fade="medium",
@@ -329,6 +330,7 @@ def look_appearance(spec, ds, L35, k):
         col = richer(col)
     if L35["pastel"] and not mem:
         col = pastel(col)
+    col = tuned(col, L35.get("brightness", 1.0), L35.get("colour_strength", 1.0))
     if L35["material"] == "xray":  # X-ray: every structure see-through
         op *= XRAY_OPACITY
     return col, op
@@ -365,6 +367,26 @@ def pastel(rgb, amount=0.3):
 def membrane_look(L35):
     """'own' / 'glass' / 'cream' for the Membranes choice of the Look group."""
     return "glass" if L35.get("glass") else "cream" if L35.get("membrane_colour") else "own"
+
+
+BRIGHTNESS = (0.4, 1.6)       # the Look step's Brightness (40-160 %) and Colour strength (0-200 %) of the structures
+COLOUR_STRENGTH = (0.0, 2.0)
+
+
+def tuned(rgb, brightness=1.0, strength=1.0):
+    """2026-12-13: a structure's colour lighter or darker (brightness: below 1 darker, above 1 towards white) and stronger
+    or greyer (strength: 0 grey, 1 as it is, 2 twice as saturated). (1, 1) leaves the colour exactly as it is."""
+    try:
+        b, k = float(brightness), float(strength)
+    except (TypeError, ValueError):
+        return rgb
+    if abs(b - 1.0) < 1e-6 and abs(k - 1.0) < 1e-6:
+        return rgb
+    import colorsys
+    b = min(BRIGHTNESS[1], max(BRIGHTNESS[0], b)); k = min(COLOUR_STRENGTH[1], max(COLOUR_STRENGTH[0], k))
+    h, l, sat = colorsys.rgb_to_hls(*[min(1.0, max(0.0, float(v))) for v in rgb])
+    l = l * b if b <= 1.0 else l + (1.0 - l) * (b - 1.0)
+    return tuple(min(1.0, max(0.0, v)) for v in colorsys.hls_to_rgb(h, min(1.0, l), min(1.0, sat * k)))
 
 
 def richer(rgb):

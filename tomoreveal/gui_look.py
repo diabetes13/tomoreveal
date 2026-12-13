@@ -467,6 +467,16 @@ class Look35Controls(QtC.QObject):
         self.matte.toggled.connect(lambda v: self.set(lighting=bool(v)))
         for cb in (self.pastel, self.richer, self.matte):
             f.addRow(cb)
+        # 2026-12-13: the structures' colours lighter / darker, stronger / greyer (for the whole movie)
+        self.bright = _slider(int(100 * lk.BRIGHTNESS[0]), int(100 * lk.BRIGHTNESS[1]), lambda v: f"{v} %",
+                              lambda v: self.set(brightness=v / 100.0))
+        self.bright.setToolTip("Makes every structure's colour lighter (above 100 %) or darker (below 100 %)")
+        self.bright.s.setToolTip(self.bright.toolTip())
+        self.strength = _slider(int(100 * lk.COLOUR_STRENGTH[0]), int(100 * lk.COLOUR_STRENGTH[1]), lambda v: f"{v} %",
+                                lambda v: self.set(colour_strength=v / 100.0))
+        self.strength.setToolTip("Makes every structure's colour stronger (above 100 %) or greyer (below 100 %; 0 % = grey)")
+        self.strength.s.setToolTip(self.strength.toolTip())
+        f.addRow("Brightness", self.bright); f.addRow("Colour strength", self.strength)
 
     def set_membranes(self, how):
         self.set(glass=how == "glass", membrane_colour=lk.solid_colour(self.win.spec) if how == "cream" else None)
@@ -534,6 +544,7 @@ class Look35Controls(QtC.QObject):
         for cb, v in ((self.between, L["between"]), (self.pastel, L["pastel"]), (self.richer, L["richer"]), (self.matte, L["lighting"])):
             _quiet(cb, lambda cb=cb, v=v: cb.setChecked(bool(v)))
         _setv(self.glass_op, 100 * float(L["glass_opacity"])); self.mem_form.setRowVisible(self.glass_op, bool(L["glass"]))
+        _setv(self.bright, 100 * float(L.get("brightness", 1.0))); _setv(self.strength, 100 * float(L.get("colour_strength", 1.0)))
         mode = lk.membrane_look(L); self.mem_col.setVisible(mode != "own")
         col = L["glass_colour"] if mode == "glass" else (L["membrane_colour"] or lk.solid_colour(w.spec))
         self.mem_col.setStyleSheet(f"background:{col}; border:1px solid palette(mid); border-radius:3px")

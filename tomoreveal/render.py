@@ -516,6 +516,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
             self._legend_col[kk] = look_appearance(spec, ds, L35, kk)[0]  # the colour the legend shows: as drawn by the look
             col, op = appearance(spec, ds, L35, s, kk)
             gk = ds.classes[kk]["key"]; style = (s.get("vgo") or {}).get(gk)
+            op *= float((s.get("pop") or {}).get(gk, 1.0))  # see-through in this part only (2026-12-13)
             if style:  # PLAN-3.7 11.4: shrinking, sinking into the slice or popping instead of fading
                 from .objects import go_amounts
                 fo, sc, sink = go_amounts(style, vis.get(gk, 0.0)); op *= fo

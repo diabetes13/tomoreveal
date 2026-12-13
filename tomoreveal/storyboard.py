@@ -6,7 +6,7 @@ import numpy as np
 
 from .animations import closeup_animation, steady_framing
 from .frame_passes import (  # noqa: F401 (used from here)
-    LOOK_BLEND, OUTLINE_ONLY, OVERVIEW, PART_LOOK, caption_fades, depth_ranges, part_look, part_looks)
+    LOOK_BLEND, OUTLINE_ONLY, OVERVIEW, PART_LOOK, caption_fades, depth_ranges, part_look, part_looks, part_opacity, ramp)
 from . import moves, orient
 from .common import UserError
 from .parts import removed_keys, structure_order  # noqa: F401 (5.1 / 5.3, used from here)
@@ -185,12 +185,7 @@ def part_visibility(spec, frames, fps):
         for i in idx:
             q = q0 if i < a else q1 if i >= b else span_u(p, m.index(i), L)
             target[i, cols] = np.maximum(base[cols], q)
-    n = max(1, int(round(HIDE_FADE * fps)))
-    if n > 1 and len(frames) > 1:  # moving average: a linear ramp of n frames centred on each change
-        pad = np.concatenate([np.repeat(target[:1], n, 0), target, np.repeat(target[-1:], n, 0)])
-        c = np.cumsum(np.vstack([np.zeros((1, len(keys))), pad]), 0)
-        lo = np.arange(len(frames)) + n - n // 2
-        target = (c[lo + n] - c[lo]) / n
+    target = ramp(target, max(1, int(round(HIDE_FADE * fps))))  # a linear ramp of n frames centred on each change
     for i, f in enumerate(frames):
         v = {k: round(float(q * q * (3 - 2 * q)), 4) for k, q in zip(keys, target[i]) if q > 1e-6}
         if v:
@@ -901,7 +896,7 @@ def build_plan(spec, ds):
         caption_fades(frames, max(1, int(round(cap_fade * fps))))
     if any(isinstance(p.get("look"), dict) and p["look"] for p in spec.get("shots", [])):
         part_looks(spec, frames, fps)  # effects only in some parts (3.5)
-    part_visibility(spec, frames, fps)  # structures hidden in some parts (3.6)
+    part_visibility(spec, frames, fps); part_opacity(spec, frames, fps, HIDE_FADE)  # hidden (3.6) / see-through in some parts
     from .cuts import frame_cuts
     frame_cuts(spec, frames)  # PLAN-3.7 10.1: the cuts that are on in each part (only when the movie has cuts)
     from .parts import thickness_of
@@ -957,6 +952,9 @@ def main_range(plan, part_id):
     return None
 
 
+JSON_KEYS = ("om", "vgo", "crop", "cutq", "vis", "pop")
+
+
 def state_key(s):
     p = s["pose"]
     oth = s["others"] if not isinstance(s["others"], dict) else json.dumps(s["others"], sort_keys=True)
@@ -973,18 +971,11 @@ def state_key(s):
         extra += (json.dumps(s.get("ovp"), sort_keys=True), json.dumps(s.get("ovpfrom"), sort_keys=True), s.get("ovpq"))
     if s.get("cuts") is not None:  # PLAN-3.7 10.1: the cuts on in this part
         extra += (tuple(s["cuts"]),)
-    if s.get("om"):  # 11.1: objects turning
-        extra += (json.dumps(s["om"], sort_keys=True),)
-    if s.get("vgo"):  # 11.4: how structures go
-        extra += (json.dumps(s["vgo"], sort_keys=True),)
     if s.get("th"):  # 10.6: averaged slices
         extra += (int(s["th"]),)
-    if s.get("crop"):  # 10.5: the slice cropped
-        extra += (json.dumps(s["crop"], sort_keys=True),)
-    if s.get("cutq"):  # 10.2.2: cuts moving
-        extra += (json.dumps(s["cutq"], sort_keys=True),)
-    if s.get("vis"):  # structures hidden in some parts (3.6)
-        extra += (json.dumps(s["vis"], sort_keys=True),)
+    for name in JSON_KEYS:  # objects turning (11.1) / going (11.4), the slice cropped (10.5), cuts moving (10.2.2),
+        if s.get(name):     # structures hidden (3.6) or see-through (2026-12-13) in some parts
+            extra += (json.dumps(s[name], sort_keys=True),)
     if s.get("lk") or s.get("lkfrom"):  # effects in some parts only (3.5)
         extra += (json.dumps(s.get("lk"), sort_keys=True), json.dumps(s.get("lkfrom"), sort_keys=True), s.get("lkq"))
     if p.get("fov") is not None:  # field of view per point of a camera path (3.5)

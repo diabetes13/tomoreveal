@@ -3,6 +3,7 @@ hides it in the whole movie or in the selected part only (`part["each"][key] = "
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
 from . import edits, storyboard as sb
+from .parts import opacity_in
 from .gui_theme import DIM, part_colour
 
 SCOPES = (("the whole movie", "movie"), ("the selected part only", "part"))
@@ -140,6 +141,20 @@ def set_hidden(win, pid, key, hide):
     win.editor.commit()
 
 
+def set_opacity(win, pid, key, share):
+    """A structure's opacity in one part only (a share of its opacity in the movie; 1 = as in the movie), as one edit."""
+    p = win.parts_panel.part(pid)
+    if p is None:
+        return
+    own = dict(p.get("opacity") or {})
+    if share >= 0.9995:
+        own.pop(key, None)
+    else:
+        own[key] = round(float(share), 3)
+    if own != (p.get("opacity") or {}):
+        win.parts_panel.set(pid, "opacity", own or None)
+
+
 class PartEyes(QtW.QWidget):
     """3.7 (Q3): the Movie step's own eyes, under the outline of parts: one per structure, acting on the part selected
     on the timeline only (the Structures step's eyes can still act on the whole movie)."""
@@ -156,14 +171,18 @@ class PartEyes(QtW.QWidget):
             if w is not None:
                 w.setParent(None); w.deleteLater()
         self.eyes = {}
-        for i, c in enumerate(structs):
+        for r, c in enumerate(structs):
             k = c["key"]; eye = EyeButton(); eye.toggled.connect(lambda on, k=k: self._toggled(k, on))
+            eye.setToolTip("Shown in the selected part; click to hide it in this part only")
             sw = QtW.QLabel(""); sw.setFixedSize(12, 12); name = QtW.QLabel("")
-            r, col = divmod(i, 2)
-            for j, w in enumerate((eye, sw, name)):
-                self.grid.addWidget(w, r, col * 3 + j)
-            self.eyes[k] = dict(eye=eye, sw=sw, name=name)
-        self.grid.setColumnStretch(2, 1); self.grid.setColumnStretch(5, 1)
+            op = QtW.QSpinBox(); op.setRange(0, 100); op.setSuffix(" %"); op.setValue(100); op.setKeyboardTracking(False)
+            op.setToolTip("Opacity of this structure in the selected part only, as a share of its opacity in the movie "
+                          "(100 % = as in the rest of the movie). It fades in and out at the part's edges.")
+            op.lineEdit().setToolTip(op.toolTip()); op.valueChanged.connect(lambda v, k=k: self._opacity(k, v))
+            for j, w in enumerate((eye, sw, name, op)):
+                self.grid.addWidget(w, r, j)
+            self.eyes[k] = dict(eye=eye, sw=sw, name=name, op=op)
+        self.grid.setColumnStretch(2, 1)
 
     def refresh(self):
         w = self.win
@@ -174,7 +193,8 @@ class PartEyes(QtW.QWidget):
         self.setVisible(bool(structs))
         part = _part(w)
         if part is None:
-            self.head.setText("Select a part on the timeline to hide structures in that part only."); self.head.setStyleSheet(DIM)
+            self.head.setText("Select a part on the timeline to hide structures, or make them see-through, in that part "
+                              "only."); self.head.setStyleSheet(DIM)
         else:
             n = w.spec["shots"].index(part) + 1
             self.head.setText(f"<b>Shown in part {n}</b>"); self.head.setStyleSheet("")
@@ -183,6 +203,10 @@ class PartEyes(QtW.QWidget):
             sc = w.spec["classes"].get(k, {}); on = bool(sc.get("show", True))
             e["sw"].setStyleSheet(f"background:{sc.get('color', '#888')}; border:1px solid palette(mid)")
             e["name"].setText(sc.get("name", k)); e["name"].setStyleSheet("" if on else DIM)
+            share = opacity_in(part).get(k, 1.0) if part is not None else 1.0
+            e["op"].blockSignals(True); e["op"].setValue(int(round(100 * share))); e["op"].blockSignals(False)
+            e["op"].setEnabled(part is not None and on and k not in hidden)
+            e["op"].setStyleSheet("" if share >= 0.9995 else "font-weight: bold")
             if part is None:
                 e["eye"].set_state(on, enabled=False, tip="Select a part on the timeline first")
             elif not on:
@@ -191,6 +215,11 @@ class PartEyes(QtW.QWidget):
                 gone = k in hidden
                 e["eye"].set_state(not gone, dot=gone, tip=("Hidden in this part only; click to show it here" if gone else
                                                             "Shown in this part; click to hide it in this part only"))
+
+    def _opacity(self, k, v):
+        part = _part(self.win)
+        if part is not None:
+            set_opacity(self.win, part["id"], k, v / 100.0)
 
     def _toggled(self, k, on):
         part = _part(self.win)

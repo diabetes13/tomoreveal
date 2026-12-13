@@ -419,6 +419,16 @@ def hidden_in(part):
     return {k for k, v in each_of(part).items() if v == "hide"}
 
 
+def opacity_in(part):
+    """{structure key: 0..1} of a part (2026-12-13; any kind of part): the structure's opacity in this part, as a
+    share of its opacity in the movie (1 = as in the movie). Missing = as in the movie everywhere."""
+    out = {}
+    for k, v in ((part or {}).get("opacity") or {}).items():
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v:
+            out[k] = min(1.0, max(0.0, float(v)))
+    return {k: v for k, v in out.items() if v < 0.9995}
+
+
 def closeup_others(part):
     """The others setting a close-up's frames carry. Without per-structure choices it is the part's own setting
     (old projects draw exactly as before); with them, a dict that also holds "each"."""

@@ -50,6 +50,8 @@ FEATURES = {
     "label_places": ("labels in places of their own in some parts",  # 5.2: an older version would draw them elsewhere
                      lambda spec: any(isinstance(p, dict) and isinstance(p.get("overlay_place"), dict) and p["overlay_place"]
                                       for p in spec.get("shots") or [])),
+    "part_opacity": ("structures see-through in some parts only",  # 2026-12-13: an older version would draw them
+                     lambda spec: any(isinstance(p, dict) and p.get("opacity") for p in spec.get("shots") or [])),  # as in the movie
     "peel": ("structures that fade away slowly over a part",  # PLAN-3.7 10.3: an older version would hide them at once
              lambda spec: any(isinstance(p, dict) and p.get("peel") for p in spec.get("shots") or [])),
     "slice_region": ("close-ups of a region of the slice",  # PLAN-3.7 10.5: an older version would show the whole slice

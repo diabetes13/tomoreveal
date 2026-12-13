@@ -1,8 +1,8 @@
-"""Passes over the frames of a plan, after build_plan has made them: the looks of single parts, caption fades and the
-depth range of the depth fade."""
+"""Passes over the frames of a plan, after build_plan has made them: the looks of single parts, caption fades, the
+depth range of the depth fade and the opacity of structures in single parts."""
 import numpy as np
 
-from .parts import focus_box
+from .parts import focus_box, opacity_in
 
 
 OVERVIEW = "(overview)"  # the owner of the depth range after the flight back: the overview of the whole movie
@@ -192,3 +192,38 @@ def _between(ra, rb, q):
     sa, sb = ra[0] + 0.4 * (ra[1] - ra[0]), rb[0] + 0.4 * (rb[1] - rb[0])
     s, far = sa * (sb / sa) ** q, ra[1] * (rb[1] / ra[1]) ** q
     return ((s - 0.4 * far) / 0.6, far)
+
+
+def ramp(target, n):
+    """Values per frame (frames x columns) with each change spread over a linear ramp of n frames centred on it (a
+    moving average): how a structure hidden in a part (3.6), or see-through in it, fades out and back in."""
+    if n <= 1 or len(target) <= 1:
+        return target
+    pad = np.concatenate([np.repeat(target[:1], n, 0), target, np.repeat(target[-1:], n, 0)])
+    c = np.cumsum(np.vstack([np.zeros((1, target.shape[1])), pad]), 0)
+    lo = np.arange(len(target)) + n - n // 2
+    return (c[lo + n] - c[lo]) / n
+
+
+def part_opacity(spec, frames, fps, fade):
+    """2026-12-13: frames get "pop" = {structure key: 0..1}, the share of a structure's opacity in the movie that it
+    has in this frame, when some part sets one (`part["opacity"]`). It changes over `fade` seconds around a part
+    change, as hiding does; card frames keep the value before them. Plans without it are unchanged."""
+    shots = [p for p in spec.get("shots", []) if p.get("on", True)]
+    own = {p["id"]: opacity_in(p) for p in shots}
+    keys = sorted(set().union(*own.values())) if own else []
+    if not keys:
+        return
+    target = np.ones((len(frames), len(keys))); prev = None
+    for i, f in enumerate(frames):
+        if f.get("card") and prev is not None:
+            target[i] = prev
+        else:
+            o = own.get(f.get("part"), {})
+            target[i] = [o.get(k, 1.0) for k in keys]
+        prev = target[i]
+    target = ramp(target, max(1, int(round(fade * fps))))
+    for f, row in zip(frames, target):
+        v = {k: round(float(q), 4) for k, q in zip(keys, row) if q < 0.9999}
+        if v:
+            f["pop"] = v

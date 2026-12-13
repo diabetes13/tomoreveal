@@ -30,7 +30,7 @@ from test_navigate import pump, window  # noqa: E402,F401 (fixture)
 
 def test_drag_a_face_in_the_window(window):
     app, win, errors = window
-    win.show_step(win.STEP_STRUCTURES); pump(app)
+    win.show_step(win.STEP_MOVIE); pump(app)
     win.cuts_panel.add("box"); pump(app); win.do_preview(); pump(app)
     c = cm.cuts_of(win.spec)[0]; n0 = win.editor.history.pos; x0 = list(c["box"]["x"])
     from tomoreveal.gui_cutdrag import shown_handles

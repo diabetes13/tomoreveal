@@ -1,4 +1,4 @@
-"""Cuts in the window (PLAN-3.7 Phase 10.1): the list in the Structures step, a cut's settings in the inspector, and
+"""Cuts in the window (PLAN-3.7 Phase 10.1): the list in the Movie step (Structures step before 2026-12-13), a cut's settings in the inspector, and
 "Cuts in this part" in a part's settings. The model is cuts.py; every change is one Undo step."""
 import json
 
@@ -46,7 +46,7 @@ def where_words(win, c):
 
 
 def select_cut(win, cid):
-    """Show a cut's settings on the right (Structures step); CLIP: the clip box."""
+    """Show a cut's settings on the right (Movie step); CLIP: the clip box."""
     win.selected_cut = cid; win._insp_last = "clip" if cid == CLIP else "cut"
     win.inspector.sync(); win.cuts_panel.sync()
     if cid != CLIP:
@@ -83,8 +83,8 @@ class CutsPanel(QtW.QWidget):
 
     def open_clip(self):
         w = self.win
-        if w.steps.currentIndex() != w.STEP_STRUCTURES:
-            w.show_step(w.STEP_STRUCTURES)
+        if w.steps.currentIndex() != w.STEP_MOVIE:
+            w.show_step(w.STEP_MOVIE)
         select_cut(w, CLIP)
 
     def add(self, shape):
@@ -117,7 +117,7 @@ class CutsPanel(QtW.QWidget):
         if pid is not None:
             c["only_in"] = [pid]
         w.spec.setdefault("cuts", []).append(c)
-        w.editor.commit(); w.show_step(w.STEP_STRUCTURES); select_cut(w, c["id"])
+        w.editor.commit(); w.show_step(w.STEP_MOVIE); select_cut(w, c["id"])
         return c
 
     def sync(self):
@@ -453,7 +453,7 @@ def part_rows(panel, pid, p, form):
         def set_here(_=False, cid=c["id"]):
             d = own(); moves = dict(d.get("move") or {}); mm = dict(moves.get(cid) or {"kind": "custom", "ease": "gentle"})
             mm["from"] = cm.geometry(cm.find(panel.win.spec, cid)); moves[cid] = mm; d["move"] = moves; store(d)
-            panel.win.say("Start remembered. Now change the cut (select it in the Structures step): that is where it ends.", "ok")
+            panel.win.say("Start remembered. Now change the cut (select it in the Movie step's Cuts list): that is where it ends.", "ok")
         combo.currentIndexChanged.connect(changed); ease.currentIndexChanged.connect(changed); here.clicked.connect(set_here)
         lab = QtW.QLabel(name); lab.setToolTip(f"How {name} moves during this part")
         form.addRow("Moves", flow_row(lab, combo, ease, here))

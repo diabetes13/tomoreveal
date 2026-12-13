@@ -80,8 +80,8 @@ class Inspector(QtW.QStackedWidget):
             have = [k for k, on in (("file", data and getattr(w, "selected_file", None) is not None),
                                     ("part", w.parts_panel.open_id is not None),
                                     ("structure", getattr(w, "selected_structure", None) is not None),
-                                    ("cut", w.steps.currentIndex() == w.STEP_STRUCTURES and getattr(w, "selected_cut", None) not in (None, "clip")),
-                                    ("clip", w.steps.currentIndex() == w.STEP_STRUCTURES and getattr(w, "selected_cut", None) == "clip"),
+                                    ("cut", w.steps.currentIndex() == w.STEP_MOVIE and getattr(w, "selected_cut", None) not in (None, "clip")),
+                                    ("clip", w.steps.currentIndex() == w.STEP_MOVIE and getattr(w, "selected_cut", None) == "clip"),
                                     ("data", data), ("look", w.steps.currentIndex() == w.STEP_LOOK),
                                     ("label", w.steps.currentIndex() == w.STEP_LABELS and getattr(w, "selected_label", None) is not None)) if on and w.spec is not None]  # something selected before the step's page
             key = getattr(w, "_insp_last", "part") if getattr(w, "_insp_last", "part") in have else (have[0] if have else None)

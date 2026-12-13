@@ -69,23 +69,31 @@ def test_back_to_the_middle_button(window):
 
 
 def test_a_structure_in_chosen_parts_only(window):
+    """(2026-12-13: a list of the parts with tick boxes instead of a drop-down, and buttons for the usual choices.)"""
     app, win, errs = window
     from tomoreveal import gui_models as gm
     key = next(iter(win.spec["classes"]))
-    b = gm.parts_button(win, key); b.fill()
-    acts = [a for a in b.menu().actions() if a.isCheckable()]
+    w = gm.PartsChecks(win, key); boxes = list(w.boxes.values())
     n = len([p for p in win.spec["shots"] if p.get("on", True)])
-    assert len(acts) == n and all(a.isChecked() for a in acts) and b.text().strip() == "all parts"
+    assert len(boxes) == n and all(b.isChecked() for b in boxes) and w.says.text() == "The model is in every part."
+    assert not w.only.isEnabled() and w.minimumSizeHint().width() <= 340  # (no part selected; fits the inspector)
     h0 = win.editor.history.pos
-    acts[0].setChecked(False); pump(app, 10)
+    boxes[0].setChecked(False); pump(app, 10)
     first = win.spec["shots"][0]
-    assert (first.get("each") or {}).get(key) == "hide" and b.text().strip() == "part" + ("s " if n > 2 else " ") + ", ".join(str(i + 2) for i in range(n - 1))
-    b.fill(); acts = [a for a in b.menu().actions() if a.isCheckable()]
-    acts[1].setChecked(False); pump(app, 10)
-    allp = next(a for a in b.menu().actions() if a.text() == "All parts"); allp.trigger(); pump(app, 10)
-    assert not any((p.get("each") or {}).get(key) == "hide" for p in win.spec["shots"]) and b.text().strip() == "all parts"
-    win.editor.undo(); pump(app, 10)  # All parts was one step
+    assert (first.get("each") or {}).get(key) == "hide" and w.says.text().startswith("The model is in parts 2 ")
+    boxes[1].setChecked(False); pump(app, 10)
+    w.every.click(); pump(app, 10)
+    assert not any((p.get("each") or {}).get(key) == "hide" for p in win.spec["shots"]) and all(b.isChecked() for b in boxes)
+    win.editor.undo(); pump(app, 10)  # Every part was one step
     assert sum((p.get("each") or {}).get(key) == "hide" for p in win.spec["shots"]) == 2
     win.editor.undo(); win.editor.undo(); pump(app, 10)
     assert win.editor.history.pos == h0
+    third = win.spec["shots"][2]["id"]; win.select_part(third); pump(app, 10)
+    assert w.only.isEnabled() and w.only.text() == "Only part 3" and w.after.text() == "From part 3 on"
+    w.after.click(); pump(app, 10)
+    hid = [(p.get("each") or {}).get(key) == "hide" for p in win.spec["shots"]]
+    assert hid[:2] == [True, True] and not any(hid[2:]) and win.editor.history.pos == h0 + 1
+    assert "parts 3" in w.says.text() or "part 3" in w.says.text()
+    w.only.click(); pump(app, 10)
+    assert [(p.get("each") or {}).get(key) != "hide" for p in win.spec["shots"]].count(True) == 1
     assert not errs, errs

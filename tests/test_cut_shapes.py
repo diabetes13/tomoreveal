@@ -103,7 +103,7 @@ from test_navigate import pump, window  # noqa: E402,F401 (fixture)
 
 def test_the_window_offers_boxes_and_tilts_them(window):
     app, win, errors = window
-    win.show_step(win.STEP_STRUCTURES); pump(app)
+    win.show_step(win.STEP_MOVIE); pump(app)
     assert [a.text() for a in win.cuts_panel.add_btn.menu().actions() if a.text()] == \
         [t for _, t in cm.OFFERED] + ["Draw a box on the picture..."]
     win.cuts_panel.actions["half"].trigger(); pump(app)

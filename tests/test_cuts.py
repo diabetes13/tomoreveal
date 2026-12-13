@@ -125,7 +125,7 @@ from test_navigate import pump, window  # noqa: E402,F401 (fixture)
 
 def test_cuts_in_the_window(window):
     app, win, errors = window
-    win.show_step(win.STEP_STRUCTURES); pump(app)
+    win.show_step(win.STEP_MOVIE); pump(app)
     n0 = win.editor.history.pos
     win.cuts_panel.add("box"); pump(app)
     c = cm.cuts_of(win.spec)[0]
@@ -142,7 +142,7 @@ def test_cuts_in_the_window(window):
     win.parts_panel.set(pid, "cuts", {"on": []}); win.editor.record_pending(); pump(app)
     assert cm.on_in(win.spec, win.spec["shots"][0]) == []
     # delete, undo, redo
-    win.show_step(win.STEP_STRUCTURES); from tomoreveal.gui_cuts import select_cut
+    win.show_step(win.STEP_MOVIE); from tomoreveal.gui_cuts import select_cut
     select_cut(win, c["id"]); pump(app); win.cut_settings.delete(); pump(app)
     assert not cm.cuts_of(win.spec) and win.spec["shots"][0]["cuts"] == {"on": []}
     win.editor.undo(); pump(app); assert len(cm.cuts_of(win.spec)) == 1

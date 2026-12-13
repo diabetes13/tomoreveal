@@ -1,4 +1,4 @@
-"""Models in the window (PLAN-3.7 Phase 14, R7): the Models list of the Data step (+ Add model…), placing a model by a
+"""Models in the window (PLAN-3.7 Phase 14, R7): the Models list of the Movie step (+ Add model…; Data step before 2026-12-13), placing a model by a
 click (it stands on the surface clicked; Shift: just put there), the Model rows of its settings, and keeping the Studio's
 models in step with spec["models"] (also after undo and when a project opens)."""
 import json
@@ -109,11 +109,11 @@ class PlaceModel(Mode):
                 win.say(f"Could not place the model: {exc}", "err"); return True
             name = (win.spec["classes"].get(ds.classes[k]["key"]) or {}).get("name", ds.classes[k]["name"])
             what = f"The model stands on {name}."
-        m["place"] = place; win.editor.commit(); win.say(what + " Its settings: Structures step.", "ok")
+        m["place"] = place; win.editor.commit(); win.say(what + " Click it in the Movie step's Models list for its settings.", "ok")
         return False
 
 
-# ---- the Models list (Data step)
+# ---- the Models list (Movie step)
 
 class ModelsBox(QtW.QWidget):
     def __init__(self, win):
@@ -145,7 +145,7 @@ class ModelsBox(QtW.QWidget):
             row = QtW.QWidget(); h = QtW.QHBoxLayout(row); h.setContentsMargins(0, 1, 0, 1)
             txt = (srcs.get(m["id"]) or {}).get("summary") or notes.get(m["id"]) or "placing …"
             b = QtW.QPushButton(f"{m.get('name') or 'model'}"); b.setFlat(True); b.setStyleSheet("text-align: left")
-            b.setToolTip(f"{m['path']}\n{txt}\nClick for its settings (Structures step)")
+            b.setToolTip(f"{m['path']}\n{txt}\nClick for its settings")
             b.clicked.connect(lambda _=False, m=m: self.open(m))
             info = QtW.QLabel(txt if m["id"] not in notes else f"not shown: {notes[m['id']]}"); info.setWordWrap(True)
             info.setStyleSheet("color: palette(placeholder-text)"); info.setToolTip(m["path"])
@@ -156,7 +156,7 @@ class ModelsBox(QtW.QWidget):
 
     def open(self, m):
         w = self.win
-        w.show_step(w.STEP_STRUCTURES); w.select_structure(M.key_of(m))
+        w.show_step(w.STEP_MOVIE); w.select_structure(M.key_of(m))
 
 
 # ---- the Model rows of a model's settings (Structures step)
@@ -309,7 +309,7 @@ def model_rows(win, form, key):
                      "middle, as in ChimeraX. Right drag and the wheel still move the view. Esc or a second click ends it.")
     mouse.toggled.connect(lambda on: set_mouse_turn(win, mid if on else None)); win._model_turn_btn = mouse
     form.addRow("Rotation", flow_row(*rot)); form.addRow("", mouse)
-    form.addRow("Shown in", parts_button(win, key))  # 3.13 (the user's question): only some parts of the movie
+    form.addRow(PartsChecks(win, key))  # 3.13: only some parts of the movie (2026-12-13: a list you can see)
     rm = QtW.QPushButton("Remove model"); rm.setToolTip("Remove this model from the project (the file is not touched)")
     rm.clicked.connect(lambda _=False: remove(win, mid))
     form.addRow("", rm)
@@ -357,6 +357,119 @@ def parts_button(win, key):
         b.setText(parts_text(win.spec, key) + "  ")
     m.aboutToShow.connect(fill); b.fill = fill
     return b
+
+
+class PartsChecks(QtW.QWidget):
+    """2026-12-13 (the drop-down 'Shown in: parts 1, 3' was hard to understand): the movie's parts, each with a tick
+    box, ticked where the model shows; buttons for the usual choices (every part, only the selected part, from the
+    selected part on), and one sentence saying what that gives. Every click is one Undo step."""
+
+    def __init__(self, win, key):
+        from .gui_widgets import flow_row
+        super().__init__(); self.win, self.key = win, key; self.boxes = {}; win._parts_checks = self
+        v = QtW.QVBoxLayout(self); v.setContentsMargins(0, 6, 0, 0); v.setSpacing(2)
+        head = QtW.QLabel("<b>In which parts of the movie</b>"); v.addWidget(head)
+        self.every = QtW.QPushButton("Every part"); self.every.setToolTip("Show the model in every part of the movie")
+        self.only = QtW.QPushButton("Only this part"); self.only.setToolTip("Show the model only in the part selected on the timeline")
+        self.after = QtW.QPushButton("From this part on")
+        self.after.setToolTip("Leave the model out of the parts before the selected one: it appears in the selected part and stays")
+        self.every.clicked.connect(lambda: self.choose("every")); self.only.clicked.connect(lambda: self.choose("only"))
+        self.after.clicked.connect(lambda: self.choose("after"))
+        v.addWidget(flow_row(self.every, self.only, self.after))
+        self.list = QtW.QVBoxLayout(); self.list.setContentsMargins(0, 0, 0, 0); self.list.setSpacing(0); v.addLayout(self.list)
+        self.says = QtW.QLabel(); self.says.setWordWrap(True); self.says.setStyleSheet("color: palette(placeholder-text)")
+        v.addWidget(self.says)
+        self.setToolTip("Tick the parts the model is in. Where it goes from one part to the next it fades out or in.")
+        self.sync()
+
+    def _parts(self):
+        return [p for p in self.win.spec.get("shots") or [] if p.get("on", True)]
+
+    def sync(self):
+        """The boxes, the buttons and the sentence as the parts are now (rows made again only when the parts change)."""
+        from .gui_theme import part_icon
+        from .storyboard import part_name
+        w = self.win; parts = self._parts(); ids = [p["id"] for p in w.spec.get("shots") or []]
+        if list(self.boxes) != [p["id"] for p in parts]:
+            from .gui_data import clear_layout
+            clear_layout(self.list); self.boxes = {}
+            for p in parts:
+                b = QtW.QCheckBox(f"{ids.index(p['id']) + 1}  {part_name(p, w.spec, w.st.ds)}"); b.setIcon(part_icon(p))
+                b.setToolTip("Ticked: the model is in this part. Unticked: it is left out of it")
+                b.toggled.connect(lambda on, pid=p["id"]: self.tick(pid, on)); self.list.addWidget(b); self.boxes[p["id"]] = b
+        for p in parts:
+            b = self.boxes[p["id"]]; b.blockSignals(True); b.setChecked((p.get("each") or {}).get(self.key) != "hide"); b.blockSignals(False)
+        sel = w.parts_panel.part(w.selected_part) if w.selected_part else None
+        n = ids.index(sel["id"]) + 1 if sel is not None and sel in parts else None
+        self.only.setEnabled(n is not None); self.after.setEnabled(n is not None)
+        self.only.setText(f"Only part {n}" if n else "Only this part"); self.after.setText(f"From part {n} on" if n else "From this part on")
+        self.says.setText(words(w.spec, self.key))
+
+    def tick(self, pid, on):
+        from .gui_visibility import set_hidden
+        set_hidden(self.win, pid, self.key, not on); self.sync()
+
+    def choose(self, how):
+        w = self.win; parts = self._parts(); ids = [p["id"] for p in parts]
+        sel = w.selected_part if w.selected_part in ids else None
+        if how == "every":
+            show = set(ids)
+        elif sel is None:
+            return
+        elif how == "only":
+            show = {sel}
+        else:
+            show = set(ids[ids.index(sel):])
+        set_parts(w, self.key, show); self.sync()
+
+
+def sync_parts_checks(win):
+    """The model's parts list again (another part selected, parts changed, undo), when it is on screen."""
+    from shiboken6 import isValid
+    w = getattr(win, "_parts_checks", None)
+    if w is not None and isValid(w) and win.spec is not None:
+        w.sync()
+
+
+def words(spec, key):
+    """One sentence on where the model is: every part, no part, or the parts by number (runs joined: 'parts 3 to 6')."""
+    on = [p for p in spec.get("shots") or [] if p.get("on", True)]; ids = [p["id"] for p in spec.get("shots") or []]
+    shown = shown_parts(spec, key)
+    if len(shown) == len(on):
+        return "The model is in every part."
+    if not shown:
+        return "The model is in no part: it is not in the movie."
+    nums = [ids.index(p["id"]) + 1 for p in shown]; runs = []
+    for n in nums:
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    text = ", ".join(f"{a}" if a == b else f"{a} and {b}" if b == a + 1 else f"{a} to {b}" for a, b in runs)
+    return (f"The model is in part{'s' if len(nums) > 1 else ''} {text} only. It fades in and out where it starts and "
+            "stops.")
+
+
+def set_parts(win, key, show):
+    """The model in the parts with ids in `show` and left out of the others: one Undo step."""
+    changed = False
+    for p in win.spec.get("shots") or []:
+        if not p.get("on", True):
+            continue
+        each = dict(p.get("each") or {}); hide = p["id"] not in show
+        if hide == (each.get(key) == "hide"):
+            continue
+        changed = True
+        if hide:
+            each[key] = "hide"
+        else:
+            each.pop(key, None)
+        if each:
+            p["each"] = each
+        else:
+            p.pop("each", None)
+    if changed:
+        win.editor.commit()
 
 
 def show_everywhere(win, key):

@@ -345,7 +345,7 @@ def build_gui(args):
                     win.editor.record(); win.schedule()
             self.data = DataPanel(self.st, self.run_job, self.settings, self.load_demo, names=Names()); lay.addWidget(self.data)
             from .gui_models import ModelsBox  # PLAN-3.7 14: + Add model… and the list of models
-            self.models_box = ModelsBox(self); self.data.models_slot.addWidget(self.models_box); self.models_box.setVisible(False)
+            self.models_box = ModelsBox(self); self.models_box.setVisible(False)  # (2026-12-13: in the Movie step, under the parts)
             self._model_place = None; self._models_sent = None
             self.data.on_select = self.select_file
             # 3.7: the settings of the data are in the inspector (Data step, no file selected): Scale, Orientation,
@@ -374,7 +374,7 @@ def build_gui(args):
             self.struct_list.setSpacing(0); sl.addWidget(self.struct_box)
             self.struct_note = QtW.QLabel("No segmentation loaded. Add one in the Data step."); sl.addWidget(self.struct_note)
             from .gui_cuts import CutsPanel, CutSettings  # PLAN-3.7 10.1: cuts of some structures
-            self.cuts_panel = CutsPanel(self); sl.addWidget(self.cuts_panel)
+            self.cuts_panel = CutsPanel(self)  # (2026-12-13: in the Movie step, under the parts)
             self.struct_group.setToolTip("Click a structure to see its settings on the right of the picture. Click an eye to "
                                          "hide a structure, and the colour to change it.")
             lay.addStretch(1)
@@ -390,6 +390,7 @@ def build_gui(args):
             # view
             lay = lays[self.STEP_MOVIE]; self.movie_lay = lay
             self._movie_page(lay)  # 3.7: the gallery of kinds of part, the outline; Main view folded under them
+            self.movie_tools.addWidget(self.cuts_panel); self.movie_tools.addWidget(self.models_box)  # 2026-12-13: cuts and models are made for the movie
             self.view_group, vl = self._group("Main view", lay, "main_view", False,
                                               "The camera of the overview and of parts without a view of their own. "
                                               "Drag in the preview to rotate, scroll to zoom.")
@@ -408,7 +409,7 @@ def build_gui(args):
             self.inspector.put("clip", clip_page)
             g, gl = self._group("Keep only a part", dpl, "insp_clip_link", True)
             self.clip_link = QtW.QPushButton("✂ Open the clip box (Structures ▸ Cuts)")
-            self.clip_link.setToolTip("Keeping only a part of the tomogram is the first cut in the Structures step's Cuts "
+            self.clip_link.setToolTip("Keeping only a part of the tomogram is the first cut in the Movie step's Cuts "
                                       "list: Whole movie (clip box)")
             self.clip_link.clicked.connect(lambda: self.cuts_panel.open_clip()); gl.addWidget(self.clip_link)
             self.clip_group, cl = self._group("Keep only a part", cpl, "clip", True,
@@ -509,6 +510,7 @@ def build_gui(args):
             self._path_sel = None; self.path_edit_paused = None; self.point_panel = PointPanel(self)
             self._path_more = []; self._line_hover = None; self.points_table = None  # PLAN-3.7 9.3
             rl.addWidget(self.prev, 1)
+            self.fresh = None  # 2026-12-13: the fresh scene of a click mode for something new (gui_fresh)
             self.top_edit = None; self.prev_strip_layout = rl  # 3.6: editing a camera path from above (gui_topview)
             from .gui_topview import strip as _top_strip
             _top_strip(self)
@@ -800,8 +802,8 @@ def build_gui(args):
             self.sync_guide()
             if i == self.STEP_DATA:  # opening Data shows the settings of the data (or of the file selected there)
                 self._insp_last = "file" if self.data.selected else "data"
-            elif i == self.STEP_STRUCTURES and self._insp_last in ("cut", "clip") and self.selected_cut is not None:
-                pass  # (the cut clicked there before, PLAN-3.7 10.1)
+            elif i == self.STEP_MOVIE and self._insp_last in ("cut", "clip") and self.selected_cut is not None:
+                pass  # (the cut clicked there before, PLAN-3.7 10.1; Movie step since 2026-12-13)
             elif i == self.STEP_STRUCTURES and self.selected_structure is not None:  # the structure clicked there before
                 self._insp_last = "structure"
             elif i == self.STEP_LOOK:  # the settings of the look
@@ -1503,6 +1505,7 @@ def build_gui(args):
             self.rto_cb = QtW.QCheckBox("Return to the overview at the end"); self.rto_cb.toggled.connect(lambda v: self._spec_set("return_to_overview", v))
             ml.addWidget(self.rto_cb)
             self.part_eyes = PartEyes(self); ml.addWidget(self.part_eyes)  # 3.7 (Q3): hide structures in the selected part
+            self.movie_tools = QtW.QVBoxLayout(); self.movie_tools.setContentsMargins(0, 6, 0, 0); ml.addLayout(self.movie_tools)  # (cuts, models)
             self.sweep_hint = self._note("A slide-up shows only the moving slice; with the tomogram hidden it shows nothing.", ml)
             self.sweep_hint.setVisible(False)
             self.movie_group.setToolTip("Add, remove, split and reorder parts on the timeline under the preview, or with its right-click menu.")
@@ -1647,8 +1650,8 @@ def build_gui(args):
             self._sync_params(ready_only=True)
             from .gui_structures import sync_removed
             sync_removed(self)  # 5.3: surfaces in step with the removed structures (also after undo)
-            from .gui_models import sync as sync_models
-            sync_models(self); self.models_box.refresh()  # PLAN-3.7 14: models placed as the settings say (also after undo)
+            from .gui_models import sync as sync_models, sync_parts_checks
+            sync_models(self); self.models_box.refresh(); sync_parts_checks(self)  # PLAN-3.7 14: models placed as the settings say (also after undo)
             self._struct_rows(); refresh_eyes(self)
             from .cuts import find as _find_cut  # PLAN-3.7 10.1 (also after undo: a cut may be gone or back)
             if self.selected_cut not in (None, "clip") and _find_cut(self.spec, self.selected_cut) is None:
@@ -2091,12 +2094,17 @@ def build_gui(args):
             w, h = self.st._psize(spec); size = (w * 2 // 3, h * 2 // 3) if quick else (w, h)
             self.st.ren.preview_part = self.selected_part
             state, dspec = self._held(frames[i], i), spec; self._shown_i = i
+            from . import cuts as _cuts
+            self._shown_cuts = _cuts.active(dspec, state, self.st.ds.shape)  # (the cut outlines drawn over this frame)
             if self.top_edit is not None:  # 3.6: the path being edited, seen from above (the settings are unchanged)
                 from . import gui_topview
                 if self.parts_panel.part(self.top_edit["pid"]) is None:
                     gui_topview.stop(self)
                 else:
                     state, dspec = gui_topview.draw_state(self, spec, frames, i, size)
+            if self.fresh is not None:  # 2026-12-13: drawing something new on a fresh scene, not on the part shown
+                from . import gui_fresh
+                state = gui_fresh.state(self, dspec, frames[i]); self._shown_cuts = _cuts.active(dspec, state, self.st.ds.shape)
             mode, after, _ = self.preview_prefs()
             look = mode if quick and (rough is None or rough) and mode != "full" else None
             from .gui_framestore import adopt, frame_key, shown_state
@@ -2158,11 +2166,13 @@ def build_gui(args):
                     pass
             self.parts_panel.refresh_lines()  # the notes come from this plan
             vp = self.view_part(); ep = self.editing_path()
-            note = (f"Changing the view of part {self.spec['shots'].index(vp) + 1}" if vp else
+            from .gui_fresh import FRESH, note as fresh_note
+            vp = None if vp is not None and vp.get("id") == FRESH else vp
+            note = fresh_note(self) or (f"Changing the view of part {self.spec['shots'].index(vp) + 1}" if vp else
                     f"Editing the camera path of part {self.spec['shots'].index(ep) + 1} – click to add points, drag to move, Esc to finish"
                     if ep else "")
             cur_note = self.prev.note.text()
-            if note or cur_note.startswith(("Changing the view of part", "Editing the camera path")):
+            if note or cur_note.startswith(("Changing the view of part", "Editing the camera path", "A fresh view")):
                 self.prev.set_note(note)  # other notes (the first-time hint, skipped frames) stay
             if self.point_panel.isVisible():  # (it hides when its point is gone)
                 self.point_panel.refresh(); self.point_panel.place()
@@ -2271,6 +2281,8 @@ def build_gui(args):
                 self.path_edit_paused = None
             self.selected_part = pid; self.parts_panel.open(pid, select=False); self.editor.refresh_buttons()
             self.ann_panel.rebuild()
+            from .gui_models import sync_parts_checks
+            sync_parts_checks(self)  # (2026-12-13: its Only part N / From part N on)
 
         def editing_path(self):
             """The selected camera path through points, while it is being edited in the preview (3.5)."""
@@ -2399,6 +2411,8 @@ def build_gui(args):
         def view_source(self):
             """The part whose camera the preview shows at the playhead (a transition counts to the part it leads into; a
             hold without a view of its own: the part whose camera it keeps), or None."""
+            if getattr(self, "fresh", None) is not None:  # (2026-12-13: the fresh scene's own view is on screen)
+                return self.fresh
             plan = self.timeline.canvas.plan if hasattr(self, "timeline") else None
             if not (self.spec and plan) or not (0 <= self.frame < len(plan.frames)):
                 return None
@@ -2433,7 +2447,8 @@ def build_gui(args):
         def set_part_view(self, part, quick=False, rot=_KEEP_ROT, **kw):
             vw = dict(part["view"]); keep_free(vw, kw.get("tilt"), kw.get("az"), rot)
             vw.update({k: float(v) for k, v in kw.items() if v is not None}); part["view"] = vw
-            self.parts_panel.show_view(part["id"]); self.parts_panel.refresh_line(part["id"])
+            if part is not self.fresh:  # (the fresh scene's view is in no list)
+                self.parts_panel.show_view(part["id"]); self.parts_panel.refresh_line(part["id"])
             if quick:
                 self.req = {"frame": self.frame}; self.do_preview(quick=True)
             else:
@@ -2442,13 +2457,14 @@ def build_gui(args):
         def on_drag(self, dx, dy, how=None, roll=0.0):
             """A left drag of (dx, dy) pixels from where it started: turns the view freely or upright (View ▸
             Turning); how: "x" / "y" / "z" (one axis), "roll" (roll degrees, the mouse's turn around the middle)."""
-            if isinstance(self.clicks.mode, (NewCloseup, CloseupObject)) or not self.spec or self.gen is not None or self.busy or self.locked_part():
+            if isinstance(self.clicks.mode, (NewCloseup, CloseupObject)) and self.fresh is None or not self.spec or self.gen is not None or self.busy or self.locked_part():
                 return
             from . import gui_turn as gt
             if self._drag0 is None:  # the view it changes is taken when it starts, and the point it turns around
                 part = self.view_part(); v0 = dict(part["view"] if part else self.spec["view"]); self.hold_view(part)
                 self._drag0 = (part["id"] if part else None, v0, gt.pivot_of(self, v0))
-            pid, v0, P = self._drag0; part = self.parts_panel.part(pid) if pid else None
+            from .gui_fresh import part_of
+            pid, v0, P = self._drag0; part = part_of(self, pid)
             if pid and part is None:
                 return
             v = gt.about(self, v0, gt.turned(gt.framer(self), v0, how, dx, dy, roll, gt.ctrl_held(), gt.mode(self.spec)), P)

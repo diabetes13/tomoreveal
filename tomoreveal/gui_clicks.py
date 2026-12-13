@@ -16,10 +16,12 @@ except ImportError:  # pragma: no cover
 class Mode:
     """One way of clicking in the preview. `part`: the part it changes; `after`: where a new part goes (the playhead when
     that part is gone); `arrow`: the arrow or text it changes; `stays`: more clicks follow until Esc; `box`: a frame is
-    drawn instead of a click; `main`: the preview shows the main view while it is on."""
+    drawn instead of a click; `main`: the preview shows the main view while it is on; `fresh` (2026-12-13): the
+    preview shows a fresh scene of its own instead ("scene" or "slice", gui_fresh), turned and zoomed freely."""
     part = after = arrow = None
     stays = box = False
     main = True
+    fresh = None
     message = ""
 
     def text(self, win):
@@ -48,7 +50,7 @@ def _pick(win, fx, fy):
 
 class NewCloseup(Mode):
     """'+ Click a structure in the preview': a new close-up of what is clicked, after `after`."""
-    needs_segmentation = True
+    needs_segmentation = True; fresh = "scene"
     message = "Click the structure you want a close-up of."
 
     def __init__(self, after=None):
@@ -119,7 +121,7 @@ class MoveObjects(Mode):
 
 class TurnObject(Mode):
     """PLAN-3.7 11.1 '+ Add a part ▸ Close-up ▸ Turn an object...': a close-up of the object clicked, turning once."""
-    needs_segmentation = True
+    needs_segmentation = True; fresh = "scene"
     message = "Click the object that should turn."
 
     def __init__(self, after=None):
@@ -207,7 +209,7 @@ class PathObject(Mode):
 
 class Region(Mode):
     """'Frame a region...': a frame drawn in the preview; the close-up `part` (or a new one after `after`) shows what is inside."""
-    box = True; main = False
+    box = True; main = False; fresh = "scene"
     message = "Draw a frame around what the close-up should show: press the mouse button and drag. Esc cancels."
 
     def __init__(self, part=None, after=None):
@@ -238,7 +240,7 @@ class Region(Mode):
 class CutRegion(Mode):
     """2026-12-13 (+ Add cut ▸ Draw a box on the picture): a frame drawn in the preview becomes a box cut around what
     is seen inside it (the structures and the slice there, from the depth of the picture), cutting that spot away."""
-    box = True; main = False
+    box = True; main = False; fresh = "scene"
     message = "Draw a frame around the spot to cut away: press the mouse button and drag. Esc cancels."
     MARGIN = 2  # voxels around what is seen
 
@@ -271,6 +273,9 @@ def slice_rect(win, box):
         win.say("Load a tomogram first: the frame is drawn on its slice.", "err"); return None
     plan = win.timeline.canvas.plan; f = win.frame
     fr = plan.frames[f] if plan is not None and 0 <= f < len(plan.frames) else None
+    sc = getattr(win, "fresh", None)
+    if sc is not None and sc.get("kind") == "slice":  # (2026-12-13: drawn on the fresh scene's slice)
+        fr = {"k": sc["k"]}
     if fr is None or fr.get("ax"):
         win.say("Show a frame with the slice along Z in the preview first.", "err"); return None
     k = int(fr["k"]); nz, ny, nx = ds.shape
@@ -307,15 +312,15 @@ class SliceCrop(Mode):
 class SliceRegion(Mode):
     """PLAN-3.7 10.5 'a region of the slice I draw...': a frame drawn on the slice in the preview; a new part (after
     `after`) shows that region of the slice close up, or the slide `part` shows it from now on."""
-    box = True; main = False
+    box = True; main = False; fresh = "slice"
     message = "Draw a frame on the slice around what to show close up: press the mouse button and drag. Esc cancels."
 
     def __init__(self, part=None, after=None):
         self.part, self.after = part, (after if part is None else None)
 
     def boxed(self, win, box):
+        got = slice_rect(win, box)  # (before the end: the fresh scene's slice)
         win.clicks.end()
-        got = slice_rect(win, box)
         if got is None:
             return
         reg, k = got
@@ -391,7 +396,15 @@ class ClickModes(QtC.QObject):
         self.mode = mode; mode.message = mode.text(w); mode.selected = w.selected_part
         w.prev.setCursor(QtC.Qt.CrossCursor); w.prev.box_mode = mode.box; w.prev._box = None
         self._sync()
-        if mode.main and w.spec:
+        if mode.fresh and w.spec and w.st.ds is not None:  # 2026-12-13: a fresh scene, not the part shown
+            from . import gui_fresh
+            k = None
+            if mode.fresh == "slice" and mode.part is not None:
+                p = w.parts_panel.part(mode.part)
+                k = p.get("from") if p is not None and isinstance(p.get("from"), int) else None
+            gui_fresh.start(w, mode.fresh, k)
+            mode.message = mode.message + " You can turn and zoom this fresh view; no part changes."
+        elif mode.main and w.spec:
             w.req = w._main_req(); w.schedule(0)
         if hasattr(w, "banner"):  # 3.7: the PickBanner says what the click is for, until Esc
             w.banner.show_text(mode.message)
@@ -404,6 +417,9 @@ class ClickModes(QtC.QObject):
         if m is None:
             self._sync(); return  # (a button pressed when no mode could start goes back)
         w = self.win
+        if m.fresh:  # (the movie's frame again)
+            from . import gui_fresh
+            gui_fresh.stop(w)
         w.prev.setCursor(QtC.Qt.ArrowCursor); w.prev.box_mode = False; w.prev._box = None; w.prev.update()
         if hasattr(w, "banner"):
             w.banner.show_text("")

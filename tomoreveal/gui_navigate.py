@@ -96,7 +96,8 @@ class Navigator:
 
     def _part(self, target):
         """The part of a target, or None when it is gone, locked or has no view of its own (or the target is the main view)."""
-        p = self.win.parts_panel.part(target) if target else None
+        from .gui_fresh import part_of
+        p = part_of(self.win, target)
         return p if p is not None and p.get("view") and not edits.view_locked(p) else None
 
     def view(self, target=_NOW):

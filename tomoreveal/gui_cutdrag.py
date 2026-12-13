@@ -14,7 +14,7 @@ def selected(win):
     """The cut whose handles show: selected, its settings open, nothing else in the way."""
     if win.spec is None or win.st.ds is None or win.st.ren is None or getattr(win, "_insp_last", None) != "cut":
         return None
-    if win.steps.currentIndex() != win.STEP_STRUCTURES or win.slices_shown():
+    if win.steps.currentIndex() != win.STEP_MOVIE or win.slices_shown():  # (the Cuts list is in the Movie step)
         return None
     return cm.find(win.spec, getattr(win, "selected_cut", None))
 

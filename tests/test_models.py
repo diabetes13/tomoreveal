@@ -200,8 +200,8 @@ def test_adding_and_placing_in_the_window(window, pdb, monkeypatch):
     from PySide6 import QtCore
     from tomoreveal import gui_models as gm
     monkeypatch.setattr(gm, "ask_file", lambda w: pdb)
-    win.show_step(win.STEP_DATA); pump(app)
-    assert win.models_box.isVisibleTo(win.data) and win.models_box.add_btn.toolTip()
+    win.show_step(win.STEP_MOVIE); pump(app)  # (2026-12-13: the Models list is in the Movie step)
+    assert win.models_box.isVisibleTo(win.steps.widget(win.STEP_MOVIE)) and win.models_box.add_btn.toolTip()
     h0 = win.editor.history.pos
 
     def wait():
@@ -232,7 +232,8 @@ def test_adding_and_placing_in_the_window(window, pdb, monkeypatch):
             if w.isVisibleTo(page) and not isinstance(w.parent(), QtW.QAbstractSpinBox)]
     assert rows and all(w.toolTip() for w in rows), [type(w).__name__ for w in rows if not w.toolTip()]
     assert any(isinstance(w, QtW.QPushButton) and w.text() == "Place by a click…" for w in rows)
-    assert any(isinstance(w, QtW.QToolButton) and w.text().strip() == "all parts" for w in page.findChildren(QtW.QToolButton))  # 3.13
+    from tomoreveal.gui_models import PartsChecks  # 3.13 (2026-12-13: a list of the parts with tick boxes)
+    assert any(w.says.text() == "The model is in every part." for w in page.findChildren(PartsChecks))
     assert not any(isinstance(w, QtW.QComboBox) and w.findText("Flat sheet, even thickness") >= 0 for w in rows)  # (no surface rows)
     # undo: the place, then the model
     win.editor.undo(); wait()

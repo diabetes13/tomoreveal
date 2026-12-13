@@ -53,14 +53,14 @@ def _things(win):
                    lambda: win.cuts_panel.open_clip(), "clip crop keep only a part"))
     for c in cm.cuts_of(sp):
         out.append(Hit("Cut", c.get("name") or "Cut", f"a {c['shape']} cut",
-                       lambda cid=c["id"]: (win.show_step(win.STEP_STRUCTURES), select_cut(win, cid))))
+                       lambda cid=c["id"]: (win.show_step(win.STEP_MOVIE), select_cut(win, cid))))
     for a in sp.get("annotations") or []:
         text = _clean(a.get("text") or (a.get("label") or {}).get("text") or "")
         out.append(Hit("Label", text or a.get("kind", "arrow").capitalize(), f"{a.get('kind', 'arrow')} in the picture",
                        lambda aid=a["id"]: (win.show_step(win.STEP_LABELS), win.select_label(("ann", aid)))))
     for m in sp.get("models") or []:
         out.append(Hit("Model", m.get("name") or "Model", "a model placed in the tomogram",
-                       lambda k=f"model:{m['id']}#1": (win.show_step(win.STEP_STRUCTURES), win.select_structure(k))))
+                       lambda k=f"model:{m['id']}#1": (win.show_step(win.STEP_MOVIE), win.select_structure(k))))
     return out
 
 
@@ -91,7 +91,7 @@ def _places(win):
     out += [(ins["data"]["page"], win.STEP_DATA, lambda: (win.show_step(win.STEP_DATA), win.data.select(None))),
             (ins["look"]["page"], win.STEP_LOOK, lambda: win.show_step(win.STEP_LOOK)),
             (ins["make"]["page"], win.STEP_MAKE, lambda: win.show_step(win.STEP_MAKE)),
-            (ins["clip"]["page"], win.STEP_STRUCTURES, lambda: win.cuts_panel.open_clip())]
+            (ins["clip"]["page"], win.STEP_MOVIE, lambda: win.cuts_panel.open_clip())]
     if win.parts_panel.open_id is not None:  # the selected part's own settings
         pid = win.parts_panel.open_id
         out.append((ins["part"]["page"], win.STEP_MOVIE, lambda pid=pid: (win.show_step(win.STEP_MOVIE), win.select_part(pid))))

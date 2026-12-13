@@ -25,7 +25,7 @@ def test_a_cut_starts_in_the_selected_part_only(window):
     app, win, errors = window
     shots = win.spec["shots"]; pid, other = shots[1]["id"], shots[0]["id"]
     win.select_part(pid); pump(app)
-    win.show_step(win.STEP_STRUCTURES); pump(app)
+    win.show_step(win.STEP_MOVIE); pump(app)
     win.cuts_panel.add("box"); pump(app)
     c = cm.cuts_of(win.spec)[-1]
     assert c["only_in"] == [pid] and "part 2" in win.cuts_panel.rows[c["id"]].text()
@@ -42,7 +42,7 @@ def test_a_cut_starts_in_the_selected_part_only(window):
     assert cm.find(win.spec, c["id"])["only_in"] == [pid]
     # In the movie: every part
     from tomoreveal.gui_cuts import select_cut
-    win.show_step(win.STEP_STRUCTURES); select_cut(win, c["id"]); pump(app)
+    win.show_step(win.STEP_MOVIE); select_cut(win, c["id"]); pump(app)
     every = next(b for b in win.inspector.pages["cut"]["page"].findChildren(QtWidgets.QCheckBox) if b.text().startswith("Every part"))
     assert not every.isChecked()
     every.setChecked(True); win.editor.record_pending(); pump(app)
@@ -53,7 +53,7 @@ def test_a_cut_starts_in_the_selected_part_only(window):
 
 def test_without_a_part_selected_a_cut_is_on_everywhere(window):
     app, win, errors = window
-    win.selected_part = None; win.show_step(win.STEP_STRUCTURES); pump(app)
+    win.selected_part = None; win.show_step(win.STEP_MOVIE); pump(app)
     win.cuts_panel.add("wedge"); pump(app)
     assert "only_in" not in cm.cuts_of(win.spec)[-1]
     assert not errors, errors
@@ -63,7 +63,7 @@ def test_the_clip_box_is_the_whole_movie_cut(window):
     app, win, errors = window
     win.show_step(win.STEP_DATA); pump(app)
     win.clip_link.click(); pump(app)
-    assert win.steps.currentIndex() == win.STEP_STRUCTURES and win.inspector.current() == "clip"
+    assert win.steps.currentIndex() == win.STEP_MOVIE and win.inspector.current() == "clip"
     assert win.cuts_panel.clip_btn.isChecked() and win.clip_s["x"].isVisibleTo(win)
     win.clip_s["x"].changed.emit(10, 50); win.editor.record_pending(); pump(app)  # a commit rebuilds the controls
     assert win.spec["clip"]["x"] == [10, 50] and win.selected_cut == "clip" and win.inspector.current() == "clip"
@@ -91,7 +91,7 @@ def test_a_box_cut_drawn_on_the_picture(window):
     rng = cm.box_range(c, win.st.ds.shape)
     for i in range(3):
         assert rng[i][0] <= seen[0][i] + 1e-6 and rng[i][1] >= seen[1][i] - 1e-6  # around what is seen
-    assert win.steps.currentIndex() == win.STEP_STRUCTURES and win.inspector.current() == "cut" and win.selected_cut == c["id"]
+    assert win.steps.currentIndex() == win.STEP_MOVIE and win.inspector.current() == "cut" and win.selected_cut == c["id"]
     win.editor.undo(); pump(app); assert len(cm.cuts_of(win.spec)) == n
     # a frame around nothing: no cut, a message
     win.req = win._main_req(); win.prev_timer.stop(); win.do_preview(); pump(app)

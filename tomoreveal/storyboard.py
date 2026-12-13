@@ -976,6 +976,8 @@ def state_key(s):
     for name in JSON_KEYS:  # objects turning (11.1) / going (11.4), the slice cropped (10.5), cuts moving (10.2.2),
         if s.get(name):     # structures hidden (3.6) or see-through (2026-12-13) in some parts
             extra += (json.dumps(s[name], sort_keys=True),)
+    if s.get("backdrop"):  # photo mode: the slice behind everything (2026-12-13)
+        extra += ("backdrop",)
     if s.get("lk") or s.get("lkfrom"):  # effects in some parts only (3.5)
         extra += (json.dumps(s.get("lk"), sort_keys=True), json.dumps(s.get("lkfrom"), sort_keys=True), s.get("lkq"))
     if p.get("fov") is not None:  # field of view per point of a camera path (3.5)

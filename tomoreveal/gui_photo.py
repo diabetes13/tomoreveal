@@ -92,14 +92,15 @@ def next_path(folder, name, ext):
 
 
 def with_slice(s, sl, shape):
-    """Frame state s with the tomogram slice sl = {"axis": "z" | "x" | "y", "k": number} shown behind every structure."""
+    """Frame state s with the tomogram slice sl = {"axis": "z" | "x" | "y", "k": number} shown behind every structure,
+    like a background (the user's answer, 2026-12-13): every structure stays in front of it, from any angle."""
     if not sl:
         return s
     s = dict(s); a = sl.get("axis", "z"); nz, ny, nx = shape; top = {"z": nz, "x": nx, "y": ny}[a] - 1
     k = int(min(top, max(0, int(sl.get("k", 0)))))
     for key in ("an", "crop"):
         s.pop(key, None)
-    s.update(slice=1.0, cut="all", reveal=True)
+    s.update(slice=1.0, cut="all", reveal=True, backdrop=True)  # (drawn behind every structure: Renderer.draw)
     if a == "z":
         s.pop("ax", None); s.pop("ak", None); s["k"] = k
     else:
@@ -119,7 +120,8 @@ class PhotoBar(QtW.QFrame):
                                                                                  "photo settings, into the photo folder")
         self.shutter.clicked.connect(photo.take)
         self.slice_cb = QtW.QCheckBox("Slice behind"); self.slice_cb.setToolTip("Show a slice of the tomogram behind the "
-                                                                                 "structures (every structure stays whole)")
+                                                                                 "structures, like a background: every "
+                                                                                 "structure stays in front of it, from any angle")
         self.axis = QtW.QComboBox()
         for a in ("z", "x", "y"):
             self.axis.addItem(a.upper(), a)

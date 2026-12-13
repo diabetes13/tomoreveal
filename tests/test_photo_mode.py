@@ -23,10 +23,31 @@ def test_next_path_never_overwrites(tmp_path):
 def test_with_slice_shows_the_slice_behind_everything():
     s = dict(k=3, slice=0.0, cut="none", reveal=False, crop={"x": 1}, ax="x", ak=5)
     z = gui_photo.with_slice(s, {"axis": "z", "k": 40}, (60, 100, 120))
-    assert z["k"] == 40 and z["slice"] == 1.0 and z["cut"] == "all" and "ax" not in z and "crop" not in z
+    assert z["k"] == 40 and z["slice"] == 1.0 and z["cut"] == "all" and "ax" not in z and "crop" not in z and z["backdrop"]
     y = gui_photo.with_slice(s, {"axis": "y", "k": 500}, (60, 100, 120))
     assert y["ax"] == "y" and y["ak"] == 99 and y["k"] == 3
     assert gui_photo.with_slice(s, None, (60, 100, 120)) is s and s["slice"] == 0.0  # (never changed in place)
+
+
+def test_the_slice_is_a_backdrop_every_structure_stays_in_front(studio, needs_3d):
+    """The top slice, seen from above, hides every structure when drawn in place; as a backdrop it hides none."""
+    import tomoreveal as tr
+    ds, ren = studio.ds, studio.ren
+    spec = tr.default_spec(ds); spec["view"].update(tilt=0, az=0)
+    f = next(f for f in sb.build_plan(spec, ds).frames if f["type"] == "overview" and f["phase"] == "main")
+    f = dict(f, pose=dict(f["pose"], tilt=0.0))
+    top = ds.shape[0] - 1
+    in_place = gui_photo.with_slice(f, {"axis": "z", "k": top}, ds.shape); in_place.pop("backdrop")
+    back = gui_photo.with_slice(f, {"axis": "z", "k": top}, ds.shape)
+    only = ren.draw(dict(f, slice=0.0, cut="all"), spec, (320, 180)).astype(int)
+    a = ren.draw(in_place, spec, (320, 180)).astype(int); b = ren.draw(back, spec, (320, 180)).astype(int)
+    bg = only[0, 0]; struct = np.abs(only - bg).sum(axis=2) > 60  # where the structures are, without the slice
+    assert struct.mean() > 0.02
+    assert np.abs(b - only)[struct].mean() < 0.25 * np.abs(a - only)[struct].mean()  # the structures, not the slice
+    assert np.abs(b - a)[~struct].mean() < 12  # around them: the slice, as drawn in place
+    assert sb.state_key(back) != sb.state_key(in_place)
+    rgba = ren.draw(back, spec, (320, 180), transparent=True)
+    assert rgba.shape[2] == 4 and rgba[..., 3].max() == 255 and np.array_equal(rgba[..., :3][rgba[..., 3] == 255], b.astype(np.uint8)[rgba[..., 3] == 255])
 
 
 def key(win, k):

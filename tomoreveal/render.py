@@ -412,6 +412,16 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
             return blend(a_img, b_img, q, "dissolve", transparent)
         if s.get("card"):
             return self.draw_card(s, spec, size, aa, transparent, annotate)
+        if s.get("backdrop"):  # 2026-12-13 (photo mode): the slice drawn behind every structure, like a background
+            s0 = {k: v for k, v in s.items() if k != "backdrop"}
+            back = self.draw(dict(s0, cut="none"), spec, size, aa, transparent, False, preview)  # the slice alone
+            front = self.draw(dict(s0, slice=0.0, cut="all"), spec, size, aa, True, annotate, preview)  # the rest, last:
+            from .layers import composite  # (what is asked about the picture afterwards is about the structures)
+            out = composite(back, [front])
+            if not transparent:
+                return out
+            al = np.maximum(back[..., 3:4].astype(np.float32), front[..., 3:4].astype(np.float32))
+            return np.concatenate([out, al.astype(np.uint8)], axis=2)
         inset = self._inset_picture(s, spec, size, aa, transparent, preview)  # 10.5.2 (drawn first: the camera stays the frame's)
         self._depth, self._depth_ok, self._last_id = None, False, None
         if size != self.size:

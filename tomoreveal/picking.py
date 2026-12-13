@@ -193,12 +193,20 @@ class PreviewPicking:
         return c - half, c + half
 
     def pick(self, x, y):
-        """x, y in 0..1 from the top-left of the picture -> (class, xyz) or None."""
+        """x, y in 0..1 from the top-left of the picture -> (class, xyz) or None. 2026-12-13 (picking objects to move
+        was slow): through the locators first; only when that finds no structure, VTK's plain picker, whose tolerance
+        also takes a triangle just beside the line of sight (the edge of a small object)."""
         if not self._on_screen():
             return None
-        pk = self._plain_picker()
-        if not pk.Pick(x * self.size[0], (1 - y) * self.size[1], 0, self.pl.renderer) or pk.GetActor() is None:
-            return None
+        for pk in (self._picker(), self._plain_picker()):
+            if pk.Pick(x * self.size[0], (1 - y) * self.size[1], 0, self.pl.renderer) and pk.GetActor() is not None:
+                hit = self._structure_hit(pk)
+                if hit is not None:
+                    return hit
+        return None
+
+    def _structure_hit(self, pk):
+        """(class, xyz) of the structure a picker found, or None."""
         addr = pk.GetActor().GetAddressAsString("")
         for kk, a in self.actors.items():
             if a.GetAddressAsString("") == addr:

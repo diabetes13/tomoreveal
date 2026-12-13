@@ -236,8 +236,8 @@ def test_moving_around_picks_through_a_locator(studio, ren, monkeypatch):
     s = overview_frames(studio.ds, spec)[0]; ren.show(s, spec, (480, 270))
     spots = [(fx, fy) for fx in np.linspace(0.2, 0.8, 7) for fy in np.linspace(0.2, 0.8, 5)]
     monkeypatch.setattr(picking, "LOCATE_FROM", 1); ren._pick_locators = {}
-    plain = [ren.pick_point(*f) for f in spots]; [ren.pick(*f) for f in spots]; ren.point_under(0.5, 0.5)
-    assert not ren._pick_locators and sum(p is not None for p in plain) >= 10  # clicks: no locator
+    plain = [ren.pick_point(*f) for f in spots]; ren.point_under(0.5, 0.5)
+    assert not ren._pick_locators and sum(p is not None for p in plain) >= 10  # points clicked: no locator
     fast = [ren.point_under(*f, fast=True) for f in spots]
     kept = dict(ren._pick_locators); assert kept
     close = 0
@@ -249,3 +249,23 @@ def test_moving_around_picks_through_a_locator(studio, ren, monkeypatch):
     assert close >= 0.8 * sum(p is not None for p in plain)
     ren.point_under(0.5, 0.5, fast=True)  # asked again: the same locators, not built again
     assert all(ren._pick_locators[k][2] is v[2] for k, v in kept.items())
+
+
+def test_clicking_a_structure_finds_the_same_one_through_the_locator(studio, ren, monkeypatch):
+    """2026-12-13 (picking objects to move was slow): pick() asks the locators first and the plain picker only when
+    they find no structure, so the structure clicked is the one the plain picker finds."""
+    from tomoreveal import picking
+    spec = tr.default_spec(studio.ds)
+    s = overview_frames(studio.ds, spec)[0]; ren.show(s, spec, (480, 270))
+    spots = [(fx, fy) for fx in np.linspace(0.15, 0.85, 12) for fy in np.linspace(0.15, 0.85, 8)]
+    plain = []
+    for f in spots:  # the plain picker alone (as before)
+        pk = ren._plain_picker()
+        ok = pk.Pick(f[0] * ren.size[0], (1 - f[1]) * ren.size[1], 0, ren.pl.renderer) and pk.GetActor() is not None
+        plain.append(ren._structure_hit(pk) if ok else None)
+    monkeypatch.setattr(picking, "LOCATE_FROM", 1); ren._pick_locators = {}
+    fast = [ren.pick(*f) for f in spots]
+    assert ren._pick_locators and sum(h is not None for h in plain) >= 20
+    same = sum((a is None and b is None) or (a is not None and b is not None and a[0] == b[0]) for a, b in zip(plain, fast))
+    assert same >= len(spots) - 2  # (an edge pixel may land on the structure behind)
+    assert all(b is not None for a, b in zip(plain, fast) if a is not None)  # never a miss where there was a hit

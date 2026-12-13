@@ -15,6 +15,9 @@ here in the same commit.
 | `Ctrl+D` | everywhere (Edit menu, 3.7) | Duplicate the selected part | `gui.Main._menus` |
 | `Alt+Up` `Alt+Down` | Structures step, not in a text field (PLAN-3.7 5.1) | Move the selected structures up / down in the order | `gui_structures.install` |
 | `Esc` | main window | Ends, in this order, the first that is on: a click mode; editing from above; a drawing tool (back to Select); editing a camera path | `gui.Main.keyPressEvent` |
+| `Ctrl+Shift+P` | everywhere (View menu, 2026-12-13) | Photo mode on / off | `gui.Main._menus` |
+| `Space` | photo mode | Take a picture (saved at once, numbered) | `gui_photo.Photo.key` |
+| `Esc` | photo mode, no click mode on | Leave photo mode | `gui_photo.Photo.key` |
 | `←` `→` `↑` `↓` | preview | Move the view (pan) | `gui_navigate.Navigator.key` |
 | `Shift` + `←` `→` | preview | Turn 15° around the screen's up-down line (upright turning: around the tomogram's Z) | `gui_navigate.Navigator.key` → `gui_turn.key_turn` |
 | `Shift` + `↑` `↓` | preview | Turn 15° around the screen's side-to-side line (upright: tilt, 0–180°) | `gui_navigate.Navigator.key` → `gui_turn.key_turn` |

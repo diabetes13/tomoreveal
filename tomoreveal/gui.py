@@ -229,6 +229,10 @@ def build_gui(args):
                 a.triggered.connect(lambda _=False, key=key: self.set_pivot_choice(key)); self.pivot_group.addAction(a); pv.addAction(a)
                 self.pivot_acts[key] = a
             pv.setToolTipsVisible(True)
+            a = QtG.QAction("Photo mode", self, checkable=True); a.setShortcut(QtG.QKeySequence("Ctrl+Shift+P"))
+            a.setToolTip("The picture fills the window: turn and zoom, then Space saves a picture at once (numbered, in "
+                         "one folder), with a slice of the tomogram behind if you like. Esc leaves.")
+            a.setStatusTip(a.toolTip()); a.toggled.connect(lambda on: self.photo.toggle(on)); view.addAction(a); self.photo_act = a
             a = QtG.QAction("Straighten", self); a.setToolTip("Turn the view so the tomogram's Z points up the screen again, "
                                                               "changing the direction you look from as little as needed")
             a.setStatusTip(a.toolTip()); a.triggered.connect(lambda: self.nav.straighten()); view.addAction(a); self.straighten_act = a
@@ -496,6 +500,8 @@ def build_gui(args):
             self.nav = Navigator(self); self.prev.nav = self.nav
             from .gui_viewcube import ViewCube
             self.view_cube = ViewCube(self.prev, self); self.prev.cube = self.view_cube  # (free rotation Phase 4)
+            from .gui_photo import Photo
+            self.photo = Photo(self)  # 2026-12-13: View ▸ Photo mode
             from .gui_viewcube import CentreChip
             self.centre_chip = CentreChip(self.prev, self)  # 3.13: back from a double-clicked turning centre
             self._path_sel = None; self.path_edit_paused = None; self.point_panel = PointPanel(self)
@@ -2046,6 +2052,26 @@ def build_gui(args):
             sp = json.loads(json.dumps(self.spec)); sp["output"]["size"] = list(self.quality_cb.currentData())
             return sp
 
+        def _held(self, state, i):
+            """Frame i's state as the preview shows it: the view being turned shown itself (free rotation), and photo
+            mode's slice behind (2026-12-13)."""
+            hold = getattr(self, "_view_hold", None)
+            if hold is not None:
+                if hold[0] != i:
+                    self._view_hold = None  # (the playhead moved: the movie's frame again)
+                else:
+                    from . import gui_turn
+                    part = self.parts_panel.part(hold[1]) if hold[1] else None
+                    v = part.get("view") if part is not None else (self.spec["view"] if hold[1] is None else None)
+                    if v:
+                        state = gui_turn.as_view(self, state, v)
+            return self.photo.state(state) if getattr(self, "photo", None) is not None else state
+
+        def screen_state(self, spec):
+            """(state, spec) of the frame at the playhead as the preview shows it (photo mode saves exactly that)."""
+            plan, i = self.st.plan_frame(spec, {"t": self.frame / max(1, self.total - 1)})
+            return self._held(plan.frames[i], i), spec
+
         def do_preview(self, quick=False, rough=None):
             """Draw the picture at the playhead (or self.req). quick: 2/3 size while something moves, and with rough
             (None = True for quick pictures) the rough look of Preferences ▸ While moving (3.7 4.1); the full picture
@@ -2060,17 +2086,7 @@ def build_gui(args):
             plan, i = self.st.plan_frame(spec, req); frames = plan.frames
             w, h = self.st._psize(spec); size = (w * 2 // 3, h * 2 // 3) if quick else (w, h)
             self.st.ren.preview_part = self.selected_part
-            state, dspec = frames[i], spec; self._shown_i = i
-            hold = getattr(self, "_view_hold", None)  # free rotation: the view being turned is shown itself
-            if hold is not None:
-                if hold[0] != i:
-                    self._view_hold = None  # (the playhead moved: the movie's frame again)
-                else:
-                    from . import gui_turn
-                    part = self.parts_panel.part(hold[1]) if hold[1] else None
-                    v = part.get("view") if part is not None else (self.spec["view"] if hold[1] is None else None)
-                    if v:
-                        state = gui_turn.as_view(self, state, v)
+            state, dspec = self._held(frames[i], i), spec; self._shown_i = i
             if self.top_edit is not None:  # 3.6: the path being edited, seen from above (the settings are unchanged)
                 from . import gui_topview
                 if self.parts_panel.part(self.top_edit["pid"]) is None:
@@ -2330,6 +2346,8 @@ def build_gui(args):
             self.clicks.start(NewCloseup(self.editor.anchor())) if on and self.spec else self.clicks.end()
 
         def keyPressEvent(self, e):
+            if getattr(self, "photo", None) is not None and self.photo.key(e):  # photo mode: Space takes, Esc leaves
+                return
             if e.key() == QtC.Qt.Key_Escape and self.clicks.escape():  # Esc ends exactly the click mode that is on
                 return
             if e.key() == QtC.Qt.Key_Escape and getattr(self, "top_edit", None) is not None:

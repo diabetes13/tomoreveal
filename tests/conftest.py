@@ -117,3 +117,5 @@ def private_data_dir(tmp_path_factory):
     gt.ask_file = lambda win: None
     import tomoreveal.gui_still as gs  # File > Save picture (tests set their own answer)
     gs.ask_still = lambda win: None
+    import tomoreveal.gui_photo as gph  # 2026-12-13: photo mode's settings dialog
+    gph.ask_settings = lambda win, cur: None

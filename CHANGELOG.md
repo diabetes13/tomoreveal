@@ -11,6 +11,16 @@ The things put off during PLAN-3.7, built from their mock-ups:
 - **The inset**: a slice crop can show a zoomed-in picture of itself in a corner box, with lines to it.
 - **Slide along any angle**: a tilted plane sweeps through the tomogram (the slice resampled on it), set by typed angles or the camera's direction.
 
+From your requests of 2026-12-13:
+
+- **Zooming with the mouse wheel no longer lags** on large segmentations: each wheel step looked for the point under the mouse by testing every triangle (about a quarter of a second per step with several million triangles); it now uses a lookup kept per surface.
+- **See-through in one part only**: the Movie step's list under the outline of parts has an opacity box per structure for the selected part (a share of its opacity in the movie; 100 % = as in the rest of the movie). It fades in and out at the part's edges, like hiding.
+- **Cuts for moments of the movie, the clip box for all of it**: a cut added while a part is selected is on in that part only (a part's **Cuts in this part** adds it to other parts; the cut's own **In the movie** row: every part, or chosen parts). The clip box is the first entry of the Cuts list, **Whole movie (clip box)**, with its settings on the right; the Data step points to it. **Slices in the movie** stays in the Data step.
+- **+ Add cut** offers **Box**, **Half: cut away one side**, **Thin slab** and **Wedge**. A box can be **tilted** (around X, then around Z), so planes and slabs at any angle are boxes; a tilted box's sides at the tomogram's edge stay open. Older plane and slab cuts still work.
+- **Draw a box on the picture...** (+ Add cut): frame a spot in the preview and it is cut away, in the selected part; Keep on the right turns it into "keep only this spot".
+- **Photo mode** (View ▸ Photo mode, Ctrl+Shift+P): the picture fills the window; turn and zoom, then **Space** (or Take picture) saves a picture at once, numbered in one folder, with the photo settings (format, size, dpi, transparent background). **Slice behind** shows any slice of the tomogram (along Z, X or Y) behind the structures. **Esc** leaves and puts the movie's camera back, unless **Keep this view for the movie** is ticked.
+- Fixed: the settings of an older plane or slab cut could not be opened (an error instead of the page); a cut that took a whole structure away stopped the picture when soft shadows were on.
+
 - **`tomoreveal render` on a computer without a screen** (for example over ssh) now draws on the graphics card when it can draw without a window, as fast as with a screen (8 ms instead of about 60 ms per HD frame on the demo); otherwise on the processor, and it says so. `--headless` still means the processor.
 
 ## 3.14.0 (2026-12-09)

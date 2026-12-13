@@ -507,6 +507,43 @@ class MovieEditor(QtC.QObject):
     def add_closeup(self, key, name, after=None):
         self.insert(sb.focus_shot({"class": key}, name), after)
 
+    def zoom_to_model(self, mid, after=None):
+        """2026-12-13: a close-up that flies in to a model, the segmentation under it fading out while the model fades
+        in (part["swap"]); the model is left out of the other parts, and turns into its close-up look (a cartoon for
+        an atomic model whose Close up said "same")."""
+        from . import models as M
+        from .gui_models import model_swap_parts, set_parts
+        m = M.find(self.spec, mid)
+        if m is None or self.win.st.ds is None:
+            return
+        key = M.key_of(m); along = (m.get("place") or {}).get("along")
+        outs = [along] if along in (self.spec.get("classes") or {}) else model_swap_parts(self.win, key)
+        part = sb.focus_shot({"items": [{"structure": key, "component": None}]}, m.get("name") or "Model",
+                             others={"colour": "keep", "opacity": 1.0}, motion="none", seconds=8.0,
+                             push={"on": True, "start": 0.15, "end": 1.6})
+        part["swap"] = {"out": outs, "in": [key], "at": list(sb.SWAP_AT)}
+        ds = self.win.st.ds; mk = ds.id_of(key); box = ds.bbox.get(mk) if mk is not None else None
+        if box is not None:  # seen from where nothing stands in front of it, as near the main view's angle as can be
+            from . import flythrough as fl, gui_turn as gt
+            v = self.spec["view"]; c = [(box[2].start + box[2].stop) / 2, (box[1].start + box[1].stop) / 2, (box[0].start + box[0].stop) / 2]
+            reach = 0.5 * float(np.linalg.norm(np.array(ds.shape, float)))
+            t, a, n = fl.clear_view(self.spec, ds, gt.framer(self.win), c, set(outs) | {key}, (max(float(v.get("tilt", 42)), 50.0), float(v.get("az", 0.0))), reach)
+            part["tilt"] = t; part["view"] = {"az": a}
+            if n:  # (no side is clear: the rest is see-through in this part, so the model is not hidden)
+                part["others"] = {"colour": "keep", "opacity": 0.3}
+        part["tomogram"] = dict(part.get("tomogram") or {}, mode="hidden")
+        look = dict(m.get("look") or {})
+        if M.kind_of(m["path"]) == "atoms" and look.get("close", "same") == "same":
+            m["look"] = dict(look, close="cartoon")
+        self.insert(part, after)
+        set_parts(self.win, key, {part["id"]})  # (one more Undo step: the model in this part only)
+        names = [(self.spec["classes"].get(k) or {}).get("name", k) for k in outs]
+        self.win.say(f"Added a zoom-in to {m.get('name') or 'the model'}: " + (f"{', '.join(names)} fade{'s' if len(names) == 1 else ''} "
+                     "out as the model fades in." if names else "no structure lies under the model, so it only fades in.")
+                     + (" Other structures stand in front of it from every side, so they are see-through in this part."
+                        if (part.get("others") or {}).get("opacity", 1.0) < 1.0 else "")
+                     + " Change it in the part's settings.", "ok")
+
     def pick_closeup(self, after=None):
         self.win.clicks.start(clk.NewCloseup(after or self.anchor()))
 
@@ -776,6 +813,12 @@ class MovieEditor(QtC.QObject):
         sub.addSeparator()
         sub.addAction("an object I click in the preview...", lambda: self.pick_closeup(after))
         sub.addAction("a region I draw in the preview...", lambda: self.win.clicks.start(clk.Region(None, after or self.anchor())))
+        from . import models as _M
+        for m in _M.models_of(self.spec or {}):  # 2026-12-13: the segmentation turns into the model as the camera flies in
+            a = sub.addAction(f"zoom in to {m.get('name') or 'the model'}: the segmentation turns into it",
+                              lambda mid=m["id"]: self.zoom_to_model(mid, after or self.anchor()))
+            a.setToolTip("The camera flies in to the model; the segmentation under it fades out while the model fades in "
+                          "(shown in this part only)")
         # (a region of the slice: + Add a part ▸ One slice, zoomed in, since 2026-12-13)
         sub.addSeparator()  # PLAN-3.7 10.3: reveal the inside
         a = sub.addAction("Cut it open...", lambda: self.cut_open(None, after))
@@ -1191,6 +1234,9 @@ class PartsPanel(QtW.QWidget):
             from .gui_paths import path_rows
             path_rows(self, pid, p, form)
             self._lock_row(pid, p, form)
+        if t == "focus" and isinstance(p.get("swap"), dict):  # 2026-12-13: the segmentation turns into a model
+            from .gui_models import swap_rows
+            swap_rows(self, pid, p, form)
         if t in ("focus", "overview", "hold"):  # PLAN-3.7 Phase 11
             from .gui_objects import object_rows
             object_rows(self, pid, p, form)
@@ -1820,8 +1866,8 @@ class PartsPanel(QtW.QWidget):
         on.toggled.connect(lambda v: self._fx(pid, "push", rebuild=True, on=bool(v)))
         ws = [on]
         if pu["on"]:
-            ws += [_spin(0.5, 3, float(pu["start"]), lambda v: self._fx(pid, "push", start=v), step=0.05, suffix=" x \u2192", decimals=2),
-                   _spin(0.5, 3, float(pu["end"]), lambda v: self._fx(pid, "push", end=v), step=0.05, suffix=" x", decimals=2)]
+            ws += [_spin(0.1, 3, float(pu["start"]), lambda v: self._fx(pid, "push", start=v), step=0.05, suffix=" x \u2192", decimals=2),
+                   _spin(0.1, 3, float(pu["end"]), lambda v: self._fx(pid, "push", end=v), step=0.05, suffix=" x", decimals=2)]
         form.addRow("Camera push-in", row(*ws))
         hl = S["highlight"]
         hk = _combo(HIGHLIGHTS, hl["kind"], lambda v: self._fx(pid, "highlight", rebuild=True, kind=v))

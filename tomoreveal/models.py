@@ -429,9 +429,59 @@ def stand_on(mf, look, point, normal, vox, axis="z", spin=0.0, structure=None):
                 on=dict(structure=structure, point=[round(float(v), 3) for v in point], axis=axis, spin=float(spin)))
 
 
+def long_axis(mf, look=None):
+    """The model's longest direction (unit vector in its own frame, Å): the main axis of the points inside its surface."""
+    g, lo, step, level = field(mf, look)
+    inside = np.argwhere(g >= level)
+    if len(inside) < 3:
+        return np.array([0.0, 0.0, 1.0]), 0.0
+    pts = lo + inside[:, ::-1] * step - mf.centre()
+    w, v = np.linalg.eigh(np.cov(pts.T)); ax = v[:, int(np.argmax(w))]
+    ext = float((pts @ ax).max() - (pts @ ax).min())
+    return ax / np.linalg.norm(ax), ext
+
+
+def filament_at(mesh, point, reach):
+    """(middle, direction) of a filament-like structure near point (voxels): the mean and main direction of its surface
+    points within `reach` voxels. None when too few points are there."""
+    p = np.asarray(mesh.points, float); P = np.asarray(point, float)
+    near = p[np.linalg.norm(p - P, axis=1) < reach]
+    if len(near) < 8:
+        return None
+    c = near.mean(0); w, v = np.linalg.eigh(np.cov((near - c).T)); d = v[:, int(np.argmax(w))]
+    if w.max() < 2.0 * max(1e-9, np.sort(w)[-2]):
+        return None  # (no clear direction: not a filament here)
+    d = d / np.linalg.norm(d)
+    return c + ((P - c) @ d) * d, d  # (on the filament's middle line, level with the click)
+
+
+def filament_near(mesh, point, length):
+    """filament_at with the reach a model `length` voxels long asks for, then wider ones; None when none works."""
+    for reach in (max(8.0, min(60.0, 0.6 * float(length))), 15.0, 30.0):
+        got = filament_at(mesh, point, reach)
+        if got is not None:
+            return got
+    return None
+
+
+def lie_along(mf, look, mesh, point, vox, structure=None):
+    """2026-12-13: a place where the model lies along a filament: its middle on the filament's middle line near point,
+    its longest direction along the filament. Raises UserError when the structure has no clear direction there."""
+    from . import orient
+    ax, ext = long_axis(mf, look); got = filament_near(mesh, point, ext / max(1e-6, float(vox)))
+    if got is None:
+        raise UserError("That structure has no clear direction there. Click a filament, or Shift-click to put the model "
+                        "at a spot.")
+    c, d = got; R = _turning(ax, d)
+    out = dict(centre=[round(float(v), 3) for v in c], rot=[round(float(v), 6) for v in orient.from_matrix(R)])
+    if structure is not None:
+        out["along"] = structure  # (the filament it lies along: what a zoom-in turns into it)
+    return out
+
+
 def put_at(point, place=None):
     """The model's middle at this point (the rotation kept)."""
-    out = dict(place or {}); out["centre"] = [round(float(v), 3) for v in point]; out.pop("on", None)
+    out = dict(place or {}); out["centre"] = [round(float(v), 3) for v in point]; out.pop("on", None); out.pop("along", None)
     out.setdefault("rot", [1.0, 0.0, 0.0, 0.0])
     return out
 

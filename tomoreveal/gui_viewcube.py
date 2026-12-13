@@ -11,6 +11,8 @@ from . import gui_tokens as tk
 SIZE = 128          # the widget (pixels); the cube is drawn about half of it
 MARGIN = 8
 KEY = "nav/view_cube"
+AXES_KEY = "nav/axes_marker"  # 2026-12-13: the X / Y / Z marker, a widget of its own beside the cube
+AXES_SIZE = 84
 EDGE = 0.55         # a click further than this from a face's middle (in half-widths) picks its edge or corner
 AXIS_COLOURS = {"x": "#d64545", "y": "#2e9a46", "z": "#3b6fd6"}  # X red, Y green, Z blue, as in most 3D programs
 BUTTONS = {"up": ("▲", "Turn the view 90° so the top comes towards you"),
@@ -86,10 +88,11 @@ class ViewCube(QtW.QWidget):
         super().__init__(prev); self.prev, self.win = prev, win
         self.setFixedSize(SIZE, SIZE); self.setMouseTracking(True); self.setAttribute(QtC.Qt.WA_TranslucentBackground)
         self.setToolTip("View cube: click a face, edge or corner to look from there; drag it to turn the view; the arrows "
-                        "turn by 90°, ↺ ↻ roll. The coloured arrows are the tomogram's X (red), Y (green) and Z (blue): "
-                        "hold that letter while dragging the picture to turn around it. Only in the preview, never in "
+                        "turn by 90°, ↺ ↻ roll. The coloured arrows beside it (or in it, when View ▸ XYZ axes is off) are the "
+                        "tomogram's X (red), Y (green) and Z (blue): hold that letter while dragging the picture to turn around it. Only in the preview, never in "
                         "the movie (View ▸ View cube hides it).")
         self._press = None; self._drag = False; self._hover = None; self.setVisible(False)
+        self.axes = AxesMarker(prev, win, self)  # 2026-12-13: the X / Y / Z marker apart from the cube
 
     # ---- where it is and what it shows ----
     def wanted(self):
@@ -97,12 +100,18 @@ class ViewCube(QtW.QWidget):
         return (w.settings.value(KEY, True, type=bool) and bool(w.spec) and w.nav is not None and w.gen is None
                 and self.prev.image_px() is not None and self.camera() is not None)
 
+    def update(self, *a):
+        super().update(*a)
+        if getattr(self, "axes", None) is not None:
+            self.axes.update()  # (the held axis lights up there)
+
     def place(self):
         on = self.wanted(); self.setVisible(on)
         chip = getattr(self.win, "centre_chip", None)
         if not on and (chip is None or self.win.spec is None or self.prev.image_px() is None):
             if chip is not None:
                 chip.setVisible(False)
+            self.axes.place(corner(self.win), 0, 0, False)
             return
         c = corner(self.win); a, b = self.prev.to_widget(0, 0), self.prev.to_widget(1, 1)
         x = a.x() + MARGIN if c.endswith("left") else b.x() - SIZE - MARGIN
@@ -111,6 +120,7 @@ class ViewCube(QtW.QWidget):
             y += 24
         if chip is not None:  # 3.13: Back to the middle, beside the cube
             chip.place(c, x, y, on)
+        self.axes.place(c, x, y, on)
         if not on:
             return
         self.move(int(x), int(y)); self.raise_(); self.update()
@@ -222,7 +232,8 @@ class ViewCube(QtW.QWidget):
             if shade > 0.35:
                 c = self.to2d(g, n); tc = QtG.QColor(text); tc.setAlpha(int(255 * min(1.0, shade * 1.4)))
                 p.setPen(tc); p.drawText(QtC.QRectF(c.x() - 30, c.y() - 8, 60, 16), QtC.Qt.AlignCenter, name)
-        self.paint_axes(p, g)
+        if getattr(self, "axes", None) is None or not self.axes.isVisible():  # (2026-12-13: drawn here only when the
+            self.paint_axes(p, g)                                          # separate marker is switched off)
         if self._hover is not None and not isinstance(self._hover, str):  # the spot a click goes to
             h = np.asarray(self._hover, float); spot = h / np.max(np.abs(h))
             if float(h @ g[4]) > 0:
@@ -233,27 +244,10 @@ class ViewCube(QtW.QWidget):
             p.drawText(r, QtC.Qt.AlignCenter, BUTTONS[name][0])
         p.end()
 
-    def paint_axes(self, p, g):
+    def paint_axes(self, p, g, o=None, L=17.0, big=1.0):
         """The tomogram's X, Y and Z as a small coloured marker in the panel's free corner (bottom left), turning with
-        the view; the axis held while dragging lights up."""
-        held = getattr(self.win.nav, "held", None) if self.win.nav is not None else None
-        right, up, back = g[2], g[3], g[4]; o = QtC.QPointF(24, SIZE - 24); L = 17.0
-        order = sorted("xyz", key=lambda a: float(np.eye(3)["xyz".index(a)] @ back))  # far arrows first
-        f = p.font(); f.setBold(True)
-        for a in order:
-            e = np.eye(3)["xyz".index(a)]; d = np.array([float(e @ right), -float(e @ up)])
-            on = held == a; col = QtG.QColor(AXIS_COLOURS[a]); col.setAlpha(255 if on or float(e @ back) > -0.3 else 150)
-            tip = o + QtC.QPointF(*(d * L)); pen = QtG.QPen(col, 3.0 if on else 2.0); pen.setCapStyle(QtC.Qt.RoundCap)
-            p.setPen(pen); p.drawLine(o, tip)
-            n = float(np.hypot(*d))
-            if n > 0.25:  # an arrowhead, when the axis is not pointing at the viewer
-                u = d / n; w = np.array([-u[1], u[0]]); s = 5.0 if on else 4.0
-                pts = [tip + QtC.QPointF(*(u * s)), tip + QtC.QPointF(*(w * s * 0.6)), tip - QtC.QPointF(*(w * s * 0.6))]
-                p.setPen(QtC.Qt.NoPen); p.setBrush(col); p.drawPolygon(QtG.QPolygonF(pts))
-            lab = o + QtC.QPointF(*(d * (L + 9))) if n > 0.25 else o + QtC.QPointF(7, -7)
-            f.setPointSizeF(10.0 if on else 8.0); p.setFont(f); p.setPen(col)
-            p.drawText(QtC.QRectF(lab.x() - 8, lab.y() - 8, 16, 16), QtC.Qt.AlignCenter, a.upper())
-        p.setPen(QtC.Qt.NoPen); p.setBrush(QtG.QColor(120, 120, 120)); p.drawEllipse(o, 2, 2)
+        the view; the axis held while dragging lights up. (o, L, big: where, how long, text size; AxesMarker.)"""
+        paint_axes(p, self.win, g[2], g[3], g[4], QtC.QPointF(24, SIZE - 24) if o is None else o, L, big)
 
     def event(self, e):
         if e.type() == QtC.QEvent.ToolTip:  # each button says what it does
@@ -263,6 +257,73 @@ class ViewCube(QtW.QWidget):
             if h is not None:
                 QtW.QToolTip.showText(e.globalPos(), "Click to look from here", self); return True
         return super().event(e)
+
+
+def paint_axes(p, win, right, up, back, o, L=17.0, big=1.0):
+    """The tomogram's X (red), Y (green) and Z (blue) from origin o, arrows L pixels long, as the view turns them; the
+    axis held while dragging lights up."""
+    held = getattr(win.nav, "held", None) if win.nav is not None else None
+    order = sorted("xyz", key=lambda a: float(np.eye(3)["xyz".index(a)] @ back))  # far arrows first
+    f = p.font(); f.setBold(True)
+    for a in order:
+        e = np.eye(3)["xyz".index(a)]; d = np.array([float(e @ right), -float(e @ up)])
+        on = held == a; col = QtG.QColor(AXIS_COLOURS[a]); col.setAlpha(255 if on or float(e @ back) > -0.3 else 150)
+        tip = o + QtC.QPointF(*(d * L)); pen = QtG.QPen(col, (3.0 if on else 2.0) * big); pen.setCapStyle(QtC.Qt.RoundCap)
+        p.setPen(pen); p.drawLine(o, tip)
+        n = float(np.hypot(*d))
+        if n > 0.25:  # an arrowhead, when the axis is not pointing at the viewer
+            u = d / n; w = np.array([-u[1], u[0]]); s = (5.0 if on else 4.0) * big
+            pts = [tip + QtC.QPointF(*(u * s)), tip + QtC.QPointF(*(w * s * 0.6)), tip - QtC.QPointF(*(w * s * 0.6))]
+            p.setPen(QtC.Qt.NoPen); p.setBrush(col); p.drawPolygon(QtG.QPolygonF(pts))
+        lab = o + QtC.QPointF(*(d * (L + 9 * big))) if n > 0.25 else o + QtC.QPointF(7, -7)
+        f.setPointSizeF((10.0 if on else 8.0) * big); p.setFont(f); p.setPen(col)
+        p.drawText(QtC.QRectF(lab.x() - 10, lab.y() - 10, 20, 20), QtC.Qt.AlignCenter, a.upper())
+    p.setPen(QtC.Qt.NoPen); p.setBrush(QtG.QColor(120, 120, 120)); p.drawEllipse(o, 2, 2)
+
+
+class AxesMarker(QtW.QWidget):
+    """2026-12-13 (the user's wish): the tomogram's X, Y and Z as a marker of its own beside the view cube (or alone in
+    its corner when the cube is hidden), larger than the one inside the cube; View ▸ XYZ axes shows or hides it. Only
+    in the preview, never in the movie (the picture's own orientation marker is Labels ▸ Axes)."""
+
+    def __init__(self, prev, win, cube):
+        super().__init__(prev); self.prev, self.win, self.cube = prev, win, cube
+        self.setFixedSize(AXES_SIZE, AXES_SIZE); self.setAttribute(QtC.Qt.WA_TranslucentBackground)
+        self.setAttribute(QtC.Qt.WA_TransparentForMouseEvents, False)
+        self.setToolTip("The tomogram's X (red), Y (green) and Z (blue) as the view shows them. Hold X, Y or Z while "
+                        "dragging the picture to turn around that axis. Only in the preview (View ▸ XYZ axes hides it).")
+        self.setVisible(False)
+
+    def wanted(self):
+        w = self.win
+        return (w.settings.value(AXES_KEY, True, type=bool) and bool(w.spec) and w.nav is not None and w.gen is None
+                and self.prev.image_px() is not None and self.cube.camera() is not None)
+
+    def place(self, c, x, y, cube_on):
+        """Beside the cube in corner c (x, y = the cube's place), towards the middle of the picture; in the corner when
+        the cube is hidden."""
+        on = self.wanted(); self.setVisible(on)
+        if not on:
+            return
+        a, b = self.prev.to_widget(0, 0), self.prev.to_widget(1, 1)
+        if cube_on:
+            px = x - AXES_SIZE - 4 if c.endswith("right") else x + SIZE + 4
+            py = y + SIZE - AXES_SIZE if c.startswith("bottom") else y
+        else:
+            px = a.x() + MARGIN if c.endswith("left") else b.x() - AXES_SIZE - MARGIN
+            py = a.y() + MARGIN + (24 if c == "top-right" else 0) if c.startswith("top") else b.y() - AXES_SIZE - MARGIN
+        self.move(int(px), int(py)); self.raise_(); self.update()
+
+    def paintEvent(self, e):
+        cam = self.cube.camera()
+        if cam is None:
+            return
+        from .gui_theme import is_dark
+        dark = is_dark(); p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing)
+        panel = QtG.QColor(tk.colour("surface-container", dark)); panel.setAlpha(170)
+        p.setPen(QtC.Qt.NoPen); p.setBrush(panel); p.drawRoundedRect(QtC.QRectF(0.5, 0.5, AXES_SIZE - 1, AXES_SIZE - 1), 12, 12)
+        paint_axes(p, self.win, *cam, QtC.QPointF(AXES_SIZE / 2, AXES_SIZE / 2), AXES_SIZE * 0.3, 1.25)
+        p.end()
 
 
 class AngleRow(QtW.QWidget):

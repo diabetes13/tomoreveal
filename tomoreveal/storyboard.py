@@ -153,15 +153,35 @@ def view_framing(spec, shape, lo, hi, tilt, az, rot=None):
 HIDE_FADE = 0.5  # seconds a structure hidden in a part (3.6) takes to fade out and back in
 
 
+SWAP_AT = (0.35, 0.8)  # 2026-12-13: where in a close-up the segmentation turns into the model (shares of its main phase)
+
+
+def swap_of(part):
+    """{out: [structure keys], in: [model keys], at: (a, b)} of a part that turns a segmentation into a model, or None."""
+    w = (part or {}).get("swap")
+    if not isinstance(w, dict):
+        return None
+    out = [k for k in w.get("out") or [] if isinstance(k, str)]; inn = [k for k in w.get("in") or [] if isinstance(k, str)]
+    if not inn:
+        return None
+    try:
+        a, b = (float(x) for x in (w.get("at") or SWAP_AT))
+    except (TypeError, ValueError):
+        a, b = SWAP_AT
+    a = min(1.0, max(0.0, a)); b = min(1.0, max(a, b))
+    return {"out": out, "in": inn, "at": (a, b)}
+
+
 def part_visibility(spec, frames, fps):
     """3.6: frames get "vis" = {structure key: 0..1 hidden} when some part other than a close-up hides structures.
     Each structure fades over HIDE_FADE s around the change (half before, half after); card frames keep the value
     before them. Plans without such parts are unchanged (no "vis" key)."""
     shots = [p for p in spec.get("shots", []) if p.get("on", True)]
-    if not any(hidden_in(p) for p in shots if p.get("type") != "focus"):
+    swaps = {p["id"]: swap_of(p) for p in shots if swap_of(p)}  # 2026-12-13: the segmentation turns into a model
+    if not any(hidden_in(p) for p in shots if p.get("type") != "focus") and not swaps:
         return
     own = {p["id"]: hidden_in(p) for p in shots}
-    keys = sorted(set().union(*own.values()))
+    keys = sorted(set().union(*own.values(), *[set(w["out"]) | set(w["in"]) for w in swaps.values()]))
     target = np.zeros((len(frames), len(keys)))
     prev = None
     for i, f in enumerate(frames):
@@ -185,6 +205,23 @@ def part_visibility(spec, frames, fps):
         for i in idx:
             q = q0 if i < a else q1 if i >= b else span_u(p, m.index(i), L)
             target[i, cols] = np.maximum(base[cols], q)
+    from .parts import span_u
+    for p in shots:  # 2026-12-13 "Zoom in to a model": between at[0] and at[1] of the main phase the structures in
+        w = swaps.get(p["id"])  # "out" fade out and the models in "in" fade in (hidden before, shown after)
+        if w is None:
+            continue
+        idx = [i for i, f in enumerate(frames) if f.get("part") == p["id"]]
+        m = [i for i in idx if frames[i].get("phase") == "main"]
+        if not m:
+            continue
+        L = len(m); a0, a1 = w["at"]
+        outs = [keys.index(k) for k in w["out"]]; ins = [keys.index(k) for k in w["in"]]
+        for i in idx:
+            u = span_u(p, 0, L) if i < m[0] else span_u(p, L - 1, L) if i > m[-1] else span_u(p, m.index(i), L)
+            q = min(1.0, max(0.0, (u - a0) / max(1e-6, a1 - a0)))
+            target[i, outs] = np.maximum(target[i, outs], q)
+            for j, k in zip(ins, w["in"]):
+                target[i, j] = 1.0 if k in own[p["id"]] else 1.0 - q  # (hidden by the part itself: stays hidden)
     target = ramp(target, max(1, int(round(HIDE_FADE * fps))))  # a linear ramp of n frames centred on each change
     for i, f in enumerate(frames):
         v = {k: round(float(q * q * (3 - 2 * q)), 4) for k, q in zip(keys, target[i]) if q > 1e-6}

@@ -115,12 +115,23 @@ def test_the_box_outline_has_twelve_edges_and_shows_while_turning(window):
 
 
 def test_the_cube_shows_the_axes_and_lights_up_the_one_held(window):
+    """(2026-12-13: the X / Y / Z marker is a widget of its own beside the cube; View ▸ XYZ axes off puts it back
+    in the cube.)"""
     app, win, errors = window
     cube = win.view_cube; cube.place(); pump(app)
-    plain = cube.grab().toImage()
+    ax = cube.axes; assert ax.isVisible() and ax.toolTip() and "Y (green)" in cube.toolTip()
+    assert not ax.geometry().intersects(cube.geometry())  # beside it
+    plain = ax.grab().toImage()
     win.nav.hold("z"); pump(app)
-    held = cube.grab().toImage()
-    assert held != plain  # the Z arrow is drawn brighter and thicker
+    assert ax.grab().toImage() != plain  # the Z arrow is drawn brighter and thicker
     win.nav.hold(None); pump(app)
-    assert cube.grab().toImage() == plain and "Y (green)" in cube.toolTip()
+    assert ax.grab().toImage() == plain
+    with_marker = cube.grab().toImage()
+    act = win.axes_act; assert act.text() == "XYZ axes" and act.toolTip()
+    act.setChecked(False); pump(app)
+    assert not ax.isVisible() and cube.isVisible() and cube.grab().toImage() != with_marker  # drawn in the cube again
+    win.cube_act.setChecked(False); pump(app); assert not cube.isVisible() and not ax.isVisible()
+    act.setChecked(True); pump(app)
+    assert ax.isVisible() and not cube.isVisible()  # alone in the corner
+    win.cube_act.setChecked(True); pump(app)
     assert not errors, errors

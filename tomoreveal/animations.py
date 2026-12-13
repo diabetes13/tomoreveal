@@ -123,6 +123,11 @@ def closeup_animation(part, ds, fr, fp, n, fps, k0=0, nz=1, turn=None):
             fx["push"] = round(z, 4)
         if p.get("wdir") is not None:  # a turned (wiggle) pose: the camera position follows the distance
             p = dict(p, pos=np.asarray(p["c"]) + p["dist"] * p["wdir"])
+        elif push.get("on") and p.get("pos") is not None:  # (2026-12-13: a free pose keeps its own position: it
+            b = np.asarray(p["pos"], float) - np.asarray(p["c"], float)  # moves in too, or the push-in did nothing)
+            n = float(np.linalg.norm(b))
+            if n > 1e-9:
+                p = dict(p, pos=np.asarray(p["c"], float) + b / n * p["dist"])
         d["pose"] = p
         if hl["kind"] == "pulse":
             fx["pulse"] = round((1 - math.cos(2 * math.pi * max(1, int(hl.get("pulses", 2))) * u)) / 2, 4)

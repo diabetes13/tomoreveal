@@ -241,6 +241,8 @@ def build_gui(args):
             from .gui_viewcube import KEY as CUBE_KEY
             for key, text, tip, fn in ((CUBE_KEY, "View cube", "A small cube in a corner of the preview: click a face to look "
                                         "from that side, drag it to turn the view (never in the movie)", lambda: self.view_cube.place()),
+                                       ("nav/axes_marker", "XYZ axes", "The tomogram's X, Y and Z arrows beside the view cube, "
+                                        "turning with the view (never in the movie)", lambda: (self.view_cube.place(), self.view_cube.update())),
                                        ("nav/box_turning", "Show the box while turning", "A thin outline of the tomogram (or "
                                         "the clip box) while you turn the view, so you see which way it lies (never in the movie)",
                                         lambda: self.prev.update())):
@@ -249,6 +251,8 @@ def build_gui(args):
                 a.toggled.connect(lambda on, key=key, fn=fn: (self.settings.setValue(key, bool(on)), fn())); view.addAction(a)
                 if key == CUBE_KEY:
                     self.cube_act = a
+                elif key == "nav/axes_marker":
+                    self.axes_act = a
             view.setToolTipsVisible(True); view.aboutToShow.connect(self.sync_turning)
 
         @property

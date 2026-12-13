@@ -8,6 +8,7 @@ import numpy as np
 from PySide6 import QtCore as QtC, QtWidgets as QtW
 
 from . import models as M
+from .common import UserError
 from .gui_clicks import Mode
 
 
@@ -78,9 +79,12 @@ class PlaceModel(Mode):
     """Click a spot on a structure: the model stands on its surface there (its axis along the outward normal); Shift:
     its middle goes to the spot. Esc: it stays where it is (the middle of the volume when it was just added)."""
     message = "Click a structure: the model stands on it. Shift-click: put it there."
+    ALONG = "Click a filament: the model lies along it there. Shift-click: put it there."
 
-    def __init__(self, mid):
-        self.mid = mid
+    def __init__(self, mid, along=False):
+        self.mid, self.along = mid, along  # along (2026-12-13): lie along a filament instead of standing on a surface
+        if along:
+            self.message = self.ALONG
 
     def click(self, win, fx, fy):
         m = M.find(win.spec, self.mid)
@@ -97,6 +101,15 @@ class PlaceModel(Mode):
             if p is None:
                 win.say("Click on the picture.", "err"); return True
             place = M.put_at(p, m.get("place")); what = "Put the model there."
+        elif self.along:  # 2026-12-13: along the filament clicked
+            k, pos = hit; name = (win.spec["classes"].get(ds.classes[k]["key"]) or {}).get("name", ds.classes[k]["name"])
+            try:
+                place = M.lie_along(M.read(m["path"]), m.get("look"), ds.meshes[k], pos, voxel(win), ds.classes[k]["key"])
+            except UserError as exc:
+                win.say(str(exc), "err"); return True
+            except Exception as exc:  # noqa: BLE001
+                win.say(f"Could not place the model: {exc}", "err"); return True
+            what = f"The model lies along {name}."
         else:
             k, pos = hit
             try:
@@ -275,7 +288,12 @@ def model_rows(win, form, key):
     spin = QtW.QDoubleSpinBox(); spin.setRange(-180, 180); spin.setDecimals(0); spin.setSingleStep(15); spin.setSuffix(" °"); spin.setPrefix("turn ")
     spin.setValue(float(on.get("spin", 0.0))); spin.setToolTip("Turn the model about the axis it stands on")
     spin.editingFinished.connect(lambda: restand(spin=float(spin.value())))
+    along = QtW.QPushButton("Lay along a filament…")
+    along.setToolTip("Click a filament (or any long structure): the model's longest direction lies along it there, its "
+                     "middle on the filament's middle line. Turn it with Rotation or Turn with the mouse afterwards.")
+    along.clicked.connect(lambda _=False: win.clicks.start(PlaceModel(mid, along=True)))
     form.addRow("Place", flow_row(click, ax, spin))
+    form.addRow("", along)
     c = place.get("centre") or [0.0, 0.0, 0.0]
     pos = []
     for i, n in enumerate("xyz"):
@@ -470,6 +488,53 @@ def set_parts(win, key, show):
             p.pop("each", None)
     if changed:
         win.editor.commit()
+
+
+def model_swap_parts(win, key, margin=2.0):
+    """The structures whose surfaces lie under a model (inside its box, a little larger), most first: what turns into it."""
+    ds = win.st.ds; mk = ds.id_of(key); box = ds.bbox.get(mk) if mk is not None else None
+    if box is None:
+        return []
+    lo = np.array([box[2].start, box[1].start, box[0].start], float) - margin
+    hi = np.array([box[2].stop, box[1].stop, box[0].stop], float) + margin
+    got = []
+    for k, mesh in ds.meshes.items():
+        ck = ds.classes[k]["key"]
+        if k == mk or ck.startswith("model:") or not (win.spec["classes"].get(ck) or {}).get("show", True):
+            continue
+        p = np.asarray(mesh.points, float)
+        n = int(np.all((p >= lo) & (p <= hi), axis=1).sum()) if len(p) else 0
+        if n:
+            got.append((n, ck))
+    return [ck for n, ck in sorted(got, reverse=True)]
+
+
+def swap_rows(panel, pid, p, form):
+    """A close-up that turns a segmentation into a model (2026-12-13): which structures fade out, and when."""
+    from .gui_widgets import flow_row
+    from .storyboard import swap_of
+    w = swap_of(p); win = panel.win
+    if w is None:
+        return
+    names = [(win.spec["classes"].get(k) or {}).get("name", k) for k in w["out"]] or ["nothing"]
+    model = next((m.get("name") for m in M.models_of(win.spec) if M.key_of(m) in w["in"]), "the model")
+    lab = QtW.QLabel(f"{', '.join(names)} → {model}"); lab.setWordWrap(True)
+    lab.setToolTip("These structures fade out while the model fades in, as the camera flies in")
+    a, b = (QtW.QSpinBox() for _ in range(2))
+    for s, v, t in ((a, w["at"][0], "starts at "), (b, w["at"][1], "done at ")):
+        s.setRange(0, 100); s.setSuffix(" %"); s.setPrefix(t); s.setValue(int(round(v * 100)))
+        s.setToolTip("When the change starts and ends, as a share of the part (0 % = its start, 100 % = its end)")
+
+    def put():
+        q = win.parts_panel.part(pid)
+        if q is None or not isinstance(q.get("swap"), dict):
+            return
+        lo, hi = sorted((a.value() / 100.0, b.value() / 100.0))
+        win.parts_panel.set(pid, "swap", dict(q["swap"], at=[lo, hi]))
+    a.editingFinished.connect(put); b.editingFinished.connect(put)
+    off = QtW.QPushButton("Keep both"); off.setToolTip("Stop the change: the segmentation and the model both show in this part")
+    off.clicked.connect(lambda _=False: win.parts_panel.set(pid, "swap", None, rebuild=True))
+    form.addRow("Turns into", lab); form.addRow("", flow_row(a, b, off))
 
 
 def show_everywhere(win, key):

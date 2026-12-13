@@ -6,6 +6,7 @@ from PySide6 import QtCore as QtC, QtWidgets as QtW
 
 from . import cuts as cm
 from .gui_data import clear_layout
+from .parts import part_name
 from .gui_theme import DIM
 from .gui_widgets import flow_row
 
@@ -30,10 +31,26 @@ def applies_words(win, c):
     return ", ".join(names) if names else "nothing"
 
 
+CLIP = "clip"  # selected_cut of the clip box (Whole movie): cut ids are 8 hex characters
+
+
+def where_words(win, c):
+    """Where in the movie a cut is on, in a few words."""
+    ids = cm.parts_of(c)
+    if ids is None:
+        return "every part"
+    nums = [i + 1 for i, p in enumerate(win.spec.get("shots") or []) if p.get("id") in ids]
+    if not nums:
+        return "no part"
+    return ("part " if len(nums) == 1 else "parts ") + ", ".join(str(n) for n in nums)
+
+
 def select_cut(win, cid):
-    """Show a cut's settings on the right (Structures step)."""
-    win.selected_cut = cid; win._insp_last = "cut"
-    win.inspector.sync(); win.cuts_panel.sync(); win.cut_settings.fill(cid, force=True)  # (filled once shown: rows that wrap)
+    """Show a cut's settings on the right (Structures step); CLIP: the clip box."""
+    win.selected_cut = cid; win._insp_last = "clip" if cid == CLIP else "cut"
+    win.inspector.sync(); win.cuts_panel.sync()
+    if cid != CLIP:
+        win.cut_settings.fill(cid, force=True)  # (filled once shown: rows that wrap)
 
 
 class CutsPanel(QtW.QWidget):
@@ -44,15 +61,18 @@ class CutsPanel(QtW.QWidget):
         v = QtW.QVBoxLayout(self); v.setContentsMargins(0, 8, 0, 0); v.setSpacing(2)
         head = QtW.QHBoxLayout(); head.addWidget(QtW.QLabel("<b>Cuts</b>")); head.addStretch(1)
         self.add_btn = QtW.QToolButton(); self.add_btn.setText("+ Add cut"); self.add_btn.setPopupMode(QtW.QToolButton.InstantPopup)
-        self.add_btn.setToolTip("Cut some structures (or all of them): a box, a plane, a slab (a thick plane) or a wedge. "
-                                "What is cut away is hidden in the preview and in the movie.")
+        self.add_btn.setToolTip("Cut some structures (or all of them) in the selected part: a box, half (one side of a "
+                                "plane), a thin slab or a wedge. A box can be tilted to any angle. What is cut away is "
+                                "hidden in the preview and in the movie.")
         menu = QtW.QMenu(self.add_btn); self.actions = {}
-        for shape in cm.SHAPES:
-            self.actions[shape] = menu.addAction(cm.SHAPE_WORDS[shape][0].upper() + cm.SHAPE_WORDS[shape][1:],
-                                                 lambda s=shape: self.add(s))
+        for kind, text in cm.OFFERED:  # 2026-12-13: boxes (also as a plane or a slab, at any angle) and wedges
+            self.actions[kind] = menu.addAction(text, lambda s=kind: self.add(s))
+        menu.addSeparator()
+        self.actions["draw"] = menu.addAction("Draw a box on the picture...", self.draw)
         self.add_btn.setMenu(menu); head.addWidget(self.add_btn); v.addLayout(head)
-        self.clip_btn = self._row("✂ The whole tomogram (clip box)",
-                                  "The clip box of the Data step (Keep only a part): it cuts everything, the slice too")
+        self.clip_btn = self._row("✂ Whole movie (clip box)",
+                                  "Keep only a box of the tomogram in every part of the movie: it cuts everything, the "
+                                  "slice too, and the camera can fit it. Click to see its settings on the right.")
         self.clip_btn.clicked.connect(self.open_clip); v.addWidget(self.clip_btn)
         self.box = QtW.QWidget(); self.lay = QtW.QVBoxLayout(self.box); self.lay.setContentsMargins(0, 0, 0, 0); self.lay.setSpacing(2)
         v.addWidget(self.box); self.rows = {}
@@ -62,34 +82,60 @@ class CutsPanel(QtW.QWidget):
         b.setStyleSheet("text-align: left; padding: 3px 6px;"); return b
 
     def open_clip(self):
-        w = self.win; self.clip_btn.setChecked(False)
-        w.show_step(w.STEP_DATA); w.data.select(None); w._insp_last = "data"; w.inspector.sync()
+        w = self.win
+        if w.steps.currentIndex() != w.STEP_STRUCTURES:
+            w.show_step(w.STEP_STRUCTURES)
+        select_cut(w, CLIP)
 
     def add(self, shape):
         w = self.win
         if w.spec is None or w.st.ds is None:
             return
         n = len(cm.cuts_of(w.spec)) + 1
-        c = cm.new_cut(shape, w.st.ds.shape, name=f"Cut {n} ({shape})")
+        c = cm.new_cut(shape, w.st.ds.shape, name=f"Cut {n} ({dict(cm.OFFERED).get(shape, shape).split(':')[0].lower()})")
+        pid = w.selected_part if w.parts_panel.part(w.selected_part) is not None else None
+        if pid is not None:  # 2026-12-13: a cut is for a moment of the movie; the clip box is for all of it
+            c["only_in"] = [pid]
         w.spec.setdefault("cuts", []).append(c)
         w.editor.commit(); select_cut(w, c["id"])
-        w.say(f"Added {c['name']}. Choose what it cuts on the right.", "ok")
+        where = f"on in {where_words(w, c)} only" if pid is not None else "on in every part (no part was selected)"
+        w.say(f"Added {c['name']}, {where}. Choose what it cuts and where on the right.", "ok")
+
+    def draw(self):
+        """2026-12-13: a frame drawn on the picture becomes a box cut around what is seen inside it."""
+        w = self.win
+        if w.spec is None or w.st.ds is None or w.st.ren is None:
+            return
+        from .gui_clicks import CutRegion
+        w.clicks.start(CutRegion())
+
+    def add_box(self, box, keep="outside"):
+        """A box cut over box = {x, y, z: [a, b] | None}, on in the selected part only (as add)."""
+        w = self.win; n = len(cm.cuts_of(w.spec)) + 1
+        c = cm.new_cut("box", w.st.ds.shape, name=f"Cut {n} (drawn)", keep=keep); c["box"] = box
+        pid = w.selected_part if w.parts_panel.part(w.selected_part) is not None else None
+        if pid is not None:
+            c["only_in"] = [pid]
+        w.spec.setdefault("cuts", []).append(c)
+        w.editor.commit(); w.show_step(w.STEP_STRUCTURES); select_cut(w, c["id"])
+        return c
 
     def sync(self):
         """Fill the list (in place: rows are made again only when the cuts themselves change)."""
         w = self.win; cs = cm.cuts_of(w.spec or {})
-        sig = json.dumps([[c["id"], c.get("name"), c["shape"], c.get("applies_to"), c.get("keep")] for c in cs]
+        sig = json.dumps([[c["id"], c.get("name"), c["shape"], c.get("applies_to"), c.get("keep"), where_words(w, c)] for c in cs]
                          + [sorted((w.spec or {}).get("classes", {}))], default=str)
         if sig != self._sig:
             self._sig = sig; clear_layout(self.lay); self.rows = {}
             for c in cs:
-                b = self._row(f"✂ {c.get('name') or 'Cut'}  ·  {c['shape']}  ·  {applies_words(w, c)}",
+                b = self._row(f"✂ {c.get('name') or 'Cut'}  ·  {applies_words(w, c)}  ·  {where_words(w, c)}",
                               "Click to see this cut's settings on the right of the picture")
                 b.clicked.connect(lambda _=False, cid=c["id"]: select_cut(self.win, cid))
                 self.lay.addWidget(b); self.rows[c["id"]] = b
         sel = getattr(w, "selected_cut", None)
         for cid, b in self.rows.items():
             b.setChecked(cid == sel and w._insp_last == "cut")
+        self.clip_btn.setChecked(sel == CLIP and w._insp_last == "clip")
         self.add_btn.setEnabled(w.spec is not None and w.st.ds is not None)
 
 
@@ -153,14 +199,16 @@ class CutSettings(QtW.QWidget):
         name = QtW.QLineEdit(c.get("name", "")); name.setToolTip("The cut's name, as the lists show it")
         name.textEdited.connect(lambda t: self.change(lambda c: c.__setitem__("name", t)))
         self.form.addRow("Name", name)
-        shape = QtW.QComboBox(); shape.setToolTip("Box: a box. Plane: everything on one side. Slab: a thick plane. Wedge: "
-                                                  "a slice of cake around an axis, as when a model is cut open.")
-        for s in cm.SHAPES:
-            shape.addItem(cm.SHAPE_WORDS[s], s)
-        shape.setCurrentIndex(cm.SHAPES.index(c["shape"])); shape.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        shape = QtW.QComboBox(); shape.setToolTip("Box: a box; limited on one side only it cuts like a plane, thin like a "
+                                                  "slab, and it can be tilted. Wedge: a slice of cake around an axis, as "
+                                                  "when a model is cut open.")
+        for s in cm.OFFERED_SHAPES + ((c["shape"],) if c["shape"] not in cm.OFFERED_SHAPES else ()):  # (older plane, slab)
+            shape.addItem(cm.SHAPE_WORDS[s] + ("" if s in cm.OFFERED_SHAPES else " (older)"), s)
+        shape.setCurrentIndex(max(0, shape.findData(c["shape"]))); shape.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         shape.activated.connect(lambda i: self.set_shape(shape.itemData(i)))
         self.form.addRow("Shape", shape)
         self._applies_rows(c)
+        self._where_rows(c)
         keep = QtW.QComboBox(); keep.setToolTip("Which part stays")
         for val, text in KEEP_WORDS[c["shape"]]:
             keep.addItem(text, val)
@@ -170,6 +218,7 @@ class CutSettings(QtW.QWidget):
         if c["shape"] == "box":
             for a in "xyz":
                 self._box_row(c, a, n[a])
+            self._tilt_row(c)
         else:
             self._point_rows(c, n)
         if c["shape"] == "slab":
@@ -201,8 +250,8 @@ class CutSettings(QtW.QWidget):
         frame.setToolTip("A thin dashed outline of the cut in the preview while you work (never in the movie)")
         frame.toggled.connect(lambda on: self.change(lambda c: c.__setitem__("show_frame", bool(on))))
         self.form.addRow("", frame)
-        note = QtW.QLabel("Boxes are quick, also while they move. Other cuts are worked out once on the processor; "
-                          "the slice is cut by boxes only.")
+        note = QtW.QLabel("Straight boxes that keep their inside are quick, also while they move. Tilted boxes and other "
+                          "cuts are worked out once on the processor; the slice is cut by straight boxes only.")
         note.setWordWrap(True); note.setStyleSheet(DIM); self.form.addRow(note)
         rm = QtW.QPushButton("Delete this cut"); rm.setToolTip("Delete the cut (Edit ▸ Undo brings it back)")
         rm.clicked.connect(self.delete); self.form.addRow("", rm)
@@ -235,6 +284,47 @@ class CutSettings(QtW.QWidget):
             b.toggled.connect(lambda _on: self.change(lambda c: c.__setitem__("applies_to", chosen())))
         self.form.addRow("Cuts", allb)
         self.form.addRow("", flow_row(*boxes))
+
+    def _where_rows(self, c):
+        """In the movie: every part, or some parts only (2026-12-13; `only_in`)."""
+        w = self.win; ids = cm.parts_of(c); shots = w.spec.get("shots") or []
+        every = QtW.QCheckBox("Every part (the whole movie)"); every.setChecked(ids is None)
+        every.setToolTip("Untick to choose the parts it is on in; in the other parts the structures stay whole. "
+                         "For the whole movie, the clip box (Whole movie) does the same for everything.")
+        boxes = []
+        for i, p in enumerate(shots):
+            b = QtW.QCheckBox(str(i + 1)); b.setProperty("pid", p["id"]); b.setChecked(ids is not None and p["id"] in ids)
+            b.setToolTip(f"Part {i + 1}: {part_name(p, w.spec, w.st.ds)}"); b.setEnabled(ids is not None); boxes.append(b)
+
+        def chosen(c):
+            if every.isChecked():
+                c.pop("only_in", None)
+            else:
+                c["only_in"] = [b.property("pid") for b in boxes if b.isChecked()]
+        every.toggled.connect(lambda on: ([b.setEnabled(not on) for b in boxes], self.change(chosen)))
+        for b in boxes:
+            b.toggled.connect(lambda _on: self.change(chosen))
+        self.form.addRow("In the movie", every)
+        if boxes:
+            self.form.addRow("", flow_row(QtW.QLabel("parts"), *boxes))
+
+    def _tilt_row(self, c):
+        """A box tilted to any angle (2026-12-13): planes and slabs at an angle are boxes limited on one side or thin."""
+        tt = cm.box_turn(c) or (0.0, 0.0)
+        tilt = QtW.QSpinBox(); tilt.setRange(-90, 90); tilt.setSuffix("°"); tilt.setValue(int(round(tt[0])))
+        tilt.setToolTip("Tilts the box around X (through its middle)")
+        turn = QtW.QSpinBox(); turn.setRange(-180, 180); turn.setSuffix("°"); turn.setValue(int(round(tt[1])))
+        turn.setToolTip("Then turns it around Z (through its middle)")
+
+        def put(c):
+            if tilt.value() == 0 and turn.value() == 0:
+                c.pop("tilted", None)
+            else:
+                c["tilted"] = {"tilt": float(tilt.value()), "turn": float(turn.value())}
+        tilt.valueChanged.connect(lambda _v: self.change(put)); turn.valueChanged.connect(lambda _v: self.change(put))
+        self.form.addRow("Tilted", flow_row(tilt, QtW.QLabel("around X, then"), turn, QtW.QLabel("around Z")))
+        hint = QtW.QLabel("Leave sides at whole to cut like a plane; make it thin to cut like a slab.")
+        hint.setWordWrap(True); hint.setStyleSheet(DIM); self.form.addRow(hint)
 
     def _box_row(self, c, a, n):
         rng = (c.get("box") or {}).get(a)
@@ -274,7 +364,7 @@ class CutSettings(QtW.QWidget):
             d.addItem("my own direction…", "own")
             match = next((key for key, _, vec in DIRECTIONS if cm.axis_normal(cm.normal_of({"plane": {"normal": vec}})) ==
                           cm.axis_normal(cm.normal_of(c))), None)
-            own = cm.axis_normal(cm.normal_of(c)) is None or (match is not None and cm.normal_of(c)[cm.AXES[match]] < 0)
+            own = bool(cm.axis_normal(cm.normal_of(c)) is None or (match is not None and cm.normal_of(c)[cm.AXES[match]] < 0))
             d.setCurrentIndex(d.findData("own" if own else match))
             vs = []
             for i, a in enumerate("xyz"):
@@ -316,14 +406,18 @@ def part_rows(panel, pid, p, form):
         d = {k: v for k, v in d.items() if v}
         panel.set(pid, "cuts", d or None)
 
-    def put(_on):
-        ids = [b.property("cid") for b in boxes if b.isChecked()]; d = own()
-        d["on"] = None if len(ids) == len(cs) else ids
-        if d["on"] is None:
-            d.pop("on")
-        store(d)
+    def put(on, b):  # 2026-12-13: a cut limited to some parts gains or loses this part there
+        spec = panel.win.spec; c = cm.find(spec, b.property("cid"))
+        if c is None:
+            return
+        d = own(); new = cm.switched(spec, c, pid, bool(on))
+        if new is None:
+            d.pop("on", None)
+        else:
+            d["on"] = new
+        store(d); panel.win.cuts_panel.sync()
     for b in boxes:
-        b.toggled.connect(put)
+        b.toggled.connect(lambda on, b=b: put(on, b))
     form.addRow("Cuts in this part", flow_row(*boxes))
     mv = cm.moves_of(p)
     for c in cs:
@@ -369,6 +463,11 @@ def frame_edges(c, grid):
     """3D line pieces [(a, b)] outlining a cut for the preview."""
     import numpy as np
     nz, ny, nx = grid
+    if c["shape"] == "box" and cm.box_turn(c) is not None:  # 2026-12-13: tilted (open sides drawn across the tomogram)
+        m, R, bd = cm.box_frame(c, grid); size = 0.6 * float(np.linalg.norm([nx, ny, nz]))
+        lo = np.array([max(a, -size) for a, _ in bd]); hi = np.array([min(b, size) for _, b in bd])
+        corners = [m + R @ np.array([(lo, hi)[i][0], (lo, hi)[j][1], (lo, hi)[k][2]]) for i in (0, 1) for j in (0, 1) for k in (0, 1)]
+        return [(corners[a], corners[b]) for a in range(8) for b in range(a + 1, 8) if bin(a ^ b).count("1") == 1]
     if c["shape"] == "box":
         (x0, x1), (y0, y1), (z0, z1) = cm.box_range(c, grid)
         lo = np.array([x0 - 0.5, y0 - 0.5, z0 - 0.5]); hi = np.array([x1 + 0.5, y1 + 0.5, z1 + 0.5])

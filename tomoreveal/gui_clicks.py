@@ -3,6 +3,7 @@
 A button or a menu starts a mode; the next click in the preview (or a frame drawn in it) goes to that mode. Starting a
 mode ends the one before, whatever it was, and `ClickModes.end` is the only place that puts back the cursor, the frame
 drawing, the buttons and the note."""
+import numpy as np
 from PySide6 import QtCore as QtC
 
 try:
@@ -232,6 +233,32 @@ class Region(Mode):
                 return
             part["region"] = region; win.editor.commit(select=self.part, show=self.part)
             win.say("The close-up now shows the frame you drew.", "ok")
+
+
+class CutRegion(Mode):
+    """2026-12-13 (+ Add cut ▸ Draw a box on the picture): a frame drawn in the preview becomes a box cut around what
+    is seen inside it (the structures and the slice there, from the depth of the picture), cutting that spot away."""
+    box = True; main = False
+    message = "Draw a frame around the spot to cut away: press the mouse button and drag. Esc cancels."
+    MARGIN = 2  # voxels around what is seen
+
+    def boxed(self, win, box):
+        win.clicks.end()
+        if win.st.ren is None or win.gen is not None or win.st.ds is None:
+            return
+        got = win.st.ren.region_box(*box)  # in the picture on screen
+        if got is None:
+            win.say("There is nothing inside that frame. Draw it around structures or the slice.", "err"); return
+        nz, ny, nx = win.st.ds.shape; top = {"x": nx - 1, "y": ny - 1, "z": nz - 1}; out = {}
+        for i, a in enumerate("xyz"):
+            lo = max(0, int(np.floor(float(got[0][i]))) - self.MARGIN); hi = min(top[a], int(np.ceil(float(got[1][i]))) + self.MARGIN)
+            out[a] = None if lo <= 0 and hi >= top[a] else [lo, max(lo + 1, hi)]
+        if all(v is None for v in out.values()):
+            win.say("That frame takes in the whole tomogram. Draw a smaller one.", "err"); return
+        c = win.cuts_panel.add_box(out)
+        from .gui_cuts import where_words
+        win.say(f"Added {c['name']}: it cuts away what you framed, in {where_words(win, c)}. To keep only that spot "
+                "instead, choose Keep on the right.", "ok")
 
 
 def slice_rect(win, box):

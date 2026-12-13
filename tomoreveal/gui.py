@@ -396,8 +396,16 @@ def build_gui(args):
             self.zoom_s = self._slider(vl, "Zoom", 30, 800, lambda v: self.set_view(zoom=v / 100), lambda v: f"{v / 100:.2f}x")
             from .gui_viewcube import AngleRow
             self.angle_row = AngleRow(self); vl.addWidget(self.angle_row)  # typed angles (free rotation Phase 4)
-            # clip
-            self.clip_group, cl = self._group("Keep only a part", dpl, "clip", True,
+            # clip (2026-12-13: the clip box is the first entry of the Cuts list, "Whole movie", with a page of its own;
+            # the Data step points to it)
+            clip_page = QtW.QWidget(); cpl = QtW.QVBoxLayout(clip_page); cpl.setContentsMargins(0, 0, 0, 0)
+            self.inspector.put("clip", clip_page)
+            g, gl = self._group("Keep only a part", dpl, "insp_clip_link", True)
+            self.clip_link = QtW.QPushButton("✂ Open the clip box (Structures ▸ Cuts)")
+            self.clip_link.setToolTip("Keeping only a part of the tomogram is the first cut in the Structures step's Cuts "
+                                      "list: Whole movie (clip box)")
+            self.clip_link.clicked.connect(lambda: self.cuts_panel.open_clip()); gl.addWidget(self.clip_link)
+            self.clip_group, cl = self._group("Keep only a part", cpl, "clip", True,
                                               "Like the clip box in Dragonfly: drag the two handles of a bar to keep only that range. "
                                               "Everything outside is left out of the preview and the movie.")
             self.clip_s = {}
@@ -410,11 +418,11 @@ def build_gui(args):
             row = QtW.QHBoxLayout(); self.clipfit_cb = QtW.QCheckBox("Fit the view to the kept part")
             self.clipfit_cb.toggled.connect(self._clipfit_changed)
             b = QtW.QPushButton("Reset"); b.clicked.connect(self.reset_clip); row.addWidget(self.clipfit_cb, 1); row.addWidget(b); cl.addLayout(row)
-            cl.addWidget(QtW.QLabel("<b>Slices in the movie</b>"))  # 3.7: the slice sweep's range (was in Explore only)
+            g, zl = self._group("Slices in the movie", dpl, "insp_slices_range", True)  # 3.7: the slice sweep's range
             row = QtW.QHBoxLayout(); self.zr_s = RangeSlider(); self.zr_lbl = QtW.QLabel(""); self.zr_lbl.setMinimumWidth(80)
             self.zr_s.setToolTip("The first and last slice the slice sweep goes through (slide parts that go from the "
                                  "first to the last slice). The Slices view has buttons to set them at the slice shown.")
-            self.zr_s.changed.connect(self._zr_changed); row.addWidget(self.zr_s, 1); row.addWidget(self.zr_lbl); cl.addLayout(row)
+            self.zr_s.changed.connect(self._zr_changed); row.addWidget(self.zr_s, 1); row.addWidget(self.zr_lbl); zl.addLayout(row)
             # look
             lay.addStretch(1)
             mk = lays[self.STEP_MAKE]  # the Make the movie box
@@ -784,7 +792,7 @@ def build_gui(args):
             self.sync_guide()
             if i == self.STEP_DATA:  # opening Data shows the settings of the data (or of the file selected there)
                 self._insp_last = "file" if self.data.selected else "data"
-            elif i == self.STEP_STRUCTURES and self._insp_last == "cut" and self.selected_cut is not None:
+            elif i == self.STEP_STRUCTURES and self._insp_last in ("cut", "clip") and self.selected_cut is not None:
                 pass  # (the cut clicked there before, PLAN-3.7 10.1)
             elif i == self.STEP_STRUCTURES and self.selected_structure is not None:  # the structure clicked there before
                 self._insp_last = "structure"
@@ -1635,7 +1643,7 @@ def build_gui(args):
             sync_models(self); self.models_box.refresh()  # PLAN-3.7 14: models placed as the settings say (also after undo)
             self._struct_rows(); refresh_eyes(self)
             from .cuts import find as _find_cut  # PLAN-3.7 10.1 (also after undo: a cut may be gone or back)
-            if self.selected_cut is not None and _find_cut(self.spec, self.selected_cut) is None:
+            if self.selected_cut not in (None, "clip") and _find_cut(self.spec, self.selected_cut) is None:
                 self.selected_cut = None
             self.cuts_panel.sync(); self.cut_settings.fill(self.selected_cut)
             v = sp["view"]

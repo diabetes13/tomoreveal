@@ -8,7 +8,9 @@ spec["cuts"] is a list of cuts:
      "applies_to": "all" | [structure keys, and "slice" for the tomogram slice],
      "keep": "inside" | "outside", "cap": "none" | "pale" | "solid", "show_frame": bool, "lock": bool}
 The clip box (Data step, Keep only a part) stays where it is and acts as the first cut, "the whole tomogram", so older
-projects are unchanged. A part may switch cuts on and off: part["cuts"] = {"on": [ids]} (missing = every cut).
+projects are unchanged. A part may switch cuts on and off: part["cuts"] = {"on": [ids]} (missing = every cut). A cut may be limited to some
+parts: cut["only_in"] = [part ids] (missing = every part; since 2026-12-13 a cut added while a part is selected starts in
+that part only, and the clip box is the cut of the whole movie).
 
 How they are drawn (Renderer): a box that keeps its inside, and a plane at right angles to X, Y or Z, tighten the clip box
 planes of the structures they apply to (OpenGL allows 6 planes and all are in use, but boxes merge with the clip box, so
@@ -22,12 +24,24 @@ import numpy as np
 SHAPES = ("box", "plane", "slab", "wedge")
 SHAPE_WORDS = {"box": "box", "plane": "plane", "slab": "slab (a thick plane)", "wedge": "wedge"}
 AXES = {"x": 0, "y": 1, "z": 2}
+# 2026-12-13: + Add cut offers boxes and wedges. A box limited on one side cuts like a plane, a thin box like a slab, and a
+# box can be tilted, so planes and slabs at any angle are boxes too; older plane and slab cuts still work.
+OFFERED = (("box", "Box"), ("half", "Half: cut away one side"), ("thin", "Thin slab"), ("wedge", "Wedge: cut open a corner"))
+OFFERED_SHAPES = ("box", "wedge")
+BIG = 1e6  # a tilted box's open side (voxels)
 
 
 def new_cut(shape, grid, name=None, applies_to="all", keep=None):
     """A new cut of this shape for a grid (nz, ny, nx), in the middle: a box over the middle half in X and Y, a plane
-    across X, a slab 10 voxels thick, a quarter wedge around Z."""
+    across X, a slab 10 voxels thick, a quarter wedge around Z. Also the boxes of + Add cut (2026-12-13): "half" keeps
+    the upper half along X (a plane that can be tilted), "thin" a box 11 voxels thick across X (a slab)."""
     nz, ny, nx = grid
+    if shape in ("half", "thin"):
+        c = new_cut("box", grid, name=name or f"Cut ({'half' if shape == 'half' else 'thin slab'})", applies_to=applies_to,
+                    keep=keep or "inside")
+        m = nx // 2
+        c["box"] = {"x": [m, nx - 1] if shape == "half" else [max(0, m - 5), min(nx - 1, m + 5)], "y": None, "z": None}
+        return c
     c = dict(id=secrets.token_hex(4), name=name or f"Cut ({SHAPE_WORDS[shape].split(' (')[0]})", shape=shape,
              applies_to=applies_to if applies_to == "all" else list(applies_to),
              keep=keep or ("outside" if shape == "wedge" else "inside"), cap="none", show_frame=True)
@@ -58,6 +72,32 @@ def on_in(spec, part):
     if isinstance(own, dict) and isinstance(own.get("on"), list):
         return [i for i in ids if i in own["on"]]
     return ids
+
+
+def parts_of(cut):
+    """The ids of the parts a cut is limited to (`only_in`), or None: every part."""
+    o = (cut or {}).get("only_in")
+    return list(o) if isinstance(o, list) else None
+
+
+def switched(spec, cut, pid, on):
+    """Switch a cut on or off in one part (2026-12-13). A cut limited to some parts adds or drops the part there; a cut
+    of every part uses the part's own list (`part["cuts"]["on"]`, as before). Returns the part's new own list (None:
+    every cut) for the caller to store; `cut["only_in"]` is changed in place."""
+    part = next((p for p in spec.get("shots") or [] if p.get("id") == pid), {})
+    own = part.get("cuts") if isinstance(part.get("cuts"), dict) else {}
+    ids = [c["id"] for c in cuts_of(spec)]
+    on_list = list(own["on"]) if isinstance(own.get("on"), list) else list(ids)
+    limited = parts_of(cut)
+    if limited is not None:
+        cut["only_in"] = [i for i in limited if i != pid] + ([pid] if on else [])
+        if on and cut["id"] not in on_list:
+            on_list.append(cut["id"])
+    elif on and cut["id"] not in on_list:
+        on_list.append(cut["id"])
+    elif not on and cut["id"] in on_list:
+        on_list.remove(cut["id"])
+    return None if set(on_list) >= set(ids) else [i for i in ids if i in on_list]
 
 
 def applies(cut, key):
@@ -222,13 +262,52 @@ def box_range(cut, grid):
     return [list(map(float, b[a])) if b.get(a) else [0.0, n[a] - 1.0] for a in "xyz"]
 
 
+def box_turn(cut):
+    """(tilt, turn) in degrees of a tilted box (2026-12-13: cut["tilted"] = {tilt, turn}), or None for a straight one."""
+    t = (cut or {}).get("tilted")
+    if (cut or {}).get("shape") != "box" or not isinstance(t, dict):
+        return None
+    try:
+        a, b = float(t.get("tilt") or 0.0), float(t.get("turn") or 0.0)
+    except (TypeError, ValueError):
+        return None
+    return None if (abs(a) < 1e-6 and abs(b) < 1e-6) or not (np.isfinite(a) and np.isfinite(b)) else (a, b)
+
+
+def box_rotation(cut):
+    """3x3 rotation of a tilted box about its middle (its columns are the box's own x, y, z): tilted around X, then
+    turned around Z. None for a straight box."""
+    tt = box_turn(cut)
+    if tt is None:
+        return None
+    a, b = np.radians(tt); ca, sa, cb, sb_ = np.cos(a), np.sin(a), np.cos(b), np.sin(b)
+    rx = np.array([[1.0, 0, 0], [0, ca, -sa], [0, sa, ca]]); rz = np.array([[cb, -sb_, 0], [sb_, cb, 0], [0, 0, 1.0]])
+    return rz @ rx
+
+
+def box_frame(cut, grid):
+    """(middle, rotation or None, local bounds [[lo, hi]] * 3) of a box cut, bounds on the voxel faces (±0.5). A tilted
+    box's faces at the edge of the tomogram (or a side left whole) are open (±BIG), so a box limited on one side is a
+    plane at any angle; it turns around the middle of its closed faces (a plane: around its own face)."""
+    r = np.asarray(box_range(cut, grid)); m = r.mean(axis=1); R = box_rotation(cut)
+    if R is None:
+        return m, None, [[r[i][0] - 0.5 - m[i], r[i][1] + 0.5 - m[i]] for i in range(3)]
+    top = np.array(grid[::-1], float) - 1.0; b = cut.get("box") or {}; out = []
+    for i, a in enumerate("xyz"):
+        lo, hi = r[i][0] - 0.5, r[i][1] + 0.5
+        lo_open, hi_open = not b.get(a) or r[i][0] <= 0, not b.get(a) or r[i][1] >= top[i]
+        m[i] = (lo + hi) / 2 if not (lo_open or hi_open) else lo if hi_open and not lo_open else hi if lo_open and not hi_open else top[i] / 2
+        out.append([-BIG if lo_open else lo - m[i], BIG if hi_open else hi - m[i]])
+    return m, R, out
+
+
 def on_gpu(cut):
     """A cut drawn by tightening the clip box planes: a box keeping its inside, or a plane along X, Y or Z (not one
     limited to a box of its own, "within", 10.3)."""
     if cut.get("within"):
         return False
     if cut["shape"] == "box":
-        return cut.get("keep", "inside") == "inside"
+        return cut.get("keep", "inside") == "inside" and box_turn(cut) is None
     return cut["shape"] == "plane" and axis_normal(normal_of(cut)) is not None
 
 
@@ -268,7 +347,7 @@ def cpu_key(cuts, grid):
         out.append((c["shape"], c.get("keep", "inside"), tuple(np.round(np.asarray(box_range(c, grid)).ravel(), 2)),
                     tuple(np.round(point_of(c, grid), 2)), tuple(np.round(normal_of(c), 4)), float(c.get("width", 10.0)),
                     float(c.get("angle", 90.0)), c.get("axis", "z"), float(c.get("start", 0.0)),
-                    tuple(np.round(np.asarray(within_range(c, grid)).ravel(), 2)) if c.get("within") else None))
+                    tuple(np.round(np.asarray(within_range(c, grid)).ravel(), 2)) if c.get("within") else None, box_turn(c)))
     return tuple(out)
 
 
@@ -297,6 +376,8 @@ def wedge_planes(cut, grid):
 def handles(cut, grid):
     """[(name, point, direction)] a cut can be dragged by: a box's six faces ("x0", "x1", ... along their axis) and its
     middle ("all", any way); a plane's or slab's point along its normal ("along"); a wedge's point ("all")."""
+    if cut["shape"] == "box" and box_turn(cut) is not None:  # a tilted box moves as a whole (its faces: typed)
+        return [("all", np.asarray(box_range(cut, grid)).mean(axis=1), None)]
     if cut["shape"] == "box":
         r = np.asarray(box_range(cut, grid)); mid = r.mean(axis=1); out = []
         for i, a in enumerate("xyz"):
@@ -365,6 +446,11 @@ def flip_cuts(spec, grid, axes):
                     pl["point"][i] = n[a] - 1 - float(pl["point"][i])
                 if pl.get("normal") is not None:
                     pl["normal"][i] = -float(pl["normal"][i])
+        if isinstance(c.get("tilted"), dict):  # a mirror across X / Y / Z: the same box, its angles mirrored
+            t = c["tilted"]; a, b = float(t.get("tilt") or 0.0), float(t.get("turn") or 0.0)
+            for ax in axes:
+                a, b = {"x": (a, -b), "y": (-a, -b), "z": (-a, b)}[ax]
+            c["tilted"] = {"tilt": a, "turn": b}
         if own["shape"] == "wedge" and c.get("start") is not None and any(a != own.get("axis", "z") for a in axes):
             # a flip across the wedge's plane mirrors its opening: the same faces, the other way round
             flips = [a for a in axes if a != own.get("axis", "z")]

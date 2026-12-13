@@ -29,6 +29,8 @@ FEATURES = {
              lambda spec: any(isinstance(p, dict) and isinstance(p.get("span"), dict) for p in spec.get("shots") or [])),
     "cuts": ("cuts of some structures (boxes, planes, slabs, wedges)",  # PLAN-3.7 10.1: an older version would show
              lambda spec: bool(spec.get("cuts"))),                    # them whole
+    "tilted_boxes": ("cut boxes tilted to an angle",  # 2026-12-13: an older version would cut with a straight box
+                     lambda spec: any(isinstance(c, dict) and isinstance(c.get("tilted"), dict) for c in spec.get("cuts") or [])),
     "solid_caps": ("solid cut faces",  # after PLAN-3.7 (10.4.2): an older version would leave the cut open
                    lambda spec: any(isinstance(c, dict) and c.get("cap") == "solid" for c in spec.get("cuts") or [])),
     "removed_structures": ("structures removed from the project",  # 5.3: an older version would bring them back

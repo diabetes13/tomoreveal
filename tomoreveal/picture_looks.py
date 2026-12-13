@@ -63,10 +63,11 @@ class PictureLooks:
         if not weights:
             self._ao.prepare(self.ds, shown, L35["reach"])
         for kk, act, mesh in acts:
-            if not act.GetVisibility() or mesh is None or getattr(act, "_shown_mesh", mesh) is not mesh or \
+            if not act.GetVisibility() or mesh is None or mesh.n_points == 0 or getattr(act, "_shown_mesh", mesh) is not mesh or \
                     getattr(act, "_moving", False) or \
                     class_spec(spec, self.ds, kk).get("no_shadow"):  # this structure without soft shadows (Structures step;
-                # PLAN-3.7 Phase 11: nor while it turns, shrinks or sinks: the shadows assume still surfaces)
+                # PLAN-3.7 Phase 11: nor while it turns, shrinks or sinks: the shadows assume still surfaces; nor a
+                # surface a cut took away entirely, 2026-12-13)
                 act.mapper.ScalarVisibilityOff(); continue
             f = factor(mesh) if weights else self._ao.factor(mesh, dark)
             col = np.array(act.GetProperty().GetColor(), np.float32)

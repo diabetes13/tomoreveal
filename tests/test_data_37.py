@@ -10,8 +10,10 @@ def test_data_settings_are_on_the_right_in_the_data_step(window):
     win.show_step(win.STEP_DATA); pump(app)
     insp = win.inspector; page = insp.pages["data"]["page"]
     assert insp.current() == "data"
-    for w in (win.voxel_row, win.data.flip_w, win.data.bin_cb, win.clip_s["z"], win.clipfit_cb, win.zr_s):
+    for w in (win.voxel_row, win.data.flip_w, win.data.bin_cb, win.clip_link, win.zr_s):
         assert page.isAncestorOf(w)
+    clip = insp.pages["clip"]["page"]  # 2026-12-13: the clip box is the Cuts list's Whole movie; Data points to it
+    assert clip.isAncestorOf(win.clip_s["z"]) and clip.isAncestorOf(win.clipfit_cb) and not page.isAncestorOf(win.clip_s["z"])
     left = win.steps.widget(win.STEP_DATA)
     assert left.isAncestorOf(win.data.add_btn) and not left.isAncestorOf(win.clip_s["x"])
     assert [a.text() for a in win.data.add_menu.actions() if a.text()] == ["Add tomogram...", "Add segmentation...", "Try demo data"]

@@ -1395,7 +1395,11 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
         vtk, pv = self.vtk, self.pv; out = mesh
         for c in cc:
             f = vtk.vtkClipPolyData(); f.SetValue(0.0); keep_in = c.get("keep", "inside") == "inside"
-            if c["shape"] == "box":  # (a box that keeps its inside is drawn with planes)
+            if c["shape"] == "box" and cutm.box_turn(c) is not None:  # 2026-12-13: a tilted box, in its own frame
+                m, R, bd = cutm.box_frame(c, self.shape); fn = vtk.vtkBox(); fn.SetBounds(*[v for lo_hi in bd for v in lo_hi])
+                M = np.eye(4); M[:3, :3] = R.T; M[:3, 3] = -R.T @ m  # world -> the box's frame (its middle at 0)
+                t = vtk.vtkTransform(); t.SetMatrix([float(v) for v in M.ravel()]); fn.SetTransform(t)
+            elif c["shape"] == "box":  # (a box that keeps its inside is drawn with planes)
                 fn = vtk.vtkBox(); (x0, x1), (y0, y1), (z0, z1) = cutm.box_range(c, self.shape)
                 fn.SetBounds(x0 - 0.5, x1 + 0.5, y0 - 0.5, y1 + 0.5, z0 - 0.5, z1 + 0.5)
             elif c["shape"] == "plane":  # keeps the side the normal points to (inside); outside: the other side

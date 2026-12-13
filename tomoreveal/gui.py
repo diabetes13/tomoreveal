@@ -2141,6 +2141,8 @@ def build_gui(args):
                 if "nvidia" not in rs.lower():
                     self.check_nvidia()  # 3.7: an NVIDIA card that can't be used until the computer restarts
             self._make_part_surfaces()
+            from .gui_models import make_details
+            make_details(self)  # 2026-12-13: models' close-up meshes, made in a thread
             if quick:
                 self.prev_timer.start(after)  # the full picture once the mouse pauses (3.7 4.1)
             self.frame, self.total, self.cur_shot, self.cur_type = i, len(frames), frames[i]["shot"], frames[i].get("type")
@@ -2354,6 +2356,9 @@ def build_gui(args):
                 return
             if e.key() == QtC.Qt.Key_Escape and self.clicks.escape():  # Esc ends exactly the click mode that is on
                 return
+            if e.key() == QtC.Qt.Key_Escape and getattr(self, "model_turn", None):  # 2026-12-13: turning a model by mouse
+                from .gui_models import set_mouse_turn
+                set_mouse_turn(self, None); self.say("The mouse turns the view again.", "ok"); return
             if e.key() == QtC.Qt.Key_Escape and getattr(self, "top_edit", None) is not None:
                 from .gui_topview import stop
                 self.pen.cancel(); stop(self); self.say("Back to the camera's own view.", "ok"); return

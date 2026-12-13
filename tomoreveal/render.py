@@ -149,6 +149,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
         self._markers, self._path_actors, self.preview_part, self._path3d, self.path_view = [], [], None, None, None
         self._slice_grey, self._shadow_key = None, None
         self.surface_async, self.surfaces_pending, self._soften_now = False, set(), {}  # smoother membranes per part (3.5)
+        self.model_pending, self._cam_now = {}, None  # 2026-12-13: models' close-up meshes the window makes in a thread
+        self.model_live = {}  # 2026-12-13: structure id -> 4x4 matrix of a model being turned with the mouse
         self.shadows_async, self.shadows_wanted = False, None  # 3.7 4.5b: soft shadows worked out by the window's worker
         self.rough_direct = False  # (the Slices view's 3D picture, drawn without preview helpers)
         # 3.7 4.6 (R40): picture effects on the NVIDIA card for the preview ("gpu", set by the window from Preferences);
@@ -236,6 +238,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
                 now[kk] = lvl
             own = ds.make_surface(kk, lvl) if lvl is not None else None
             mesh = own if own is not None else ds.meshes.get(kk)
+            if self._cam_now is not None and kk in (getattr(ds, "model_info", None) or {}):  # 2026-12-13: a model seen
+                mesh = self._model_close(spec, kk) or mesh                                    # from close up
             if mesh is not None and self._cuts_now:  # PLAN-3.7 10.1: cuts that need the processor (kept once made)
                 cc = cutm.cpu_cuts(self._cuts_now, ds.classes[kk]["key"])
                 if cc:
@@ -248,6 +252,35 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
                 if c is not None:
                     self.pl.remove_actor(c, render=False)
         self._soften_now = now
+
+    def _model_close(self, spec, kk):
+        """A model's close-up mesh (model_detail) when it fills look["close_at"] of the picture, else None. In the window
+        a mesh not made yet is asked for (model_pending) and the far one drawn meanwhile; in a movie it is made at once."""
+        from . import model_detail as D, models as M
+        settings, vox = self.ds.model_info[kk]
+        if not settings or not vox:
+            return None
+        cur = M.find(spec, str(settings.get("id"))) or settings
+        how, at = D.close_of(cur.get("look"), settings.get("kind", "atoms"))
+        if how == "same":
+            return None
+        b = self.ds.bbox.get(kk)
+        if b is None:
+            return None
+        lo = [b[2].start, b[1].start, b[0].start]; hi = [b[2].stop, b[1].stop, b[0].stop]
+        pos, _foc, _up, angle, scale = self._cam_now
+        if D.share_of_picture(lo, hi, pos, angle, scale) < at:
+            return None
+        m = dict(settings, look=dict(settings.get("look") or {}, close=how))
+        got = D.ready(m, vox, how)
+        if got is None and self.surface_async:
+            self.model_pending[(kk, how)] = (m, vox, how); return None
+        if got is None:
+            try:
+                got = D.detail(m, vox, how)
+            except (M.UserError, OSError):
+                return None
+        return got
 
     def mesh_of(self, k):
         """The surface of structure k that is drawn now (None: there is none)."""
@@ -449,6 +482,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
         self._l35 = L35
         self._cuts_now = cutm.active(spec, s, self.shape)  # PLAN-3.7 10.1
         self._crop_now = s.get("crop") if isinstance(s.get("crop"), dict) else None  # 10.5 D2
+        self._cam_now = pose_camera(self._framer(spec, size), s["pose"]) if getattr(ds, "model_info", None) else None
         self._use_surfaces(spec, own.get("soften"))
         bg = style.get("bg", "#000000"); bgkey = (bg, L35["background"] == "gradient")
         if bgkey != self.bg:
@@ -555,6 +589,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
                     act.SetVisibility(True); act.GetProperty().SetColor(*col); set_opacity(act, op)
                     translucent |= op < 0.999 and act.GetVisibility()
         translucent |= self._apply_object_moves(s, spec, L35)  # PLAN-3.7 Phase 11: objects turning, coming and going
+        for kk, M4 in self.model_live.items():  # 2026-12-13: a model being turned by the mouse
+            if kk in self.actors:
+                self._set_matrix(self.actors[kk], M4); self.actors[kk]._moving = True
         self._own_styles = own.get("styles"); self._style_size = size; self._styles_reset()  # PLAN-3.7 12
         translucent |= self._apply_styles(spec, lk, all_op)
         self._apply_baked_shadows(spec, L35)

@@ -216,6 +216,21 @@ def model_rows(win, form, key):
         cl.setToolTip("One colour (the legend's), or each chain in a colour of its own")
         cl.activated.connect(lambda j: put_look(colour=cl.itemData(j)))
         form.addRow("Colours", cl)
+        from . import model_detail as D  # 2026-12-13: more detail once you come close
+        how, at = D.close_of(look)
+        near = QtW.QComboBox(); near.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        for t, d in D.CLOSE:
+            near.addItem(t, d)
+        near.setCurrentIndex(max(0, near.findData(how)))
+        near.setToolTip("What the model turns into when you come close (zoom in, or a close-up in the movie): the "
+                        "molecular surface at 2.5 Å, a cartoon of ribbons (helices and strands), or every atom. It is "
+                        "made the first time you come close, then kept.")
+        near.activated.connect(lambda j: put_look(close=near.itemData(j)))
+        share = QtW.QSpinBox(); share.setRange(5, 100); share.setSuffix(" % of the picture"); share.setPrefix("from ")
+        share.setValue(int(round(100 * at))); share.setEnabled(how != "same")
+        share.setToolTip("How close: the change happens once the model fills this much of the picture's height")
+        share.editingFinished.connect(lambda: put_look(close_at=share.value() / 100.0))
+        form.addRow("Close up", flow_row(near, share))
     elif m.get("kind") == "map":
         try:
             mf = M.read(m["path"]); a = mf.map[0]; lo, hi = float(np.percentile(a, 50)), float(a.max())
@@ -288,7 +303,12 @@ def model_rows(win, form, key):
             put_place(p)
     for s in rot:
         s.editingFinished.connect(turned)
-    form.addRow("Rotation", flow_row(*rot))
+    mouse = QtW.QPushButton("Turn with the mouse"); mouse.setCheckable(True)
+    mouse.setChecked(getattr(win, "model_turn", None) == mid)
+    mouse.setToolTip("While this is on, a left drag on the picture turns the model itself (not the view), about its "
+                     "middle, as in ChimeraX. Right drag and the wheel still move the view. Esc or a second click ends it.")
+    mouse.toggled.connect(lambda on: set_mouse_turn(win, mid if on else None)); win._model_turn_btn = mouse
+    form.addRow("Rotation", flow_row(*rot)); form.addRow("", mouse)
     form.addRow("Shown in", parts_button(win, key))  # 3.13 (the user's question): only some parts of the movie
     rm = QtW.QPushButton("Remove model"); rm.setToolTip("Remove this model from the project (the file is not touched)")
     rm.clicked.connect(lambda _=False: remove(win, mid))
@@ -352,3 +372,84 @@ def show_everywhere(win, key):
                 p.pop("each", None)
     if changed:
         win.editor.commit()
+
+
+
+# ---- 2026-12-13: close-up meshes made in a thread, and turning a model with the mouse
+
+class _Done(QtC.QObject):
+    finished = QtC.Signal()
+
+
+def make_details(win):
+    """Make the close-up meshes the last picture asked for (ren.model_pending) in a thread, then draw again."""
+    ren = win.st.ren
+    if ren is None or not getattr(ren, "model_pending", None) or getattr(win, "_detail_thread", None) is not None:
+        return
+    jobs = list(ren.model_pending.values()); ren.model_pending = {}
+    from . import model_detail as D
+    done = _Done(win); done.finished.connect(lambda: (setattr(win, "_detail_thread", None), win.schedule(0)))
+    win.say("Making the model's close-up view ...")
+
+    def run():
+        try:
+            for m, vox, how in jobs:
+                try:
+                    D.detail(m, vox, how)
+                except Exception as exc:  # noqa: BLE001 (the far view stays; the reason goes to the log)
+                    print(f"  note: the close-up of {m.get('name')} could not be made: {type(exc).__name__}: {exc}", flush=True)
+        finally:
+            done.finished.emit()
+    import threading
+    win._detail_thread = threading.Thread(target=run, daemon=True); win._detail_thread.start()
+
+
+def set_mouse_turn(win, mid):
+    """Turn model mid with left drags (None: the view again)."""
+    win.model_turn = mid
+    if mid is None:
+        if getattr(win, "banner", None) is not None:
+            win.banner.show_text("")
+        b = getattr(win, "_model_turn_btn", None)
+        try:
+            if b is not None and b.isChecked():
+                b.blockSignals(True); b.setChecked(False); b.blockSignals(False)
+        except RuntimeError:  # (its form was made again)
+            pass
+        return
+    win.clicks.end()
+    msg = "Drag to turn the model. Esc or Turn with the mouse again ends it."
+    if getattr(win, "banner", None) is not None:
+        win.banner.show_text(msg)
+    else:
+        win.say(msg)
+
+
+def _model_key(win, mid):
+    ds = win.st.ds
+    return next((k for k, c in (ds.classes.items() if ds is not None else []) if c.get("key") == f"model:{mid}#1"), None)
+
+
+def turn_drag(win, d, dx, dy):
+    """A left drag while turning a model: shown at once (a matrix on its actor), the place written on release."""
+    mid = win.model_turn; m = M.find(win.spec, mid); k = _model_key(win, mid); ren = win.st.ren
+    if m is None or k is None or ren is None:
+        return
+    _pos, _foc, right, up, _d = ren.camera_frame()
+    from . import orient
+    R = orient.rotation(np.asarray(up, float), 0.5 * dx) @ orient.rotation(np.asarray(right, float), 0.5 * dy)
+    c = np.asarray((m.get("place") or {}).get("centre") or [0, 0, 0], float)
+    T = np.eye(4); T[:3, :3] = R; T[:3, 3] = c - R @ c
+    d["model_R"] = R; ren.model_live = {k: T}; win.schedule(0, rough=True)
+
+
+def turn_done(win, d):
+    ren = win.st.ren
+    if ren is not None:
+        ren.model_live = {}
+    R = d.get("model_R"); m = M.find(win.spec, win.model_turn) if getattr(win, "model_turn", None) else None
+    if R is None or m is None:
+        win.schedule(0); return
+    from . import orient
+    p = dict(m.get("place") or {}); p["rot"] = [round(float(v), 6) for v in orient.from_matrix(R @ M.rot_of(p))]
+    p.pop("on", None); m["place"] = p; win.editor.commit()

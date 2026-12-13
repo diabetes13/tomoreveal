@@ -258,6 +258,7 @@ class Dataset:
         self.classes, self.bbox, self.meshes, self.scores, self._comp, self._lev = {}, {}, {}, {}, {}, {}
         self._labels = {}      # structure id -> (label array of its source, label value)
         self._models = {}      # PLAN-3.7 14: structure id -> (cropped mask z, y, x; offset z, y, x; drawn mesh) of a model
+        self.model_info = {}   # 2026-12-13: structure id -> (the model's settings, Å per voxel) for its close-up detail
         self._mesh_cache = {}  # _cache_key() -> surface, kept while sources change
         self._piece_cache = {}  # 3.7 1.2: objects cut out of a flat sheet, (sheet key, objects, kind) -> (sheet, piece)
         self._mesh_lock = threading.Lock()  # surfaces and paths are also made in worker threads of the window: frozen()
@@ -370,7 +371,7 @@ class Dataset:
              dict(kind="scores", key, title, arr, scale, thr, name, color) for one easymode / Ais score volume.
         A label source may carry "_stats" = label_stats(arr); it is computed and stored there when missing. "version" names
         the voxels in arr (new_version()); together with the flip it is the "data" of each structure."""
-        structs, bbox, scores, labels, models = {}, {}, {}, {}, {}
+        structs, bbox, scores, labels, models, info = {}, {}, {}, {}, {}, {}
         k = 0
         for src in sources:
             if src.get("version") is None:
@@ -384,6 +385,7 @@ class Dataset:
                                   kind="model", background=False, hidden=False, named=True, voxels=int(crop.sum()), label=1,
                                   source=src["key"], source_title=src.get("title", ""), data=data)
                 bbox[k] = tuple(slice(o, o + n) for o, n in zip(off, crop.shape)); models[k] = (crop, off, src["mesh"])
+                info[k] = (src.get("settings"), src.get("vox"))  # 2026-12-13: for its close-up detail (model_detail)
                 continue
             if src["kind"] == "scores":
                 k += 1; scores[k] = dict(src)  # its own: the source's arr may be replaced while a worker reads this one
@@ -411,6 +413,7 @@ class Dataset:
                 structs[k] = c; bbox[k] = boxes[v - 1]; labels[k] = (lab, v)
         with self._mesh_lock:
             self.classes, self.bbox, self.scores, self._labels, self._models = structs, bbox, scores, labels, models
+            self.model_info = info
             self._shape = tuple(shape) if shape is not None else (tuple(sources[0]["arr"].shape) if sources else None)
             self.seg_name = ", ".join(s.get("title", "") for s in sources); self._seg_vox = vox; self.vox = self._tomo_vox or vox
             self._comp, self.path_cache, self.meshes = {}, {}, {}

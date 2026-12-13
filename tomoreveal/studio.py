@@ -433,6 +433,7 @@ class Studio:
 
     def _model_parts(self, shape, log):
         """The models as sources of Dataset.set_segmentation (made again only when a model's settings change)."""
+        import copy
         from . import models as M
         from .volumes import new_version
         out, notes, keep = [], {}, {}
@@ -448,7 +449,8 @@ class Studio:
                 notes[m["id"]] = f"the file {m['path']} can't be found"; continue
             place = m.get("place") or dict(centre=[(n - 1) / 2 for n in shape[::-1]], rot=[1.0, 0.0, 0.0, 0.0])
             look = m.get("look") or {}
-            sig = (m["path"], st.st_size, st.st_mtime, repr(sorted(look.items())), repr(place), tuple(shape), float(vox), m.get("name"))
+            far = {k: v for k, v in look.items() if k not in ("close", "close_at")}  # (the close-up is chosen while drawing)
+            sig = (m["path"], st.st_size, st.st_mtime, repr(sorted(far.items())), repr(place), tuple(shape), float(vox), m.get("name"))
             got = self._model_src.get(m["id"])
             if got is None or got[0] != sig:
                 try:
@@ -460,7 +462,8 @@ class Studio:
                 if crop is None:
                     notes[m["id"]] = "it is outside the volume: place it again"; continue
                 got = (sig, dict(kind="model", key=f"model:{m['id']}", title=os.path.basename(m["path"]), name=m.get("name") or "model",
-                                 mesh=mesh, mask=crop, off=off, version=new_version(), summary=mf.summary()))
+                                 mesh=mesh, mask=crop, off=off, version=new_version(), summary=mf.summary(),
+                                 settings=copy.deepcopy(dict(m, place=place)), vox=float(vox)))
             keep[m["id"]] = got; out.append(got[1])
         self._model_src = keep; self.model_notes = notes
         for mid, why in notes.items():

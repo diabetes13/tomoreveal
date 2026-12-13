@@ -1,0 +1,246 @@
+"""A model seen from close up (2026-12-13, the user's wish: "import it, zoom into the segmentation and have the high
+resolution structure show up, as in ChimeraX"). No Qt.
+
+An atomic model is drawn as its 8 Å surface (models.drawn) from afar. Once it fills enough of the picture
+(look["close_at"], a share of the picture height) it is drawn as look["close"]:
+- "surface": the molecular surface at FINE_RESOLUTION;
+- "cartoon": ribbons: helices and strands as flat ribbons (strands end in an arrow), the rest as a thin tube, from the
+  file's HELIX / SHEET records or, without them, from the Cα geometry;
+- "sticks": every bond as a stick; "balls": every atom as a ball (as models.drawn).
+Missing "close" (projects from before) or "same": as from afar. These meshes are made only when first needed, kept
+(`detail`, by file, look and place) and placed in the grid like the model's own surface (models.placed).
+"""
+import threading
+
+import numpy as np
+
+from . import models as M
+
+CLOSE = (("as from afar", "same"), ("fine surface", "surface"), ("cartoon (ribbons)", "cartoon"),
+         ("atoms as sticks", "sticks"), ("atoms as balls", "balls"))
+CLOSE_AT = 0.3           # the model fills 30 % of the picture height
+FINE_RESOLUTION = 2.5    # Å
+SAMPLES = 6              # spline points per residue (cartoon)
+SIDES = 10               # points round a ribbon's cross-section
+WIDTH = {"H": (1.6, 0.3), "E": (1.6, 0.3), "C": (0.35, 0.35)}  # half width, half thickness (Å)
+ARROW = 2.4              # half width where a strand's arrow head starts (Å)
+BOND = 1.9               # Å: atoms closer than this are bonded (sticks)
+STICK, KNOB = 0.2, 0.3   # Å: stick and atom radius
+MANY_BONDS = 600_000
+KEEP = 6
+
+
+def close_of(look, kind="atoms"):
+    """(what is drawn close up, at what share of the picture height); ("same", 1) when nothing changes."""
+    look = look or {}
+    how = look.get("close") or "same"
+    if kind != "atoms" or how not in dict((v, t) for t, v in CLOSE):
+        how = "same"
+    try:
+        at = float(look.get("close_at") or CLOSE_AT)
+    except (TypeError, ValueError):
+        at = CLOSE_AT
+    return how, min(1.0, max(0.02, at))
+
+
+# ---- secondary structure
+def secondary(mf, i):
+    """"H" / "E" / "C" per residue (with a Cα) of chain i: the file's records, else from the Cα geometry."""
+    ca = mf.ca[i]; n = len(ca); ss = np.array(["C"] * n)
+    bb = mf.backbone[i] if i < len(mf.backbone) else None
+    recs = (mf.file_ss or {}).get(mf.chains[i]) or []
+    if recs and bb is not None:
+        for a, b, kind in recs:
+            ss[(bb["num"] >= a) & (bb["num"] <= b)] = kind
+        return ss
+    if n < 5:
+        return ss
+    d = lambda k: np.r_[np.linalg.norm(ca[k:] - ca[:-k], axis=1), np.full(k, np.nan)]  # noqa: E731
+    d2, d3, d4 = d(2), d(3), d(4)
+    helix = (d3 > 4.5) & (d3 < 5.7) & (d4 > 5.4) & (d4 < 6.9)
+    for j in np.nonzero(helix)[0]:
+        ss[j:j + 5] = "H"
+    ext = (d2 > 6.2)
+    for j in range(1, n - 2):
+        if ss[j] == "C" and ext[j - 1] and ext[j] and ext[j + 1]:
+            ss[j:j + 2] = "E"
+    for kind, shortest in (("H", 4), ("E", 3)):  # short runs are coil
+        j = 0
+        while j < n:
+            if ss[j] == kind:
+                k = j
+                while k < n and ss[k] == kind:
+                    k += 1
+                if k - j < shortest:
+                    ss[j:k] = "C"
+                j = k
+            else:
+                j += 1
+    return ss
+
+
+# ---- cartoon
+def _spline(p, k):
+    """Catmull-Rom through points p (n, d), k samples per segment; the last point included."""
+    p = np.asarray(p, float)
+    if len(p) < 2:
+        return p.copy()
+    q = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]]); t = np.linspace(0, 1, k, endpoint=False)[:, None]
+    out = []
+    for i in range(1, len(q) - 2):
+        a, b, c, d = q[i - 1], q[i], q[i + 1], q[i + 2]
+        out.append(0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t ** 2 + (-a + 3 * b - 3 * c + d) * t ** 3))
+    out.append(p[-1:])
+    return np.vstack(out)
+
+
+def _guides(ca, ox):
+    """A unit vector per residue across the ribbon (from the carbonyl O, else from the bend), kept from flipping."""
+    n = len(ca); g = np.zeros((n, 3))
+    for j in range(n):
+        v = ox[j] - ca[j] if np.all(np.isfinite(ox[j])) else np.zeros(3)
+        if np.linalg.norm(v) < 1e-6 and 0 < j < n - 1:  # no O: across the bend (a helix's ribbon then faces outwards,
+            v = np.cross(ca[j + 1] - ca[j - 1], ca[j - 1] + ca[j + 1] - 2 * ca[j])  # a strand's lies in its sheet)
+        g[j] = v
+    if not np.any(np.linalg.norm(g, axis=1) > 1e-6):
+        g[:] = [0.0, 0.0, 1.0]
+    for j in range(n):  # missing ones: the one before
+        if np.linalg.norm(g[j]) < 1e-6:
+            g[j] = g[j - 1] if j else next(v for v in g if np.linalg.norm(v) > 1e-6)
+    g /= np.linalg.norm(g, axis=1)[:, None]
+    for j in range(1, n):
+        if g[j] @ g[j - 1] < 0:
+            g[j] = -g[j]
+    return g
+
+
+def cartoon(mf):
+    """Ribbons of every chain (Å, the model's frame) with point data "chain"."""
+    import pyvista as pv
+    pts_all, faces_all, chain_all, base = [], [], [], 0
+    th = np.linspace(0, 2 * np.pi, SIDES, endpoint=False)
+    for i, ca in enumerate(mf.ca):
+        if len(ca) < 3:
+            continue
+        ox = mf.backbone[i]["ox"] if i < len(mf.backbone) else np.full_like(ca, np.nan)
+        ss = secondary(mf, i)
+        guide = _guides(ca, ox); calm = ca.copy()  # strands: smoothed over their zigzag (as ChimeraX draws them)
+        for j in range(1, len(ca) - 1):
+            if ss[j] == "E":
+                calm[j] = (ca[j - 1] + 2 * ca[j] + ca[j + 1]) / 4
+        P = _spline(calm, SAMPLES); G = _spline(guide, SAMPLES); m = len(P)
+        res = np.minimum(np.arange(m) / SAMPLES, len(ca) - 1)  # residue position of each sample
+        T = np.gradient(P, axis=0); T /= np.maximum(np.linalg.norm(T, axis=1), 1e-9)[:, None]
+        N = G - (G * T).sum(1)[:, None] * T
+        bad = np.linalg.norm(N, axis=1) < 1e-6
+        N[bad] = np.cross(T[bad], [0.0, 0.0, 1.0]) + 1e-3
+        N /= np.linalg.norm(N, axis=1)[:, None]; B = np.cross(T, N)
+        a = np.empty(m); b = np.empty(m)
+        for j in range(m):
+            r = int(round(res[j])); kind = ss[min(r, len(ss) - 1)]
+            a[j], b[j] = WIDTH[kind]
+            if kind == "E" and (r + 1 >= len(ss) or ss[r + 1] != "E"):  # the arrow head over the strand's last residue
+                f = res[j] - (r - 0.5)
+                if 0 <= f <= 1:
+                    a[j] = ARROW * (1 - f) + 0.2 * f
+        a = np.convolve(np.pad(a, 2, mode="edge"), np.ones(5) / 5, mode="valid") if m > 5 else a  # (soft changes)
+        b = np.convolve(np.pad(b, 2, mode="edge"), np.ones(5) / 5, mode="valid") if m > 5 else b
+        ring = (P[:, None, :] + a[:, None, None] * np.cos(th)[None, :, None] * N[:, None, :]
+                + b[:, None, None] * np.sin(th)[None, :, None] * B[:, None, :])
+        pts = ring.reshape(-1, 3); fs = []
+        for j in range(m - 1):
+            for s_ in range(SIDES):
+                p0 = j * SIDES + s_; p1 = j * SIDES + (s_ + 1) % SIDES; q0 = p0 + SIDES; q1 = p1 + SIDES
+                fs.append((3, base + p0, base + p1, base + q1)); fs.append((3, base + p0, base + q1, base + q0))
+        for end, sgn in ((0, -1), (m - 1, 1)):  # closed ends
+            pts = np.vstack([pts, P[end][None]]); c = base + len(pts) - 1  # (the cap's middle)
+            for s_ in range(SIDES):
+                u, v = end * SIDES + s_, end * SIDES + (s_ + 1) % SIDES
+                fs.append((3, c, base + v, base + u) if sgn < 0 else (3, c, base + u, base + v))
+        pts_all.append(pts); faces_all += fs; chain_all.append(np.full(len(pts), i, np.int32)); base += len(pts)
+    if not pts_all:
+        raise M.UserError("this model has no backbone (Cα atoms) to draw as a cartoon; try the fine surface")
+    mesh = pv.PolyData(np.vstack(pts_all), np.array(faces_all, np.int64).ravel())
+    mesh.point_data["chain"] = np.concatenate(chain_all)
+    return mesh
+
+
+def sticks(mf):
+    """Every bond as a stick, every atom as a small ball (Å), with point data "chain"."""
+    import pyvista as pv
+    from scipy.spatial import cKDTree
+    xyz = mf.atoms; pairs = cKDTree(xyz).query_pairs(BOND, output_type="ndarray")
+    if len(pairs) > MANY_BONDS:
+        pairs = pairs[:: int(np.ceil(len(pairs) / MANY_BONDS))]
+    mid = (xyz[pairs[:, 0]] + xyz[pairs[:, 1]]) / 2  # two half sticks, each in its atom's chain colour
+    pts = np.vstack([xyz, mid]); n = len(xyz)
+    halves = np.c_[pairs[:, 0], n + np.arange(len(pairs)), n + np.arange(len(pairs)), pairs[:, 1]].reshape(-1, 2)
+    lines = pv.PolyData(pts, lines=np.c_[np.full(len(halves), 2), halves].ravel())
+    lines.point_data["chain"] = np.r_[mf.chain, mf.chain[pairs[:, 0]]].astype(np.int32)
+    tubes = lines.tube(radius=STICK, n_sides=6)
+    if "chain" not in tubes.point_data:
+        tubes.point_data["chain"] = np.zeros(tubes.n_points, np.int32)
+    ball = pv.Sphere(radius=KNOB, theta_resolution=6, phi_resolution=4)
+    g = pv.PolyData(xyz).glyph(geom=ball, scale=False, orient=False)
+    g.point_data["chain"] = np.repeat(mf.chain, ball.n_points).astype(np.int32)
+    out = pv.merge([tubes.triangulate(), g.triangulate()])
+    out.point_data["chain"] = np.asarray(out.point_data["chain"]).astype(np.int32)
+    return out
+
+
+def close_mesh(mf, how, look=None):
+    """What is drawn close up (Å, the model's frame)."""
+    look = dict(look or {})
+    if how == "surface":
+        return M.drawn(mf, dict(look, draw="surface", resolution=min(FINE_RESOLUTION, float(look.get("resolution") or M.RESOLUTION))))
+    if how == "cartoon":
+        return cartoon(mf)
+    if how == "sticks":
+        return sticks(mf)
+    return M.drawn(mf, dict(look, draw="balls"))
+
+
+# ---- made once, kept
+_KEPT = {}; _LOCK = threading.Lock()
+
+
+def key_of(m, vox, how):
+    import os
+    st = os.stat(m["path"]); look = m.get("look") or {}
+    return (m["path"], st.st_size, st.st_mtime, how, look.get("colour"), look.get("resolution"), repr(m.get("place")), float(vox))
+
+
+def ready(m, vox, how):
+    """The placed close-up mesh when it has been made, else None."""
+    try:
+        k = key_of(m, vox, how)
+    except OSError:
+        return None
+    with _LOCK:
+        return _KEPT.get(k)
+
+
+def detail(m, vox, how):
+    """The close-up mesh of model settings m, placed in the grid (made once and kept)."""
+    k = key_of(m, vox, how)
+    with _LOCK:
+        if k in _KEPT:
+            return _KEPT[k]
+    mf = M.read(m["path"]); look = m.get("look") or {}
+    place = m.get("place") or {}
+    mesh = M.placed(close_mesh(mf, how, look), mf, place, vox, colour=look.get("colour"))
+    with _LOCK:
+        while len(_KEPT) >= KEEP:
+            _KEPT.pop(next(iter(_KEPT)))
+        _KEPT[k] = mesh
+    return mesh
+
+
+def share_of_picture(lo, hi, pos, angle, scale):
+    """The share of the picture height a box (lo, hi in voxels) takes from a camera at pos (perspective: view angle
+    in degrees; orthographic: parallel scale)."""
+    lo, hi = np.asarray(lo, float), np.asarray(hi, float); size = float(np.linalg.norm(hi - lo))
+    if scale is not None:
+        return size / max(1e-6, 2.0 * float(scale))
+    dist = float(np.linalg.norm((lo + hi) / 2 - np.asarray(pos, float)))
+    return size / max(1e-6, 2.0 * max(dist - size / 2, 1e-3) * np.tan(np.radians(float(angle)) / 2))

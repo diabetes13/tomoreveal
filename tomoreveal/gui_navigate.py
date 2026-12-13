@@ -240,6 +240,9 @@ class Navigator:
     def press(self, f, button, mods, pos):
         if not self.ready():
             return False
+        if getattr(self.win, "model_turn", None) and button == QtC.Qt.LeftButton:  # 2026-12-13: a drag turns the model
+            self.drag = dict(kind="model", button=button, start=pos, last=pos, f=f, moved=False, depth=None, pushed=True)
+            return True
         rot = button == QtC.Qt.LeftButton and not (mods & QtC.Qt.ShiftModifier)
         if self.swapped and button in (QtC.Qt.LeftButton, QtC.Qt.RightButton) and not (mods & QtC.Qt.ShiftModifier):
             rot = button == QtC.Qt.RightButton
@@ -265,6 +268,10 @@ class Navigator:
         if not d["moved"] and (pos - d["start"]).manhattanLength() <= CLICK_PX:
             return
         d["moved"] = True
+        if d["kind"] == "model":
+            from .gui_models import turn_drag
+            turn_drag(self.win, d, pos.x() - d["start"].x(), pos.y() - d["start"].y()); d["last"] = pos
+            return
         if not d["pushed"]:
             self.push(force=True); d["pushed"] = True; self.marker_on = True
         img = self.win.prev.image_px() or (1, 1)
@@ -285,6 +292,9 @@ class Navigator:
         if d is None:
             return
         self.win.prev.update()  # (the roll ring goes)
+        if d["kind"] == "model":
+            from .gui_models import turn_done
+            turn_done(self.win, d); return
         self.last_turn = d["kind"] == "rotate" and d["moved"]  # (the box outline fades after a turn only)
         if d["moved"]:
             if d["kind"] == "rotate":

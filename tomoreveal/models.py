@@ -79,7 +79,7 @@ class ModelFile:
 
     def __init__(self, path, kind):
         self.path, self.kind = path, kind
-        self.atoms = self.chain = self.ca = None; self.chains = []
+        self.atoms = self.chain = self.ca = None; self.chains = []; self.backbone = []; self.file_ss = {}
         self.map = None  # (array z, y, x, origin xyz Å, step Å per voxel xyz)
         self.mesh = None
         self.note = ""
@@ -148,19 +148,44 @@ def _read_atoms(mf):
     s = gemmi.read_structure(mf.path); s.setup_entities(); s.remove_hydrogens(); s.remove_ligands_and_waters()
     if len(s) == 0:
         raise UserError(f"{os.path.basename(mf.path)} has no atoms")
-    model = s[0]; xyz, ch, ca, names = [], [], [], []
+    model = s[0]; xyz, ch, ca, names, backbone = [], [], [], [], []
     for i, chain in enumerate(model):
-        pts, cas = [], []
+        pts, cas, oxs, nums = [], [], [], []
         for res in chain:
+            o = None; here = None
             for at in res:
                 pts.append((at.pos.x, at.pos.y, at.pos.z))
                 if at.name == "CA" or (at.name == "P" and len(res.name) <= 2):  # proteins: Cα; nucleic acids: P
-                    cas.append((at.pos.x, at.pos.y, at.pos.z))
+                    here = (at.pos.x, at.pos.y, at.pos.z)
+                elif at.name in ("O", "OP1"):  # (2026-12-13: the carbonyl O turns a cartoon's ribbon)
+                    o = (at.pos.x, at.pos.y, at.pos.z)
+            if here is not None:
+                cas.append(here); oxs.append(o if o is not None else (np.nan,) * 3); nums.append(res.seqid.num)
         if pts:
             xyz += pts; ch += [len(names)] * len(pts); ca.append(np.array(cas, float).reshape(-1, 3)); names.append(chain.name)
+            backbone.append(dict(ox=np.array(oxs, float).reshape(-1, 3), num=np.array(nums, int), ss=None))
     if not xyz:
         raise UserError(f"{os.path.basename(mf.path)} has no atoms (after leaving out water and ligands)")
     mf.atoms = np.array(xyz, float); mf.chain = np.array(ch, np.int32); mf.ca = ca; mf.chains = names
+    mf.backbone = backbone; mf.file_ss = _file_ss(s, names)
+
+
+def _file_ss(s, names):
+    """{chain name: [(first, last, "H" | "E")]} from the file's HELIX / SHEET records (2026-12-13; may be empty)."""
+    out = {n: [] for n in names}
+    try:
+        for h in s.helices:
+            c = h.start.chain_name
+            if c in out:
+                out[c].append((h.start.res_id.seqid.num, h.end.res_id.seqid.num, "H"))
+        for sh in s.sheets:
+            for st in sh.strands:
+                c = st.start.chain_name
+                if c in out:
+                    out[c].append((st.start.res_id.seqid.num, st.end.res_id.seqid.num, "E"))
+    except Exception:  # noqa: BLE001 (records gemmi could not read: worked out from the backbone instead)
+        return {n: [] for n in names}
+    return out
 
 
 def _read_map(mf):

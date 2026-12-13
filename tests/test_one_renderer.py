@@ -225,3 +225,27 @@ def test_a_flip_closes_the_renderer_on_the_window_thread_and_nothing_draws_meanw
     assert closed and all(closed), closed  # every close on the window's thread
     assert not any(draws)  # nothing drew while the worker had the data
     assert "OpenGL" not in capfd.readouterr().err and not errs
+
+
+def test_moving_around_picks_through_a_locator(studio, ren, monkeypatch):
+    """2026-12-13 (zoom lag): every wheel step asks for the point under the mouse. VTK's cell picker tested every
+    triangle (about 50 ms per million), so the view's moves pick through a cell locator per surface, built once and
+    kept. Clicks keep the plain picker (its tolerance); the fast point is on the same line of sight, close by."""
+    from tomoreveal import picking
+    spec = tr.default_spec(studio.ds)
+    s = overview_frames(studio.ds, spec)[0]; ren.show(s, spec, (480, 270))
+    spots = [(fx, fy) for fx in np.linspace(0.2, 0.8, 7) for fy in np.linspace(0.2, 0.8, 5)]
+    monkeypatch.setattr(picking, "LOCATE_FROM", 1); ren._pick_locators = {}
+    plain = [ren.pick_point(*f) for f in spots]; [ren.pick(*f) for f in spots]; ren.point_under(0.5, 0.5)
+    assert not ren._pick_locators and sum(p is not None for p in plain) >= 10  # clicks: no locator
+    fast = [ren.point_under(*f, fast=True) for f in spots]
+    kept = dict(ren._pick_locators); assert kept
+    close = 0
+    for f, a, (b, hit) in zip(spots, plain, fast):
+        o, r = ren.ray(*f); off = (b - o) - r * float((b - o) @ r)
+        assert np.linalg.norm(off) < 1e-3  # on the line of sight
+        if a is not None and hit:
+            close += np.linalg.norm(a - b) < 3.0
+    assert close >= 0.8 * sum(p is not None for p in plain)
+    ren.point_under(0.5, 0.5, fast=True)  # asked again: the same locators, not built again
+    assert all(ren._pick_locators[k][2] is v[2] for k, v in kept.items())

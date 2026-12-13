@@ -6,6 +6,9 @@ import math
 
 import numpy as np
 
+LOCATE_FROM = 20000  # surfaces with more triangles get a cell locator for picking (VTK otherwise tests every triangle)
+LOCATORS_KEPT = 64
+
 
 class PreviewPicking:
     """Mixed into Renderer, which provides pl (the PyVista plotter), size, vtk, slice_actor, actors and comp_actors,
@@ -28,6 +31,36 @@ class PreviewPicking:
         self.shown_rects, self.shown_path, self.shown_path3d = dict(self.last_rects), self.path_view, self._path3d
         self.shown_size = (int(size[0]) // 2 * 2, int(size[1]) // 2 * 2)
         return img
+
+    def _plain_picker(self):
+        pk = self.vtk.vtkCellPicker(); pk.SetTolerance(0.003)
+        return pk
+
+    def _picker(self):
+        """A cell picker that finds the triangle under the mouse through a locator per large surface. Without one VTK
+        tests every triangle: about 50 ms per million, so each wheel step of a zoom on a real segmentation waited
+        a quarter of a second or more (only moving around the view uses it: see pick_point). A locator is built once per surface (about 45 ms per million triangles) and
+        kept while that surface is unchanged; the picked point is the same (clipping planes still apply)."""
+        pk = self._plain_picker()
+        kept = self.__dict__.setdefault("_pick_locators", {}); used = set()
+        acts = self.pl.renderer.GetActors(); acts.InitTraversal()
+        for _ in range(acts.GetNumberOfItems()):
+            a = acts.GetNextActor()
+            if a is None or not a.GetVisibility() or not a.GetPickable() or a.GetMapper() is None:
+                continue
+            data = a.GetMapper().GetInput()
+            if data is None or not data.IsA("vtkPolyData") or data.GetNumberOfCells() < LOCATE_FROM:
+                continue
+            key = id(data); have = kept.get(key)
+            if have is None or have[0] is not data or have[1] != data.GetMTime():
+                loc = self.vtk.vtkStaticCellLocator(); loc.SetDataSet(data); loc.BuildLocator()
+                have = kept[key] = (data, data.GetMTime(), loc)
+            kept[key] = kept.pop(key)  # (the most recently used last)
+            if key not in used:
+                pk.AddLocator(have[2]); used.add(key)
+        while len(kept) > LOCATORS_KEPT:
+            kept.pop(next(iter(kept)))
+        return pk
 
     def _on_screen(self):
         """Before a question about the picture on screen: draw it again if anything else was drawn since (show).
@@ -65,11 +98,14 @@ class PreviewPicking:
         t = (z - a[2]) / dz
         return a + (b - a) * t
 
-    def pick_point(self, fx, fy):
-        """A 3D point on a structure or on the tomogram slice under a position (fractions), or None."""
+    def pick_point(self, fx, fy, fast=False):
+        """A 3D point on a structure or on the tomogram slice under a position (fractions), or None. fast: through
+        the locators of _picker (moving around the view); clicks keep VTK's plain picker, whose tolerance also takes
+        a triangle just beside the line of sight (the locator gives the exact crossing, up to a voxel or two deeper,
+        and can miss the edge of a small object)."""
         if not self._on_screen():
             return None
-        pk = self.vtk.vtkCellPicker(); pk.SetTolerance(0.003)
+        pk = self._picker() if fast else self._plain_picker()
         self.slice_actor.SetPickable(True)
         try:
             ok = pk.Pick(fx * self.size[0], (1 - fy) * self.size[1], 0, self.pl.renderer)
@@ -101,10 +137,10 @@ class PreviewPicking:
         a, b = self._sight_line(fx, fy); d = b - a
         return a, d / (np.linalg.norm(d) or 1.0)
 
-    def point_under(self, fx, fy):
+    def point_under(self, fx, fy, fast=False):
         """The 3D point under a position: on a structure or the slice, else on the plane through the focal point
-        facing the camera. Returns (point, hit something)."""
-        p = self.pick_point(fx, fy)
+        facing the camera. Returns (point, hit something). fast: see pick_point (the wheel and pan of the view)."""
+        p = self.pick_point(fx, fy, fast=fast)
         if p is not None:
             return np.asarray(p, float), True
         o, r = self.ray(fx, fy); _, foc, _, _, d = self.camera_frame()
@@ -160,7 +196,7 @@ class PreviewPicking:
         """x, y in 0..1 from the top-left of the picture -> (class, xyz) or None."""
         if not self._on_screen():
             return None
-        pk = self.vtk.vtkCellPicker(); pk.SetTolerance(0.003)
+        pk = self._plain_picker()
         if not pk.Pick(x * self.size[0], (1 - y) * self.size[1], 0, self.pl.renderer) or pk.GetActor() is None:
             return None
         addr = pk.GetActor().GetAddressAsString("")

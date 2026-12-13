@@ -221,7 +221,7 @@ class Navigator:
         ren = self.win.st.ren; v = dict(v)
         z = min(8.0, max(0.3, float(v.get("zoom", 1.0)) * factor)); factor = z / float(v.get("zoom", 1.0)); v["zoom"] = z
         if f is not None and abs(factor - 1) > 1e-9:
-            P, _ = ren.point_under(*f); _, c, _, _, _ = ren.camera_frame()
+            P, _ = ren.point_under(*f, fast=True); _, c, _, _, _ = ren.camera_frame()
             c2 = P + (c - P) / factor
             v["pan"] = [float(a + b) for a, b in zip(v.get("pan") or [0, 0, 0], c2 - c)]
         return v
@@ -250,7 +250,7 @@ class Navigator:
                 return True
         depth = None
         if kind == "pan" and f is not None:  # pan speed matches the mouse at the depth of the point grabbed
-            ren = self.win.st.ren; P, _ = ren.point_under(*f); cpos, _, _, _, d = ren.camera_frame(); depth = float((P - cpos) @ d)
+            ren = self.win.st.ren; P, _ = ren.point_under(*f, fast=True); cpos, _, _, _, d = ren.camera_frame(); depth = float((P - cpos) @ d)
         self.drag = dict(kind=kind, button=button, start=pos, last=pos, f=f, moved=False, depth=depth, pushed=False)
         self.last_turn = kind == "rotate"
         if kind == "rotate":  # free rotation: near the edge a drag rolls; X / Y / Z / R held choose one axis

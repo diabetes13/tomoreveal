@@ -18,8 +18,8 @@ FLASH_MS = 1500
 class Hit:
     """One result: what it is (kind), its title, a line of detail, and go() that takes the user there."""
 
-    def __init__(self, kind, title, detail, go, words=""):
-        self.kind, self.title, self.detail, self.go = kind, title, detail, go
+    def __init__(self, kind, title, detail, go, words="", off=False):
+        self.kind, self.title, self.detail, self.go, self.off = kind, title, detail, go, off  # off: greyed out now
         self.words = f"{title} {detail} {words}".lower()
 
     def score(self, terms):
@@ -133,12 +133,15 @@ def _settings(win):
             if key in seen:
                 continue
             seen.add(key)
-            out.append(Hit("Setting", title, where, lambda w=w, opener=opener: show_widget(win, w, opener), _clean(w.toolTip())))
+            off = not w.isEnabled()  # (greyed out now: listed after the ones that can be changed, and said so)
+            out.append(Hit("Setting", title, where + (" (greyed out now)" if off else ""),
+                           lambda w=w, opener=opener: show_widget(win, w, opener), _clean(w.toolTip()), off=off))
     return out
 
 
 def results(win, text):
-    """The hits for `text` (every word must appear), best first: things, then commands, then settings."""
+    """The hits for `text` (every word must appear), best first: things, then commands, then settings; settings that are
+    greyed out now after all the rest."""
     terms = [t for t in re.split(r"\s+", text.lower().strip()) if t]
     if not terms:
         return []
@@ -147,7 +150,7 @@ def results(win, text):
         for h in hits:
             sc = h.score(terms)
             if sc is not None:
-                ranked.append(((sc[0], order) + sc[1:], h))
+                ranked.append(((h.off, sc[0], order) + sc[1:], h))
     ranked.sort(key=lambda x: x[0])
     return [h for _, h in ranked[:MAX]]
 

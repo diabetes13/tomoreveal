@@ -497,13 +497,18 @@ def paint_frames(p, prev, win):
     from PySide6 import QtGui as QtG
     if win.spec is None or win.st.ren is None or win.st.ds is None or not prev.image_px() or win.slices_shown():
         return
+    if getattr(getattr(win, "photo", None), "on", False):
+        return  # (photo mode: only what goes into the picture)
     sel = getattr(win, "selected_cut", None) if getattr(win, "_insp_last", None) == "cut" else None
-    now = {c["id"]: c for c in getattr(win.st.ren, "_cuts_now", None) or []}  # (10.2.2: a moving cut where it is now)
+    # 2026-12-13 review: only the cuts on in the frame shown (do_preview keeps them; a moving cut where it is now),
+    # and the selected one, so a cut of one part does not clutter the others
+    now = {c["id"]: c for c in getattr(win, "_shown_cuts", None) or []}
+    p.save(); p.setClipRect(QtC.QRectF(prev.to_widget(0, 0), prev.to_widget(1, 1)))  # never over the stage round it
     for c in cm.cuts_of(win.spec):
-        if not c.get("show_frame", True) and c["id"] != sel:
+        if c["id"] != sel and (c["id"] not in now or not c.get("show_frame", True)):
             continue
         if c["id"] != sel:
-            c = now.get(c["id"], c)
+            c = now[c["id"]]
         col = QtG.QColor(255, 140, 60, 235) if c["id"] == sel else QtG.QColor(255, 140, 60, 120)
         for a, b in frame_edges(c, win.st.ds.shape):
             (fa, oka), (fb, okb) = win.st.ren.project(a), win.st.ren.project(b)
@@ -512,3 +517,4 @@ def paint_frames(p, prev, win):
             A, B = prev.to_widget(*fa), prev.to_widget(*fb)
             for pc, wd, style in ((QtG.QColor(0, 0, 0, 110), 3.0, QtC.Qt.SolidLine), (col, 1.4, QtC.Qt.DashLine)):
                 p.setPen(QtG.QPen(pc, wd, style)); p.drawLine(A, B)
+    p.restore()

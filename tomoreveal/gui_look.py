@@ -476,7 +476,8 @@ class Look35Controls(QtC.QObject):
                                 lambda v: self.set(colour_strength=v / 100.0))
         self.strength.setToolTip("Makes every structure's colour stronger (above 100 %) or greyer (below 100 %; 0 % = grey)")
         self.strength.s.setToolTip(self.strength.toolTip())
-        f.addRow("Brightness", self.bright); f.addRow("Colour strength", self.strength)
+        f.addRow("Colour brightness", self.bright)  # (not "Brightness": the Lighting section's light has that name)
+        f.addRow("Colour strength", self.strength)
 
     def set_membranes(self, how):
         self.set(glass=how == "glass", membrane_colour=lk.solid_colour(self.win.spec) if how == "cream" else None)

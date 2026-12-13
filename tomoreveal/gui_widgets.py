@@ -172,7 +172,8 @@ class Preview(QtW.QLabel):
 
     def set_note(self, text):
         """A line in the preview corner, e.g. which part's view dragging changes."""
-        self.note.setText(text or ""); self.note.adjustSize(); self.note.setVisible(bool(text))
+        photo = getattr(getattr(self.nav, "win", None), "photo", None) if self.nav is not None else None
+        self.note.setText(text or ""); self.note.adjustSize(); self.note.setVisible(bool(text) and not getattr(photo, "on", False))
 
     def set_image(self, qimg):
         self._img = qimg; self._rescale()

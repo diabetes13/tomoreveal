@@ -62,6 +62,10 @@ def test_photo_mode_takes_pictures_and_puts_the_camera_back(window, tmp_path):
     win.photo_act.trigger(); pump(app)
     assert win.photo.on and win.photo_act.isChecked() and win.photo.bar.isVisible()
     assert not win.inspector.isVisible() and not win.timeline.isVisible() and not win.steps.rail.isVisible()
+    # review 2026-12-13: nothing over the picture that is not in it (the view cube and the bar stay)
+    assert not win.prev.help_btn.isVisible() and not win.prev.note.isVisible()
+    assert not any(b.isVisible() for b in win.stage_btns.values())
+    win.prev.set_note("a note"); assert not win.prev.note.isVisible(); win.prev.set_note("")
     key(win, QtCore.Qt.Key_Space); pump(app)
     shots = sorted(os.listdir(folder)); assert len(shots) == 1 and shots[0].endswith("_photo_001.png")
     first = np.asarray(Image.open(folder / shots[0]))
@@ -81,6 +85,7 @@ def test_photo_mode_takes_pictures_and_puts_the_camera_back(window, tmp_path):
     key(win, QtCore.Qt.Key_Escape); pump(app)
     assert not win.photo.on and not win.photo_act.isChecked() and not win.photo.bar.isVisible()
     assert win.timeline.isVisible() and win.steps.rail.isVisible()
+    assert win.prev.help_btn.isVisible() and all(b.isVisible() for b in win.stage_btns.values())
     assert win.spec["view"]["az"] == view0["az"]
     plan, i = win.st.plan_frame(win.spec_for(), {"t": win.frame / max(1, win.total - 1)})
     assert sb.state_key(win.screen_state(win.spec_for())[0]) == sb.state_key(plan.frames[i])  # (the movie's frame again)

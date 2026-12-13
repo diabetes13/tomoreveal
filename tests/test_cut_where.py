@@ -98,3 +98,48 @@ def test_a_box_cut_drawn_on_the_picture(window):
     win.cuts_panel.draw(); win.clicks.boxed(0.0, 0.0, 0.03, 0.03); pump(app)
     assert len(cm.cuts_of(win.spec)) == n and "nothing inside" in win._msg[0]
     assert not errors, errors
+
+
+class _Lines:
+    """A painter stand-in that counts the outline lines drawn and keeps the clip."""
+
+    def __init__(self):
+        self.lines, self.clip = [], None
+
+    def drawLine(self, a, b):
+        self.lines.append((a, b))
+
+    def setClipRect(self, r):
+        self.clip = r
+
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+
+
+def test_outlines_only_where_the_cut_is_on(window):
+    """Review 2026-12-13: a cut of part 2 has no outline over part 3 (unless it is the one selected), the outline
+    never goes past the picture, and photo mode draws none."""
+    from tomoreveal import gui_cuts
+    app, win, errors = window
+    shots = win.spec["shots"]; p2, p3 = shots[1]["id"], shots[2]["id"]
+    win.select_part(p2); pump(app); win.cuts_panel.add("box"); pump(app)
+
+    def drawn(pid):
+        plan, _i = win.st.plan_frame(win.spec_for(), {"t": 0.0}); a, n = sb.main_range(plan, pid)
+        win.req = {"t": (a + n // 2) / max(1, len(plan.frames) - 1)}  # (the playhead in the middle of that part)
+        win.prev_timer.stop(); win.do_preview(); pump(app)
+        p = _Lines(); gui_cuts.paint_frames(p, win.prev, win); return p
+
+    win.show_step(win.STEP_MOVIE); win.select_part(p2); pump(app)
+    here = drawn(p2); assert here.lines and here.clip is not None
+    r = here.clip; assert r.width() > 0 and r.height() > 0
+    a, b = win.prev.to_widget(0, 0), win.prev.to_widget(1, 1)
+    assert (r.left(), r.top(), r.right(), r.bottom()) == pytest.approx((a.x(), a.y(), b.x(), b.y()))
+    win.select_part(p3); pump(app)
+    assert not drawn(p3).lines  # (part 3: the cut is off)
+    win.show_step(win.STEP_MOVIE); gui_cuts.select_cut(win, cm.cuts_of(win.spec)[-1]["id"]); pump(app)
+    assert drawn(p3).lines  # (selected: shown wherever the playhead is)
+    win.photo.enter(); pump(app)
+    assert not drawn(p2).lines
+    win.photo.leave(); pump(app)
+    assert not errors, errors

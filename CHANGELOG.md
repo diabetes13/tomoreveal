@@ -20,7 +20,7 @@ From your requests of 2026-12-13:
 - **Draw a box on the picture...** (+ Add cut): frame a spot in the preview and it is cut away, in the selected part; Keep on the right turns it into "keep only this spot".
 - **Photo mode** (View ▸ Photo mode, Ctrl+Shift+P): the picture fills the window; turn and zoom, then **Space** (or Take picture) saves a picture at once, numbered in one folder, with the photo settings (format, size, dpi, transparent background). **Slice behind** shows any slice of the tomogram (along Z, X or Y) behind the structures. **Esc** leaves and puts the movie's camera back, unless **Keep this view for the movie** is ticked.
 - **Photo mode's Slice behind is a backdrop**: the chosen slice (any number, along Z, X or Y) is drawn behind every structure, from any angle.
-- **Brightness** and **Colour strength** of the structures (Look step ▸ Depth and colour): lighter or darker, stronger or greyer, for the whole movie.
+- **Colour brightness** and **Colour strength** of the structures (Look step ▸ Depth and colour): lighter or darker, stronger or greyer, for the whole movie.
 - A part's tomogram row now says **It changes: quickly, at the start of the part, in … s** or **slowly, across the whole part** (was "Change over the first / over the whole part").
 - **Search** (Edit ▸ Find…, Ctrl+F, the field in the top bar): parts, structures, cuts, labels, models, commands and settings; choosing one goes there (a setting is unfolded, scrolled to and highlighted).
 - **Picking objects is quicker** on large segmentations (a click went through every triangle).

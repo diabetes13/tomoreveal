@@ -23,6 +23,12 @@ def test_finds_things_commands_and_settings(window):
     assert any(h.kind == "Cut" for h in gui_search.results(win, "clip"))
     bright = [h for h in gui_search.results(win, "brightness") if h.kind == "Setting"]
     assert bright and "Look" in bright[0].detail
+    # review 2026-12-13: the structures' "Colour brightness" is not a second "Brightness" (the light's), and a greyed
+    # out setting comes after one that can be changed
+    assert bright[0].title == "Colour brightness" and not bright[0].off
+    assert [h.title for h in bright].count("Brightness") <= 1
+    offs = [h.off for h in bright]; assert offs == sorted(offs)
+    assert all("greyed out now" in h.detail for h in bright if h.off)
     assert gui_search.results(win, "zzqx nothing") == []
     assert not errs, errs
 

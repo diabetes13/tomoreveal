@@ -193,9 +193,12 @@ class Photo:
             w.say("A movie is being made: take pictures when it is finished.", "err"); self._sync_act(); return
         w.clicks.end()
         self._views, self._ds = self.views(), w.st.ds
-        self._shown = [(x, x.isVisible()) for x in (w.steps.rail, w.steps.panel, w.inspector, w.timeline, w.app_bar)]
+        helpers = [w.prev.help_btn, *w.stage_btns.values()]  # (review: only what goes into the picture,
+        # the view cube and this bar stay over it; the cut outlines are left out by gui_cuts.paint_frames)
+        self._shown = [(x, x.isVisible()) for x in (w.steps.rail, w.steps.panel, w.inspector, w.timeline, w.app_bar, *helpers)]
         for x, _ in self._shown:
             x.setVisible(False)
+        w.prev.note.setVisible(False)  # (its text may change meanwhile: Preview.set_note)
         if self.bar is None:
             self.bar = PhotoBar(self)
         self.on = True; self.bar.keep.setChecked(False); self.bar.sync(); self.bar.show(); self.bar.place()
@@ -209,6 +212,7 @@ class Photo:
         self.on = False; self.bar.hide()
         for x, vis in self._shown:
             x.setVisible(vis)
+        w.prev.set_note(w.prev.note.text())
         self._shown = []
         w.inspector.sync()
         same = w.spec is not None and w.st.ds is self._ds  # (a project opened meanwhile: its own camera stays)

@@ -503,9 +503,9 @@ def tomo_change(spec, plan, pid, has_tomo=True):
         return f"Same as {name}: nothing changes.", False
     if t.get("whole"):
         secs = float(part.get("seconds", 5)) + float(part.get("pause_before") or 0)
-        how = f"slowly over the whole part ({secs:.0f} s)"
+        how = f"slowly, across the whole part ({secs:.0f} s)"
     else:
-        how = f"over {float(t['fade']):g} s"
+        how = f"in the first {float(t['fade']):g} s of this part" if float(t["fade"]) > 0 else "at once, as the part starts"
     return f"From {name} ({tomo_level_words(before)}) to {tomo_level_words(target).replace('faded to ', '')}, {how}.", True
 
 

@@ -1736,15 +1736,17 @@ def build_gui(args):
             op.setToolTip("Opacity of the faded tomogram"); op.setVisible(t["mode"] == "faded")
             row.addWidget(cb); row.addWidget(op)
             low = QtW.QWidget(); row2 = FlowLayout(low)
-            row2.addWidget(QtW.QLabel("Change"))
-            how = QtW.QComboBox(); how.addItem("over the first", "start"); how.addItem("over the whole part", "whole")
+            row2.addWidget(QtW.QLabel("It changes"))  # 2026-12-13: said as a sentence ("over the first" was unclear)
+            how = QtW.QComboBox(); how.addItem("quickly, at the start of the part, in", "start")
+            how.addItem("slowly, across the whole part", "whole")
+            how.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
             how.setCurrentIndex(1 if t.get("whole") else 0)
-            how.setToolTip("When the tomogram changes from how the part before showed it: in the first seconds of this "
-                           "part, or slowly over the whole part (good for a slide that reveals the segmentation while "
-                           "the tomogram fades away)")
+            how.setToolTip("How the tomogram goes from what the part before showed to what this part shows. Quickly: "
+                           "in the first seconds of this part (you choose how many). Slowly: the change takes the whole "
+                           "part, for example a slide that reveals the segmentation while the tomogram fades away.")
             fade = QtW.QDoubleSpinBox(); fade.setRange(0, 10); fade.setSingleStep(0.25); fade.setSuffix(" s")
             fade.setValue(float(t["fade"])); fade.setVisible(not t.get("whole"))
-            fade.setToolTip("How long the change takes at the start of this part")
+            fade.setToolTip("How many seconds the change takes at the start of this part (0: at once)")
             row2.addWidget(how); row2.addWidget(fade)
             line = QtW.QLabel(); line.setWordWrap(True); line.setStyleSheet(DIM)
             line.setToolTip("What happens to the tomogram at the start of this part, worked out from the movie")

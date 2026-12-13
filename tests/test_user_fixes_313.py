@@ -28,10 +28,10 @@ def test_tomogram_change_in_plain_words(ds):
     b["tomogram"] = {"mode": "hidden", "opacity": 0.4, "fade": 1.5}
     plan = sb.build_plan(copy.deepcopy(spec), ds)
     text, acts = tomo_change(spec, plan, b["id"])
-    assert acts and text == "From part 1 (shown) to hidden, over 1.5 s."
+    assert acts and text == "From part 1 (shown) to hidden, in the first 1.5 s of this part."
     c["tomogram"] = {"mode": "faded", "opacity": 0.4, "fade": 0.5, "whole": True}
     plan = sb.build_plan(copy.deepcopy(spec), ds)
-    assert tomo_change(spec, plan, c["id"]) == ("From part 2 (hidden) to 40 %, slowly over the whole part (2 s).", True)
+    assert tomo_change(spec, plan, c["id"]) == ("From part 2 (hidden) to 40 %, slowly, across the whole part (2 s).", True)
     # right after a close-up: the flight back makes the change
     k = next(iter(ds.meshes))
     f = sb.focus_shot({"class": int(k), "component": None}, "it"); spec["shots"] = [a, f, b]
@@ -50,7 +50,7 @@ def test_the_tomogram_row_in_the_window(window):
     labels = [l.text() for l in tomo.findChildren(QtW.QLabel)]
     assert any(t.startswith(("Same as part 1", "From part 1")) for t in labels), labels
     combos = [c for c in tomo.findChildren(QtW.QComboBox)]
-    assert combos[0].itemText(0).startswith("as in the Look step (") and combos[1].itemText(1) == "over the whole part"
+    assert combos[0].itemText(0).startswith("as in the Look step (") and combos[1].itemText(1) == "slowly, across the whole part"
     assert all(w.toolTip() for w in tomo.findChildren(QtW.QComboBox) + tomo.findChildren(QtW.QAbstractSpinBox) if not isinstance(w.parent(), QtW.QAbstractSpinBox))
     assert not errs, errs
 

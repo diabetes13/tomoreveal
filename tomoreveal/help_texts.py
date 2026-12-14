@@ -73,7 +73,7 @@ TEXTS = {
     "label:Wiggle": "How far and how fast the camera wiggles, and in which shape.",
     "label:Camera push-in": "The camera moves slowly closer during the close-up.",
     "label:Highlight": "Make the objects in focus pulse brighter, or draw a glowing outline around them.",
-    "label:Object effect": "Cross-section: a cut moves through the objects and shows their inside. Grow in: they appear gradually.",
+    "label:Object effect": "Grow in: the objects appear gradually. To show an object's inside, add a cut that moves through it.",
     "label:Vignette": "Darker edges around the objects in focus, as set in the Look step, or this close-up's own.",
     "label:On the picture": "Show or hide the legend, slice number and scale bar during this part only.",
     "label:Background": "The background of the card: a colour, a gradient, a picture, or see-through.",

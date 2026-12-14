@@ -478,7 +478,7 @@ They can be combined:
 - **Camera movement: wiggle**: the camera circles slightly around the object, so its 3D shape shows while it stays in place. It starts and ends at rest, and fits whole circles into the close-up so it ends where it began. Choose the size, the speed (slow to fast) and the shape: circle, figure eight, or drift (slow, never repeating).
 - **Camera push-in**: the camera moves slowly closer (it never goes so close that the objects leave the picture).
 - **Highlight**: the objects pulse brighter, or get a glowing outline.
-- **Object effect: cross-section sweep**: a cut moves through the objects and shows their inside, for example the lumen of a vesicle. With **move the tomogram slice with the cut**, the slice follows the cut, so you see the density inside the object exactly where it is cut. The cut can also come from the viewer's side or run along the object's longest axis.
+- **Object effect: cross-section sweep** is no longer offered (2026-12-15): a cut that moves through the objects does the same and more (Structures step, Cuts; a cut can be used only in this close-up). Projects that already use it play as before.
 - **Object effect: grow in**: the objects build up from the bottom or from the slice, or fade in.
 
 #### View from here

@@ -923,7 +923,8 @@ MORE_ROWS = {
 EACH_CHOICES = (("as above", ""), ("see-through", "glass"), ("hidden", "hide"))
 FOCUS_MOTIONS = (("orbit around it", "orbit"), ("rock", "rock"), ("wiggle", "wiggle"), ("hold still", "none"))
 HIGHLIGHTS = (("none", "none"), ("pulse (brighter and back)", "pulse"), ("glowing outline", "glow"))
-EFFECTS = (("none", "none"), ("cross-section sweep", "section"), ("grow in", "grow"))
+EFFECTS = (("none", "none"), ("grow in", "grow"))
+OLD_SECTION = ("cross-section sweep (old)", "section")  # (2026-12-15: offered no more, a cut does it; old projects keep it)
 SECTION_DIRS = (("through the slices, top to bottom", "slices"), ("from the viewer's side", "viewer"), ("along the object's longest axis", "axis"))
 GROW_HOW = (("build up from the bottom", "bottom"), ("build up from the slice", "slice"), ("fade in", "fade"))
 OTHERS = (("grey", "grey"), ("hidden", "hide"), ("unchanged", "keep"))
@@ -1877,8 +1878,10 @@ class PartsPanel(QtW.QWidget):
             n.valueChanged.connect(lambda v: self._fx(pid, "highlight", pulses=int(v))); ws.append(n)
         form.addRow("Highlight", row(*ws))
         ef = S["effect"]
-        ek = _combo(EFFECTS, ef["kind"], lambda v: self._fx(pid, "effect", rebuild=True, kind=v))
-        ek.setToolTip("Cross-section: a cut moves through the objects and shows their inside. Grow in: the objects appear gradually.")
+        ek = _combo(EFFECTS + ((OLD_SECTION,) if ef["kind"] == "section" else ()), ef["kind"],
+                    lambda v: self._fx(pid, "effect", rebuild=True, kind=v))
+        ek.setToolTip("Grow in: the objects appear gradually. To show an object's inside, add a cut that moves through it "
+                      "(Structures step, Cuts).")
         ws = [ek]
         if ef["kind"] == "section":
             ws.append(_combo(SECTION_DIRS, ef.get("direction", "slices"), lambda v: self._fx(pid, "effect", rebuild=True, direction=v)))

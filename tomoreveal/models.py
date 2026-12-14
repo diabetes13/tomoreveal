@@ -503,7 +503,8 @@ def flip_place(place, axes, shape):
     if not place or not axes:
         return place
     from . import orient
-    out = dict(place); dims = {"x": 0, "y": 1, "z": 2}; size = {"x": shape[2], "y": shape[1], "z": shape[0]}
+    out = dict(place); out.pop("fit", None)  # (2026-12-14: the fit's other choices are in the old grid)
+    dims = {"x": 0, "y": 1, "z": 2}; size = {"x": shape[2], "y": shape[1], "z": shape[0]}
     M = np.eye(3)
     for a in axes:
         M[dims[a], dims[a]] = -1.0
@@ -530,7 +531,7 @@ def rescale_place(place, to_point):
     """A model's place with its points moved (parts.rescale_spec)."""
     if not place:
         return place
-    out = dict(place)
+    out = dict(place); out.pop("fit", None)  # (2026-12-14: the fit's other choices are in the old grid)
     if out.get("centre") is not None:
         out["centre"] = [round(float(v), 3) for v in to_point(out["centre"])]
     if isinstance(out.get("on"), dict) and out["on"].get("point") is not None:

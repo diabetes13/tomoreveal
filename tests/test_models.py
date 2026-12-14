@@ -211,7 +211,8 @@ def test_adding_and_placing_in_the_window(window, pdb, monkeypatch):
     win.models_box.add_btn.click(); wait()
     m = M.models_of(win.spec)[0]; key = M.key_of(m)
     k = win.st.ds.id_of(key)
-    assert k is not None and key in win.spec["classes"] and isinstance(win.clicks.mode, gm.PlaceModel)
+    assert k is not None and key in win.spec["classes"] and isinstance(win.clicks.mode, gm.FitModel)  # (2026-12-14)
+    win.clicks.start(gm.PlaceModel(m["id"]))  # (Stand on a surface…)
     assert win.models_box.rows.count() == 1
     # a click on the membrane: the model stands on it
     ds = win.st.ds; mem = next(j for j in ds.classes if ds.classes[j]["name"] == "membrane")
@@ -231,7 +232,8 @@ def test_adding_and_placing_in_the_window(window, pdb, monkeypatch):
     rows = [w for t in (QtW.QComboBox, QtW.QAbstractSpinBox, QtW.QPushButton, QtW.QSlider) for w in page.findChildren(t)
             if w.isVisibleTo(page) and not isinstance(w.parent(), QtW.QAbstractSpinBox)]
     assert rows and all(w.toolTip() for w in rows), [type(w).__name__ for w in rows if not w.toolTip()]
-    assert any(isinstance(w, QtW.QPushButton) and w.text() == "Place by a click…" for w in rows)
+    assert any(isinstance(w, QtW.QPushButton) and w.text() == "Stand on a surface…" for w in rows)
+    assert any(isinstance(w, QtW.QPushButton) and w.text() == "Fit into an object…" for w in rows)
     from tomoreveal.gui_models import PartsChecks  # 3.13 (2026-12-13: a list of the parts with tick boxes)
     assert any(w.says.text() == "The model is in every part." for w in page.findChildren(PartsChecks))
     assert not any(isinstance(w, QtW.QComboBox) and w.findText("Flat sheet, even thickness") >= 0 for w in rows)  # (no surface rows)

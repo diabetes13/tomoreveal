@@ -24,7 +24,7 @@ def voxel(win):
 
 
 def add(win):
-    """+ Add model…: a file, then a click where it goes."""
+    """+ Add model…: a file (anywhere), then a click on the object it belongs to: it is fitted in (2026-12-14)."""
     if not win.spec or win.busy or win.gen is not None:
         win.say("Open a tomogram or a segmentation first: a model is placed on its grid.", "err"); return
     path = ask_file(win)
@@ -66,7 +66,7 @@ def sync(win):
 
     def then():
         if pending and any(m["id"] == pending for m in models) and pending not in win.st.model_notes:
-            QtC.QTimer.singleShot(0, win, lambda: win.clicks.start(PlaceModel(pending)))
+            QtC.QTimer.singleShot(0, win, lambda: win.clicks.start(FitModel(pending)))  # (2026-12-14: fit into an object)
         win._model_place = None
         notes = [f"{(M.find(win.spec, mid) or {}).get('name', 'a model')}: {why}" for mid, why in win.st.model_notes.items()]
         return "Model not shown: " + "; ".join(notes) if notes else ""
@@ -124,6 +124,147 @@ class PlaceModel(Mode):
             what = f"The model stands on {name}."
         m["place"] = place; win.editor.commit(); win.say(what + " Click it in the Movie step's Models list for its settings.", "ok")
         return False
+
+
+# ---- fitting into an object (2026-12-14)
+
+def _structure_name(win, k):
+    ds = win.st.ds
+    return (win.spec["classes"].get(ds.classes[k]["key"]) or {}).get("name", ds.classes[k]["name"])
+
+
+class FitModel(Mode):
+    """Click the object the structure belongs to: it is fitted into that object by its shape (fitting.fit_into).
+    Shift-click: its middle just goes there. Esc: it stays where it is."""
+    message = "Click the object this structure belongs to: TomoReveal fits it in. Shift-click: just put it there."
+
+    def __init__(self, mid):
+        self.mid = mid
+
+    def click(self, win, fx, fy):
+        m = M.find(win.spec, self.mid)
+        if m is None:
+            return False
+        ren = win.st.ren; ds = win.st.ds
+        shift = bool(QtW.QApplication.keyboardModifiers() & QtC.Qt.ShiftModifier)
+        hit = ren.pick(float(fx), float(fy)) if ren is not None else None
+        if hit is not None and ds.classes.get(hit[0], {}).get("key") == M.key_of(m):
+            hit = None  # (the model itself)
+        if shift:
+            p, _on = ren.point_under(float(fx), float(fy)) if hit is None else (hit[1], True)
+            if p is None:
+                win.say("Click on the picture.", "err"); return True
+            m["place"] = M.put_at(p, m.get("place")); win.editor.commit(); win.say("Put the structure there.", "ok")
+            return False
+        if hit is None:
+            win.say("Click on a structure: the object the structure belongs to.", "err"); return True
+        k, pos = hit
+        if ds.pick_component(k, pos) is None:
+            win.say("No object there: click on a structure.", "err"); return True
+        fit_model(win, self.mid, ds.classes[k]["key"], pos)
+        return False
+
+
+def fit_model(win, mid, structure, point):
+    """Fit model mid into the object of `structure` at `point` (grid voxels), in a thread; then one Undo step."""
+    from . import fitting as F
+    m = M.find(win.spec, mid); ds = win.st.ds; k = ds.id_of(structure) if ds is not None else None
+    if m is None or k is None:
+        return
+    if getattr(win, "_fit_thread", None) is not None:
+        win.say("A fit is already being worked out.", "err"); return
+    cid = ds.pick_component(k, point)
+    if cid is None:
+        win.say("No object there any more: click the object again (Fit into an object…).", "err"); return
+    try:
+        mf = M.read(m["path"]); mask, off = F.object_mask(ds, k, cid)
+    except UserError as exc:
+        win.say(str(exc), "err"); return
+    vox, look, name = voxel(win), m.get("look"), _structure_name(win, k)
+    win.say(f"Fitting {m.get('name') or 'the structure'} into the {name} object you clicked ...")
+    got = {}
+    done = _Done(win)
+
+    def finished():
+        win._fit_thread = None
+        if "error" in got:
+            win.say(got["error"], "err"); return
+        mm = M.find(win.spec, mid)
+        if mm is None or not got["res"]["fits"]:
+            return
+        res = got["res"]; best = res["fits"][0]
+        mm["place"] = dict(centre=best["centre"], rot=best["rot"],
+                           fit=dict(structure=structure, point=[round(float(v), 3) for v in point], name=name,
+                                    fits=res["fits"], chosen=0, note=res["note"], lengths=res["lengths"]))
+        win.editor.commit()
+        win.say(f"Fitted into {name}: {round(100 * best['match'])} % match." + (f" {res['note']}" if res["note"] else "")
+                + " Its settings have the other good fits, End for end, and moving it by hand.", "ok")
+    done.finished.connect(finished)
+
+    def run():
+        try:
+            got["res"] = F.fit_into(mf, look, mask, off, vox)
+        except UserError as exc:
+            got["error"] = str(exc)
+        except Exception as exc:  # noqa: BLE001
+            got["error"] = f"The structure could not be fitted: {exc}"
+        finally:
+            done.finished.emit()
+    import threading
+    win._fit_thread = threading.Thread(target=run, daemon=True); win._fit_thread.start()
+
+
+def fit_rows(win, form, mid, place):
+    """What the fit found: the match, a size note, the other good fits, End for end and Fit again."""
+    from .gui_widgets import flow_row
+    fit = place.get("fit")
+    if not fit:
+        return
+    fits = fit.get("fits") or []; ch = int(fit.get("chosen", 0) or 0)
+    pct = round(100 * fits[ch]["match"]) if ch < len(fits) else None
+    txt = f"Fitted into {fit.get('name') or 'the object'}" + (f": {pct} % match." if pct is not None else ".")
+    if fit.get("note"):
+        txt += " " + fit["note"]
+    if fit.get("moved"):
+        txt += " Moved by hand since."
+    info = QtW.QLabel(txt); info.setWordWrap(True); info.setStyleSheet("color: palette(placeholder-text)")
+    form.addRow("", info)
+
+    def choose(i):
+        mm = M.find(win.spec, mid)
+        if mm is None:
+            return
+        f = ((mm.get("place") or {}).get("fit") or {})
+        if i >= len(f.get("fits") or []):
+            return
+        mm["place"] = dict(centre=f["fits"][i]["centre"], rot=f["fits"][i]["rot"], fit={**f, "chosen": i, "moved": False})
+        win.editor.commit()
+
+    def flip():
+        from . import fitting as F
+        mm = M.find(win.spec, mid)
+        if mm is None:
+            return
+        try:
+            p = F.end_for_end(mm.get("place") or {}, M.read(mm["path"]), mm.get("look"))
+        except Exception as exc:  # noqa: BLE001
+            win.say(f"Could not turn it: {exc}", "err"); return
+        if p.get("fit"):
+            p["fit"] = {**p["fit"], "moved": True}
+        mm["place"] = p; win.editor.commit()
+    btns = []
+    for i, f in enumerate(fits):
+        b = QtW.QPushButton(f"Fit {i + 1}: {round(100 * f['match'])} %"); b.setCheckable(True); b.setChecked(i == ch and not fit.get("moved"))
+        b.setToolTip("Use this fit. The fits are the best different ways the structure fills the object (a blob can "
+                     "fit two ways round); the number is how well it matches the object's shape.")
+        b.clicked.connect(lambda _=False, i=i: choose(i)); btns.append(b)
+    ee = QtW.QPushButton("End for end"); ee.setToolTip("Turn the structure half way round, so its two ends swap "
+                                                       "(for example when its anchor should sit in the membrane)")
+    ee.clicked.connect(lambda _=False: flip())
+    again = QtW.QPushButton("Fit again"); again.setToolTip("Fit it into the same object again (for example after a new "
+                                                            "threshold or resolution)")
+    again.clicked.connect(lambda _=False: fit_model(win, mid, fit.get("structure"), fit.get("point")))
+    form.addRow("Fits", flow_row(*btns, ee, again))
 
 
 # ---- the Models list (Movie step)
@@ -257,7 +398,11 @@ def model_rows(win, form, key):
         sl.sliderReleased.connect(lambda: put_look(contour=round(lo + span * sl.value() / 1000, 6)))
         form.addRow("Contour", flow_row(sl, val))
     place = m.get("place") or {}
-    click = QtW.QPushButton("Place by a click…")
+    fitb = QtW.QPushButton("Fit into an object…")  # 2026-12-14
+    fitb.setToolTip("Click the segmented object this structure belongs to (a ribosome, a membrane protein): it is "
+                    "turned and moved until it fills that object best. Shift-click: its middle just goes there.")
+    fitb.clicked.connect(lambda _=False: win.clicks.start(FitModel(mid)))
+    click = QtW.QPushButton("Stand on a surface…")
     click.setToolTip("Click a spot on a structure: the model stands on its surface there. Shift-click: its middle goes there")
     click.clicked.connect(lambda _=False: win.clicks.start(PlaceModel(mid)))
     on = place.get("on") or {}
@@ -292,8 +437,9 @@ def model_rows(win, form, key):
     along.setToolTip("Click a filament (or any long structure): the model's longest direction lies along it there, its "
                      "middle on the filament's middle line. Turn it with Rotation or Turn with the mouse afterwards.")
     along.clicked.connect(lambda _=False: win.clicks.start(PlaceModel(mid, along=True)))
-    form.addRow("Place", flow_row(click, ax, spin))
-    form.addRow("", along)
+    form.addRow("Place", flow_row(fitb, along))
+    fit_rows(win, form, mid, place)
+    form.addRow("", flow_row(click, ax, spin))
     c = place.get("centre") or [0.0, 0.0, 0.0]
     pos = []
     for i, n in enumerate("xyz"):
@@ -303,7 +449,10 @@ def model_rows(win, form, key):
     def moved():
         mm = M.find(win.spec, mid)
         if mm is not None:
-            put_place(M.put_at([s.value() for s in pos], mm.get("place")))
+            p = M.put_at([s.value() for s in pos], mm.get("place"))
+            if p.get("fit"):
+                p["fit"] = {**p["fit"], "moved": True}
+            put_place(p)
     for s in pos:
         s.editingFinished.connect(moved)
     form.addRow("Position", flow_row(*pos))
@@ -316,6 +465,8 @@ def model_rows(win, form, key):
         mm = M.find(win.spec, mid)
         if mm is not None:
             p = dict(mm.get("place") or {}); p["rot"] = _from_angles(*[s.value() for s in rot]); p.pop("on", None)
+            if p.get("fit"):
+                p["fit"] = {**p["fit"], "moved": True}
             if p.get("centre") is None:
                 p["centre"] = [s.value() for s in pos]
             put_place(p)
@@ -630,4 +781,7 @@ def turn_done(win, d):
         win.schedule(0); return
     from . import orient
     p = dict(m.get("place") or {}); p["rot"] = [round(float(v), 6) for v in orient.from_matrix(R @ M.rot_of(p))]
-    p.pop("on", None); m["place"] = p; win.editor.commit()
+    p.pop("on", None)
+    if p.get("fit"):
+        p["fit"] = {**p["fit"], "moved": True}
+    m["place"] = p; win.editor.commit()

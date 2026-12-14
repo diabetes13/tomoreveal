@@ -2,6 +2,8 @@
 
 ## Not released yet (after 3.14.0)
 
+- **Fit a structure into the object you click**: after **+ Add model…** (a PDB, mmCIF, map or mesh from anywhere; no coordinates needed), click the segmented object it belongs to and it is fitted in by shape. Its settings show the match, a note when the sizes differ, the other good fits (Fit 1 / 2 / 3), End for end and Fit again; moving it by hand still works.
+
 The things put off during PLAN-3.7, built from their mock-ups:
 
 - **Drag a cut in the picture**: a selected cut shows handles over the preview; drag a box's faces, a plane's point along its direction, Shift-drag the whole box. The numbers follow; one Undo step per drag.

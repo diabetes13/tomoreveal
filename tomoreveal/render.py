@@ -910,7 +910,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
         key = (pre, round(float(L["azimuth"]), 2), round(float(L["elevation"]), 2), bool(L["follow_camera"]), round(float(L["intensity"]), 3),
                round(float(L["fill"]), 3), round(float(L["ssao_radius"]), 4), round(float(L["ssao_strength"]), 3),
                bool(lk["shadows"]["real"]["on"] and self.real_shadows_ok), round(float(lk["shadows"]["real"]["strength"]), 3),
-               bool(getattr(self, "_l35", {}).get("lighting")), bool(getattr(self, "_rough_now", False)))
+               bool(getattr(self, "_l35", {}).get("lighting")), bool(getattr(self, "_rough_now", False)),
+               self._ssao_scale())
         if key == self._light_key:
             return
         pv = self.pv; pl = self.pl
@@ -945,12 +946,34 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles):
             if self._ssao:
                 pl.disable_ssao()
             if want_ssao:
-                pl.enable_ssao(radius=float(L["ssao_radius"]) * max(self.shape), bias=0.01, kernel_size=64, blur=True)
+                pl.enable_ssao(radius=float(L["ssao_radius"]) * key[12], bias=0.01, kernel_size=64, blur=True)
             self._ssao = ssao
+        elif want_ssao:  # 2026-12-14: only the reach changed (what the camera shows): set it on the pass as it is
+            ps = getattr(getattr(pl.renderer, "_render_passes", None), "_ssao_pass", None)  # (rebuilding the pass for
+            if ps is not None:                                                                 # each view crashed OSMesa)
+                ps.SetRadius(float(L["ssao_radius"]) * key[12])
         if real != self._real_shadows:
             pl.enable_shadows() if real else pl.disable_shadows()
             self._real_shadows = real
         self._light_key = key
+
+    def _ssao_scale(self):
+        """What the soft shadows' reach (ssao_radius) is a share of, in voxels: the tomogram's size, or the height the
+        camera shows when that is smaller (2026-12-14: in a close-up of a thin structure, a reach of 15 % of the whole
+        tomogram turned it almost black). Rounded to steps of 25 % so a moving camera does not remake the pass each frame."""
+        full = float(max(self.shape))
+        try:
+            cam = self.pl.camera
+            if cam.GetParallelProjection():
+                h = 2.0 * float(cam.GetParallelScale())
+            else:
+                h = 2.0 * float(cam.GetDistance()) * np.tan(np.radians(float(cam.GetViewAngle())) / 2.0)
+        except Exception:  # noqa: BLE001 (no camera yet)
+            return full
+        if not np.isfinite(h) or h <= 0 or h >= full:
+            return full
+        step = 1.25 ** np.round(np.log(h) / np.log(1.25))
+        return float(min(full, max(1.0, round(step, 3))))
 
     def _apply_styles(self, spec, lk, all_op):
         """Surface style (normal / cartoon / dots / glossy; 12: mesh kinds and colour by a measurement) and lighting

@@ -117,3 +117,9 @@ def test_add_click_fit_choose_and_undo_in_the_window(window, pdb, monkeypatch):
     win.editor.undo(); wait()
     assert M.models_of(win.spec)[0]["place"]["rot"] == before
     assert not errs, errs
+
+
+def test_a_binning_hint_when_the_sizes_differ_by_a_bin_factor():
+    assert "binned" in F.binned_hint(180, 92) and "about 2×" in F.binned_hint(180, 92)
+    assert "about 4×" in F.binned_hint(10, 41)
+    assert F.binned_hint(100, 150) == "" and F.binned_hint(0, 5) == ""

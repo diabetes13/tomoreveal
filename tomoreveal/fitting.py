@@ -17,6 +17,8 @@ REFINE_STEPS = 220
 MAX_VOXELS = 400_000   # above this (object or structure on the grid) both are worked out on a coarser grid
 DISTINCT = 20.0        # degrees: fits closer than this to a better one are the same fit
 SIZE_OFF = 1.33        # lengths differing more than this (either way) get a note
+BINS = (2, 3, 4, 8)    # lengths differing by about one of these: perhaps the tomogram was binned after import
+BIN_NEAR = 0.15        # (within 15 %)
 
 
 def resolution_for(vox):
@@ -168,7 +170,22 @@ def fit_into(mf, look, mask, offset, vox, cancelled=None):
         note = f"The structure is {Ls:.0f} nm long, the object {Lo:.0f} nm: part of the structure is outside it."
     elif Lo > SIZE_OFF * Ls:
         note = f"The structure is {Ls:.0f} nm long, the object {Lo:.0f} nm: it fills only part of the object."
+    if note:
+        note += binned_hint(Ls, Lo)
     return dict(fits=fits, note=note, lengths=[round(Ls, 1), round(Lo, 1)])
+
+
+def binned_hint(a, b):
+    """A hint when two lengths differ by about a binning factor (2, 3, 4, 8): the voxel size may be the unbinned one
+    (2026-12-14: a session said 0.4 nm for a tomogram binned by 4)."""
+    if a <= 0 or b <= 0:
+        return ""
+    r = max(a, b) / min(a, b)
+    for n in BINS:
+        if abs(r - n) <= BIN_NEAR * n:
+            return (f" They differ by about {n}×: if the tomogram was binned after import, check its voxel size (Data "
+                    "step, Scale).")
+    return ""
 
 
 def end_for_end(place, mf, look=None):

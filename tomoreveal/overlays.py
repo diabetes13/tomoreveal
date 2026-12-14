@@ -195,11 +195,22 @@ def part_choice(spec, part_id, name):
 # scale
 # ---------------------------------------------------------------------------------------------------------------
 def voxel_size(spec, ds):
-    """Voxel size in Å: the user's value (spec["data"]["voxel_size_nm"]) or the file's; None when unknown."""
+    """Voxel size in Å of the grid as shown: the user's value (spec["data"]["voxel_size_nm"], one voxel of the
+    tomogram at full size, like the file's) times the Open smaller factor (spec["bin"]), or the file's (ds.vox, already
+    scaled by Studio._vox); None when unknown. (2026-12-14: the typed value was not doubled at half size.)"""
     v = (spec.get("data") or {}).get("voxel_size_nm")
     if v:
-        return float(v) * 10.0
+        return float(v) * 10.0 * shown_bin(spec)
     return float(ds.vox) if ds.vox else None
+
+
+def shown_bin(spec):
+    """1, 2 or 4: how much smaller the tomogram is shown (Data step, Open smaller)."""
+    try:
+        b = int(spec.get("bin") or 1)
+    except (TypeError, ValueError):
+        return 1
+    return b if b in (1, 2, 4) else 1
 
 
 def suspicious_voxel(vox):

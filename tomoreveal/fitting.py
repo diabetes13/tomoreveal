@@ -19,6 +19,8 @@ DISTINCT = 20.0        # degrees: fits closer than this to a better one are the 
 SIZE_OFF = 1.33        # lengths differing more than this (either way) get a note
 BINS = (2, 3, 4, 8)    # lengths differing by about one of these: perhaps the tomogram was binned after import
 BIN_NEAR = 0.15        # (within 15 %)
+NEAR_CLICK = 1.5       # an object longer than this times the structure: fitted only near the click
+NEAR_REACH = 0.75      # (within this times the structure's length of the click)
 
 
 def resolution_for(vox):
@@ -129,12 +131,33 @@ def _refine(S, R, c, seed):
     return R, c, best
 
 
-def fit_into(mf, look, mask, offset, vox, cancelled=None):
+def near_click(mask, offset, point, reach):
+    """(mask, offset) cut down to a box of half-width `reach` voxels around `point` (grid x y z), or as they are when
+    the box would hold almost nothing of the object."""
+    p = np.asarray(point, float)[::-1] - np.asarray(offset, float)  # (z y x in the crop)
+    r = int(np.ceil(reach))
+    sl = tuple(slice(max(0, int(np.floor(c)) - r), min(n, int(np.ceil(c)) + r + 1)) for c, n in zip(p, mask.shape))
+    if any(s.stop - s.start < 2 for s in sl):
+        return mask, offset
+    sub = mask[sl]
+    if sub.sum() < 4:
+        return mask, offset
+    return np.ascontiguousarray(sub), np.asarray(offset) + np.array([s.start for s in sl])
+
+
+def fit_into(mf, look, mask, offset, vox, cancelled=None, point=None):
     """The structure fitted into one object: {"fits": [{centre (grid x y z), rot (quaternion), match 0..1}, ...] best
-    first, up to 3 different ones; "note": a size warning or ""; "lengths": (structure, object) in nm}."""
+    first, up to 3 different ones; "note": a size warning or ""; "lengths": (structure, object) in nm; "near": True
+    when only the part of the object near `point` (grid x y z, the click) was used}.
+    2026-12-14: an object much longer than the structure (a membrane, a long fibre) is fitted near the click: its
+    middle may be far away, or empty (the inside of a cell)."""
     from . import orient
     vox = float(vox)
     P = structure_points(mf, look, vox)
+    Ls = _length(P) / 10.0; Lo = _length(np.argwhere(mask)) * vox / 10.0
+    near = point is not None and Lo > NEAR_CLICK * Ls
+    if near:
+        mask, offset = near_click(mask, offset, point, NEAR_REACH * Ls * 10.0 / vox + 2)
     f = 1
     while max(int(mask[::f, ::f, ::f].sum()), len(P) // (f ** 3)) > MAX_VOXELS and f < 8:
         f += 1
@@ -164,7 +187,6 @@ def fit_into(mf, look, mask, offset, vox, cancelled=None):
                          rot=[round(float(v), 6) for v in orient.from_matrix(R)],
                          match=round(float(S.score(R, c, hard=True)), 3)))
     fits.sort(key=lambda d: -d["match"])
-    Ls = _length(P) / 10.0; Lo = _length(np.argwhere(mask)) * vox / 10.0
     note = ""
     if Ls > SIZE_OFF * Lo:
         note = f"The structure is {Ls:.0f} nm long, the object {Lo:.0f} nm: part of the structure is outside it."
@@ -172,7 +194,10 @@ def fit_into(mf, look, mask, offset, vox, cancelled=None):
         note = f"The structure is {Ls:.0f} nm long, the object {Lo:.0f} nm: it fills only part of the object."
     if note:
         note += binned_hint(Ls, Lo)
-    return dict(fits=fits, note=note, lengths=[round(Ls, 1), round(Lo, 1)])
+    if near:
+        note += (" " if note else "") + ("Fitted near your click. To stand it on a membrane, use Stand on a surface "
+                                         "in its Place settings.")
+    return dict(fits=fits, note=note, lengths=[round(Ls, 1), round(Lo, 1)], near=near)
 
 
 def binned_hint(a, b):

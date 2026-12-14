@@ -865,47 +865,127 @@ class OverlayDrag(QtC.QObject):
 
 
 class VoxelRow(QtW.QWidget):
-    """Data step: the voxel size (from the file, or the user's value) with a warning when the header looks wrong."""
+    """Data step: the voxel size (from the file, or the user's value) with a warning when the header looks wrong.
+    2026-12-14: the value is one voxel of the tomogram at full size (Open smaller scales it, `ov.voxel_size`); "Binned
+    after import" buttons multiply the file's value; a line says how big the tomogram comes out, to catch a wrong value."""
+    BINS = (1, 2, 4, 8)
+    THIN_NM, THICK_NM = 60.0, 1000.0  # thinner or thicker than this: probably a wrong voxel size
 
     def __init__(self, win):
         super().__init__(); self.win = win
+        from .gui_widgets import flow_row
         v = QtW.QVBoxLayout(self); v.setContentsMargins(0, 6, 0, 0)
         h = QtW.QHBoxLayout(); v.addLayout(h)
         h.addWidget(QtW.QLabel("<b>Voxel size</b>"))
         self.spin = QtW.QDoubleSpinBox(); self.spin.setRange(0.0, 1000.0); self.spin.setDecimals(3); self.spin.setSuffix(" nm")
-        self.spin.setSpecialValueText("unknown"); self.spin.setToolTip("Size of one voxel in nanometres; used by the scale bar")
+        self.spin.setSpecialValueText("unknown")
+        self.spin.setToolTip("Size of one voxel of the tomogram at full size, in nanometres; used by the scale bar and "
+                             "to size models")
         self.spin.setKeyboardTracking(False)  # the value counts after Enter or leaving the box, not at every key
         self.spin.valueChanged.connect(self.changed); h.addWidget(self.spin)
         self.reset_btn = QtW.QPushButton("Use the file's value"); self.reset_btn.clicked.connect(self.reset); h.addWidget(self.reset_btn)
         h.addStretch(1)
+        self.bin_lbl = QtW.QLabel("Binned after import:")
+        self.bin_btns = {}
+        for n in self.BINS:
+            bt = QtW.QPushButton(f"{n}×"); bt.setCheckable(True)
+            bt.setToolTip("The tomogram was not binned after the file's voxel size was written" if n == 1 else
+                          f"The tomogram was binned by {n} after the file's voxel size was written: its voxels are "
+                          f"{n} times larger than the file says")
+            bt.clicked.connect(lambda _c=False, n=n: self.set_binned(n)); self.bin_btns[n] = bt
+        self.bin_row = flow_row(self.bin_lbl, *self.bin_btns.values()); v.addWidget(self.bin_row)
         self.note = QtW.QLabel(""); self.note.setWordWrap(True); v.addWidget(self.note)
+        self.size_note = QtW.QLabel(""); self.size_note.setWordWrap(True); v.addWidget(self.size_note)
+
+    def file_nm(self):
+        """The file's voxel size (nm) for the tomogram at full size, or None."""
+        w = self.win; ds = w.st.ds; fv = ds.vox if ds is not None else None
+        return float(fv) / 10.0 / ov.shown_bin(w.spec or {}) if fv else None
+
+    def binned_by(self):
+        """Which of BINS the voxel size is (the file's value times n), or None."""
+        own = ((self.win.spec or {}).get("data") or {}).get("voxel_size_nm"); f = self.file_nm()
+        if not f or ov.suspicious_voxel(f * 10.0):
+            return None
+        if not own:
+            return 1
+        return next((n for n in self.BINS if abs(float(own) - f * n) <= 1e-3 * f * n), None)
 
     def sync(self):
         w = self.win
         if w.spec is None:
             self.setVisible(False); return
         self.setVisible(True)
-        file_v = w.st.ds.vox; own = (w.spec.get("data") or {}).get("voxel_size_nm")
-        val = float(own) if own else (float(file_v) / 10.0 if file_v else 0.0)
+        own = (w.spec.get("data") or {}).get("voxel_size_nm"); f = self.file_nm()
+        file_v = f * 10.0 if f else None
+        val = float(own) if own else (f or 0.0)
         _quiet(self.spin, lambda: self.spin.setValue(val))
         self.reset_btn.setVisible(bool(own))
         from .gui_theme import message_color
-        if own:
-            self.note.setText(f"{val:g} nm per voxel (your value; the file says "
-                              f"{(file_v / 10.0) if file_v else 'nothing'}{' nm' if file_v else ''})."); self.note.setStyleSheet(DIM)
-        elif ov.suspicious_voxel(file_v):
+        usable = bool(f) and not ov.suspicious_voxel(file_v)
+        self.bin_row.setVisible(usable)
+        n = self.binned_by()
+        for k, bt in self.bin_btns.items():
+            _quiet(bt, lambda bt=bt, k=k: bt.setChecked(k == n))
+        if own and n and n > 1:
+            self.note.setText(f"The file says {f:g} nm, binned {n}× after import: {val:g} nm per voxel.")
+            self.note.setStyleSheet(DIM)
+        elif own:
+            self.note.setText(f"{val:g} nm per voxel (your value; the file says {f:g} nm)." if f else
+                              f"{val:g} nm per voxel (your value; the file says nothing).")
+            self.note.setStyleSheet(DIM)
+        elif not usable:
             self.note.setText(f"The file says {'0' if not file_v else f'{file_v:g} Å'} per voxel, which is probably wrong. "
                               "Type the real voxel size above, or the scale bar will be wrong.")
             self.note.setStyleSheet(f"color:{message_color('err')}")
         else:
-            self.note.setText(f"{val:.3g} nm per voxel, from the file."); self.note.setStyleSheet(DIM)
+            self.note.setText(f"{val:.3g} nm per voxel, from the file. If the tomogram was binned after that, "
+                              "choose by how much."); self.note.setStyleSheet(DIM)
+        self.sync_size(val)
+
+    def sync_size(self, val):
+        """How big the tomogram is at this voxel size, with a warning when its thickness is unlikely."""
+        from .gui_theme import message_color
+        w = self.win; ds = w.st.ds; shape = getattr(ds, "shape", None) if ds is not None else None
+        if not val or not shape or len(shape) != 3:
+            self.size_note.setVisible(False); return
+        b = ov.shown_bin(w.spec)
+        z, y, x = (float(n) * val * b for n in shape)  # nm (the shape is the grid as shown)
+
+        def ln(nm):
+            return f"{nm / 1000.0:.1f} µm" if nm >= 1000.0 else f"{nm:.0f} nm"
+        txt = f"At {val:g} nm per voxel the tomogram is {ln(x)} × {ln(y)} and {ln(z)} thick."
+        if b > 1:
+            txt += f" Shown at {'half' if b == 2 else 'a quarter of the'} size: {val * b:g} nm per voxel on screen."
+        odd = z <= min(x, y) and (z < self.THIN_NM or z > self.THICK_NM)
+        if odd:
+            txt += " Tomograms are usually 100 to 800 nm thick: check the voxel size and the binning."
+        self.size_note.setText(txt); self.size_note.setVisible(True)
+        self.size_note.setStyleSheet(f"color:{message_color('err')}" if odd else DIM)
+
+    def set_binned(self, n):
+        f = self.file_nm()
+        if not f or self.win.spec is None:
+            self.sync(); return
+        self.win.spec.setdefault("data", {})["voxel_size_nm"] = None if n == 1 else round(f * n, 6)
+        self.after()
+
+    def after(self):
+        """A new voxel size: this row, the scale bar settings and the models (sized in Å) follow."""
+        w = self.win
+        self.sync(); w.overlay_controls.sync()
+        from . import models as M
+        if M.models_of(w.spec):  # (models are sized in Å: placed again)
+            from .gui_models import sync as sync_models
+            sync_models(w)
+        w.schedule()
 
     def changed(self, v):
         w = self.win
         if w.spec is not None:
             w.spec.setdefault("data", {})["voxel_size_nm"] = float(v) if v > 0 else None
-            self.sync(); w.overlay_controls.sync(); w.schedule()
+            self.after()
 
     def reset(self):
         if self.win.spec is not None:
-            self.win.spec.setdefault("data", {})["voxel_size_nm"] = None; self.sync(); self.win.schedule()
+            self.win.spec.setdefault("data", {})["voxel_size_nm"] = None; self.after()

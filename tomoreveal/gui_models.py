@@ -203,7 +203,7 @@ def fit_model(win, mid, structure, point):
 
     def run():
         try:
-            got["res"] = F.fit_into(mf, look, mask, off, vox)
+            got["res"] = F.fit_into(mf, look, mask, off, vox, point=point)
         except UserError as exc:
             got["error"] = str(exc)
         except Exception as exc:  # noqa: BLE001

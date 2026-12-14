@@ -223,3 +223,29 @@ def test_toolbar_and_look_tab_follow_each_other(window, demo):
     win.overlay_controls.cb["legend"].setChecked(False)
     assert win.spec["style"]["legend"] is False and not win.toolbar.btn["legend"].isChecked()
     assert not errs, errs
+
+
+def test_binned_after_import_and_the_size_check(window, demo):
+    """2026-12-14: "Binned after import" multiplies the file's voxel size; a line says how big the tomogram is at that
+    size (red when its thickness is unlikely); at half size the typed value is doubled for the picture."""
+    app, win, errs = window
+    wait(app, win, lambda: win.load(paths=[demo["tomogram"], demo["labels"]]))
+    if win.st.ren is None:
+        pytest.skip("3D rendering is not available here")
+    row = win.voxel_row; f = row.file_nm()
+    assert f and row.bin_row.isVisibleTo(win) and row.bin_btns[1].isChecked()
+    assert "tomogram is" in row.size_note.text() and "thick" in row.size_note.text()
+    row.bin_btns[4].click()
+    assert win.spec["data"]["voxel_size_nm"] == pytest.approx(4 * f)
+    assert row.bin_btns[4].isChecked() and not row.bin_btns[1].isChecked() and "binned 4×" in row.note.text()
+    assert ov.voxel_size(win.spec, win.st.ds) == pytest.approx(40 * f)
+    row.spin.setValue(1000.0 * f / 1000.0 * 3)  # (3×: none of the buttons)
+    assert not any(b.isChecked() for b in row.bin_btns.values()) and "your value" in row.note.text()
+    row.spin.setValue(500.0)  # a tomogram tens of µm thick: the line turns into a warning
+    assert "usually 100 to 800 nm thick" in row.size_note.text()
+    row.bin_btns[1].click()
+    assert not (win.spec.get("data") or {}).get("voxel_size_nm") and row.bin_btns[1].isChecked()
+    win.spec["bin"] = 2; win.spec["data"]["voxel_size_nm"] = 1.6; row.sync()
+    assert ov.voxel_size(win.spec, win.st.ds) == pytest.approx(32.0) and "3.2 nm per voxel on screen" in row.size_note.text()
+    win.spec["bin"] = 1; row.sync()
+    assert not errs, errs

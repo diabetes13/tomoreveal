@@ -123,3 +123,40 @@ def test_a_binning_hint_when_the_sizes_differ_by_a_bin_factor():
     assert "binned" in F.binned_hint(180, 92) and "about 2×" in F.binned_hint(180, 92)
     assert "about 4×" in F.binned_hint(10, 41)
     assert F.binned_hint(100, 150) == "" and F.binned_hint(0, 5) == ""
+
+
+def test_a_typed_voxel_size_follows_half_size():
+    """2026-12-14: at half size (Open smaller) a voxel on screen is twice as large; the typed value (one voxel of the
+    tomogram at full size, like the file's) was not doubled, so models came out twice too big."""
+    from tomoreveal import overlays as ov
+
+    class DS:
+        vox = 8.0  # (the file's, already doubled by the Studio at half size)
+    spec = {"data": {"voxel_size_nm": 1.6}}
+    assert ov.voxel_size(spec, DS) == pytest.approx(16.0)
+    spec["bin"] = 2
+    assert ov.voxel_size(spec, DS) == pytest.approx(32.0)
+    spec["bin"] = 4
+    assert ov.voxel_size(spec, DS) == pytest.approx(64.0)
+    assert ov.voxel_size({"bin": 2}, DS) == pytest.approx(8.0)  # the file's value is scaled by the Studio
+
+
+def test_a_big_object_is_fitted_near_the_click(pdb):
+    """A structure much smaller than the object (a membrane around a cell): the fit stays near the click, instead of
+    starting in the empty middle of the cell (the user's 0 % fit, 2026-12-14)."""
+    mf = M.read(pdb); vox = 4.0
+    n = 140; zz, yy, xx = np.mgrid[:n, :n, :n]; r = np.sqrt((xx - 70) ** 2 + (yy - 70) ** 2 + (zz - 70) ** 2)
+    shell = (r > 60) & (r < 66)
+    offset = np.array([5, 6, 7])
+    click = np.array([70 + 63, 70, 70], float) + offset[::-1]  # (x y z on the shell, in the volume)
+    far = F.fit_into(mf, None, shell, offset, vox)
+    got = F.fit_into(mf, None, shell, offset, vox, point=click)
+    assert got["near"] and "near your click" in got["note"] and "fills only part" in got["note"]
+    assert not far["near"]
+    c = np.asarray(got["fits"][0]["centre"])
+    reach = F.NEAR_REACH * got["lengths"][0] * 10 / vox + 2
+    assert np.linalg.norm(c - click) < reach + 3
+    assert got["fits"][0]["match"] > far["fits"][0]["match"]
+    # a click outside the box gives the object as it is
+    m2, o2 = F.near_click(shell, offset, [-500, -500, -500], 5)
+    assert m2 is shell and list(o2) == list(offset)

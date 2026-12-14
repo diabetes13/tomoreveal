@@ -119,6 +119,13 @@ def test_add_click_fit_choose_and_undo_in_the_window(window, pdb, monkeypatch):
     assert not errs, errs
 
 
+def test_the_score_shown_for_a_fit_near_the_click():
+    from tomoreveal.gui_models import score_of, score_words
+    f = {"match": 0.31, "inside": 0.92}
+    assert score_of(f, False) == 0.31 and score_of(f, True) == 0.92 and score_of({"match": 0.4}, True) == 0.4
+    assert score_words(f, True) == "92 % of the structure inside it" and score_words(f, False) == "31 % match"
+
+
 def test_a_binning_hint_when_the_sizes_differ_by_a_bin_factor():
     assert "binned" in F.binned_hint(180, 92) and "about 2×" in F.binned_hint(180, 92)
     assert "about 4×" in F.binned_hint(10, 41)
@@ -151,7 +158,8 @@ def test_a_big_object_is_fitted_near_the_click(pdb):
     click = np.array([70 + 63, 70, 70], float) + offset[::-1]  # (x y z on the shell, in the volume)
     far = F.fit_into(mf, None, shell, offset, vox)
     got = F.fit_into(mf, None, shell, offset, vox, point=click)
-    assert got["near"] and "near your click" in got["note"] and "fills only part" in got["note"]
+    assert got["near"] and "near your click" in got["note"] and "differ by about" not in got["note"]
+    assert got["fits"][0]["inside"] > 0.6  # (most of the structure in the shell; the Dice of the crop is lower)
     assert not far["near"]
     c = np.asarray(got["fits"][0]["centre"])
     reach = F.NEAR_REACH * got["lengths"][0] * 10 / vox + 2

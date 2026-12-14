@@ -195,9 +195,10 @@ def fit_model(win, mid, structure, point):
         res = got["res"]; best = res["fits"][0]
         mm["place"] = dict(centre=best["centre"], rot=best["rot"],
                            fit=dict(structure=structure, point=[round(float(v), 3) for v in point], name=name,
-                                    fits=res["fits"], chosen=0, note=res["note"], lengths=res["lengths"]))
+                                    fits=res["fits"], chosen=0, note=res["note"], lengths=res["lengths"],
+                                    near=bool(res.get("near"))))
         win.editor.commit()
-        win.say(f"Fitted into {name}: {round(100 * best['match'])} % match." + (f" {res['note']}" if res["note"] else "")
+        win.say(f"Fitted into {name}: {score_words(best, res.get('near'))}." + (f" {res['note']}" if res["note"] else "")
                 + " Its settings have the other good fits, End for end, and moving it by hand.", "ok")
     done.finished.connect(finished)
 
@@ -214,6 +215,17 @@ def fit_model(win, mid, structure, point):
     win._fit_thread = threading.Thread(target=run, daemon=True); win._fit_thread.start()
 
 
+def score_of(f, near):
+    """The number shown for a fit: how well it matches the object's shape, or, when only the part near the click was
+    used (a long fibre, a membrane), how much of the structure lies inside the object."""
+    return float(f.get("inside", f["match"]) if near else f["match"])
+
+
+def score_words(f, near):
+    pct = round(100 * score_of(f, near))
+    return f"{pct} % of the structure inside it" if near else f"{pct} % match"
+
+
 def fit_rows(win, form, mid, place):
     """What the fit found: the match, a size note, the other good fits, End for end and Fit again."""
     from .gui_widgets import flow_row
@@ -221,8 +233,8 @@ def fit_rows(win, form, mid, place):
     if not fit:
         return
     fits = fit.get("fits") or []; ch = int(fit.get("chosen", 0) or 0)
-    pct = round(100 * fits[ch]["match"]) if ch < len(fits) else None
-    txt = f"Fitted into {fit.get('name') or 'the object'}" + (f": {pct} % match." if pct is not None else ".")
+    txt = f"Fitted into {fit.get('name') or 'the object'}" + (f": {score_words(fits[ch], fit.get('near'))}."
+                                                             if ch < len(fits) else ".")
     if fit.get("note"):
         txt += " " + fit["note"]
     if fit.get("moved"):
@@ -254,9 +266,10 @@ def fit_rows(win, form, mid, place):
         mm["place"] = p; win.editor.commit()
     btns = []
     for i, f in enumerate(fits):
-        b = QtW.QPushButton(f"Fit {i + 1}: {round(100 * f['match'])} %"); b.setCheckable(True); b.setChecked(i == ch and not fit.get("moved"))
+        b = QtW.QPushButton(f"Fit {i + 1}: {round(100 * score_of(f, fit.get('near')))} %"); b.setCheckable(True); b.setChecked(i == ch and not fit.get("moved"))
         b.setToolTip("Use this fit. The fits are the best different ways the structure fills the object (a blob can "
-                     "fit two ways round); the number is how well it matches the object's shape.")
+                     "fit two ways round); the number is how well it matches the object's shape, or, for an object much "
+                     "longer than the structure, how much of the structure lies inside it.")
         b.clicked.connect(lambda _=False, i=i: choose(i)); btns.append(b)
     ee = QtW.QPushButton("End for end"); ee.setToolTip("Turn the structure half way round, so its two ends swap "
                                                        "(for example when its anchor should sit in the membrane)")

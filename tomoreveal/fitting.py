@@ -92,6 +92,12 @@ class _Scorer:
             nA = len(self.P)
         return 2.0 * inter / (nA + self.nB)
 
+    def inside(self, R, c):
+        """The share of the structure's voxels inside the object (0..1)."""
+        ij = np.unique(np.rint(self.P @ R.T / self.vox + c).astype(np.int64), axis=0)
+        ok = np.all((ij >= 0) & (ij < self.shape), 1)
+        return float(self.mask[ij[ok, 2], ij[ok, 1], ij[ok, 0]].sum()) / max(len(ij), 1)
+
 
 def _random_turns(n, seed):
     from scipy.spatial.transform import Rotation
@@ -147,7 +153,7 @@ def near_click(mask, offset, point, reach):
 
 def fit_into(mf, look, mask, offset, vox, cancelled=None, point=None):
     """The structure fitted into one object: {"fits": [{centre (grid x y z), rot (quaternion), match 0..1}, ...] best
-    first, up to 3 different ones; "note": a size warning or ""; "lengths": (structure, object) in nm; "near": True
+    first, up to 3 different ones; "inside" = the share of the structure inside the object; "note": a size warning or ""; "lengths": (structure, object) in nm; "near": True
     when only the part of the object near `point` (grid x y z, the click) was used}.
     2026-12-14: an object much longer than the structure (a membrane, a long fibre) is fitted near the click: its
     middle may be far away, or empty (the inside of a cell)."""
@@ -185,18 +191,18 @@ def fit_into(mf, look, mask, offset, vox, cancelled=None, point=None):
         centre = np.asarray(c) * f + np.asarray(offset[::-1], float)  # (crop voxels x y z → grid)
         fits.append(dict(centre=[round(float(v), 3) for v in centre],
                          rot=[round(float(v), 6) for v in orient.from_matrix(R)],
-                         match=round(float(S.score(R, c, hard=True)), 3)))
+                         match=round(float(S.score(R, c, hard=True)), 3), inside=round(S.inside(R, c), 3)))
     fits.sort(key=lambda d: -d["match"])
     note = ""
     if Ls > SIZE_OFF * Lo:
         note = f"The structure is {Ls:.0f} nm long, the object {Lo:.0f} nm: part of the structure is outside it."
     elif Lo > SIZE_OFF * Ls:
         note = f"The structure is {Ls:.0f} nm long, the object {Lo:.0f} nm: it fills only part of the object."
-    if note:
+    if note and not near:  # (a long fibre or a membrane says nothing about binning)
         note += binned_hint(Ls, Lo)
     if near:
-        note += (" " if note else "") + ("Fitted near your click. To stand it on a membrane, use Stand on a surface "
-                                         "in its Place settings.")
+        note = (f"The object is much longer than the structure ({Lo:.0f} nm, the structure {Ls:.0f} nm): it was "
+                "fitted near your click.")
     return dict(fits=fits, note=note, lengths=[round(Ls, 1), round(Lo, 1)], near=near)
 
 

@@ -33,6 +33,8 @@ RESOLUTION = 8.0           # Å: the molecular surface of an atomic model
 GRID_STEP = 2.0            # Å: the grid the molecular surface is made on (finer for small resolutions)
 MANY_ATOMS = 200_000       # atoms as balls: a warning above this, and every n-th atom drawn
 BIG_MAP = 1 << 30          # bytes: a map larger than this is read at half size (every 2nd voxel)
+MARKERS = (("a box", "box"), ("the box's edges", "outline"), ("a dot", "dot"), ("nothing", "none"))
+# 2026-12-15: what stands for a model in the parts it is left out of (missing = "none": older projects unchanged)
 CHAIN_COLOURS = ("#e8893f", "#7fbf5a", "#9b85d8", "#e0c040", "#4fb0c6", "#d8607e", "#a8a8a8", "#5a8fd8")
 
 
@@ -57,7 +59,26 @@ def new_model(path, name=None):
     if k is None:
         raise UserError(f"{os.path.basename(path)} is not a model file TomoReveal can open (PDB, mmCIF, a map or a mesh)")
     return dict(id=new_id(), name=name or os.path.splitext(os.path.basename(str(path)).replace(".gz", ""))[0], path=os.path.abspath(path),
-                kind=k, look=dict(draw="surface", resolution=RESOLUTION, colour="one", contour=None), place=None)
+                kind=k, look=dict(draw="surface", resolution=RESOLUTION, colour="one", contour=None), place=None,
+                marker="box")
+
+
+def marker_of(m):
+    """What stands for model m where it is left out: one of MARKERS' values ("none" when missing or unknown)."""
+    k = (m or {}).get("marker")
+    return k if k in {v for _t, v in MARKERS} else "none"
+
+
+def box_of(points, place):
+    """The model's box on the grid, turned with the model: (8 corners (x y z), centre, half sizes along its own axes).
+    points = its placed surface (grid voxels); the box's axes are the model's own (place["rot"])."""
+    P = np.asarray(points, float); R = rot_of(place)
+    c0 = np.asarray((place or {}).get("centre") or P.mean(0), float)
+    local = (P - c0) @ R  # (to_grid: grid = local @ R.T + c)
+    lo, hi = local.min(0), local.max(0); mid = (lo + hi) / 2; half = (hi - lo) / 2
+    signs = np.array([[x, y, z] for z in (-1, 1) for y in (-1, 1) for x in (-1, 1)], float)
+    corners = (mid + signs * half) @ R.T + c0
+    return corners, mid @ R.T + c0, half
 
 
 def key_of(m):

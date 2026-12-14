@@ -47,7 +47,8 @@ def remove(win, mid):
 
 
 def _sent(win):
-    return json.dumps([M.models_of(win.spec), voxel(win)], sort_keys=True, default=float)
+    models = [{k: v for k, v in m.items() if k != "marker"} for m in M.models_of(win.spec)]  # (a marker is drawn, not placed)
+    return json.dumps([models, voxel(win)], sort_keys=True, default=float)
 
 
 def sync(win):
@@ -124,6 +125,50 @@ class PlaceModel(Mode):
             what = f"The model stands on {name}."
         m["place"] = place; win.editor.commit(); win.say(what + " Click it in the Movie step's Models list for its settings.", "ok")
         return False
+
+
+class PutModel(Mode):
+    """2026-12-15: click a spot: the model's middle goes there (a structure under the mouse, else the slice or the
+    middle of the volume behind the click). Esc: it stays where it is."""
+    message = "Click where the model's middle goes."
+
+    def __init__(self, mid):
+        self.mid = mid
+
+    def click(self, win, fx, fy):
+        m = M.find(win.spec, self.mid); ren = win.st.ren
+        if m is None or ren is None:
+            return False
+        hit = ren.pick(float(fx), float(fy))
+        if hit is not None and win.st.ds.classes.get(hit[0], {}).get("key") == M.key_of(m):
+            hit = None  # (the model itself)
+        p = hit[1] if hit is not None else ren.point_under(float(fx), float(fy))[0]
+        if p is None:
+            win.say("Click on the picture.", "err"); return True
+        place = M.put_at(p, m.get("place"))
+        if place.get("fit"):
+            place["fit"] = {**place["fit"], "moved": True}
+        m["place"] = place; win.editor.commit(); win.say("Put the model there.", "ok")
+        return False
+
+
+def marker_row(win, form, mid):
+    """2026-12-15: what stands for the model in the parts it is left out of (models.MARKERS); one Undo step."""
+    m = M.find(win.spec, mid)
+    cb = QtW.QComboBox()
+    for t, d in M.MARKERS:
+        cb.addItem(t, d)
+    cb.setCurrentIndex(max(0, cb.findData(M.marker_of(m))))
+    cb.setToolTip("What stands for the model in the parts it is left out of, so the segmentation shows where it is: "
+                  "a see-through box its size and turn, only the box's edges, a dot at its middle (for a model much "
+                  "smaller than the picture), or nothing. It fades as the model fades in.")
+
+    def put(j):
+        mm = M.find(win.spec, mid)
+        if mm is not None and mm.get("marker") != cb.itemData(j):
+            mm["marker"] = cb.itemData(j); win.editor.commit()
+    cb.activated.connect(put); win._marker_cb = cb
+    form.addRow("Where it is left out", cb)
 
 
 # ---- fitting into an object (2026-12-14)
@@ -386,6 +431,7 @@ def model_rows(win, form, key):
         from . import model_detail as D  # 2026-12-13: more detail once you come close
         how, at = D.close_of(look)
         near = QtW.QComboBox(); near.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        near.setMinimumContentsLength(14)  # (2026-12-15: without it the box shrank to one letter in the flow row)
         for t, d in D.CLOSE:
             near.addItem(t, d)
         near.setCurrentIndex(max(0, near.findData(how)))
@@ -450,7 +496,11 @@ def model_rows(win, form, key):
     along.setToolTip("Click a filament (or any long structure): the model's longest direction lies along it there, its "
                      "middle on the filament's middle line. Turn it with Rotation or Turn with the mouse afterwards.")
     along.clicked.connect(lambda _=False: win.clicks.start(PlaceModel(mid, along=True)))
-    form.addRow("Place", flow_row(fitb, along))
+    put = QtW.QPushButton("Put it where I click…")  # 2026-12-15
+    put.setToolTip("Click a spot in the picture: the model's middle goes there, turned as it is now. Enough for a "
+                   "movie where a box marks the model until its close-up.")
+    put.clicked.connect(lambda _=False: win.clicks.start(PutModel(mid))); win._put_btn = put
+    form.addRow("Place", flow_row(put, fitb, along))
     fit_rows(win, form, mid, place)
     form.addRow("", flow_row(click, ax, spin))
     c = place.get("centre") or [0.0, 0.0, 0.0]
@@ -492,6 +542,7 @@ def model_rows(win, form, key):
     mouse.toggled.connect(lambda on: set_mouse_turn(win, mid if on else None)); win._model_turn_btn = mouse
     form.addRow("Rotation", flow_row(*rot)); form.addRow("", mouse)
     form.addRow(PartsChecks(win, key))  # 3.13: only some parts of the movie (2026-12-13: a list you can see)
+    marker_row(win, form, mid)  # 2026-12-15
     rm = QtW.QPushButton("Remove model"); rm.setToolTip("Remove this model from the project (the file is not touched)")
     rm.clicked.connect(lambda _=False: remove(win, mid))
     form.addRow("", rm)
@@ -628,8 +679,11 @@ def words(spec, key):
         else:
             runs.append([n, n])
     text = ", ".join(f"{a}" if a == b else f"{a} and {b}" if b == a + 1 else f"{a} to {b}" for a, b in runs)
+    mk = M.marker_of(M.find(spec, key.split(":", 1)[1].split("#")[0]) if ":" in key else None)  # 2026-12-15
+    elsewhere = {"box": " Elsewhere a box marks where it is.", "outline": " Elsewhere a box's edges mark where it is.",
+                 "dot": " Elsewhere a dot marks where it is."}.get(mk, "")
     return (f"The model is in part{'s' if len(nums) > 1 else ''} {text} only. It fades in and out where it starts and "
-            "stops.")
+            "stops." + elsewhere)
 
 
 def set_parts(win, key, show):

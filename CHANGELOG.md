@@ -3,6 +3,14 @@
 ## Not released yet (after 3.14.0)
 
 - **A camera path through points is laid out from above**: adding one (or switching a path to "moves through points") shows the tomogram seen from above with every structure whole; each click puts a point on the top surface under the mouse ("height: on the top surface"; a typed height still works). While editing from above, the lower left corner shows **what the camera sees at the selected point**. New paths start at zoom 0.5× for all points. The "Add point by clicking in the preview" button is gone (clicking from above does it).
+- **New camera path points go on a flat plane at the top**: seen from above, the plane shows faintly over the tomogram with its height, and every click puts a point on it, so all points start at one height. **Points go** in the path's settings switches to the top surface under the mouse, and the height of the plane can be typed.
+- **Where a path's camera looks from**: **Looks from** in a path through points: the main view's angle (as before), straight above, an angle you set (tilt and turn), or from behind and above, looking ahead along the path.
+- **The camera's corner picture** (editing a path from above) no longer shows the legend or other things on the picture.
+- **Placing path points is quicker**: the curve through the points was worked out again for every frame (0.55 s per click with a few points, more with many); now 0.06 s.
+- **Text size** for text boxes and arrow labels (Font row, in %). **Spacing and corners** (was "More text settings") names its rows letter spacing, line spacing, room round text and corner roundness. An item's **More** is a drop-down menu.
+- **Fix: extra pointers (Point at more) ignored the arrow's look**: a block arrow, or an arrow with another head, now points at the other things the same way.
+- **Peel away** is a part of its own in **+ Add a part**, no longer under Close-up. **Cut it open** is no longer offered (a cut from **+ Add cut** does the same and more); parts that use it play as before.
+- **Fix: exploding two structures at once could stop the picture** ("'Actor' object has no attribute '_shown_mesh'").
 - **Fix: the view from above was blank for a new camera path through points** when the tomogram was hidden in that part of the movie (as it is after the first two parts): the structures were left out of the picture, though clicks still found them. Every structure now shows.
 - **Fix: a new path's first clicks could land under a structure**: with no points yet, the view from above showed the part at the playhead, whose slice could cut the structures' tops away.
 - **Fix: a part's Tomogram and It changes choices were squeezed to one letter**, and **On the picture** showed "legend: as def"; the names now stand beside their choices. The caption box can no longer be stretched tall.

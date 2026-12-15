@@ -27,7 +27,7 @@ def kind_picture(kind, w=PIC_W, h=PIC_H, enabled=True):
     p.scale(w / DRAW_W, h / DRAW_H); w, h = DRAW_W, DRAW_H
     path = QtG.QPainterPath(); path.addRoundedRect(QtC.QRectF(0, 0, w, h), 6, 6); p.fillPath(path, QtG.QColor(STAGE))
     colour = {"slide_up": "slide", "reveal": "slide", "slice_close": "slide", "overview": "overview", "view": "overview",
-              "closeup": "focus", "pick": "focus", "path": "path", "hold": "hold", "card": "card", "clip": "clip"}.get(kind, "hold")
+              "closeup": "focus", "pick": "focus", "peel": "overview", "path": "path", "hold": "hold", "card": "card", "clip": "clip"}.get(kind, "hold")
     c = QtG.QColor(TYPE_COLOURS[colour]); light = QtG.QColor("#d9dce1"); cx, cy = w / 2, h / 2
     pen = QtG.QPen(c, 2); pen.setCapStyle(QtC.Qt.RoundCap); pen.setJoinStyle(QtC.Qt.RoundJoin)
 
@@ -181,6 +181,7 @@ PART_TILES = (("slide_up", "Slide up", "Through the slices"),
               ("overview", "Overview", "The whole volume, turning"),
               ("closeup", "Close-up", "Of one structure"),
               ("pick", "Close-up of what I click", "Click a structure in the preview"),
+              ("peel", "Peel away\u2026", "A structure fades, showing what is inside"),
               ("view", "View from here", "A still view, as the camera is now"),
               ("slice_close", "One slice, zoomed in", "Draw the area on the slice"),
               ("path", "Camera path", "Along a structure, or through points"),
@@ -199,6 +200,8 @@ class PartGallery(QtW.QWidget):
             "overview": "The whole volume, turning (spin, rock, or still)",
             "closeup": "The camera moves in to one structure: choose which",
             "pick": "Then click a structure, or one object of it, in the preview. Esc cancels.",
+            "peel": "A part of its own in which a structure you choose (for example the outer membrane) fades away slowly, "
+                    "leaving what is inside it",
             "view": "A still view with its own camera position; drag in the preview to change it. Two in a row make "
                     "the camera fly from one to the other.",
             "slice_close": "One slice on its own, zoomed in: draw a frame around the area on the slice (shown from the "
@@ -243,6 +246,7 @@ class PartGallery(QtW.QWidget):
         no_t, no_s = "needs a tomogram", "needs a segmentation"
         need = {"slide_up": no_t if not has_t else "", "reveal": no_s if not has_s else "", "slice_close": no_t if not has_t else "",
                 "closeup": no_s if not has_s else "", "pick": no_s if not has_s else "", "path": "",
+                "peel": no_s if not has_s else "",
                 "overview": "", "view": "", "hold": "", "card": "", "clip": ""}
         for kind, a in self.entries.items():
             why = need[kind] if self.win.spec is not None else "load data first"
@@ -265,7 +269,9 @@ class PartGallery(QtW.QWidget):
                 m.addAction(text, lambda k=k: ed.add(k))
 
     def _add(self, kind):
-        if self.win.spec is not None and kind == "clip":  # PLAN-3.7 15
+        if self.win.spec is not None and kind == "peel":  # 2026-12-15: a part of its own, no longer under Close-up
+            self.win.editor.peel_away()
+        elif self.win.spec is not None and kind == "clip":  # PLAN-3.7 15
             from . import gui_clips
             gui_clips.add(self.win)
         elif self.win.spec is not None:

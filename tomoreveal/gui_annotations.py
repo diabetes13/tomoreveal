@@ -32,6 +32,10 @@ def exec_menu(menu, pos):
     menu.exec(pos)
 
 
+def _exec_menu(menu, pos):
+    exec_menu(menu, pos)  # (looked up when called, so the tests' replacement is used)
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # preview: hit names "ann:<id>" (the whole item), "anntip:<id>" (an arrow's tip), "anntail:<id>" (tail or label)
 # ---------------------------------------------------------------------------------------------------------------
@@ -444,11 +448,15 @@ def pin_text(win, aid):
     change(win, aid, lambda b: b.__setitem__("pin", anc))
 
 
-def item_menu(win, aid, gpos, pointer=None):
+def item_menu(win, aid, gpos, pointer=None, into=None):
+    """The menu of one arrow or text: shown at gpos, or (into: a menu) filled for a drop-down button (2026-12-15)."""
     a = an.find(win.spec, aid)
     if a is None:
         return
-    m = QtW.QMenu(win); arrow = a["kind"] == "arrow"; drawn = an.is_drawn(a)
+    if into is not None:
+        into.clear()
+    exec_menu = _exec_menu if into is None else (lambda _m, _p: None)
+    m = into if into is not None else QtW.QMenu(win); arrow = a["kind"] == "arrow"; drawn = an.is_drawn(a)
     if edits.ann_locked(win.spec, a):  # Phase 6: a locked one only unlocks
         if a.get("lock"):
             m.addAction("Unlock", lambda: win.editor.set_lock(item=aid, on=False))
@@ -902,7 +910,21 @@ class AnnotationPanel(QtC.QObject):
                                            else b.setdefault("style", {}).__setitem__(key, v)))
         # PLAN-3.7 13.2: the font and the look of the text
         fb = FontBox(st.get("font"), tip="The font of the text"); fb.chosen.connect(lambda fam: put("font", fam))
-        f.addRow("Font", fb)
+        cur = float((lab.get("size") if arrow else st.get("size")) or 1.0)  # 2026-12-15: the text's size
+        sz = QtW.QSpinBox(); sz.setRange(30, 500); sz.setSingleStep(10); sz.setSuffix(" %"); sz.setPrefix("size ")
+        sz.setValue(int(round(100 * cur))); sz.setToolTip("How big the text is (100 %: the usual size for this picture)")
+        self.size_spin = sz  # (tests)
+
+        def set_size(v):
+            def fn(b, x=v / 100.0):
+                tgt = b.setdefault("label", {}) if b["kind"] != "text" else b.setdefault("style", {})
+                if abs(x - 1.0) < 1e-9:
+                    tgt.pop("size", None)
+                else:
+                    tgt["size"] = x
+            change_here(w, aid, fn)
+        sz.valueChanged.connect(set_size)
+        f.addRow("Font", flow_row(fb, sz))
         whole = []
         for key, label, t in (("bold", "B", "The whole text bold"), ("italic", "I", "The whole text italic"),
                               ("underline", "U", "Underline the whole text"), ("strike", "S", "Strike through the whole text")):
@@ -919,18 +941,19 @@ class AnnotationPanel(QtC.QObject):
         shd.toggled.connect(lambda on: put("shadow", True if on else None))
         f.addRow("Text", flow_row(*whole, oc, shd))
         from .gui_fold import Fold
-        fine = Fold("More text settings", "ann_text_more", tip="Letter and line spacing, the box's padding and corners")
+        fine = Fold("Spacing and corners", "ann_text_more", tip="Space between letters and between lines; for a text box also the room "
+                                                                "round the text and how round its corners are")
 
         def spin(lo, hi, step, cur, key, tip, prefix, suffix="", default=None):
             sp = QtW.QDoubleSpinBox(); sp.setRange(lo, hi); sp.setSingleStep(step); sp.setDecimals(2); sp.setPrefix(prefix); sp.setSuffix(suffix)
             sp.setValue(float(cur if cur is not None else default)); sp.setToolTip(tip)
             sp.valueChanged.connect(lambda x: put(key, None if abs(x - default) < 1e-9 else float(x)))
             return sp
-        fine.form.addRow(flow_row(spin(-0.1, 0.5, 0.02, st.get("letter_spacing"), "letter_spacing", "Space between letters (part of the text size)", "letters ", default=0.0),
-                                  spin(0.8, 3.0, 0.1, st.get("line_spacing"), "line_spacing", "Space between lines (1: as before)", "lines ", "x", default=1.0)))
+        fine.form.addRow(flow_row(spin(-0.1, 0.5, 0.02, st.get("letter_spacing"), "letter_spacing", "Space between letters (0: as usual; a share of the text size)", "letter spacing ", default=0.0),
+                                  spin(0.8, 3.0, 0.1, st.get("line_spacing"), "line_spacing", "Space between lines (1x: as usual)", "line spacing ", "x", default=1.0)))
         if not arrow:
-            fine.form.addRow(flow_row(spin(0.0, 4.0, 0.25, st.get("padding"), "padding", "Room between the text and its box's edge (1: as before)", "padding ", "x", default=1.0),
-                                      spin(0.0, 5.0, 0.25, st.get("corner"), "corner", "How round the box's corners are (0: square, 1: as before)", "corners ", "x", default=1.0)))
+            fine.form.addRow(flow_row(spin(0.0, 4.0, 0.25, st.get("padding"), "padding", "Room between the text and its box's edge (1x: as usual)", "room round text ", "x", default=1.0),
+                                      spin(0.0, 5.0, 0.25, st.get("corner"), "corner", "How round the box's corners are (0: square, 1x: as usual)", "corner roundness ", "x", default=1.0)))
         f.addRow(fine)
 
         def combo(items, cur, key, tip):
@@ -1030,8 +1053,10 @@ class AnnotationPanel(QtC.QObject):
             more.setToolTip("Point at more things with this one label: click each of them in the preview (one line to each, as "
                             "in figure callouts). Right-click a pointer's end to remove it.")
             more.clicked.connect(lambda: start_add_pointer(w, aid)); f.addRow("", _hrow(more))
-        menu = QtW.QPushButton("More..."); menu.setToolTip("Edit, move the tip, duplicate, copy to another part, align, same look for all ...")
-        menu.clicked.connect(lambda: item_menu(w, aid, menu.mapToGlobal(QtC.QPoint(0, menu.height()))))
+        menu = QtW.QPushButton("More"); menu.setToolTip("A drop-down of everything else: edit, move the tip, duplicate, copy to "
+                                                        "another part, align, same look for all ...")
+        dd = QtW.QMenu(menu); dd.aboutToShow.connect(lambda: item_menu(w, aid, None, into=dd)); menu.setMenu(dd)
+        self.more_menu = dd  # (tests)
         dele = QtW.QPushButton("Delete"); dele.setToolTip("Delete this item (Undo brings it back)"); dele.clicked.connect(lambda: delete(w, aid))
         f.addRow("", _hrow(menu, dele))
         return box

@@ -91,3 +91,18 @@ def test_rows_in_the_window(window):
     assert not [c for c in page.findChildren(QtW.QCheckBox) if c.text() == "Shadow on the slice" and c.isVisible()]
     assert page.minimumSizeHint().width() <= 360
     assert not errors, errors
+
+
+def test_explode_of_two_structures_in_the_first_picture(demo, needs_3d):
+    """2026-12-15: exploding vesicles and particles together, drawn first thing by a new renderer, raised
+    "'Actor' object has no attribute '_shown_mesh'"."""
+    import copy
+    import tomoreveal as tr
+    st = tr.Studio(headless=True); st.add_files([demo["tomogram"], demo["labels"]], log=lambda *a: None); ds = st.ds
+    spec = tr.default_spec(ds)
+    p = sb.new_part("overview", motion="none", seconds=2.0)
+    p["object_move"] = ob.new_move([(_key(ds, "vesicles"), None), (_key(ds, "particles"), None)], kind="explode")
+    spec["shots"] = [p]
+    frames = [f for f in sb.build_plan(copy.deepcopy(spec), ds).frames if f["phase"] == "main"]
+    a = st.ren.draw(frames[0], spec, (320, 180), aa="off"); b = st.ren.draw(frames[len(frames) // 3], spec, (320, 180), aa="off")
+    assert np.abs(a.astype(int) - b.astype(int)).sum() > 0  # they moved apart

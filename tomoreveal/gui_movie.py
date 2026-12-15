@@ -488,7 +488,7 @@ class MovieEditor(QtC.QObject):
         self.win.say(f"{name} opens here. The cut is in Structures ▸ Cuts; its angle and where it faces can be changed there.", "ok")
 
     def peel_away(self, after=None):
-        """+ Add part ▸ Close-up ▸ Peel away...: a still part in which a structure fades away over the whole part."""
+        """+ Add part ▸ Peel away...: a still part in which a structure fades away over the whole part."""
         import tomoreveal.gui_movie as me
         if self.spec is None or self.win.st.ds is None:
             return
@@ -756,6 +756,9 @@ class MovieEditor(QtC.QObject):
             if kind == "overview":
                 sub = menu.addMenu("Close-up of"); sub.setEnabled(has_s); sub.setToolTip("" if has_s else "needs a segmentation")
                 self._fill_closeups(sub, after)
+                a = menu.addAction("Peel away...", lambda: self.peel_away(after)); a.setEnabled(has_s)
+                a.setToolTip("A part of its own in which a structure fades away slowly, leaving what is inside it"
+                             if has_s else "needs a segmentation")
         self.fill_path_menu(menu, after)
         menu.addSeparator()
         for text, kind in CARD_ENTRIES:
@@ -830,12 +833,10 @@ class MovieEditor(QtC.QObject):
                           "(shown in this part only)")
         # (a region of the slice: + Add a part ▸ One slice, zoomed in, since 2026-12-13)
         sub.addSeparator()  # PLAN-3.7 10.3: reveal the inside
-        a = sub.addAction("Cut it open...", lambda: self.cut_open(None, after))
-        a.setToolTip("A close-up of a structure with a quarter of it cut away, so what is inside shows")
+        # (Cut it open... is offered no more, 2026-12-15: + Add cut in the Movie step does it; Peel away is a part of
+        # its own in + Add a part)
         a = sub.addAction("Turn an object...", lambda: self.win.clicks.start(clk.TurnObject(after or self.anchor())))
         a.setToolTip("Click an object: a close-up in which it turns once while everything else stays still")  # 11.1
-        a = sub.addAction("Peel away...", lambda: self.peel_away(after))
-        a.setToolTip("A structure fades away slowly, leaving what is inside it")
 
     def context_menu(self, pid, pos):
         if self.spec is None:
@@ -2062,11 +2063,6 @@ class PartsPanel(QtW.QWidget):
             lab = QtW.QLabel("shows the frame you drew"); lab.setStyleSheet(DIM); h2.addWidget(lab)
             clr = QtW.QToolButton(); clr.setText("×"); clr.setToolTip("Forget the drawn frame: frame the objects in focus again")
             clr.clicked.connect(lambda: self.set(pid, "region", None, rebuild=True)); h2.addWidget(clr)
-        opn = QtW.QPushButton("Cut it open...")  # PLAN-3.7 10.3
-        opn.setToolTip("Cut away a quarter (or the near half) of the objects in focus, facing the camera, so what is "
-                       "inside them shows. Only they are cut.")
-        opn.clicked.connect(lambda: self.win.editor.cut_open(pid))
-        h2.addWidget(opn)
         h2.addStretch(1); v.addLayout(h2)
         return out
 

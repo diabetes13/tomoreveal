@@ -475,6 +475,27 @@ def _head(d, shape, tail, tip, grown, w, hl, hw, fill, oc, ow):
         d.ellipse([tip[0] - r, tip[1] - r, tip[0] + r, tip[1] + r], fill=fill, outline=oc, width=int(round(ow)) if oc else 0)
 
 
+def _extra(d, st, shape, hk, tail, q, grown, w, hl, hw, fill, oc, ow, outline, A):
+    """2026-12-15: a line to one more thing the arrow points at, in the arrow's own shape: a block arrow, another
+    arrowhead (head_shape) or, as before, the plain shaft and head (rings and brackets: a dot)."""
+    if shape == "block":
+        end = (tail[0] + (q[0] - tail[0]) * grown, tail[1] + (q[1] - tail[1]) * grown)
+        e, ew = _edge(st, outline, A, w); pts = _block_arrow(tail, end, w, hl, hw)
+        if e is not None:
+            d.line(pts + [pts[0], pts[1]], fill=e, width=2 * ew, joint="curve")
+        d.polygon(pts, fill=fill)
+        return
+    if shape in ("arrow", "thin") and hk != "triangle":
+        L = max(1e-6, math.hypot(q[0] - tail[0], q[1] - tail[1])); ux, uy = (q[0] - tail[0]) / L, (q[1] - tail[1]) / L
+        end = (tail[0] + (q[0] - tail[0]) * grown, tail[1] + (q[1] - tail[1]) * grown)
+        back = _head_back(hk, hl) if grown >= 0.999 else 0.0; lw = max(1.0, w * (0.45 if shape == "thin" else 1.0))
+        _line(d, tail, (end[0] - ux * back, end[1] - uy * back), lw, fill, oc, ow)
+        if grown >= 0.999:
+            _mark(d, hk, q, (ux, uy), hl, hw, lw, fill, oc, ow)
+        return
+    _head(d, shape if shape in ("arrow", "thin", "pointer") else "pointer", tail, q, grown, w, hl, hw, fill, oc, ow)
+
+
 def _edge(st, outline, A, w):
     """13.1: (colour, width) of the edge round a block arrow or a filled body: its own, or the usual thin outline."""
     oc = st.get("outline_colour")
@@ -600,7 +621,7 @@ def _arrow(d, a, tip, ang, grown, W, H, px, col, A, outline, st, P, placed, extr
     P.rects[f"anntip:{a['id']}"] = dict(box=(tip[0] - 9, tip[1] - 9, tip[0] + 9, tip[1] + 9), shown=True)
     for j, q, aj in extra:  # more things it points at: from the same tail (the label), with the same head
         Aj = int(round(A * aj)); fj = col + (Aj,); oj = (oc[:3] + (int(oc[3] * aj),)) if oc else None
-        _head(d, shape if shape in ("arrow", "thin", "pointer") else "pointer", tail, q, grown, w, hl, hw, fj, oj, ow)
+        _extra(d, st, shape, hk, tail, q, grown, w, hl, hw, fj, oj, ow, outline, Aj)
         P.rects[f"anntip:{a['id']}:{j}"] = dict(box=(q[0] - 9, q[1] - 9, q[0] + 9, q[1] + 9), shown=True)
         box = [min(box[0], q[0] - 8), min(box[1], q[1] - 8), max(box[2], q[0] + 8), max(box[3], q[1] + 8)]
     lab = a.get("label") or {}

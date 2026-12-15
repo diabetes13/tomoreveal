@@ -497,14 +497,28 @@ def point_values(part, key, default):
     return out, own
 
 
+_SEGMENTS = {}  # 2026-12-15: fine samples of a segment, by its points (worked out once, not again for every frame)
+
+
+def _segment_samples(P, i):
+    a, b = max(0, i - 1), min(len(P), i + 3)
+    sub = np.ascontiguousarray(np.asarray(P[a:b], float)); key = (sub.tobytes(), sub.shape, i - a)
+    got = _SEGMENTS.get(key)
+    if got is None:
+        curve, at = catmull_rom(sub, 60)
+        j = i - a; seg = curve[at[j]:at[j + 1] + 1]
+        cum = np.r_[0, np.cumsum(np.linalg.norm(np.diff(seg, axis=0), axis=1))] if len(seg) >= 2 else None
+        if len(_SEGMENTS) > 4000:
+            _SEGMENTS.clear()
+        got = _SEGMENTS[key] = (seg, cum)
+    return got
+
+
 def _segment_curve(P, i, u):
     """Point at fraction u of segment i of the centripetal Catmull-Rom curve through P (fine samples, by arc length)."""
-    a, b = max(0, i - 1), min(len(P), i + 3)
-    sub = P[a:b]; curve, at = catmull_rom(sub, 60)
-    j = i - a; seg = curve[at[j]:at[j + 1] + 1]
+    seg, cum = _segment_samples(P, i)
     if len(seg) < 2:
         return np.asarray(P[i], float)
-    cum = np.r_[0, np.cumsum(np.linalg.norm(np.diff(seg, axis=0), axis=1))]
     if cum[-1] < 1e-9:
         return seg[0] + (seg[-1] - seg[0]) * u
     d = u * cum[-1]
@@ -522,17 +536,53 @@ def _hermite(vals, i, u):
     return min(max(out, min(p1, p2)), max(p1, p2))  # never beyond the two values (no overshoot)
 
 
+LOOK_FROM = (("the main view's angle", None), ("straight above", "above"), ("an angle you choose", "angle"),
+             ("behind, looking along the path", "behind"))
+
+
+def look_from_of(part):
+    """2026-12-15: where a points path's camera looks from: None (the main view's direction, as before), or
+    {"kind": "above" | "angle" | "behind", "tilt": degrees from straight down (behind: from level), "az": degrees}."""
+    v = part.get("look_from")
+    return v if isinstance(v, dict) and v.get("kind") in ("above", "angle", "behind") else None
+
+
+def look_from_dirs(part, fr, wps, main_dir, main_up):
+    """(direction from each point to the camera, the up the camera keeps) for a points path (look_from_of)."""
+    lf = look_from_of(part); K = len(wps)
+    if lf is None:
+        return [np.asarray(main_dir, float)] * K, main_up
+    if lf["kind"] == "above":  # straight down, turned as the main view is (its up laid flat)
+        u = np.asarray(main_up, float).copy(); u[2] = 0.0
+        if np.linalg.norm(u) < 1e-6:
+            u = -np.asarray(main_dir, float).copy(); u[2] = 0.0
+        u = u / np.linalg.norm(u) if np.linalg.norm(u) > 1e-6 else np.array([0.0, 1.0, 0.0])
+        return [np.array([0.0, 0.0, 1.0])] * K, u
+    if lf["kind"] == "angle":
+        d, u = fr.axes(float(lf.get("tilt", 42.0)), float(lf.get("az", 0.0)))
+        return [np.asarray(d, float)] * K, np.asarray(u, float)
+    # behind: above and behind each point along the way the path goes, looking ahead and down at it
+    Q = np.array([np.asarray(w["point"] if w.get("point") is not None else w.get("focal", w.get("pos")), float) for w in wps])
+    e = math.radians(float(lf.get("tilt", 30.0))); z = np.array([0.0, 0.0, 1.0]); out = []
+    for i in range(K):
+        T = Q[min(K - 1, i + 1)] - Q[max(0, i - 1)]; T[2] = 0.0
+        T = T / (np.linalg.norm(T) or 1.0)
+        out.append(-math.cos(e) * T + math.sin(e) * z)
+    return out, z
+
+
 def points_poses(part, fr, cam, n, fps, main_dir, main_up):
     """Poses of a path through points (3.5): position and look-at on their own centripetal Catmull-Rom curves with the
     same clock per segment (so the view never flips), even speed inside a segment, a speed or a time per segment,
     gentle stops where the camera pauses or is asked to stop, zoom and field of view per point."""
     wps = part.get("waypoints") or []; D = 60.0 * float(cam["distance"])
+    offs, main_up = look_from_dirs(part, fr, wps, main_dir, main_up)
     P, F = [], []
-    for w in wps:
+    for w, off in zip(wps, offs):
         if w.get("pos") is not None:
             P.append(np.asarray(w["pos"], float)); F.append(np.asarray(w.get("focal", w["pos"]), float))
         else:
-            q = np.asarray(w["point"], float); F.append(q); P.append(q + D * np.asarray(main_dir, float))
+            q = np.asarray(w["point"], float); F.append(q); P.append(q + D * off)
     K = len(wps)
     zooms, _ = point_values(part, "zoom", 1.0); fovs, _ = point_values(part, "fov", fr.fov)
     zall = float(part.get("zoom_all", 1.0) or 1.0)

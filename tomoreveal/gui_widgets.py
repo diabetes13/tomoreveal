@@ -252,6 +252,8 @@ class Preview(QtW.QLabel):
             p.end()
         if self.nav is not None and self.image_px():
             w = self.nav.win; ren = w.st.ren
+            from .gui_topview import paint_plane  # 2026-12-15: the plane new path points go on, under the path
+            p = QtG.QPainter(self); paint_plane(p, self, w); p.end()
             if ren is not None and getattr(ren, "shown_path", None) and w.selected_part:
                 from .gui_paths import paint_path
                 sel = w.path_point[1] if w.path_point and w.path_point[0] == w.selected_part else None

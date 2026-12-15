@@ -62,6 +62,9 @@ FEATURES = {
                      lambda spec: any(isinstance(p, dict) and p.get("opacity") for p in spec.get("shots") or [])),  # as in the movie
     "model_swap": ("close-ups where a segmentation turns into a model",  # 2026-12-13: an older version would show both
                    lambda spec: any(isinstance(p, dict) and isinstance(p.get("swap"), dict) for p in spec.get("shots") or [])),
+    "path_look_from": ("camera paths through points seen from their own angle",  # 2026-12-15: an older version would
+                       lambda spec: any(isinstance(p, dict) and isinstance(p.get("look_from"), dict)  # use the main view's
+                                        for p in spec.get("shots") or [])),
     "peel": ("structures that fade away slowly over a part",  # PLAN-3.7 10.3: an older version would hide them at once
              lambda spec: any(isinstance(p, dict) and p.get("peel") for p in spec.get("shots") or [])),
     "slice_region": ("close-ups of a region of the slice",  # PLAN-3.7 10.5: an older version would show the whole slice

@@ -188,19 +188,25 @@ def path_rows(panel, pid, p, form):
                     win.say("Draw the path in the preview, from where it starts to where it ends.")
         drawb.toggled.connect(draw_on)
         nz = win.st.ds.shape[0] if win.st.ds is not None else 100
+        plane = tv.on_plane(p)  # 2026-12-15: new points on a flat plane at the top, or on the surface under the mouse
+        where = _combo((("on a flat plane", "plane"), ("on the top surface", "surface")), "plane" if plane else "surface",
+                       lambda v: panel.set(pid, "place_on", v, rebuild=True))
+        where.setToolTip("Where a click puts a new point: on a flat plane (shown faintly over the view from above, all "
+                         "points at one height) or on the top surface of the structure under the mouse")
         hz = _spin(-1, nz - 1, -1 if p.get("top_height") is None else float(p["top_height"]),
                    lambda v: panel.set(pid, "top_height", None if v < 0 else float(v)), step=1, decimals=0, prefix="height ")
-        hz.setSpecialValueText("height: on the top surface")
-        hz.setToolTip("Height (z, in slices) of new points: 'on the top surface' puts each one on the top of the structure (or "
-                      "the slice) under the mouse, seen from above; a number puts every new point at that height. Change single points below, or in the strip under "
-                      "the preview while editing from above.")
+        hz.setSpecialValueText("height: the top")
+        hz.setToolTip("Height (z, in slices) of the plane new points go on; 'the top' is the top of the tomogram (or of the "
+                      "clip box). Change single points below, or in the strip under the preview while editing from above.")
+        hz.setVisible(plane)
         wps = p.get("waypoints") or []
         if not wps:  # 2026-12-15: say how to begin
-            hint = QtW.QLabel("No points yet. Seen from above, click where the camera should pass (each point sits on the "
-                              "top surface under the mouse), or press Draw the path and draw it like a pen line. The small "
-                              "picture shows what the camera sees at the selected point.")
+            hint = QtW.QLabel("No points yet. Seen from above, click where the camera should pass (each point goes on the "
+                              "faint plane, or on the top surface: Points go), or press Draw the path and draw it like a pen "
+                              "line. The small picture shows what the camera sees at the selected point.")
             hint.setWordWrap(True); form.addRow("", hint)
-        form.addRow("Lay out", _row(above, drawb, hz))
+        form.addRow("Lay out", _row(above, drawb))
+        form.addRow("Points go", _row(where, hz))
         new_interp = p.get("interp") == 2
         from .gui_points import points_rows  # PLAN-3.7 9.3: the table, the buttons and the shape of the path
         points_rows(panel, pid, p, form)
@@ -243,10 +249,39 @@ def path_rows(panel, pid, p, form):
         form.addRow("Camera", _row(dist, side, height))
         look = _combo(LOOKS, cam.get("look", "at_path"), lambda v: setcam(look=v))
         form.addRow("Looks", _row(look, sw))
-    else:  # 2026-12-15: a path through points has no side or camera angle (each point has its own view)
-        dist.setToolTip("How far the camera stays from points you clicked on a structure or the slice, looking at them from "
-                        "the direction of the movie's main view. Points made from a view keep their own camera.")
+    else:  # a path through points: how far the camera stays and where it looks from (2026-12-15)
+        from .paths import LOOK_FROM, look_from_of
+        dist.setToolTip("How far the camera stays from points you clicked, looking at them from the angle chosen in Looks "
+                        "from. Points made from a view keep their own camera.")
         form.addRow("Camera distance", _row(dist, sw))
+        lf = look_from_of(p) or {}
+
+        def set_look(v):
+            if v is None:
+                panel.set(pid, "look_from", None, rebuild=True)
+            else:
+                old_lf = look_from_of(part()) or {}
+                tilt = old_lf.get("tilt", 30.0 if v == "behind" else 42.0) if old_lf.get("kind") in ("angle", "behind") else (30.0 if v == "behind" else 42.0)
+                panel.set(pid, "look_from", dict(old_lf, kind=v, tilt=float(tilt)), rebuild=True)
+        lc = _combo(LOOK_FROM, lf.get("kind"), set_look)
+        lc.setToolTip("Where the camera looks at the points from: as the movie's main view, straight down, from an angle you "
+                      "set (tilt from straight down and turn), or from behind and above, looking ahead along the path")
+        self_row = [lc]
+        if lf.get("kind") in ("angle", "behind"):
+            beh = lf["kind"] == "behind"
+            tl = _spin(0, 85 if beh else 89, float(lf.get("tilt", 30.0 if beh else 42.0)),
+                       lambda v: panel.set(pid, "look_from", dict(look_from_of(part()) or {}, tilt=float(v))),
+                       step=5, decimals=0, suffix="°", prefix="height " if beh else "tilt ")
+            tl.setToolTip("How high above the path the camera is: 0° level with it, 85° almost straight above" if beh else
+                          "How far the camera leans from straight down: 0° straight above, 89° almost level")
+            self_row.append(tl)
+            if not beh:
+                tn = _spin(-180, 180, float(lf.get("az", 0.0)),
+                           lambda v: panel.set(pid, "look_from", dict(look_from_of(part()) or {}, az=float(v))),
+                           step=15, decimals=0, suffix="°", prefix="turn ")
+                tn.setToolTip("Which side the camera leans to, turning around the tomogram's Z axis (0°: as the main view's front)")
+                self_row.append(tn)
+        form.addRow("Looks from", _row(*self_row))
     oc, oo = sb.others_choice(p.get("others"))
     op = QtW.QSpinBox(); op.setRange(0, 100); op.setSuffix(" %"); op.setPrefix("opacity "); op.setValue(round(100 * oo)); op.setEnabled(oc != "hide")
 

@@ -57,6 +57,20 @@ def draw_state(win, spec, frames, i, size):
 INSET = 0.3  # the camera's picture while editing from above: this share of the preview's width
 
 
+def frame_at_point(part, frames, pid, i):
+    """The main frame of path pid that looks at its point i most closely (from the plan itself, not from markers of an
+    earlier picture, which a new point does not have yet)."""
+    wps = part.get("waypoints") or []
+    if not (0 <= i < len(wps)):
+        return None
+    w = wps[i]; q = w.get("focal", w.get("point", w.get("pos")))
+    if q is None:
+        return None
+    q = np.asarray(q, float)
+    idx = [j for j, f in enumerate(frames) if f.get("part") == pid and f.get("phase") == "main" and f.get("pose")]
+    return min(idx, key=lambda j: float(np.linalg.norm(np.asarray(frames[j]["pose"]["c"], float) - q))) if idx else None
+
+
 def camera_inset(win, spec, frames, size):
     """2026-12-15: while a path is edited from above, what its camera sees at the selected point (point 1 when none is
     selected), drawn small into win._cam_inset = (QImage, point index) and painted over the corner of the preview. Drawn
@@ -66,13 +80,42 @@ def camera_inset(win, spec, frames, size):
     if part is None or len(part.get("waypoints") or []) < 2 or win.st.ren is None:
         return
     i = win.path_point[1] if win.path_point and win.path_point[0] == pid else 0
-    j = win.point_frame(pid, i)
+    j = frame_at_point(part, frames, pid, i)
     if j is None or not (0 <= j < len(frames)):
         return
     w = max(160, int(size[0] * INSET)) // 2 * 2; h = max(90, int(round(w * size[1] / size[0]))) // 2 * 2
     from .gui_widgets import to_qimage
-    img = win.st.ren.draw(frames[j], spec, (w, h), aa="off", preview=False)
+    img = win.st.ren.draw(frames[j], spec, (w, h), aa="off", annotate=False, preview=False)  # (no legend, captions or labels)
     win._cam_inset = (to_qimage(img), i)
+
+
+def paint_plane(p, prev, win):
+    """2026-12-15: while new points go on a flat plane, that plane over the view from above: a faint sheet over the
+    tomogram's area with a dashed edge and its height, so it is clear where clicks land."""
+    if not active(win) or not prev.image_px() or win.st.ren is None:
+        return
+    part = win.parts_panel.part(win.top_edit["pid"])
+    if part is None or not on_plane(part):
+        return
+    z = plane_height(win, part); nz, ny, nx = win.st.ds.shape
+    from .storyboard import clip_box
+    cb = clip_box(win.spec, win.st.ds.shape); (x0, y0, _), (x1, y1, _) = cb if cb else ((0, 0, 0), (nx - 1, ny - 1, 0))
+    pts = []
+    for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
+        got = win.st.ren.project((float(x), float(y), z))
+        if got is None or not got[1]:
+            return
+        (fx, fy), _ = got; pts.append(prev.to_widget(fx, fy))
+    poly = QtG.QPolygonF(pts)
+    p.save(); p.setRenderHint(QtG.QPainter.Antialiasing)
+    p.setPen(QtC.Qt.NoPen); p.setBrush(QtG.QColor(120, 160, 230, 46)); p.drawPolygon(poly)
+    pen = QtG.QPen(QtG.QColor(70, 110, 200, 200), 1.5, QtC.Qt.DashLine); p.setPen(pen); p.setBrush(QtC.Qt.NoBrush); p.drawPolygon(poly)
+    text = f"Points go on this plane, height {z:g}"
+    f = p.font(); f.setBold(True); p.setFont(f); fm = p.fontMetrics()
+    top = min(pts, key=lambda q: (q.y(), q.x()))
+    t = QtC.QRectF(top.x() + 6, top.y() + 6, fm.horizontalAdvance(text) + 12, fm.height() + 6)
+    p.fillRect(t, QtG.QColor(40, 70, 140, 190)); p.setPen(QtG.QColor("#ffffff")); p.drawText(t, QtC.Qt.AlignCenter, text)
+    p.restore()
 
 
 def paint_inset(p, prev, win):
@@ -92,11 +135,25 @@ def paint_inset(p, prev, win):
     p.fillRect(t, QtG.QColor(0, 0, 0, 170)); p.setPen(QtG.QColor("#ffffff")); p.drawText(t, QtC.Qt.AlignCenter, text)
 
 
+def on_plane(part):
+    """2026-12-15: new points go on a flat plane (part["place_on"] "plane", or an old typed top_height), not on the
+    surface under the mouse ("surface", or nothing chosen in an older project)."""
+    return part.get("place_on") == "plane" or (part.get("place_on") is None and part.get("top_height") is not None)
+
+
+def plane_height(win, part):
+    """The plane's height (z): the one typed, else the top of what is shown (the clip box's top, else the tomogram's)."""
+    if part.get("top_height") is not None:
+        return float(part["top_height"])
+    from .storyboard import clip_box
+    nz = win.st.ds.shape[0]; cb = clip_box(win.spec, win.st.ds.shape)
+    return float(cb[1][2]) if cb else float(nz - 1)
+
+
 def height_of(win, part, f):
-    """The height (z, voxels) of a new point at f: the part's chosen height, else what is under the mouse, else the slice."""
-    h = part.get("top_height")
-    if h is not None:
-        return float(h)
+    """The height (z, voxels) of a new point at f: on the plane, else what is under the mouse, else the slice."""
+    if on_plane(part):
+        return plane_height(win, part)
     p = win.st.ren.pick_point(*f) if win.st.ren is not None else None
     if p is not None:
         return float(p[2])

@@ -86,3 +86,25 @@ def test_point_at_more_things_in_the_window(window):
     win.ann_panel.rebuild(); win.ann_panel.rebuild(); pump(app)  # twice: rows are replaced cleanly
     assert win.ann_panel.rows.count() >= 1
     assert not errs
+
+
+def test_extra_pointers_take_the_arrows_own_shape_and_head(studio):
+    """2026-12-15 (the user's report): a block arrow, or one with another arrowhead, pointed at more things with plain
+    thin arrows. Now each extra pointer is drawn like the arrow itself."""
+    ds, ren = studio.ds, studio.ren
+    c1, c2 = centre(ds, 1), centre(ds, 2)
+
+    def picture(style, extra):
+        a = an.new_arrow(c1, ds.key_of(2), 1, "vesicles"); a["style"].update(style)
+        if extra:
+            an.add_pointer(a, c2, ds.key_of(2), 2)
+        spec, _ = orbit_spec(ds, a, motion="none")
+        return ren.draw(main(spec, ds)[20], spec, (480, 270)).astype(int)
+
+    def pointer_area(style):  # pixels the extra pointer adds
+        return int((np.abs(picture(style, True) - picture(style, False)).sum(-1) > 30).sum())
+    plain, block = pointer_area({"shape": "arrow"}), pointer_area({"shape": "block"})
+    assert block > 1.8 * plain, (block, plain)
+    (fx, fy), _ = ren.project(c2); x, y = int(fx * 480), int(fy * 270)
+    tri, dot = picture({"shape": "arrow"}, True), picture({"shape": "arrow", "head_shape": "dot"}, True)
+    assert np.abs(tri[y - 6:y + 7, x - 6:x + 7] - dot[y - 6:y + 7, x - 6:x + 7]).sum() > 0  # its head is the dot too

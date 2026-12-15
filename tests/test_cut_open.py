@@ -97,17 +97,23 @@ def test_cut_open_and_peel_in_the_window(window, monkeypatch):
     part = next(p for p in win.spec["shots"] if p["id"] == win.selected_part); c = cm.cuts_of(win.spec)[-1]
     assert part["type"] == "focus" and part["motion"] == "none" and cm.moves_of(part) == {c["id"]: {"kind": "grow", "ease": "gentle"}}
     assert c["applies_to"] == [mk] and c.get("within") and win.editor.history.pos == h0 + 1 and len(win.spec["shots"]) == n0 + 1
-    # the button in a close-up's settings: already open, only in that part
+    # already open, only in that part (2026-12-15: no longer a button in a close-up's settings, + Add cut does it;
+    # the editor keeps the step for parts that use it)
     monkeypatch.setattr(gm, "ask_cut_open", lambda w, structures=None, peel=False: {"key": None, "kind": "plane", "opens": "already"})
     win.select_part(part["id"]); pump(app)
-    btn = next(b for b in win.inspector.pages["part"]["page"].findChildren(__import__("PySide6.QtWidgets", fromlist=["x"]).QPushButton)
-               if b.text() == "Cut it open...")
-    btn.click(); pump(app)
+    QPB = __import__("PySide6.QtWidgets", fromlist=["x"]).QPushButton
+    assert not [b for b in win.inspector.pages["part"]["page"].findChildren(QPB) if b.text() == "Cut it open..."]
+    win.editor.cut_open(part["id"]); pump(app)
     c2 = cm.cuts_of(win.spec)[-1]
     assert c2["shape"] == "plane" and c2["only_in"] == [part["id"]] and win.editor.history.pos == h0 + 2
     assert win.inspector.pages["part"]["page"].minimumSizeHint().width() <= 360
     monkeypatch.setattr(gm, "ask_cut_open", lambda w, structures=None, peel=False: {"key": mk, "kind": None, "opens": None})
-    win.editor.peel_away(); pump(app)
+    # 2026-12-15: Peel away is an entry of + Add a part of its own, not under Close-up
+    gal = win.gallery
+    sub = __import__("PySide6.QtWidgets", fromlist=["x"]).QMenu(); win.editor._fill_closeups(sub, None)
+    assert not [a for a in sub.actions() if a.text().startswith(("Peel away", "Cut it open"))]
+    gal.sync(); assert gal.entries["peel"].isEnabled()
+    gal.entries["peel"].trigger(); pump(app)
     pe = next(p for p in win.spec["shots"] if p["id"] == win.selected_part)
     assert pe["peel"] and pe["each"] == {mk: "hide"} and win.editor.history.pos == h0 + 3
     win.editor.undo(); win.editor.undo(); win.editor.undo(); pump(app)

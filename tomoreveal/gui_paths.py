@@ -35,11 +35,15 @@ def _spin(lo, hi, v, fn, step=0.1, suffix="", decimals=2, prefix=""):
 
 
 def current_view(win):
-    """(camera position, focal point) of the frame shown in the preview."""
+    """(camera position, focal point) of the frame shown in the preview (the fresh scene's view while one is shown)."""
     plan = win.timeline.canvas.plan
-    if plan is None or not (0 <= win.frame < len(plan.frames)):
+    if getattr(win, "fresh", None) is not None:
+        from .gui_turn import view_pose
+        p = view_pose(win, win.fresh["view"])
+    elif plan is None or not (0 <= win.frame < len(plan.frames)):
         return None
-    p = plan.frames[win.frame]["pose"]
+    else:
+        p = plan.frames[win.frame]["pose"]
     if p.get("pos") is not None:
         return np.asarray(p["pos"], float), np.asarray(p["c"], float)
     style = win.spec.get("style", {}); w, h = win.spec_for()["output"]["size"]
@@ -157,11 +161,22 @@ def path_rows(panel, pid, p, form):
                          "move them, or draw the whole path. Your view is back as it was when you switch this off (or press Esc).")
         above.toggled.connect(lambda on: tv.start(win, pid) if on else tv.stop(win))
         drawb = QtW.QPushButton("Draw the path"); drawb.setCheckable(True)
-        drawb.setChecked(bool(tv.active(win, pid) and win.top_edit.get("draw"))); drawb.setEnabled(tv.active(win, pid))
-        drawb.setToolTip("Then draw the path in the preview with the mouse, as with a pen: it becomes points (about one every "
-                         "30 pixels) that you can move afterwards. Replaces the points the path has now (Undo brings them back).")
+        drawb.setChecked(bool(tv.active(win, pid) and win.top_edit.get("draw")))
+        drawb.setToolTip("Look down on the tomogram and draw the path in the preview with the mouse, as with a pen: it becomes "
+                         "points (about one every 30 pixels) that you can move afterwards. Replaces the points the path has "
+                         "now (Undo brings them back).")
 
         def draw_on(on):
+            if on and not tv.active(win, pid):  # 2026-12-15: drawing starts the view from above itself
+                tv.start(win, pid)
+                if not tv.active(win, pid):
+                    return
+                win.top_edit["draw"] = True
+                if win.parts_panel.open_id == pid:
+                    win.parts_panel.fill_details(pid)
+                win.prev.setCursor(QtC.Qt.CrossCursor)
+                win.say("Seen from above. Draw the path in the preview, from where it starts to where it ends.", "ok")
+                return
             if tv.active(win, pid):
                 win.top_edit["draw"] = bool(on); win.prev.setCursor(QtC.Qt.CrossCursor if on else QtC.Qt.ArrowCursor)
                 if on:
@@ -174,8 +189,13 @@ def path_rows(panel, pid, p, form):
         hz.setToolTip("Height (z, in slices) of new points: 'on what is clicked' puts them on the structure or slice under the "
                       "mouse; a number puts every new point at that height. Change single points below, or in the strip under "
                       "the preview while editing from above.")
-        form.addRow("Lay out", _row(above, drawb, hz))
         wps = p.get("waypoints") or []
+        if not wps:  # 2026-12-15: say how to begin
+            hint = QtW.QLabel("No points yet. Easiest: Draw the path (you look down on the tomogram and draw it like a pen "
+                              "line), or Edit from above and click where the camera should pass. You can also click points "
+                              "below on a fresh view.")
+            hint.setWordWrap(True); form.addRow("", hint)
+        form.addRow("Lay out", _row(above, drawb, hz))
         new_interp = p.get("interp") == 2
         from .gui_points import points_rows  # PLAN-3.7 9.3: the table, the buttons and the shape of the path
         points_rows(panel, pid, p, form)
@@ -209,15 +229,23 @@ def path_rows(panel, pid, p, form):
                          "between two points to insert one; right-click a point to delete it.")
     cam = dict(PATH_CAMERA, **(p.get("camera") or {}))
     dist = _spin(0.2, 5, cam["distance"], lambda v: setcam(distance=float(v)), suffix=" x")
-    dist.setToolTip("How far the camera stays from the path, relative to the size of what is followed")
-    side = _combo(SIDES, cam.get("side", "above"), lambda v: setcam(side=v))
-    height = _spin(0, 85, cam.get("height", 30), lambda v: setcam(height=float(v)), step=5, suffix="°", decimals=0, prefix="height ")
-    form.addRow("Camera", _row(dist, side, height))
-    look = _combo(LOOKS, cam.get("look", "at_path"), lambda v: setcam(look=v))
     speed = _combo(SPEEDS, p.get("speed", "even"), lambda v: panel.set(pid, "speed", v))
     sw = QtW.QWidget(); sh = QtW.QHBoxLayout(sw); sh.setContentsMargins(0, 0, 0, 0)  # "speed" stays with its choice
     sh.addWidget(QtW.QLabel("speed")); sh.addWidget(speed)
-    form.addRow("Looks", _row(look, sw))
+    if kind == "follow":
+        dist.setToolTip("How far the camera stays from the path, relative to the size of what is followed")
+        side = _combo(SIDES, cam.get("side", "above"), lambda v: setcam(side=v))
+        side.setToolTip("Where the camera is, seen from the object it follows: above it, beside it or behind it")
+        height = _spin(0, 85, cam.get("height", 30), lambda v: setcam(height=float(v)), step=5, suffix="°", decimals=0, prefix="height ")
+        height.setToolTip("For the left, right and behind sides: how high the camera looks down on the object, from 0° (level "
+                          "with it) to 85° (almost from straight above)")
+        form.addRow("Camera", _row(dist, side, height))
+        look = _combo(LOOKS, cam.get("look", "at_path"), lambda v: setcam(look=v))
+        form.addRow("Looks", _row(look, sw))
+    else:  # 2026-12-15: a path through points has no side or camera angle (each point has its own view)
+        dist.setToolTip("How far the camera stays from points you clicked on a structure or the slice, looking at them from "
+                        "the direction of the movie's main view. Points made from a view keep their own camera.")
+        form.addRow("Camera distance", _row(dist, sw))
     oc, oo = sb.others_choice(p.get("others"))
     op = QtW.QSpinBox(); op.setRange(0, 100); op.setSuffix(" %"); op.setPrefix("opacity "); op.setValue(round(100 * oo)); op.setEnabled(oc != "hide")
 

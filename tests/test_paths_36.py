@@ -160,3 +160,36 @@ def test_draw_a_path_from_above(window):
 
 def paths_len_px(px):
     return float(np.hypot(*np.diff(px, axis=0).T).sum())
+
+
+def _button(win, text):
+    from PySide6 import QtWidgets as QtW
+    got = [b for b in win.findChildren(QtW.QPushButton) if b.text() == text and b.isVisibleTo(win.window())]
+    assert got, text
+    return got[-1]
+
+
+def test_draw_starts_from_above_and_all_points_go_level(window):
+    """2026-12-15: Draw the path works at once (it starts Edit from above), an empty path says how to begin, a path
+    through points shows no camera side or angle, and All the same height levels the points."""
+    from PySide6 import QtWidgets as QtW
+    from tomoreveal import gui_points
+    app, win, errs = window
+    pid = _path_part(app, win); _draw(app, win)
+    labels = [l.text() for l in win.findChildren(QtW.QLabel) if l.isVisibleTo(win.window())]
+    assert any(t.startswith("No points yet") for t in labels)
+    assert not any(t == "Looks" for t in labels)  # (the follow path's camera side and angle are not offered)
+    drawb = _button(win, "Draw the path"); assert drawb.isEnabled()
+    drawb.click(); _draw(app, win)
+    assert win.top_edit is not None and win.top_edit["pid"] == pid and win.top_edit["draw"]
+    assert _button(win, "Draw the path").isChecked()
+    p = win.parts_panel.part(pid)
+    p["waypoints"] = [dict(point=[10.0 * i, 20.0, z], pause=0.0) for i, z in enumerate((5.0, 25.0, 15.0))]
+    win.editor.commit(select=pid); _draw(app, win)
+    win._top_strip.repaint()  # (the axis and labels paint without errors)
+    gui_points.level(win, pid); _draw(app, win)
+    assert [w["point"][2] for w in win.parts_panel.part(pid)["waypoints"]] == [15.0, 15.0, 15.0]
+    win.editor.undo(); _draw(app, win)
+    assert [w["point"][2] for w in win.parts_panel.part(pid)["waypoints"]] == [5.0, 25.0, 15.0]
+    from tomoreveal import gui_topview as tv
+    tv.stop(win); assert not errs, errs

@@ -50,6 +50,7 @@ class FlowLayout(QtW.QLayout):
     wide). Its minimum width is that of the widest widget, so a row of settings never widens its page."""
     def __init__(self, parent=None, spacing=6):
         super().__init__(parent); self._items = []; self._gap = spacing; self.setContentsMargins(0, 0, 0, 0)
+        self._w = 0; self._h = None  # (the width last given, and the height asked for at it)
 
     def addItem(self, item):  # noqa: N802 (Qt names)
         self._items.append(item)
@@ -73,7 +74,18 @@ class FlowLayout(QtW.QLayout):
         return self._place(QtC.QRect(0, 0, w, 0), move=False)
 
     def setGeometry(self, rect):  # noqa: N802
-        super().setGeometry(rect); self._place(rect, move=True)
+        super().setGeometry(rect); h = self._place(rect, move=True); self._w = rect.width()
+        if self._h is not None and h != self._h:  # 2026-12-15: wrapped to more (or fewer) lines: ask for that height
+            self._h = h; QtC.QTimer.singleShot(0, self._grow)
+        self._h = h
+
+    def _grow(self):
+        try:
+            self.invalidate(); w = self.parentWidget()
+            if w is not None:
+                w.updateGeometry()
+        except RuntimeError:  # (the row was deleted meanwhile)
+            pass
 
     def sizeHint(self):  # noqa: N802
         shown = [it for it in self._items if not it.isEmpty()]
@@ -88,7 +100,10 @@ class FlowLayout(QtW.QLayout):
             if not it.isEmpty():
                 size = size.expandedTo(it.minimumSize())
         m = self.contentsMargins()
-        return size + QtC.QSize(m.left() + m.right(), m.top() + m.bottom())
+        size = size + QtC.QSize(m.left() + m.right(), m.top() + m.bottom())
+        if self._w > 0:  # 2026-12-15: a row that wrapped needs its lines' height (forms in a scroll area cut it in half)
+            size.setHeight(max(size.height(), self.heightForWidth(self._w)))
+        return size
 
     def _place(self, rect, move):
         m = self.contentsMargins(); r = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())

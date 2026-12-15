@@ -46,3 +46,35 @@ def test_a_slice_region_is_drawn_on_the_slice_from_the_top(window):
     p = next(x for x in win.spec["shots"] if x["id"] == win.selected_part)
     assert p["from"] == k and p["slice_region"]["x"][1] - p["slice_region"]["x"][0] > 10 and win.fresh is None
     assert not errors, errors
+
+
+def test_path_points_are_clicked_on_a_fresh_scene(window):
+    """2026-12-15: the part before a path through points may show nothing to click (a card here); the clicks go to a
+    fresh scene with every structure, its view turns freely, and + Point from this view takes that view."""
+    app, win, errors = window
+    from tomoreveal import gui_clicks as clk, gui_points
+    from tomoreveal import storyboard as sb
+    import copy, json
+    win.show_step(win.STEP_MOVIE); pump(app)
+    card = sb.new_part("card", seconds=2)
+    pts = sb.new_part("path", seconds=4, source=dict(kind="points", items=[]), waypoints=[], interp=2)
+    win.spec["shots"] += [card, pts]; win.editor.commit(select=pts["id"]); pump(app)
+    win.req = {"at": {"part": card["id"], "u": 0.5}}; win.prev_timer.stop(); win.do_preview(); pump(app)
+    view0 = copy.deepcopy(win.spec["view"])
+    win.clicks.start(clk.PathPoints(pts["id"])); pump(app)
+    assert win.fresh is not None and win.fresh["kind"] == "scene" and win.view_source() is win.fresh
+    win.on_click(0.5, 0.5); pump(app)
+    part = win.parts_panel.part(pts["id"])
+    assert len(part["waypoints"]) == 1 and win.clicks.mode is not None  # (more clicks follow until Esc)
+    win.on_drag(60, 0); win.on_release(); pump(app); win.editor.record_pending(); pump(app)
+    assert win.spec["view"] == view0  # turning the fresh view changed no view of the movie
+    gui_points.add_from_view(win, pts["id"]); pump(app)
+    part = win.parts_panel.part(pts["id"]); assert len(part["waypoints"]) == 2
+    from tomoreveal.gui_paths import current_view
+    import numpy as np
+    C, F = current_view(win)
+    assert np.allclose(part["waypoints"][1]["pos"], C, atol=1e-3)  # the fresh view's camera, not the card's
+    assert win.st.ren.path_view and len(win.st.ren.path_view["marks"]) == 2  # the path shows on the fresh scene
+    win.clicks.escape(); pump(app)
+    assert win.fresh is None and win.spec["view"] == view0
+    assert not errors, errors

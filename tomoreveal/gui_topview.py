@@ -11,7 +11,8 @@ from . import drawing
 from . import storyboard as sb
 
 POINT_GAP_PX = 30  # a drawn path: at most one point per this many pixels on screen
-STRIP_H = 78
+STRIP_H = 96
+AXIS_W = 52  # the height axis on the left of the strip
 
 
 def active(win, pid=None):
@@ -165,7 +166,7 @@ class HeightStrip(QtW.QWidget):
 
     def _geom(self):
         nz = self.win.st.ds.shape[0]; m = 14
-        return m, self.width() - m, 8, self.height() - 16, max(1.0, nz - 1.0)
+        return AXIS_W, self.width() - m, 18, self.height() - 16, max(1.0, nz - 1.0)
 
     def _xy(self, i, n, z):
         x0, x1, y0, y1, top = self._geom()
@@ -184,9 +185,20 @@ class HeightStrip(QtW.QWidget):
         p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing); pal = self.palette()
         p.fillRect(self.rect(), pal.alternateBase())
         zs = self.heights(); n = len(zs); x0, x1, y0, y1, top = self._geom()
-        p.setPen(pal.placeholderText().color())
-        p.drawText(QtC.QRectF(x0, y1 + 1, x1 - x0, 14), QtC.Qt.AlignLeft, "height of each point (drag up or down)")
-        p.drawText(QtC.QRectF(x0, y1 + 1, x1 - x0, 14), QtC.Qt.AlignRight, f"top of the tomogram: {int(top)}")
+        dim, ink = pal.placeholderText().color(), pal.text().color()
+        f = p.font(); f.setPointSizeF(max(7.0, f.pointSizeF() * 0.85)); p.setFont(f)
+        # 2026-12-15: the height axis on the left (slices, and nm when the voxel size is known), with grid lines
+        from .overlays import voxel_size
+        vox = voxel_size(self.win.spec, self.win.st.ds) if self.win.spec is not None else None
+        p.setPen(QtG.QPen(dim, 1)); p.drawLine(QtC.QPointF(x0 - 4, y0), QtC.QPointF(x0 - 4, y1))
+        for z in (0.0, top / 2, top):
+            y = y1 - (y1 - y0) * z / top
+            p.setPen(QtG.QPen(dim, 1, QtC.Qt.DotLine)); p.drawLine(QtC.QPointF(x0 - 4, y), QtC.QPointF(x1, y))
+            p.setPen(dim); p.drawText(QtC.QRectF(0, y - 7, x0 - 8, 14), QtC.Qt.AlignRight | QtC.Qt.AlignVCenter, f"z {int(round(z))}")
+        p.setPen(dim)
+        unit = f", {top * vox / 10:.0f} nm thick" if vox else ""
+        p.drawText(QtC.QRectF(x0, y1 + 1, x1 - x0, 14), QtC.Qt.AlignLeft, "height of each point, in slices (drag up or down)")
+        p.drawText(QtC.QRectF(x0, y1 + 1, x1 - x0, 14), QtC.Qt.AlignRight, f"bottom 0, top {int(top)}{unit}")
         if not n:
             p.end(); return
         pts = [self._xy(i, n, z) for i, z in enumerate(zs)]
@@ -198,7 +210,9 @@ class HeightStrip(QtW.QWidget):
             p.setPen(QtG.QPen(QtG.QColor(0, 0, 0), 1))
             p.setBrush(QtG.QColor("#ffd23f" if i == sel else "#2e9e44" if i == 0 else "#d1495b" if i == n - 1 else "#3a6fd8"))
             p.drawEllipse(q, 6, 6)
-            p.drawText(QtC.QRectF(q.x() - 12, q.y() - 20, 24, 12), QtC.Qt.AlignCenter, str(i + 1))
+            p.setPen(ink)  # (the theme's text colour: black was lost on the dark theme)
+            label = f"{i + 1}: z {zs[i]:.0f}" if i == sel or i == self.drag else str(i + 1)
+            p.drawText(QtC.QRectF(q.x() - 40, q.y() - 19, 80, 12), QtC.Qt.AlignCenter, label)
         p.end()
 
     def _hit(self, pos):

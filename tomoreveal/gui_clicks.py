@@ -173,8 +173,10 @@ class CloseupObjects(Mode):
 
 
 class PathPoints(Mode):
-    """'Add point by clicking in the preview' of a camera path: each click adds a point at its end, until Esc."""
-    stays = True; main = False
+    """'Add point by clicking in the preview' of a camera path: each click adds a point at its end, until Esc. Since
+    2026-12-15 on a fresh scene (every structure, the main view to start), so a part before the path that shows nothing
+    still leaves something to click."""
+    stays = True; main = False; fresh = "scene"
     message = "Click a structure or the slice to add a point. Press Esc when done."
 
     def __init__(self, part):

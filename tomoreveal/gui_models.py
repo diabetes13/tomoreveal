@@ -969,7 +969,25 @@ def swap_rows(panel, pid, p, form):
     a.editingFinished.connect(put); b.editingFinished.connect(put)
     off = QtW.QPushButton("Keep both"); off.setToolTip("Stop the change: the segmentation and the model both show in this part")
     off.clicked.connect(lambda _=False: win.parts_panel.set(pid, "swap", None, rebuild=True))
-    form.addRow("Turns into", lab); form.addRow("", flow_row(a, b, off))
+    how = QtW.QComboBox(); how.setObjectName("swap_how")
+    how.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    for label, key in SWAP_HOW:
+        how.addItem(label, key)
+    how.setCurrentIndex(max(0, how.findData(w["style"])))
+    how.setToolTip("How the segmentation turns into the model: Cross-fade (one fades out as the other fades in), "
+                   "Sharpen (the model first looks like the segmentation, blurred, then sharpens), or Ghost (the "
+                   "segmentation stays around the model, see-through)")
+
+    def put_how(_i):
+        q = win.parts_panel.part(pid)
+        if q is None or not isinstance(q.get("swap"), dict) or q["swap"].get("style", "crossfade") == how.currentData():
+            return
+        win.parts_panel.set(pid, "swap", dict(q["swap"], style=how.currentData()))
+    how.currentIndexChanged.connect(put_how)
+    form.addRow("Turns into", lab); form.addRow("How", how); form.addRow("", flow_row(a, b, off))
+
+
+SWAP_HOW = (("Cross-fade", "crossfade"), ("Sharpen", "sharpen"), ("Ghost", "ghost"))
 
 
 def show_everywhere(win, key):

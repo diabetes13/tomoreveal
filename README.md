@@ -228,6 +228,8 @@ A **clip** is a finished piece of video. **Right-click a part on the timeline �
 
 **Where it is left out** (in the model's settings, under **In which parts of the movie**): in the parts the model is not in, **a box** its size and turn (see-through, edges drawn, in the model's colour), **the box's edges**, **a dot** at its middle (for a model much smaller than the picture) or **nothing** marks where it is, so the segmentation gives the whole cell and the box says where the model sits until the camera flies in (+ Add a part ▸ Close-up ▸ zoom in to the model). The marker fades as the model fades in. New models start with a box; models in older projects with nothing.
 
+In the close-up that zooms in to a model, **How** (under **Turns into**) chooses how the segmentation under it turns into the model: **Cross-fade** (one fades out as the other fades in), **Sharpen** (the segmentation becomes the model blurred to the tomogram's detail, which then sharpens) or **Ghost** (the segmentation stays around the model, see-through).
+
 - A model is shown like a structure: a row in the Structures step and the legend, an eye per part, close-ups, arrows, cuts, turning objects and the surface styles all work with it.
 - It is drawn from its own surface, made at its own resolution in Å and scaled with the tomogram's voxel size, so its detail is kept even when the tomogram has 10–20 Å voxels.
 - **Shown in** (in its Model settings) chooses the parts of the movie it is in: untick a part to leave it out there (the same as its eye in that part).

@@ -119,3 +119,76 @@ class ModelMarkers:
 def class_shown(spec, ds, kk):
     from .storyboard import class_spec
     return class_spec(spec, ds, kk).get("show", True)
+
+
+BLUR_SOFTEN = 3  # the blurred model of a "sharpen" swap (2026-12-15): its voxel mask with the strongest soften blur,
+#                  so it looks like a segmentation of the tomogram
+
+
+class ModelSharpen:
+    """Mixed into Renderer: blur_actors {structure id: actor}. In a close-up whose swap is "sharpen" (frames "swq"),
+    a model first shows blurred to the tomogram's detail (its voxel mask made into a soft surface, as a segmentation
+    is) and then sharpens: the blurred surface fades out while the model's own fades in."""
+
+    def _blurred_model(self, kk):
+        """Model kk's surface blurred to the tomogram's detail, kept while its voxel mask stays the same object."""
+        from .volumes import surface
+        ds = self.ds; got = ds._models.get(kk) if hasattr(ds, "_models") else None
+        if got is None or kk not in ds.bbox:
+            return None
+        cache = self.__dict__.setdefault("_blur_cache", {})
+        hit = cache.get(kk)
+        if hit is not None and hit[0] is got[0]:
+            return hit[1]
+        sl = ds.bbox[kk]; mask = ds.mask(kk, sl)
+        try:
+            mesh = surface(mask, [s.start for s in sl], ds.param(kk, "smoothing"), 1, BLUR_SOFTEN, ds.shape) if mask.any() else None
+        except (ValueError, RuntimeError):  # (too small for a surface)
+            mesh = None
+        cache[kk] = (got[0], mesh)
+        return mesh
+
+    def _blur_colour(self, s, spec, gk, kk, act):
+        """The blurred model's colour: the first segmentation it turns out of (so the segmentation seems to sharpen
+        into the model), else the model's own."""
+        from .storyboard import swap_of
+        cols = getattr(self, "_legend_col", {}) or {}
+        part = next((p for p in spec.get("shots") or [] if p.get("id") == s.get("part")), None)
+        w = swap_of(part)
+        for out in (w or {}).get("out") or []:
+            ok = self.ds.id_of(out)
+            if ok is not None and ok in cols:
+                return cols[ok]
+        return cols.get(kk) or act.GetProperty().GetColor()
+
+    def _apply_sharpen(self, s, spec):
+        """The blurred models of frame s. Returns True when something is see-through."""
+        from .render import set_opacity
+        acts = self.__dict__.setdefault("blur_actors", {})
+        for a in acts.values():
+            a.SetVisibility(False)
+        want = s.get("swq") or {}
+        if not want:
+            return False
+        ds = self.ds; translucent = False
+        for gk, q in want.items():
+            kk = ds.id_of(gk); act = self.actors.get(kk) if kk is not None else None
+            if act is None or not act.GetVisibility():
+                continue
+            mesh = self._blurred_model(kk)
+            op = float(act.GetProperty().GetOpacity()); q = min(1.0, max(0.0, float(q)))
+            set_opacity(act, op * q); act.SetVisibility(op * q > 0.002)
+            if mesh is None:
+                continue
+            b = acts.get(kk)
+            if b is None:
+                b = acts[kk] = self.pl.add_mesh(mesh, color="white", smooth_shading=True, render=False, reset_camera=False,
+                                                pickable=False)
+                b._src = mesh
+            if getattr(b, "_src", None) is not mesh:  # (a mapper's GetInput() is PyVista's copy)
+                b.mapper.SetInputData(mesh); b._src = mesh
+            b.mapper.SetClippingPlanes(act.mapper.GetClippingPlanes())  # (cut and clipped as the model is)
+            b.GetProperty().SetColor(*self._blur_colour(s, spec, gk, kk, act))
+            set_opacity(b, op * (1.0 - q)); b.SetVisibility(op * (1.0 - q) > 0.002)
+            translucent |= 0.002 < op * q < 0.999 or 0.002 < op * (1.0 - q) < 0.999
+        return translucent

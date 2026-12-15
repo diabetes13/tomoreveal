@@ -65,6 +65,78 @@ def test_the_segmentation_turns_into_the_model_during_the_close_up(data):
     assert sb.swap_of({"swap": {"out": [fk], "in": []}}) is None and sb.swap_of({"swap": {"in": [model], "at": "x"}})["at"] == sb.SWAP_AT
 
 
+def _swap_plan(ds, style):
+    fk = ds.classes[_named(ds, "filaments")]["key"]; model = "model:abc#1"
+    spec = tr.default_spec(ds)
+    part = sb.focus_shot({"class": fk}, "zoom", seconds=6.0, others={"colour": "keep", "opacity": 1.0})
+    part["swap"] = {"out": [fk], "in": [model], "at": [0.2, 0.8], "style": style}
+    spec["shots"] = spec["shots"][:1] + [part, sb.new_part("hold", seconds=1.0)]
+    plan = sb.build_plan(copy.deepcopy(spec), ds)
+    return [f for f in plan.frames if f.get("part") == part["id"] and f["phase"] == "main"], fk, model
+
+
+def test_ghost_and_sharpen(data):
+    """2026-12-15 (model close-up plan step 6): Ghost keeps the segmentation see-through around the model; Sharpen
+    turns the segmentation into the model blurred (first half), which then sharpens (frames "swq", second half)."""
+    ds = data; vis = lambda f, k: (f.get("vis") or {}).get(k, 0.0)  # noqa: E731
+    assert sb.swap_of({"swap": {"in": ["m"]}})["style"] == "crossfade" == sb.swap_of({"swap": {"in": ["m"], "style": "x"}})["style"]
+    main, fk, model = _swap_plan(ds, "ghost")
+    late = main[int(len(main) * 0.88)]
+    assert 0.6 < vis(late, fk) < 0.9 and vis(late, model) < 0.01  # the segmentation stays, see-through
+    assert not any("swq" in f for f in main)
+    main, fk, model = _swap_plan(ds, "sharpen")
+    at = lambda u: main[int(len(main) * u)]  # noqa: E731
+    assert vis(at(0.1), model) > 0.99 and vis(at(0.1), fk) < 0.01
+    assert vis(at(0.55), model) < 0.01 and vis(at(0.55), fk) > 0.99  # the blurred model in place of the segmentation...
+    assert at(0.55)["swq"][model] < 0.2 and 0.3 < at(0.65)["swq"][model] < 0.9  # ... sharpening
+    assert "swq" not in at(0.9)  # sharp
+    qs = [f["swq"][model] for f in main if "swq" in f and vis(f, model) < 0.01]
+    assert qs and all(b >= a for a, b in zip(qs, qs[1:]))
+    assert sb.state_key(at(0.55)) != sb.state_key(dict(at(0.55), swq={model: 1.0}))
+
+
+def test_the_blurred_model_is_drawn_while_it_sharpens(demo, tmp_path, needs_3d):
+    st = tr.Studio(headless=True); st.add_files([demo["tomogram"], demo["labels"]], log=lambda *a: None, make_renderer=False)
+    ds = st.ds; fk = _named(ds, "filaments"); P = np.asarray(ds.meshes[fk].points, float); pt = P[len(P) // 3]
+    path = write_pdb(str(tmp_path / "filament.pdb")); m = M.new_model(path); mf = M.read(path)
+    m["place"] = M.lie_along(mf, None, ds.meshes[fk], pt, ds.vox, ds.classes[fk]["key"]); m["marker"] = "none"
+    st.set_models([m], ds.vox, log=lambda *a: None); key = M.key_of(m); kk = st.ds.id_of(key)
+    spec = tr.default_spec(st.ds)
+    part = sb.focus_shot({"items": [{"structure": key, "component": None}]}, "zoom", seconds=6.0,
+                         others={"colour": "keep", "opacity": 1.0})
+    part["swap"] = {"out": [st.ds.classes[fk]["key"]], "in": [key], "at": [0.2, 0.8], "style": "sharpen"}
+    spec["shots"] = [part]
+    main = [f for f in sb.build_plan(copy.deepcopy(spec), st.ds).frames if f["phase"] == "main"]
+    f = next(f for f in main if 0.3 < (f.get("swq") or {}).get(key, 1.0) < 0.7)
+    ren = st.ren; ren.draw(f, spec, (320, 180))
+    b = ren.blur_actors[kk]; a = ren.actors[kk]
+    q = f["swq"][key]
+    assert b.GetVisibility() and a.GetVisibility()
+    assert b.GetProperty().GetOpacity() == pytest.approx(1 - q, abs=0.02) and a.GetProperty().GetOpacity() == pytest.approx(q, abs=0.02)
+    blurred = ren._blurred_model(kk); sharp = st.ds.meshes[kk]
+    assert blurred.n_points and blurred.n_points < sharp.n_points  # (coarser: the tomogram's detail)
+    lo, hi = np.asarray(sharp.points).min(0), np.asarray(sharp.points).max(0)
+    assert np.all(np.asarray(blurred.points).mean(0) > lo) and np.all(np.asarray(blurred.points).mean(0) < hi)
+    ren.draw(dict(f, swq={}), spec, (320, 180))  # sharp: no blurred model
+    assert not b.GetVisibility() and a.GetProperty().GetOpacity() == pytest.approx(1.0, abs=0.01)
+    # Ghost: the segmentation, still there see-through, keeps its row in the legend
+    fname = st.ds.classes[fk]["name"]
+    part["swap"]["style"] = "ghost"; main = [f for f in sb.build_plan(copy.deepcopy(spec), st.ds).frames if f["phase"] == "main"]
+    g = main[int(len(main) * 0.9)]; assert g["vis"][st.ds.classes[fk]["key"]] > 0.5
+    rows = []  # (the rows the legend is given)
+    import tomoreveal.overlays as ov
+    real = ov.Painter.legend
+    def spy(self, item, rws, shown, *a, **k):
+        rows.append([r[0] for r in rws]); return real(self, item, rws, shown, *a, **k)
+    ov.Painter.legend = spy
+    try:
+        ren.draw(g, spec, (320, 180))
+        part["swap"]["style"] = "crossfade"; ren.draw(g, spec, (320, 180))
+    finally:
+        ov.Painter.legend = real
+    assert fname in rows[0] and fname not in rows[1]
+
+
 def test_zoom_in_to_a_model_in_the_window(window, tmp_path, monkeypatch):
     app, win, errs = window
     from PySide6 import QtCore
@@ -99,6 +171,10 @@ def test_zoom_in_to_a_model_in_the_window(window, tmp_path, monkeypatch):
     assert spins and spins[0].value() == 35
     spins[0].setValue(10); spins[0].editingFinished.emit(); win.editor.record_pending(); pump(app)
     assert win.parts_panel.part(part["id"])["swap"]["at"][0] == pytest.approx(0.1)
-    win.editor.undo(); win.editor.undo(); win.editor.undo(); wait()
+    how = page.findChild(QtW.QComboBox, "swap_how"); assert how.currentData() == "crossfade" and how.toolTip()
+    h1 = win.editor.history.pos
+    how.setCurrentIndex(how.findData("sharpen")); win.editor.record_pending(); pump(app)
+    assert win.parts_panel.part(part["id"])["swap"]["style"] == "sharpen" and win.editor.history.pos == h1 + 1
+    win.editor.undo(); win.editor.undo(); win.editor.undo(); win.editor.undo(); wait()
     assert len(win.spec["shots"]) == n0 and win.editor.history.pos == h0
     assert not errs, errs

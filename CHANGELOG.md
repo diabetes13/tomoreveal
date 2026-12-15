@@ -2,6 +2,7 @@
 
 ## Not released yet (after 3.14.0)
 
+- **How a segmentation turns into a model** in a model's close-up (**How**, under Turns into): **Cross-fade** (as before: one fades out as the other fades in), **Sharpen** (the segmentation becomes the model blurred to the tomogram's detail, in the segmentation's colour, which then sharpens into the model) or **Ghost** (the segmentation stays around the model, see-through, and stays in the legend).
 - **Fix: thin structures went almost black in close-ups with the Soft lighting.** The soft screen shadows reached 15 % of the whole tomogram (about 330 nm on a large one), which darkened a 10 nm fibre seen close up; their reach now follows what the camera shows.
 - **The close-up's "cross-section sweep" is no longer offered**: a cut that moves through the objects does the same and more. Close-ups that already use it play as before and show it as "cross-section sweep (old)".
 - **Fix: a typed voxel size was not doubled at half size** (Data step ▸ Open smaller), so models came out twice too big and the scale bar was wrong. The voxel size is now always one voxel of the tomogram at full size, like the file's value, and half or quarter size scales it along. (A project saved at half size with a value typed for the half-size voxels needs that value halved once.)

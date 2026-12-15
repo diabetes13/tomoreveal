@@ -16,7 +16,7 @@ from .picking import PreviewPicking
 from .camera import pose_camera
 from .picture_looks import PictureLooks
 from .render_styles import MeshStyles
-from .render_markers import ModelMarkers
+from .render_markers import ModelMarkers, ModelSharpen
 from .shadows import restore_unlit, unlit_to_ambient
 from .storyboard import Framer, class_spec, clip_box, others_of, target_items
 from .volumes import FLAT
@@ -127,7 +127,7 @@ def set_opacity(act, op):
 _WINDOW_ENV = os.environ.get("VTK_DEFAULT_OPENGL_WINDOW")  # as TomoReveal found it (3.6: put back for the graphics card)
 
 
-class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers):
+class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelSharpen):
     def __init__(self, ds, headless=False):
         if headless and software_rendering_available():
             os.environ["VTK_DEFAULT_OPENGL_WINDOW"] = "vtkOSOpenGLRenderWindow"
@@ -599,6 +599,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers):
         self._plain_colours()  # 12: colours from a measurement where the shadows did not take them
         self._apply_caps()  # PLAN-3.7 10.4: pale inner faces where a cut opens a structure
         translucent |= self._apply_fx(s.get("fx") or {}, items, spec, e, keep, all_op)
+        translucent |= self._apply_sharpen(s, spec)  # 2026-12-15: a model sharpening out of its blurred self
         translucent |= self._apply_markers(s, spec, size)  # 2026-12-15: a box where a model is left out
         # Depth peeling only while some structure is see-through and the slice is opaque or hidden: with OSMesa (VTK 9.6)
         # peeling plus a see-through slice gives an all-black frame when drawn without anti-aliasing (3.2 and 3.4 pitfall).
@@ -1622,7 +1623,10 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers):
             c = getattr(self, "_legend_col", {}).get(kk)
             return "#%02x%02x%02x" % tuple(int(round(255 * v)) for v in c) if c is not None else \
                 class_spec(spec, ds, kk).get("color", ds.classes[kk]["color"])
-        pvis = {k: v for k, v in (s.get("vis") or {}).items() if k not in (s.get("near") or ())}  # hidden in this part (3.6)
+        from .storyboard import swap_of
+        ghost = swap_of(self._part(spec, s.get("part")) or {}) or {}  # 2026-12-15: a ghosted segmentation stays listed
+        ghost = set(ghost["out"]) if ghost.get("style") == "ghost" else set()
+        pvis = {k: v for k, v in (s.get("vis") or {}).items() if k not in (s.get("near") or ()) and k not in ghost}  # hidden in this part (3.6)
         # (3.13: not the structures faded only because the camera passes them in a fly-through)
 
         def leaves(kk):  # in a close-up, the rows of the structures that are greyed or hidden

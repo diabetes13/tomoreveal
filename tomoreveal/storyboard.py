@@ -154,6 +154,12 @@ HIDE_FADE = 0.5  # seconds a structure hidden in a part (3.6) takes to fade out 
 
 
 SWAP_AT = (0.35, 0.8)  # 2026-12-13: where in a close-up the segmentation turns into the model (shares of its main phase)
+# 2026-12-15 (model close-up plan step 6): how it turns into the model. "crossfade" (also a swap without a style): the
+# segmentation fades out while the model fades in; "sharpen": the segmentation fades into the model blurred to the
+# tomogram's detail, which then sharpens into the model (frames "swq" = {model key: 0..1 sharp}); "ghost": the
+# segmentation stays, see-through (GHOST_HIDE of the way to hidden), around the model.
+SWAP_STYLES = ("crossfade", "sharpen", "ghost")
+GHOST_HIDE = 0.7
 
 
 def swap_of(part):
@@ -169,7 +175,8 @@ def swap_of(part):
     except (TypeError, ValueError):
         a, b = SWAP_AT
     a = min(1.0, max(0.0, a)); b = min(1.0, max(a, b))
-    return {"out": out, "in": inn, "at": (a, b)}
+    style = w.get("style") if w.get("style") in SWAP_STYLES else "crossfade"
+    return {"out": out, "in": inn, "at": (a, b), "style": style}
 
 
 def part_visibility(spec, frames, fps):
@@ -206,6 +213,7 @@ def part_visibility(spec, frames, fps):
             q = q0 if i < a else q1 if i >= b else span_u(p, m.index(i), L)
             target[i, cols] = np.maximum(base[cols], q)
     from .parts import span_u
+    sharp = {}  # frame index -> {model key: 0..1 sharp} (2026-12-15 "sharpen")
     for p in shots:  # 2026-12-13 "Zoom in to a model": between at[0] and at[1] of the main phase the structures in
         w = swaps.get(p["id"])  # "out" fade out and the models in "in" fade in (hidden before, shown after)
         if w is None:
@@ -214,19 +222,26 @@ def part_visibility(spec, frames, fps):
         m = [i for i in idx if frames[i].get("phase") == "main"]
         if not m:
             continue
-        L = len(m); a0, a1 = w["at"]
+        L = len(m); a0, a1 = w["at"]; mid = (a0 + a1) / 2.0 if w["style"] == "sharpen" else a1
         outs = [keys.index(k) for k in w["out"]]; ins = [keys.index(k) for k in w["in"]]
+        most = GHOST_HIDE if w["style"] == "ghost" else 1.0
         for i in idx:
             u = span_u(p, 0, L) if i < m[0] else span_u(p, L - 1, L) if i > m[-1] else span_u(p, m.index(i), L)
-            q = min(1.0, max(0.0, (u - a0) / max(1e-6, a1 - a0)))
-            target[i, outs] = np.maximum(target[i, outs], q)
+            q = min(1.0, max(0.0, (u - a0) / max(1e-6, mid - a0)))  # (sharpen: the blurred model comes in the first half)
+            target[i, outs] = np.maximum(target[i, outs], q * most)
             for j, k in zip(ins, w["in"]):
                 target[i, j] = 1.0 if k in own[p["id"]] else 1.0 - q  # (hidden by the part itself: stays hidden)
+            if w["style"] == "sharpen":
+                r = min(1.0, max(0.0, (u - mid) / max(1e-6, a1 - mid)))  # ... and sharpens in the second half
+                if r < 1.0:
+                    sharp.setdefault(i, {}).update({k: round(float(r * r * (3 - 2 * r)), 4) for k in w["in"]})
     target = ramp(target, max(1, int(round(HIDE_FADE * fps))))  # a linear ramp of n frames centred on each change
     for i, f in enumerate(frames):
         v = {k: round(float(q * q * (3 - 2 * q)), 4) for k, q in zip(keys, target[i]) if q > 1e-6}
         if v:
             f["vis"] = v
+        if i in sharp:
+            f["swq"] = sharp[i]
 
 
 FLIGHT_PER_DEGREE = 0.7 / 90  # 3.6 auto_flight: seconds added per degree the camera turns (90° -> about 1.2 s)
@@ -989,7 +1004,7 @@ def main_range(plan, part_id):
     return None
 
 
-JSON_KEYS = ("om", "vgo", "crop", "cutq", "vis", "pop")
+JSON_KEYS = ("om", "vgo", "crop", "cutq", "vis", "pop", "swq")
 
 
 def state_key(s):

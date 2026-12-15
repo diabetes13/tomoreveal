@@ -61,6 +61,22 @@ class ModelMarkers:
             got = acts[kk] = (fa, ea, da)
         return got
 
+    def _model_legend(self, spec, rows, keys):
+        """2026-12-15: rows of the legend with a model's row replaced by one row per chain (or polymer) when its look
+        asks for it (look["legend_chains"], coloured by chain or polymer); each keeps the row's fade."""
+        ds = self.ds; out = []
+        for row, kk in zip(rows, keys):
+            info = (getattr(ds, "model_info", None) or {}).get(kk)
+            m = M.find(spec, ds.classes[kk]["key"].split(":", 1)[1].split("#")[0]) if info is not None else None
+            subs = []
+            if m is not None and (m.get("look") or {}).get("legend_chains"):
+                try:
+                    subs = M.legend_rows(M.read(m["path"]), m.get("look"))
+                except Exception:  # noqa: BLE001 (the file went away: the model's own row)
+                    subs = []
+            out += [(n, c) + tuple(row[2:]) for n, c in subs] if subs else [row]
+        return out
+
     def _apply_markers(self, s, spec, size):
         """Show each model's marker as much as the model is hidden in frame s. Returns True when one is see-through."""
         from .render import set_opacity

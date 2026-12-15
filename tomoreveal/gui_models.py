@@ -47,7 +47,9 @@ def remove(win, mid):
 
 
 def _sent(win):
-    models = [{k: v for k, v in m.items() if k != "marker"} for m in M.models_of(win.spec)]  # (a marker is drawn, not placed)
+    models = [{**{k: v for k, v in m.items() if k != "marker"},  # (a marker, names and the legend are drawn, not placed)
+               "look": {k: v for k, v in (m.get("look") or {}).items() if k not in ("chain_names", "legend_chains")}}
+              for m in M.models_of(win.spec)]
     return json.dumps([models, voxel(win)], sort_keys=True, default=float)
 
 
@@ -150,6 +152,59 @@ class PutModel(Mode):
             place["fit"] = {**place["fit"], "moved": True}
         m["place"] = place; win.editor.commit(); win.say("Put the model there.", "ok")
         return False
+
+
+class ChainTable(QtW.QTableWidget):
+    """2026-12-15: the model's chains: a tick highlights a chain, the second column is the name it goes by (legend)."""
+
+    def __init__(self, win, mid, mf, look, put_look):
+        super().__init__(len(mf.chains), 2); self.win, self.mid, self.mf, self.put_look = win, mid, mf, put_look
+        self.setHorizontalHeaderLabels(["Chain", "Name"]); self.verticalHeader().setVisible(False)
+        self.horizontalHeader().setStretchLastSection(True); self.setColumnWidth(0, 90)
+        self.setToolTip("Tick chains to highlight them (the others are greyed or hidden, as chosen below). Type a name "
+                        "for a chain (FlaB1, a domain's name): the legend uses it when it lists the chains.")
+        want = set((look or {}).get("chains") or []); names = M.chain_names(look, mf)
+        self.blockSignals(True)
+        for i, c in enumerate(mf.chains):
+            a = QtW.QTableWidgetItem(c); a.setFlags(QtC.Qt.ItemIsUserCheckable | QtC.Qt.ItemIsEnabled)
+            a.setCheckState(QtC.Qt.Checked if c in want else QtC.Qt.Unchecked); self.setItem(i, 0, a)
+            b = QtW.QTableWidgetItem(names.get(c, "")); self.setItem(i, 1, b)
+        self.blockSignals(False)
+        self.setFixedHeight(min(7, len(mf.chains) + 1) * 26 + 4)
+        self.itemChanged.connect(self.changed)
+
+    def changed(self, item):
+        if item.column() == 0:
+            chosen = [self.item(i, 0).text() for i in range(self.rowCount()) if self.item(i, 0).checkState() == QtC.Qt.Checked]
+            self.put_look(chains=chosen or None)
+        else:
+            names = {self.item(i, 0).text(): self.item(i, 1).text().strip() for i in range(self.rowCount())
+                     if self.item(i, 1).text().strip()}
+            self.put_look(chain_names=names or None)
+
+
+def chain_rows(win, form, mid, mf, look, put_look):
+    """Chains to highlight, what the others do, names, and the legend listing them (2026-12-15)."""
+    from .gui_widgets import flow_row
+    if mf.kind != "atoms" or not mf.chains:
+        return
+    tab = ChainTable(win, mid, mf, look, put_look); win._chain_table = tab
+    form.addRow("Chains", tab)
+    oth = QtW.QComboBox()
+    for t, d in M.OTHERS:
+        oth.addItem(t, d)
+    oth.setCurrentIndex(max(0, oth.findData((look or {}).get("others", "grey"))))
+    oth.setToolTip("What the chains that are not ticked do: greyed (they stay for context) or hidden")
+    oth.activated.connect(lambda j: put_look(others=oth.itemData(j))); win._others_cb = oth
+    leg = QtW.QCheckBox("List the chains in the legend")
+    leg.setChecked(bool((look or {}).get("legend_chains")))
+    leg.setEnabled((look or {}).get("colour") in ("chain", "polymer"))
+    leg.setToolTip("Coloured by chain or by polymer: the legend shows a row for each chain (or kind of chain) in its "
+                   "colour, with the names typed above, instead of one row for the model")
+    leg.toggled.connect(lambda on: put_look(legend_chains=bool(on) or None)); win._legend_chains = leg
+    lab = QtW.QLabel("Not ticked:")
+    form.addRow("", flow_row(lab, oth))
+    form.addRow("", leg)
 
 
 def marker_row(win, form, mid):
@@ -401,7 +456,8 @@ def model_rows(win, form, key):
     def put_look(**kw):
         mm = M.find(win.spec, mid)
         if mm is not None:
-            mm["look"] = {**(mm.get("look") or {}), **kw}; win.editor.commit()
+            lk = {**(mm.get("look") or {}), **kw}
+            mm["look"] = {k: v for k, v in lk.items() if v is not None or k not in kw}; win.editor.commit()  # (None: gone)
 
     def put_place(place):
         mm = M.find(win.spec, mid)
@@ -425,9 +481,16 @@ def model_rows(win, form, key):
         for t, d in M.COLOURS:
             cl.addItem(t, d)
         cl.setCurrentIndex(max(0, cl.findData(look.get("colour", "one"))))
-        cl.setToolTip("One colour (the legend's), or each chain in a colour of its own")
+        cl.setToolTip("One colour (the legend's); each chain, or each kind of chain (polymer: chains with the same "
+                      "sequence), in a colour of its own; a rainbow from each chain's start (blue) to its end (red); "
+                      "by element (carbon grey, nitrogen blue, oxygen red, sulphur yellow); by B-factor (blue low, red "
+                      "high); or by hydrophobicity (cyan water-loving, gold water-fearing), as in ChimeraX")
         cl.activated.connect(lambda j: put_look(colour=cl.itemData(j)))
         form.addRow("Colours", cl)
+        try:
+            chain_rows(win, form, mid, M.read(m["path"]), look, put_look)  # 2026-12-15
+        except UserError:
+            pass
         from . import model_detail as D  # 2026-12-13: more detail once you come close
         how, at = D.close_of(look)
         near = QtW.QComboBox(); near.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)

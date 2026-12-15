@@ -27,7 +27,16 @@ MAP_EXTS = (".map", ".mrc", ".ccp4", ".map.gz", ".mrc.gz", ".ccp4.gz")
 MESH_EXTS = (".obj", ".stl", ".ply", ".vtk", ".vtp")
 DIALOG_FILTER = "Models (*.pdb *.ent *.cif *.mmcif *.map *.mrc *.ccp4 *.map.gz *.obj *.stl *.ply *.vtk *.vtp)"
 DRAW = (("molecular surface", "surface"), ("backbone tube", "tube"), ("atoms as balls", "balls"))
-COLOURS = (("one colour", "one"), ("by chain", "chain"))
+COLOURS = (("one colour", "one"), ("by chain", "chain"), ("by polymer", "polymer"), ("rainbow, start to end", "rainbow"),
+           ("by element", "element"), ("by B-factor", "bfactor"), ("by hydrophobicity", "hydrophobic"))
+DRAWN_ONLY = ("close", "close_at", "chain_names", "legend_chains")  # look keys that change no surface of the model
+OTHERS = (("greyed", "grey"), ("hidden", "hide"))  # 2026-12-15: chains not highlighted
+OTHER_GREY = 0.85          # how far the chains not highlighted go towards grey
+ELEMENT_COLOURS = {"C": "#909090", "N": "#3050f8", "O": "#ff0d0d", "S": "#e6c830", "P": "#ff8000", "SE": "#ffa100"}
+ELEMENT_OTHER = "#ff69b4"
+KYTE_DOOLITTLE = {"ILE": 4.5, "VAL": 4.2, "LEU": 3.8, "PHE": 2.8, "CYS": 2.5, "MET": 1.9, "ALA": 1.8, "GLY": -0.4,
+                  "THR": -0.7, "SER": -0.8, "TRP": -0.9, "TYR": -1.3, "PRO": -1.6, "HIS": -3.2, "GLU": -3.5, "GLN": -3.5,
+                  "ASP": -3.5, "ASN": -3.5, "LYS": -3.9, "ARG": -4.5}
 AXES = ("z", "x", "y")
 RESOLUTION = 8.0           # Å: the molecular surface of an atomic model
 GRID_STEP = 2.0            # Å: the grid the molecular surface is made on (finer for small resolutions)
@@ -101,6 +110,8 @@ class ModelFile:
     def __init__(self, path, kind):
         self.path, self.kind = path, kind
         self.atoms = self.chain = self.ca = None; self.chains = []; self.backbone = []; self.file_ss = {}
+        self.element = self.bfac = self.resname = self.resfrac = None; self.entity = []  # 2026-12-15: per atom; per chain
+        self._tree = None
         self.map = None  # (array z, y, x, origin xyz Å, step Å per voxel xyz)
         self.mesh = None
         self.note = ""
@@ -170,12 +181,15 @@ def _read_atoms(mf):
     if len(s) == 0:
         raise UserError(f"{os.path.basename(mf.path)} has no atoms")
     model = s[0]; xyz, ch, ca, names, backbone = [], [], [], [], []
+    els, bfs, rns, fracs, seqs = [], [], [], [], []
     for i, chain in enumerate(model):
         pts, cas, oxs, nums = [], [], [], []
-        for res in chain:
+        nres = max(1, len(chain) - 1)
+        for r, res in enumerate(chain):
             o = None; here = None
             for at in res:
                 pts.append((at.pos.x, at.pos.y, at.pos.z))
+                els.append(at.element.name.upper()); bfs.append(at.b_iso); rns.append(res.name); fracs.append(r / nres)
                 if at.name == "CA" or (at.name == "P" and len(res.name) <= 2):  # proteins: Cα; nucleic acids: P
                     here = (at.pos.x, at.pos.y, at.pos.z)
                 elif at.name in ("O", "OP1"):  # (2026-12-13: the carbonyl O turns a cartoon's ribbon)
@@ -183,12 +197,18 @@ def _read_atoms(mf):
             if here is not None:
                 cas.append(here); oxs.append(o if o is not None else (np.nan,) * 3); nums.append(res.seqid.num)
         if pts:
+            seqs.append(tuple(res.name for res in chain))
             xyz += pts; ch += [len(names)] * len(pts); ca.append(np.array(cas, float).reshape(-1, 3)); names.append(chain.name)
             backbone.append(dict(ox=np.array(oxs, float).reshape(-1, 3), num=np.array(nums, int), ss=None))
     if not xyz:
         raise UserError(f"{os.path.basename(mf.path)} has no atoms (after leaving out water and ligands)")
     mf.atoms = np.array(xyz, float); mf.chain = np.array(ch, np.int32); mf.ca = ca; mf.chains = names
     mf.backbone = backbone; mf.file_ss = _file_ss(s, names)
+    n = len(xyz); keep = len(els) == n  # (atoms of chains with no atoms left are none)
+    mf.element = np.array(els if keep else ["C"] * n); mf.bfac = np.array(bfs if keep else [0.0] * n, np.float32)
+    mf.resname = np.array(rns if keep else ["UNK"] * n); mf.resfrac = np.array(fracs if keep else [0.0] * n, np.float32)
+    kinds = {}  # a polymer = chains with the same sequence (entities)
+    mf.entity = [kinds.setdefault(q, len(kinds)) for q in seqs]
 
 
 def _file_ss(s, names):
@@ -330,6 +350,123 @@ def drawn(mf, look=None):
     return m
 
 
+def chain_names(look, mf=None):
+    """{chain id: the name the user gave it} (look["chain_names"]); only chains of mf when given."""
+    got = {str(k): str(v).strip() for k, v in ((look or {}).get("chain_names") or {}).items() if str(v).strip()}
+    return {k: v for k, v in got.items() if mf is None or k in mf.chains}
+
+
+def highlight_of(look, mf):
+    """(chain numbers highlighted, what the others do: "grey" / "hide"), or (None, None) when no chain is chosen."""
+    want = [c for c in ((look or {}).get("chains") or []) if isinstance(c, str)]
+    idx = {i for i, c in enumerate(mf.chains or []) if c in want}
+    if not idx or len(idx) == len(mf.chains):
+        return None, None
+    o = (look or {}).get("others", "grey")
+    return idx, o if o in {v for _t, v in OTHERS} else "grey"
+
+
+def atom_of(mf, points):
+    """The nearest atom of each point (Å, the model's frame)."""
+    from scipy.spatial import cKDTree
+    if mf._tree is None:
+        mf._tree = cKDTree(mf.atoms)
+    return mf._tree.query(np.asarray(points, float))[1]
+
+
+def _hex(c):
+    from .common import hex2rgb
+    return np.array(hex2rgb(c), float)
+
+
+def _ramp(t, stops):
+    """Colours (n, 3; 0..1) along a ramp of hex stops for t in 0..1."""
+    t = np.clip(np.asarray(t, float), 0.0, 1.0); cs = np.array([_hex(c) for c in stops]); x = np.linspace(0, 1, len(cs))
+    return np.stack([np.interp(t, x, cs[:, j]) for j in range(3)], 1)
+
+
+RAINBOW = ("#3050f8", "#30c8f0", "#40d060", "#f0e040", "#f08020", "#e02020")
+BFACTOR = ("#3050f8", "#f5f5f5", "#e02020")
+HYDRO = ("#1f9fa8", "#f5f5f5", "#c8901a")  # hydrophilic (cyan) - white - hydrophobic (goldenrod), as ChimeraX
+
+
+def atom_colours(mf, how):
+    """RGB per atom (n, 3; 0..1) for colour scheme `how` (COLOURS), or None for one colour."""
+    if mf.kind != "atoms" or how in (None, "one"):
+        return None
+    n = len(mf.atoms)
+    if how == "chain":
+        pal = np.array([_hex(c) for c in CHAIN_COLOURS]); return pal[mf.chain % len(pal)]
+    if how == "polymer":
+        pal = np.array([_hex(c) for c in CHAIN_COLOURS]); ent = np.asarray(mf.entity or [0] * len(mf.chains), int)
+        return pal[ent[mf.chain] % len(pal)]
+    if how == "rainbow" and mf.resfrac is not None:
+        return _ramp(mf.resfrac, RAINBOW)
+    if how == "element" and mf.element is not None:
+        table = {k: _hex(v) for k, v in ELEMENT_COLOURS.items()}; other = _hex(ELEMENT_OTHER)
+        return np.array([table.get(e, other) for e in mf.element])
+    if how == "bfactor" and mf.bfac is not None:
+        lo, hi = np.percentile(mf.bfac, [5, 95])
+        return _ramp((mf.bfac - lo) / (hi - lo) if hi > lo else np.full(n, 0.5), BFACTOR)
+    if how == "hydrophobic" and mf.resname is not None:
+        v = np.array([KYTE_DOOLITTLE.get(r, 0.0) for r in mf.resname])
+        return _ramp((v + 4.5) / 9.0, HYDRO)
+    return None
+
+
+def colour_mesh(mesh, mf, look):
+    """2026-12-15: point data for the renderer on a drawn mesh (Å frame): "model_rgb" (uint8) from look["colour"] and
+    "model_dim" (0..1 towards grey) for chains not highlighted; chains "hide" removes them. Returns the mesh."""
+    look = look or {}; how = look.get("colour", "one")
+    idx, others = highlight_of(look, mf) if mf.kind == "atoms" else (None, None)
+    if mf.kind != "atoms" or (how in (None, "one") and idx is None) or not mesh.n_points:
+        return mesh
+    if how == "chain" and idx is None and "chain" in mesh.point_data:  # (as before: the colours from the chains)
+        mesh.point_data["model_rgb"] = chain_colours(mesh, 0); return mesh
+    a = atom_of(mf, mesh.points)
+    ch = np.asarray(mesh.point_data["chain"]) if "chain" in mesh.point_data else mf.chain[a]
+    if idx is not None and others == "hide":
+        keep = np.isin(ch, list(idx))
+        if keep.any() and not keep.all():
+            mesh.point_data["_keep"] = keep.astype(np.uint8)
+            th = mesh.threshold(0.5, scalars="_keep", all_scalars=True)
+            try:
+                mesh = th.extract_surface(algorithm="dataset_surface")
+            except TypeError:  # (older PyVista)
+                mesh = th.extract_surface()
+            mesh.point_data.pop("_keep", None); mesh.cell_data.pop("_keep", None)
+            a = atom_of(mf, mesh.points); ch = np.asarray(mesh.point_data["chain"]) if "chain" in mesh.point_data else mf.chain[a]
+        idx = None
+    rgb = atom_colours(mf, how)
+    if rgb is not None:
+        mesh.point_data["model_rgb"] = np.clip(rgb[a] * 255, 0, 255).astype(np.uint8)
+    if idx is not None:
+        mesh.point_data["model_dim"] = np.where(np.isin(ch, list(idx)), 0.0, OTHER_GREY).astype(np.float32)
+    return mesh
+
+
+def legend_rows(mf, look):
+    """[(name, "#rrggbb")] of a model coloured by chain (one per chain) or polymer (one per polymer), only the
+    highlighted chains when some are; [] for other colours. Names: look["chain_names"], else "chain A"."""
+    look = look or {}; how = look.get("colour", "one")
+    if mf.kind != "atoms" or how not in ("chain", "polymer"):
+        return []
+    names = chain_names(look, mf); idx, _o = highlight_of(look, mf)
+    chosen = [i for i in range(len(mf.chains)) if idx is None or i in idx]
+    if how == "chain":
+        return [(names.get(mf.chains[i]) or f"chain {mf.chains[i]}", CHAIN_COLOURS[i % len(CHAIN_COLOURS)]) for i in chosen]
+    out, seen = [], {}
+    for i in chosen:
+        e = mf.entity[i] if i < len(mf.entity) else 0
+        seen.setdefault(e, []).append(i)
+    for e, ii in seen.items():
+        named = next((names[mf.chains[i]] for i in ii if mf.chains[i] in names), None)
+        cs = [mf.chains[i] for i in ii]
+        out.append((named or ("chain " if len(cs) == 1 else "chains ") + ", ".join(cs[:4]) + (" …" if len(cs) > 4 else ""),
+                    CHAIN_COLOURS[e % len(CHAIN_COLOURS)]))
+    return out
+
+
 def chain_colours(mesh, n_chains):
     """Per-point RGB (uint8) of a drawn model coloured by chain."""
     from .common import hex2rgb
@@ -375,9 +512,13 @@ def ref_winding():
     return _REF_SIGN[0]
 
 
-def placed(mesh, mf, place, vox, colour=None):
-    """The drawn mesh in the grid: wound and with normals as TomoReveal's surfaces; "model_rgb" when coloured by chain."""
-    m = mesh.copy(); m.points = to_grid(m.points, mf, place, vox).astype(np.float32)
+def placed(mesh, mf, place, vox, colour=None, look=None):
+    """The drawn mesh in the grid: wound and with normals as TomoReveal's surfaces; "model_rgb" / "model_dim" from the
+    look's colours and highlighted chains (colour_mesh; `colour` alone: by chain, as before)."""
+    m = mesh.copy()
+    if look is not None:
+        m = colour_mesh(m, mf, look); colour = None
+    m.points = to_grid(m.points, mf, place, vox).astype(np.float32)
     m = m.triangulate()
     if m.n_cells and _winding(m) != ref_winding():
         m = m.flip_faces() if hasattr(m, "flip_faces") else m.flip_normals()

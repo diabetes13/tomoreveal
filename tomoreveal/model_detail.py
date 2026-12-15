@@ -207,7 +207,8 @@ _KEPT = {}; _LOCK = threading.Lock()
 def key_of(m, vox, how):
     import os
     st = os.stat(m["path"]); look = m.get("look") or {}
-    return (m["path"], st.st_size, st.st_mtime, how, look.get("colour"), look.get("resolution"), repr(m.get("place")), float(vox))
+    return (m["path"], st.st_size, st.st_mtime, how, look.get("colour"), look.get("resolution"), repr(m.get("place")), float(vox),
+            repr(look.get("chains")), look.get("others"))  # (2026-12-15: highlighted chains)
 
 
 def ready(m, vox, how):
@@ -228,7 +229,7 @@ def detail(m, vox, how):
             return _KEPT[k]
     mf = M.read(m["path"]); look = m.get("look") or {}
     place = m.get("place") or {}
-    mesh = M.placed(close_mesh(mf, how, look), mf, place, vox, colour=look.get("colour"))
+    mesh = M.placed(close_mesh(mf, how, look), mf, place, vox, look=look)
     with _LOCK:
         while len(_KEPT) >= KEEP:
             _KEPT.pop(next(iter(_KEPT)))

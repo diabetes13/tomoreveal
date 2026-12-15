@@ -449,13 +449,13 @@ class Studio:
                 notes[m["id"]] = f"the file {m['path']} can't be found"; continue
             place = m.get("place") or dict(centre=[(n - 1) / 2 for n in shape[::-1]], rot=[1.0, 0.0, 0.0, 0.0])
             look = m.get("look") or {}
-            far = {k: v for k, v in look.items() if k not in ("close", "close_at")}  # (the close-up is chosen while drawing)
+            far = {k: v for k, v in look.items() if k not in M.DRAWN_ONLY}  # (the close-up is chosen while drawing)
             sig = (m["path"], st.st_size, st.st_mtime, repr(sorted(far.items())), repr(place), tuple(shape), float(vox), m.get("name"))
             got = self._model_src.get(m["id"])
             if got is None or got[0] != sig:
                 try:
                     mf = M.read(m["path"])
-                    mesh = M.placed(M.drawn(mf, look), mf, place, vox, colour=look.get("colour"))
+                    mesh = M.placed(M.drawn(mf, look), mf, place, vox, look=look)
                     crop, off = M.voxel_mask(mf, look, place, vox, shape)
                 except UserError as e:
                     notes[m["id"]] = str(e); continue

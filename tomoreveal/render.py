@@ -1631,7 +1631,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers):
         if items["legend"].get("fixed"):  # 3.6: every row keeps its place; leaving rows fade (to faint, or out if hidden)
             q = min(1.0, max(0.0, (e - 0.25) / 0.5)); q = q * q * (3 - 2 * q)
             close = items["legend"].get("empty_rows") == "close"  # 3.7 1.3 (R16): hidden rows give up their place
-            rows = []
+            rows, row_keys = [], []
             for kk in ov.legend_order(spec, ds, self.actors):  # 5.1 / 5.2: the structures' order, or the legend's own
                 if not class_spec(spec, ds, kk).get("show", True):
                     continue
@@ -1643,13 +1643,14 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers):
                 if close:  # its place shrinks with the fade (faint rows of greyed structures keep theirs); a leaving row
                     h = there * ((1.0 - q) if go and hidden else 1.0)  # fades faster than its place closes, so the
                     row = row[:2] + (row[2] * (h if h < 1.0 else 1.0), h)  # row sliding up under it stays readable
-                rows.append(row)
+                rows.append(row); row_keys.append(kk)
         else:
-            rows = [(class_spec(spec, ds, kk).get("name", ds.classes[kk]["name"]), legend_colour(kk))
-                    for kk in ov.legend_order(spec, ds, self.actors) if class_spec(spec, ds, kk).get("show", True)
-                    and pvis.get(ds.classes[kk]["key"], 0.0) <= 0.5
-                    and not (focused and e > 0.5 and not keep and kk not in focused)
-                    and not (e > 0.5 and isinstance(mode, dict) and (mode.get("each") or {}).get(ds.classes[kk]["key"]) == "hide")]
+            row_keys = [kk for kk in ov.legend_order(spec, ds, self.actors) if class_spec(spec, ds, kk).get("show", True)
+                        and pvis.get(ds.classes[kk]["key"], 0.0) <= 0.5
+                        and not (focused and e > 0.5 and not keep and kk not in focused)
+                        and not (e > 0.5 and isinstance(mode, dict) and (mode.get("each") or {}).get(ds.classes[kk]["key"]) == "hide")]
+            rows = [(class_spec(spec, ds, kk).get("name", ds.classes[kk]["name"]), legend_colour(kk)) for kk in row_keys]
+        rows = self._model_legend(spec, rows, row_keys)  # 2026-12-15: a model's chains, each on a row of its own
         P.name_runs = {class_spec(spec, ds, kk).get("name", ds.classes[kk]["name"]): class_spec(spec, ds, kk).get("name_runs")
                        for kk in self.actors if class_spec(spec, ds, kk).get("name_runs")}  # 13.2: styled names
         P.legend(items["legend"], rows, shown("legend", bool(s["reveal"])))

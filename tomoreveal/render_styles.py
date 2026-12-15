@@ -67,9 +67,14 @@ class MeshStyles:
         """act._cb_rgb: N x 3 colours (0..1) for `mesh`, blended towards the actor's colour where the part greys or tints
         the structure; None for its own colour."""
         cb = ss.colour_of(st)
-        if cb is None and mesh is not None and "model_rgb" in mesh.point_data and mesh.n_points:  # PLAN-3.7 14: a model
-            rgb = np.asarray(mesh.point_data["model_rgb"], np.float32) / 255.0                    # coloured by chain
-            own = np.asarray(self._legend_col.get(kk, act.GetProperty().GetColor()), np.float32)
+        pd = mesh.point_data if mesh is not None else {}
+        if cb is None and mesh is not None and mesh.n_points and ("model_rgb" in pd or "model_dim" in pd):  # PLAN-3.7 14
+            own = np.asarray(self._legend_col.get(kk, act.GetProperty().GetColor()), np.float32)  # a model coloured by
+            rgb = np.asarray(pd["model_rgb"], np.float32) / 255.0 if "model_rgb" in pd else \
+                np.repeat(own[None, :], mesh.n_points, 0)                                       # chain, element...
+            if "model_dim" in pd:  # 2026-12-15: the chains not highlighted, towards grey
+                d = np.asarray(pd["model_dim"], np.float32)[:, None]; g = np.float32(0.68)  # (a light grey)
+                rgb = (1 - d) * rgb + d * g
             col = np.asarray(act.GetProperty().GetColor(), np.float32); d = float(np.linalg.norm(col - own))
             if d > 1e-3:
                 t = min(1.0, d / 0.3); rgb = (1 - t) * rgb + t * col[None, :]

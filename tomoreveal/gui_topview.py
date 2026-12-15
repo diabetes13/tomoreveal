@@ -43,12 +43,13 @@ def draw_state(win, spec, frames, i, size):
             from .gui_fresh import DROP  # slice (the part at the playhead could cut their tops away: clicks then fell through)
             s = {k: v for k, v in frames[i].items() if k not in DROP}
             nz = win.st.ds.shape[0]; zr = spec.get("z_range") or [0, nz - 1]
-            s.update(k=int(zr[0]), reveal=True, cut="none", e=0.0, target=None, others="keep", caption="", cuts=[],
+            s.update(k=int(zr[0]), reveal=True, cut="all", e=0.0, target=None, others="keep", caption="", cuts=[],
                      pose=top_pose(win, spec, size))
+            s.pop("dr", None)  # (the depth fade's range: this view's own)
             return s, dict(spec, style=dict(spec.get("style") or {}, ortho=True))
         i = js[0]
     s = dict(frames[i], blend=None, lkfrom=None, card=None, e=0.0, target=None)
-    s["pose"] = top_pose(win, spec, size); s.pop("ann", None)
+    s["pose"] = top_pose(win, spec, size); s.pop("ann", None); s.pop("dr", None)  # (the depth fade's range: this view's own)
     dspec = dict(spec, style=dict(spec.get("style") or {}, ortho=True))
     return s, dspec
 

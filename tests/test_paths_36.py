@@ -244,6 +244,32 @@ def test_rows_that_wrap_are_not_cut_in_the_path_settings(window):
     assert not errs, errs
 
 
+def _shows_the_structures(win):
+    """The view from above as the preview draws it shows the structures (2026-12-15: an empty new path drew the slice
+    alone, a blank picture once the tomogram was hidden, while clicks still found the hidden surfaces)."""
+    from tomoreveal import gui_topview as tv
+    spec = win.spec_for(); plan, i = win.st.plan_frame(spec, {"t": win.frame / max(1, win.total - 1)})
+    s, dspec = tv.draw_state(win, spec, plan.frames, i, (480, 270))
+    img = win.st.ren.draw(s, dspec, (480, 270), aa="off")[..., :3].astype(int)
+    drawn = (np.abs(img - img[0, 0]).sum(-1) > 30).mean()
+    assert drawn > 0.1, drawn
+
+
+def test_an_empty_path_after_the_overview_shows_the_segmentation_from_above(window):
+    """The user's case: the playhead in the overview (tomogram hidden there), + Add part ▸ Camera path through points
+    after it: the view from above shows every structure, not a blank picture."""
+    app, win, errs = window
+    win.show_step(win.STEP_MOVIE)
+    ov = next(p for p in win.spec["shots"] if p["type"] == "overview")
+    win.select_part(ov["id"]); start, n = sb.main_range(sb.build_plan(win.spec_for(), win.st.ds), ov["id"])
+    win.frame = start + n - 1; _draw(app, win)
+    win.editor.add_points_path(ov["id"]); _draw(app, win)
+    assert win.top_edit is not None and not win.parts_panel.part(win.top_edit["pid"])["waypoints"]
+    _shows_the_structures(win)
+    from tomoreveal import gui_topview as tv
+    tv.stop(win); assert not errs, errs
+
+
 def test_a_new_points_path_is_laid_out_from_above_on_the_top_surface(window):
     """2026-12-15: + Add part ▸ Camera path through points opens the tomogram seen from above (zoom 0.5x for the whole
     path); a click puts the point on the top surface under the mouse; the corner shows what the camera sees at the
@@ -254,6 +280,7 @@ def test_a_new_points_path_is_laid_out_from_above_on_the_top_surface(window):
     pid = win.selected_part; p = win.parts_panel.part(pid)
     assert p["type"] == "path" and win.top_edit is not None and win.top_edit["pid"] == pid
     assert p["zoom_all"] == 0.5 and p.get("top_height") is None
+    _shows_the_structures(win)
     meshes = [np.asarray(m.points, float) for m in win.st.ds.meshes.values() if m is not None and m.n_points]
     P = np.concatenate(meshes)
     hits = []

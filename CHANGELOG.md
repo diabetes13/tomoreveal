@@ -3,6 +3,7 @@
 ## Not released yet (after 3.14.0)
 
 - **A camera path through points is laid out from above**: adding one (or switching a path to "moves through points") shows the tomogram seen from above with every structure whole; each click puts a point on the top surface under the mouse ("height: on the top surface"; a typed height still works). While editing from above, the lower left corner shows **what the camera sees at the selected point**. New paths start at zoom 0.5× for all points. The "Add point by clicking in the preview" button is gone (clicking from above does it).
+- **Fix: the view from above was blank for a new camera path through points** when the tomogram was hidden in that part of the movie (as it is after the first two parts): the structures were left out of the picture, though clicks still found them. Every structure now shows.
 - **Fix: a new path's first clicks could land under a structure**: with no points yet, the view from above showed the part at the playhead, whose slice could cut the structures' tops away.
 - **Fix: a part's Tomogram and It changes choices were squeezed to one letter**, and **On the picture** showed "legend: as def"; the names now stand beside their choices. The caption box can no longer be stretched tall.
 - **Fix: a "Mean of empty slice" warning** from the soft shadows when a structure's surface was empty.

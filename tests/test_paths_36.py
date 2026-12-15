@@ -242,3 +242,48 @@ def test_rows_that_wrap_are_not_cut_in_the_path_settings(window):
     for r in wrapped:
         assert r.height() >= r.layout().heightForWidth(r.width()), [b.text() for b in r.findChildren(QtW.QPushButton)]
     assert not errs, errs
+
+
+def test_a_new_points_path_is_laid_out_from_above_on_the_top_surface(window):
+    """2026-12-15: + Add part ▸ Camera path through points opens the tomogram seen from above (zoom 0.5x for the whole
+    path); a click puts the point on the top surface under the mouse; the corner shows what the camera sees at the
+    selected point, and clicks still refer to the view from above."""
+    app, win, errs = window
+    win.show_step(win.STEP_MOVIE); _draw(app, win)
+    win.editor.add_points_path(); _draw(app, win)
+    pid = win.selected_part; p = win.parts_panel.part(pid)
+    assert p["type"] == "path" and win.top_edit is not None and win.top_edit["pid"] == pid
+    assert p["zoom_all"] == 0.5 and p.get("top_height") is None
+    meshes = [np.asarray(m.points, float) for m in win.st.ds.meshes.values() if m is not None and m.n_points]
+    P = np.concatenate(meshes)
+    hits = []
+    for f in [(x, y) for x in np.linspace(0.3, 0.7, 5) for y in np.linspace(0.3, 0.7, 5)]:
+        n = len(win.parts_panel.part(pid)["waypoints"])
+        win.on_click(*f); _draw(app, win)
+        ws = win.parts_panel.part(pid)["waypoints"]
+        if len(ws) == n + 1:
+            q = np.asarray(ws[-1]["point"], float)
+            near = P[np.hypot(P[:, 0] - q[0], P[:, 1] - q[1]) < 0.75]
+            if len(near) and q[2] > 0.5:  # (on a structure, not on the bottom slice beside one)
+                hits.append((q[2], near[:, 2].max()))
+    assert len(hits) >= 3, hits  # (several clicks landed on structures)
+    for z, top in hits:
+        assert z >= top - 3.0, (z, top)  # on the top surface (a sloped one within 3 voxels), not underneath
+    from tomoreveal import gui_points
+    gui_points.select(win, pid, [1]); _draw(app, win)
+    got = win._cam_inset
+    assert got is not None and got[1] == 1 and not got[0].isNull() and got[0].width() < win.prev.width()
+    n = len(win.parts_panel.part(pid)["waypoints"]); win.on_click(0.5, 0.5); _draw(app, win)  # (still the view from above)
+    assert len(win.parts_panel.part(pid)["waypoints"]) == n + 1
+    from tomoreveal import gui_topview as tv
+    tv.stop(win); assert win._cam_inset is None
+    # choosing "moves through points" for a path that followed a structure opens the view from above too
+    key = next(k for k in win.st.ds.meshes)
+    fol = sb.new_part("path", source=dict(kind="follow", items=[{"structure": key, "component": None}]))
+    win.editor.insert(fol); win.parts_panel.open(fol["id"]); _draw(app, win)
+    from PySide6 import QtWidgets as QtW
+    cb = [c for c in win.findChildren(QtW.QComboBox) if c.findData("points") >= 0 and c.findData("follow") >= 0][-1]
+    cb.setCurrentIndex(cb.findData("points")); cb.activated.emit(cb.currentIndex()); _draw(app, win)
+    assert win.top_edit is not None and win.top_edit["pid"] == fol["id"]
+    assert win.parts_panel.part(fol["id"])["source"]["kind"] == "points"
+    tv.stop(win); assert not errs, errs

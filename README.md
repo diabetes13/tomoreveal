@@ -497,7 +497,7 @@ They can be combined:
 
 **+ Add part > Camera path along** a structure makes the camera glide along it, for example along a membrane. TomoReveal finds the middle line of the structure (or of the object you click); **Reverse direction** starts from the other end. If the object is too small or round to follow, it says so: use points instead.
 
-**+ Add part > Camera path through points** makes the camera fly through points that you set: **+ Point from this view** (P) stores where the camera is in the preview, after the selected point; **Add point by clicking in the preview** picks a spot on a structure or on the slice, which the camera passes looking at it. Each point can **stop** the camera for some seconds. In the preview, drag a numbered point to move it, or right-click it to delete it.
+**+ Add part > Camera path through points** makes the camera fly through points that you set: **+ Point from this view** (P) stores where the camera is in the preview, after the selected point; a new path opens the tomogram **seen from above**, where each click puts a point on the top surface under the mouse (or press **Draw the path** and draw it), and a small picture in the corner shows what the camera sees at the selected point. Each point can **stop** the camera for some seconds. In the preview, drag a numbered point to move it, or right-click it to delete it.
 
 For both: **Camera** sets the distance and the side the camera looks from, **Looks** whether it looks at the path or a little ahead and whether it moves at even speed or slows down at the ends. The path is drawn in the preview while the part is selected, never in the movie.
 

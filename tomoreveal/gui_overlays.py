@@ -5,7 +5,6 @@ from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
 from .gui_numbers import NumberEdit
 from . import edits, overlays as ov
-from .gui_clicks import PathPoints
 from .gui_theme import DIM
 
 SNAP = 0.015      # fraction of the frame within which an item snaps to an edge, a corner or a centre line
@@ -426,9 +425,14 @@ def part_overlay_row(win, pid, p):
     w = QtW.QWidget(); h = FlowLayout(w)  # (3.7: goes on in a second line in the narrow inspector)
     cur = p.get("overlays") or {}
     for name, text in PART_ITEMS:
-        cb = QtW.QComboBox(); cb.setToolTip(f"The {text} during this part"); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(8)
-        for t, d in ((f"{text}: as default", "default"), (f"{text}: show", "show"), (f"{text}: hide", "hide")):
+        cb = QtW.QComboBox(); cb.setToolTip(f"The {text} during this part"); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(10)
+        for t, d in (("as default", "default"), ("show", "show"), ("hide", "hide")):
             cb.addItem(t, d)
+        lab = QtW.QLabel(text); lab.setToolTip(cb.toolTip())
+        lab.setMinimumWidth(max(lab.fontMetrics().horizontalAdvance(t) for _, t in PART_ITEMS) + 4)  # (the choices line up)
+        # 2026-12-15: the name beside its choice ("legend: as def" was cut off in the narrow inspector)
+        pair = QtW.QWidget(); ph = QtW.QHBoxLayout(pair); ph.setContentsMargins(0, 0, 0, 0); ph.setSpacing(4)
+        ph.addWidget(lab); ph.addWidget(cb)
         cb.setCurrentIndex(max(0, cb.findData(cur.get(name, "default"))))
 
         def chose(j, name=name, cb=cb):
@@ -436,7 +440,7 @@ def part_overlay_row(win, pid, p):
             if part is not None:
                 o = dict(part.get("overlays") or {}); o[name] = cb.itemData(j)
                 win.parts_panel.set(pid, "overlays", {k: v for k, v in o.items() if v != "default"} or None)
-        cb.activated.connect(chose); h.addWidget(cb)
+        cb.activated.connect(chose); h.addWidget(pair)
     return w
 
 
@@ -535,8 +539,8 @@ class OverlayDrag(QtC.QObject):
         if w.spec is None or w.gen is not None or w.busy or f is None:
             return False
         m = w.clicks.mode
-        if m is not None and not (isinstance(m, PathPoints) and (self.hit(f) or "").startswith(("marker:", "look:"))):
-            return False  # a click mode is on: the click is for it (numbered path points stay draggable while adding points)
+        if m is not None:
+            return False  # a click mode is on: the click is for it
         cd = getattr(w, "cut_drag", None)
         if m is None and cd is not None and cd.press(f, mods):  # a selected cut's faces (after PLAN-3.7)
             self.drag = dict(name="cut", mode="cut"); return True

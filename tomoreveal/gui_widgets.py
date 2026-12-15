@@ -260,6 +260,8 @@ class Preview(QtW.QLabel):
                 from .gui_points import selected as _psel
                 more = [i for i in _psel(w, w.parts_panel.part(w.selected_part)) if i != sel] if hasattr(w, "_path_more") else []
                 p = QtG.QPainter(self); paint_path(p, self, ren.shown_path, sel, hov, more=more, insert_at=getattr(w, "_line_hover", None)); p.end()
+            from .gui_topview import paint_inset  # 2026-12-15: the camera's picture while editing a path from above
+            p = QtG.QPainter(self); paint_inset(p, self, w); p.end()
             from .gui_annotations import paint_selection
             p = QtG.QPainter(self); paint_selection(p, self, w); p.end()
             if self.pen is not None and self.pen.stroke is not None:

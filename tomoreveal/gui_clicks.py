@@ -172,27 +172,6 @@ class CloseupObjects(Mode):
         win.req = {"at": {"part": self.part, "u": 0.5}}; win.schedule(0)  # the close-up again
 
 
-class PathPoints(Mode):
-    """'Add point by clicking in the preview' of a camera path: each click adds a point at its end, until Esc. Since
-    2026-12-15 on a fresh scene (every structure, the main view to start), so a part before the path that shows nothing
-    still leaves something to click."""
-    stays = True; main = False; fresh = "scene"
-    message = "Click a structure or the slice to add a point. Press Esc when done."
-
-    def __init__(self, part):
-        self.part = part
-
-    def click(self, win, fx, fy):
-        pt = win.st.ren.pick_point(fx, fy) if win.st.ren is not None else None
-        part = win.parts_panel.part(self.part)
-        if pt is None or part is None:
-            win.say("Nothing there. Click on a structure or on the slice.", "err"); return True
-        ws = list(part.get("waypoints") or []); ws.append(dict(point=[float(v) for v in pt], pause=0.0))
-        part["waypoints"] = ws; win.editor.commit(select=self.part)
-        win.say(f"Point {len(ws)} added. Click more, or press Esc when done.", "ok")
-        return True
-
-
 class PathObject(Mode):
     """'one object I click in the preview...' of a camera path: the camera follows the object clicked."""
     needs_segmentation = True
@@ -438,14 +417,13 @@ class ClickModes(QtC.QObject):
             self.end()
 
     def check(self):
-        """After a change, undo or redo: a mode whose part or arrow is gone ends, and so does adding points to a path
-        that no longer goes through points."""
+        """After a change, undo or redo: a mode whose part or arrow is gone ends."""
         m, w = self.mode, self.win
         if m is None or w.spec is None:
             return
         if m.part is not None:
             p = w.parts_panel.part(m.part)
-            if p is None or isinstance(m, PathPoints) and (p.get("source") or {}).get("kind") != "points":
+            if p is None:
                 self.end()
         elif m.arrow is not None and not any(a["id"] == m.arrow for a in w.spec.get("annotations") or []):
             self.end()

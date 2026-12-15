@@ -776,11 +776,20 @@ class MovieEditor(QtC.QObject):
         for c in self.win.listed_structures(mesh_only=True):
             sub.addAction(self.win.parts_panel._name(c["key"]),
                           lambda key=c["key"]: self.insert(sb.new_part("path", source=dict(kind="follow", items=[{"structure": key, "component": None}])), after))
-        a = menu.addAction("Camera path through points", lambda: self.insert(sb.new_part("path", source=dict(kind="points", items=[])), after))
-        a.setToolTip("The camera flies through points you set")
+        a = menu.addAction("Camera path through points", lambda: self.add_points_path(after))
+        a.setToolTip("The camera flies through points you set: the tomogram is shown from above, click where it should pass")
         a = menu.addAction("Fly-through...", lambda: self.add_flythrough(after))  # PLAN-3.7 9.4
         a.setToolTip("The camera flies from outside into the tomogram, through the widest gap between the structures. "
                      "It becomes a path through points you can change.")
+
+    def add_points_path(self, after=None):
+        """+ Add part ▸ Camera path through points: the new part, then the view from above to click its points in
+        (2026-12-15: an overview to click on, each point on the top surface under the mouse)."""
+        part = sb.new_part("path", source=dict(kind="points", items=[]))
+        self.insert(part, after)
+        if self.win.parts_panel.part(part["id"]) is not None:
+            from . import gui_topview as tv
+            tv.start(self.win, part["id"])
 
     def add_flythrough(self, after=None):
         """+ Add part ▸ Fly-through...: asks for its settings, then adds a path through points (one Undo step)."""

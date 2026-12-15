@@ -55,6 +55,7 @@ class RichText(QtW.QWidget):
             b.clicked.connect(lambda _c=False, key=key: self.toggle(key)); bar.addWidget(b); self.btn[key] = b
         bar.addStretch(1); v.addLayout(bar)
         self.edit = _Edit(single); self.edit.setParent(self); v.addWidget(self.edit)
+        self.setSizePolicy(QtW.QSizePolicy.Preferred, QtW.QSizePolicy.Fixed)  # (2026-12-15: a form stretched it tall)
         self.edit.setPlaceholderText(placeholder); self.edit.setToolTip(tip or "The text; select words and use the buttons above to style them")
         self.edit.done.connect(self._done); self.edit.cursorPositionChanged.connect(self._sync)
         self.edit.textChanged.connect(lambda: self.textChanged.emit(self.text()))

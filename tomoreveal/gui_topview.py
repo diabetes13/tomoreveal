@@ -39,11 +39,56 @@ def draw_state(win, spec, frames, i, size):
     pid = win.top_edit["pid"]
     if frames[i].get("part") != pid or frames[i].get("phase") != "main":
         js = [j for j, f in enumerate(frames) if f.get("part") == pid and f.get("phase") == "main"]
-        i = js[0] if js else i
+        if not js:  # 2026-12-15: a path with fewer than two points has no frames yet: every structure whole, on the bottom
+            from .gui_fresh import DROP  # slice (the part at the playhead could cut their tops away: clicks then fell through)
+            s = {k: v for k, v in frames[i].items() if k not in DROP}
+            nz = win.st.ds.shape[0]; zr = spec.get("z_range") or [0, nz - 1]
+            s.update(k=int(zr[0]), reveal=True, cut="none", e=0.0, target=None, others="keep", caption="", cuts=[],
+                     pose=top_pose(win, spec, size))
+            return s, dict(spec, style=dict(spec.get("style") or {}, ortho=True))
+        i = js[0]
     s = dict(frames[i], blend=None, lkfrom=None, card=None, e=0.0, target=None)
     s["pose"] = top_pose(win, spec, size); s.pop("ann", None)
     dspec = dict(spec, style=dict(spec.get("style") or {}, ortho=True))
     return s, dspec
+
+
+INSET = 0.3  # the camera's picture while editing from above: this share of the preview's width
+
+
+def camera_inset(win, spec, frames, size):
+    """2026-12-15: while a path is edited from above, what its camera sees at the selected point (point 1 when none is
+    selected), drawn small into win._cam_inset = (QImage, point index) and painted over the corner of the preview. Drawn
+    before the view from above, so clicks still refer to that view."""
+    win._cam_inset = None
+    pid = win.top_edit["pid"]; part = win.parts_panel.part(pid)
+    if part is None or len(part.get("waypoints") or []) < 2 or win.st.ren is None:
+        return
+    i = win.path_point[1] if win.path_point and win.path_point[0] == pid else 0
+    j = win.point_frame(pid, i)
+    if j is None or not (0 <= j < len(frames)):
+        return
+    w = max(160, int(size[0] * INSET)) // 2 * 2; h = max(90, int(round(w * size[1] / size[0]))) // 2 * 2
+    from .gui_widgets import to_qimage
+    img = win.st.ren.draw(frames[j], spec, (w, h), aa="off", preview=False)
+    win._cam_inset = (to_qimage(img), i)
+
+
+def paint_inset(p, prev, win):
+    """The camera's picture of camera_inset in the lower left corner of the picture, with what it shows."""
+    got = getattr(win, "_cam_inset", None)
+    if got is None or not active(win) or not prev.image_px():
+        return
+    img, i = got
+    a, b = prev.to_widget(0, 0), prev.to_widget(1, 1); W = b.x() - a.x()
+    w = W * INSET; h = w * img.height() / max(1, img.width()); m = 10
+    r = QtC.QRectF(a.x() + m, b.y() - m - h, w, h)
+    p.drawImage(r, img)
+    p.setPen(QtG.QPen(QtG.QColor("#ffd23f"), 2)); p.setBrush(QtC.Qt.NoBrush); p.drawRect(r)
+    text = f"What the camera sees at point {i + 1}"
+    f = p.font(); f.setBold(True); p.setFont(f); fm = p.fontMetrics()
+    t = QtC.QRectF(r.x(), r.y() - fm.height() - 6, fm.horizontalAdvance(text) + 12, fm.height() + 6)
+    p.fillRect(t, QtG.QColor(0, 0, 0, 170)); p.setPen(QtG.QColor("#ffffff")); p.drawText(t, QtC.Qt.AlignCenter, text)
 
 
 def height_of(win, part, f):
@@ -78,14 +123,14 @@ def start(win, pid):
         win.parts_panel.fill_details(pid)
     strip(win).show(); strip(win).update()
     win.req = {"at": {"part": pid, "u": 0.0}}; win.schedule(0)
-    win.say("Seen from above. Click to add points, drag a point to move it, or tick 'Draw the path' and draw it. "
-            "Esc or 'Edit from above' again goes back.", "ok")
+    win.say("Seen from above. Click to add points (each on the top surface under the mouse), drag a point to move it, "
+            "or press 'Draw the path' and draw it. Esc or 'Edit from above' again goes back.", "ok")
 
 
 def stop(win):
     if getattr(win, "top_edit", None) is None:
         return
-    pid = win.top_edit["pid"]; win.top_edit = None
+    pid = win.top_edit["pid"]; win.top_edit = None; win._cam_inset = None
     if getattr(win, "_top_strip", None) is not None:
         win._top_strip.hide()
     if win.parts_panel.open_id == pid:

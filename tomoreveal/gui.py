@@ -1735,6 +1735,7 @@ def build_gui(args):
             top = QtW.QWidget(); row = FlowLayout(top)  # (3.7: goes on in a second line in the narrow inspector)
             row.addWidget(QtW.QLabel("Tomogram"))
             cb = QtW.QComboBox(); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            cb.setMinimumContentsLength(20)  # (2026-12-15: it was squeezed to one letter)
             look = tomo_level_words(default_opacity(self.spec or {}, has_t))
             for text, mode in ((f"as in the Look step ({look})", "default"), ("shown", "shown"), ("faded", "faded"), ("hidden", "hidden")):
                 cb.addItem(text, mode)
@@ -1746,9 +1747,9 @@ def build_gui(args):
             row.addWidget(cb); row.addWidget(op)
             low = QtW.QWidget(); row2 = FlowLayout(low)
             row2.addWidget(QtW.QLabel("It changes"))  # 2026-12-13: said as a sentence ("over the first" was unclear)
-            how = QtW.QComboBox(); how.addItem("quickly, at the start of the part, in", "start")
+            how = QtW.QComboBox(); how.addItem("quickly, at the start, in", "start")
             how.addItem("slowly, across the whole part", "whole")
-            how.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            how.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); how.setMinimumContentsLength(24)
             how.setCurrentIndex(1 if t.get("whole") else 0)
             how.setToolTip("How the tomogram goes from what the part before showed to what this part shows. Quickly: "
                            "in the first seconds of this part (you choose how many). Slowly: the change takes the whole "
@@ -2105,6 +2106,10 @@ def build_gui(args):
                 if self.parts_panel.part(self.top_edit["pid"]) is None:
                     gui_topview.stop(self)
                 else:
+                    try:  # 2026-12-15: what the camera sees at the selected point, drawn first (clicks refer to the top view)
+                        gui_topview.camera_inset(self, spec, frames, size)
+                    except Exception:  # (a picture that can't be drawn leaves the corner empty, never the view from above)
+                        traceback.print_exc(); self._cam_inset = None
                     state, dspec = gui_topview.draw_state(self, spec, frames, i, size)
             if self.fresh is not None:  # 2026-12-13: drawing something new on a fresh scene, not on the part shown
                 from . import gui_fresh

@@ -87,7 +87,6 @@ TEXTS = {
     "text:Reverse direction": "Glide from the other end.",
     "label:Points": "The points the camera moves through, in order. Each can pause.",
     "text:Add point at the current view": "Stores where the camera is now in the preview.",
-    "text:Add point by clicking in the preview": "Click a structure or the slice; the camera will pass near it, looking at it. Esc or this button again stops.",
     "label:Camera": "Distance from the path, the side the camera looks from, and its height.",
     "label:Looks": "Look at the path or a little ahead, and the speed along it.",
     "text:show the path in the preview": "Draw the camera's path in the preview while this part is selected. It is never in the movie.",

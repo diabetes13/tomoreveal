@@ -508,6 +508,8 @@ class BakedShadows:
             return hit[1]
         from scipy import ndimage
         p = np.asarray(mesh.points, np.float32); q = self.Q
+        if not len(p):  # 2026-12-15: an empty surface (all of it cut away): nothing to shade ("Mean of empty slice")
+            return np.ones(0, np.float32)
         n = mesh.point_data.get("Normals")
         if n is None:
             n = mesh.compute_normals(cell_normals=False, auto_orient_normals=False).point_data["Normals"]

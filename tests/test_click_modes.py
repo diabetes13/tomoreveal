@@ -52,7 +52,6 @@ def modes(ids):
         "new close-up": lambda: clk.NewCloseup(None),
         "object of a close-up": lambda: clk.CloseupObject(ids["a"], ids["key"]),
         "several objects": lambda: clk.CloseupObjects(ids["a"]),
-        "path points": lambda: clk.PathPoints(ids["pts"]),
         "object of a path": lambda: clk.PathObject(ids["fol"]),
         "region": lambda: clk.Region(None, None),
         "new arrow": lambda: clk.NewArrow(),
@@ -105,7 +104,7 @@ def test_open_ends_a_click_mode(window, tmp_path):
     assert is_off(win) and not errs, errs
 
 
-@pytest.mark.parametrize("name", ["object of a close-up", "several objects", "path points", "object of a path", "more pointers"])
+@pytest.mark.parametrize("name", ["object of a close-up", "several objects", "object of a path", "more pointers"])
 def test_a_mode_for_a_part_ends_when_another_part_is_selected_or_opened(window, name):
     app, win, errs, ids = window
     make = modes(ids)[name]; own = make().part
@@ -125,7 +124,7 @@ def remove(win, ids, own):
 
 
 @pytest.mark.parametrize("how", ["delete", "undo", "redo"])
-@pytest.mark.parametrize("name", ["object of a close-up", "several objects", "path points", "object of a path", "more pointers"])
+@pytest.mark.parametrize("name", ["object of a close-up", "several objects", "object of a path", "more pointers"])
 def test_a_mode_ends_when_its_part_or_arrow_is_gone(window, name, how):
     app, win, errs, ids = window
     make = modes(ids)[name]; own = make().part
@@ -141,13 +140,6 @@ def test_a_mode_ends_when_its_part_or_arrow_is_gone(window, name, how):
     pump(app); assert is_off(win)
     assert not errs, errs
 
-
-def test_path_points_end_when_the_path_no_longer_goes_through_points(window):
-    app, win, errs, ids = window
-    win.clicks.start(clk.PathPoints(ids["pts"]))
-    part = win.parts_panel.part(ids["pts"]); part["source"] = dict(kind="follow", items=[{"structure": ids["key"], "component": None}])
-    win.editor.commit(select=ids["pts"]); pump(app)
-    assert is_off(win) and not errs, errs
 
 
 @pytest.mark.parametrize("name", ["new close-up", "region", "new arrow"])
@@ -185,18 +177,6 @@ def test_a_cancelled_click_does_not_keep_its_place(window):
     assert not errs, errs
 
 
-def test_esc_ends_the_click_mode_first_and_then_the_path_editor(window):
-    """G-56: with the path editor on and 'Add point by clicking' on, Esc ended the wrong one."""
-    app, win, errs, ids = window
-    win.select_part(ids["pts"]); win.req = win._main_req(); win.prev_timer.stop(); win.do_preview(); pump(app)
-    assert win.editing_path() is not None
-    win.clicks.start(clk.PathPoints(ids["pts"]))
-    QtTest.QTest.keyClick(win, QtCore.Qt.Key_Escape)
-    assert is_off(win) and win.editing_path() is not None
-    QtTest.QTest.keyClick(win, QtCore.Qt.Key_Escape)
-    assert win.editing_path() is None
-    assert not errs, errs
-
 
 @pytest.mark.parametrize("name", ["new close-up", "object of a close-up", "object of a path"])
 def test_a_click_on_nothing_keeps_the_mode_on(window, name):
@@ -227,18 +207,4 @@ def test_a_click_mode_keeps_its_cursor_and_gets_clicks_on_labels(window, name):
     QtTest.QTest.mouseClick(win.prev, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, at); pump(app, 5)
     assert dict(win.spec.get("overlays", {}).get("legend", {})) == lg
     assert got if not m.box else win.clicks.mode is m  # (a frame is drawn by dragging; a click alone draws none)
-    assert not errs, errs
-
-
-def test_path_points_stay_draggable_while_points_are_added(window):
-    app, win, errs, ids = window
-    win.select_part(ids["pts"]); win.req = win._main_req(); win.prev_timer.stop(); win.do_preview(); pump(app)
-    r = win.prev.overlay.rects().get("marker:0")
-    assert r is not None
-    f = ((r[0][0] + r[0][2]) / 2, (r[0][1] + r[0][3]) / 2)
-    win.clicks.start(clk.PathPoints(ids["pts"]))
-    assert win.prev.overlay.press(f, QtCore.Qt.NoModifier) and win.prev.overlay.drag["mode"] == "marker"
-    win.prev.overlay.drag = None
-    win.clicks.start(clk.NewArrow())
-    assert not win.prev.overlay.press(f, QtCore.Qt.NoModifier)  # other modes get the click
     assert not errs, errs

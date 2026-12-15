@@ -6,7 +6,7 @@ from .gui_icons import set_icon
 from . import storyboard as sb
 from .paths import PATH_CAMERA, point_values
 from .gui_theme import DIM
-from .gui_clicks import PathObject, PathPoints
+from .gui_clicks import PathObject
 
 SIDES = (("above", "above"), ("from the left", "left"), ("from the right", "right"), ("behind, looking along it", "behind"),
          ("as the main view", "free"))
@@ -114,8 +114,13 @@ def path_rows(panel, pid, p, form):
         if q is not None:
             panel.set(pid, "camera", {**PATH_CAMERA, **(q.get("camera") or {}), **kw})
     src = p.get("source") or {}; kind = src.get("kind", "follow")
-    form.addRow("The camera", _combo((("follows a structure", "follow"), ("moves through points", "points")), kind,
-                                     lambda v: panel.set(pid, "source", dict(part().get("source") or {}, kind=v), rebuild=True)))
+    def camera_kind(v):
+        if v == "points":  # 2026-12-15: lay the points out from above at once (switches the source itself)
+            from . import gui_topview as tv
+            tv.start(win, pid)
+        else:
+            panel.set(pid, "source", dict(part().get("source") or {}, kind=v), rebuild=True)
+    form.addRow("The camera", _combo((("follows a structure", "follow"), ("moves through points", "points")), kind, camera_kind))
     if kind == "follow":
         items = [(it.get("structure"), it.get("component")) for it in src.get("items", [])]
         names = []
@@ -185,15 +190,15 @@ def path_rows(panel, pid, p, form):
         nz = win.st.ds.shape[0] if win.st.ds is not None else 100
         hz = _spin(-1, nz - 1, -1 if p.get("top_height") is None else float(p["top_height"]),
                    lambda v: panel.set(pid, "top_height", None if v < 0 else float(v)), step=1, decimals=0, prefix="height ")
-        hz.setSpecialValueText("height: on what is clicked")
-        hz.setToolTip("Height (z, in slices) of new points: 'on what is clicked' puts them on the structure or slice under the "
-                      "mouse; a number puts every new point at that height. Change single points below, or in the strip under "
+        hz.setSpecialValueText("height: on the top surface")
+        hz.setToolTip("Height (z, in slices) of new points: 'on the top surface' puts each one on the top of the structure (or "
+                      "the slice) under the mouse, seen from above; a number puts every new point at that height. Change single points below, or in the strip under "
                       "the preview while editing from above.")
         wps = p.get("waypoints") or []
         if not wps:  # 2026-12-15: say how to begin
-            hint = QtW.QLabel("No points yet. Easiest: Draw the path (you look down on the tomogram and draw it like a pen "
-                              "line), or Edit from above and click where the camera should pass. You can also click points "
-                              "below on a fresh view.")
+            hint = QtW.QLabel("No points yet. Seen from above, click where the camera should pass (each point sits on the "
+                              "top surface under the mouse), or press Draw the path and draw it like a pen line. The small "
+                              "picture shows what the camera sees at the selected point.")
             hint.setWordWrap(True); form.addRow("", hint)
         form.addRow("Lay out", _row(above, drawb, hz))
         new_interp = p.get("interp") == 2
@@ -215,18 +220,14 @@ def path_rows(panel, pid, p, form):
             play = QtW.QPushButton("Play path"); play.setToolTip("Play just this part in the preview")
             play.clicked.connect(lambda: win.play_part(pid))
             form.addRow("Zoom", _row(za, play))
-        click = QtW.QPushButton("Add point by clicking in the preview"); click.setCheckable(True); win.clicks.follow(click, lambda m: isinstance(m, PathPoints) and m.part == pid)
-        click.setToolTip("Click a structure or the slice; the camera will pass near it, looking at it. Esc ends.")
-        click.toggled.connect(lambda on: win.clicks.start(PathPoints(pid)) if on else win.clicks.end())
-        form.addRow("", _row(click))
         fade = QtW.QCheckBox("Fade structures the camera passes through"); fade.setChecked(bool(p.get("fade_near")))
         fade.setToolTip("A structure fades out as the camera comes close to it, and comes back once the camera has passed "
                         "(for flights into the tomogram)")
         fade.toggled.connect(lambda on: panel.set(pid, "fade_near", bool(on) or None))
         form.addRow("", fade)
-        click.setToolTip(click.toolTip() + " In the preview, drag a numbered point to move it (facing you; hold X, Y or Z to move "
-                         "along that axis, Alt to move it nearer or further); Ctrl+click selects several; click the line "
-                         "between two points to insert one; right-click a point to delete it.")
+        above.setToolTip(above.toolTip() + " Outside it, drag a numbered point in the preview to move it (facing you; hold X, "
+                         "Y or Z to move along that axis, Alt to move it nearer or further); Ctrl+click selects several; click "
+                         "the line between two points to insert one; right-click a point to delete it.")
     cam = dict(PATH_CAMERA, **(p.get("camera") or {}))
     dist = _spin(0.2, 5, cam["distance"], lambda v: setcam(distance=float(v)), suffix=" x")
     speed = _combo(SPEEDS, p.get("speed", "even"), lambda v: panel.set(pid, "speed", v))

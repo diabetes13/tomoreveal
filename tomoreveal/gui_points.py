@@ -351,7 +351,8 @@ def points_rows(panel, pid, p, form):
                                                             "neighbours (the first and last stay). Press again for more.")
     smb.clicked.connect(lambda: _whole(win, pid, lambda ws: pe.smoothed(ws, sm.value() / 100), "The path is smoother."))
     flat = QtW.QPushButton("All the same height")
-    flat.setToolTip("Every point at one height: the selected point's height, or the average height when none is selected. "
+    flat.setToolTip("Every point at one height: that of the selected point (the average of the selected points when there "
+                    "are several), or the average of all points when none is selected. "
                     "The camera then flies level; change the height afterwards with the selected points' Height.")
     flat.setEnabled(len(wps) > 1); flat.clicked.connect(lambda: level(win, pid))
     form.addRow("Shape", _row(rev, even, smb, _pair(QtW.QLabel("less"), sm, QtW.QLabel("more")), flat))
@@ -366,12 +367,13 @@ def points_rows(panel, pid, p, form):
 
 
 def level(win, pid):
-    """All the same height (2026-12-15): every point at the selected point's height (one selected), else the average."""
+    """All the same height (2026-12-15): every point at the height of the selected points (their average when there are
+    several), or at the average of all points when none is selected."""
     p = win.parts_panel.part(pid)
     if p is None or len(p.get("waypoints") or []) < 2:
         return
-    wps = p["waypoints"]; sel = selected(win, p)
-    zs = [(pe.where(wps[i]) or [0, 0, 0])[2] for i in (sel if len(sel) == 1 else range(len(wps))) if i < len(wps)]
+    wps = p["waypoints"]; sel = [i for i in selected(win, p) if i < len(wps)]
+    zs = [(pe.where(wps[i]) or [0, 0, 0])[2] for i in (sel or range(len(wps)))]
     z = round(float(np.mean(zs)), 1) if zs else 0.0
     _whole(win, pid, lambda ws: pe.with_height(ws, range(len(ws)), z), f"Every point is now at height {z:g}.")
 

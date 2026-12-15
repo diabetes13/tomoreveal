@@ -3,7 +3,7 @@ import json
 
 import numpy as np
 import pytest
-from PySide6 import QtCore, QtTest
+from PySide6 import QtCore, QtGui, QtTest
 
 import tomoreveal as tr
 from tomoreveal import camera, paths
@@ -184,12 +184,61 @@ def test_draw_starts_from_above_and_all_points_go_level(window):
     assert win.top_edit is not None and win.top_edit["pid"] == pid and win.top_edit["draw"]
     assert _button(win, "Draw the path").isChecked()
     p = win.parts_panel.part(pid)
-    p["waypoints"] = [dict(point=[10.0 * i, 20.0, z], pause=0.0) for i, z in enumerate((5.0, 25.0, 15.0))]
+    p["waypoints"] = [dict(point=[10.0 * i, 20.0, z], pause=0.0) for i, z in enumerate((5.0, 25.0, 45.0))]
     win.editor.commit(select=pid); _draw(app, win)
     win._top_strip.repaint()  # (the axis and labels paint without errors)
-    gui_points.level(win, pid); _draw(app, win)
-    assert [w["point"][2] for w in win.parts_panel.part(pid)["waypoints"]] == [15.0, 15.0, 15.0]
+
+    def heights():
+        return [w["point"][2] for w in win.parts_panel.part(pid)["waypoints"]]
+    gui_points.select(win, pid, []); gui_points.level(win, pid); _draw(app, win)
+    assert heights() == [25.0, 25.0, 25.0]  # none selected: the average of all points
+    win.editor.undo(); _draw(app, win); assert heights() == [5.0, 25.0, 45.0]
+    gui_points.select(win, pid, [2]); gui_points.level(win, pid); _draw(app, win)
+    assert heights() == [45.0, 45.0, 45.0]  # one selected: its height
     win.editor.undo(); _draw(app, win)
-    assert [w["point"][2] for w in win.parts_panel.part(pid)["waypoints"]] == [5.0, 25.0, 15.0]
+    gui_points.select(win, pid, [0, 1]); gui_points.level(win, pid); _draw(app, win)
+    assert heights() == [15.0, 15.0, 15.0]  # several selected: their average, not that of all points
+    win.editor.undo(); _draw(app, win); assert heights() == [5.0, 25.0, 45.0]
     from tomoreveal import gui_topview as tv
     tv.stop(win); assert not errs, errs
+
+
+def test_the_height_strip_is_readable_on_the_dark_window(window):
+    """2026-12-15: the strip's point numbers were black, lost on the dark window; they take the theme's text colour."""
+    from tomoreveal import gui_theme, gui_topview as tv
+    app, win, errs = window
+    pid = _path_part(app, win)
+    win.parts_panel.part(pid)["waypoints"] = [dict(point=[10.0 * i, 20.0, z], pause=0.0) for i, z in enumerate((5.0, 25.0))]
+    win.editor.commit(select=pid); tv.start(win, pid); _draw(app, win)
+    st = win._top_strip; st.setPalette(gui_theme.dark_palette()); st.resize(600, st.height())
+    img = st.grab().toImage()
+    q = st._xy(0, 2, 5.0)  # point 1: its number is drawn just above it
+    light = [QtGui.QColor(img.pixel(x, y)).lightness() for x in range(int(q.x()) - 8, int(q.x()) + 9)
+             for y in range(int(q.y()) - 19, int(q.y()) - 8)]
+    every = [QtGui.QColor(img.pixel(x, y)).lightness() for x in range(0, img.width(), 7) for y in range(0, img.height(), 5)]
+    assert float(np.median(every)) < 80  # a dark strip
+    assert max(light) > 150, max(light)  # light text on it
+    tv.stop(win); assert not errs, errs
+
+
+def test_rows_that_wrap_are_not_cut_in_the_path_settings(window):
+    """2026-12-15: a row of settings that goes on in a second line (FlowLayout) gets the height of all its lines; in
+    the path settings Smooth the path and Update from this view were cut in half."""
+    from PySide6 import QtWidgets as QtW
+    from tomoreveal.gui_widgets import FlowLayout
+    app, win, errs = window
+    win.resize(1600, 1000); win.show_step(win.STEP_MOVIE)
+    pid = _path_part(app, win)
+    win.parts_panel.part(pid)["waypoints"] = [dict(point=[30.0 + 25 * i, 40.0, 10.0], pause=0.0) for i in range(5)]
+    from tomoreveal import gui_points
+    win.editor.commit(select=pid); win.parts_panel.open(pid); gui_points.select(win, pid, [1])  # (a point selected: Update shows)
+    for _ in range(30):
+        app.processEvents()
+    rows = [w for w in win.findChildren(QtW.QWidget) if isinstance(w.layout(), FlowLayout) and w.isVisibleTo(win.window())
+            and w.width() > 0]
+    wrapped = [r for r in rows if r.layout().heightForWidth(r.width()) > max(
+        (c.sizeHint().height() for c in r.findChildren(QtW.QWidget) if c.parent() is r), default=0) + 4]
+    assert any(any(b.text() == "Smooth the path" for b in r.findChildren(QtW.QPushButton)) for r in wrapped)
+    for r in wrapped:
+        assert r.height() >= r.layout().heightForWidth(r.width()), [b.text() for b in r.findChildren(QtW.QPushButton)]
+    assert not errs, errs

@@ -447,7 +447,8 @@ class Studio:
                 st = os.stat(m["path"])
             except OSError:
                 notes[m["id"]] = f"the file {m['path']} can't be found"; continue
-            place = m.get("place") or dict(centre=[(n - 1) / 2 for n in shape[::-1]], rot=[1.0, 0.0, 0.0, 0.0])
+            lead = M.leader_of(self.models, m)  # 2026-12-15: in the place of another model (a .glb and its PDB)
+            place = (lead or m).get("place") or dict(centre=[(n - 1) / 2 for n in shape[::-1]], rot=[1.0, 0.0, 0.0, 0.0])
             look = m.get("look") or {}
             far = {k: v for k, v in look.items() if k not in M.DRAWN_ONLY}  # (the close-up is chosen while drawing)
             sig = (m["path"], st.st_size, st.st_mtime, repr(sorted(far.items())), repr(place), tuple(shape), float(vox), m.get("name"))

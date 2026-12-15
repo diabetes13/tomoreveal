@@ -24,8 +24,10 @@ from .common import UserError
 
 ATOM_EXTS = (".pdb", ".ent", ".cif", ".mmcif")
 MAP_EXTS = (".map", ".mrc", ".ccp4", ".map.gz", ".mrc.gz", ".ccp4.gz")
-MESH_EXTS = (".obj", ".stl", ".ply", ".vtk", ".vtp")
-DIALOG_FILTER = "Models (*.pdb *.ent *.cif *.mmcif *.map *.mrc *.ccp4 *.map.gz *.obj *.stl *.ply *.vtk *.vtp)"
+MESH_EXTS = (".obj", ".stl", ".ply", ".vtk", ".vtp", ".glb", ".gltf")
+GLTF_EXTS = (".glb", ".gltf")  # 2026-12-15: a scene saved from ChimeraX ("save name.glb"), in Å
+DIALOG_FILTER = ("Models (*.pdb *.ent *.cif *.mmcif *.map *.mrc *.ccp4 *.map.gz *.glb *.gltf *.obj *.stl *.ply *.vtk "
+                 "*.vtp)")
 DRAW = (("molecular surface", "surface"), ("backbone tube", "tube"), ("atoms as balls", "balls"))
 COLOURS = (("one colour", "one"), ("by chain", "chain"), ("by polymer", "polymer"), ("rainbow, start to end", "rainbow"),
            ("by element", "element"), ("by B-factor", "bfactor"), ("by hydrophobicity", "hydrophobic"))
@@ -44,6 +46,18 @@ MANY_ATOMS = 200_000       # atoms as balls: a warning above this, and every n-t
 BIG_MAP = 1 << 30          # bytes: a map larger than this is read at half size (every 2nd voxel)
 MARKERS = (("a box", "box"), ("the box's edges", "outline"), ("a dot", "dot"), ("nothing", "none"))
 # 2026-12-15: what stands for a model in the parts it is left out of (missing = "none": older projects unchanged)
+MESH_COLOURS = (("as in the file", "file"), ("one colour", "one"), ("by piece", "chain"))  # a mesh's pieces
+CHIMERAX_SAVES = (  # 2026-12-15: the commands the From ChimeraX… card copies (title, command, tooltip)
+    ("As it looks now (maps, regions, surfaces):", "save ~/Desktop/{name}.glb center false",
+     "Saves what is shown, with its colours and names, in Å and in the file's own coordinates"),
+    ("A structure as a cartoon (lighter than atoms):", "hide atoms; cartoon; save ~/Desktop/{name}.glb center false",
+     "Shows the structure as ribbons, then saves it: much lighter than every atom as a ball"),
+    ("A structure as a surface:", "hide atoms; surface resolution 8; save ~/Desktop/{name}.glb center false",
+     "A molecular surface at 8 Å (domains show), then saves it"))
+HEAVY_ATOMS = 2_000_000     # a .glb with more triangles of atom balls gets a note: save a cartoon or a surface
+FAR_TRIANGLES = 1_500_000   # a mesh with more is drawn from a lighter copy away from its close-up
+FIELD_TRIANGLES = 150_000   # ... and its voxel mask is made from an even lighter one
+SAME_SIZE = 0.05            # two models whose lengths differ by less than this share are the same size
 CHAIN_COLOURS = ("#e8893f", "#7fbf5a", "#9b85d8", "#e0c040", "#4fb0c6", "#d8607e", "#a8a8a8", "#5a8fd8")
 
 
@@ -67,8 +81,9 @@ def new_model(path, name=None):
     k = kind_of(path)
     if k is None:
         raise UserError(f"{os.path.basename(path)} is not a model file TomoReveal can open (PDB, mmCIF, a map or a mesh)")
+    colour = "file" if str(path).lower().endswith(GLTF_EXTS) else "one"
     return dict(id=new_id(), name=name or os.path.splitext(os.path.basename(str(path)).replace(".gz", ""))[0], path=os.path.abspath(path),
-                kind=k, look=dict(draw="surface", resolution=RESOLUTION, colour="one", contour=None), place=None,
+                kind=k, look=dict(draw="surface", resolution=RESOLUTION, colour=colour, contour=None), place=None,
                 marker="box")
 
 
@@ -88,6 +103,13 @@ def box_of(points, place):
     signs = np.array([[x, y, z] for z in (-1, 1) for y in (-1, 1) for x in (-1, 1)], float)
     corners = (mid + signs * half) @ R.T + c0
     return corners, mid @ R.T + c0, half
+
+
+def leader_of(models, m):
+    """The model whose place m takes (m["follow"] = its id), or None: missing, itself, or one that follows another."""
+    f = (m or {}).get("follow")
+    lead = next((x for x in models or [] if isinstance(x, dict) and x.get("id") == f), None) if f else None
+    return lead if lead is not None and lead is not m and lead.get("id") != m.get("id") and not lead.get("follow") else None
 
 
 def key_of(m):
@@ -112,6 +134,8 @@ class ModelFile:
         self.atoms = self.chain = self.ca = None; self.chains = []; self.backbone = []; self.file_ss = {}
         self.element = self.bfac = self.resname = self.resfrac = None; self.entity = []  # 2026-12-15: per atom; per chain
         self._tree = None
+        self.pieces = []  # 2026-12-15: a .glb's pieces: [{"colour": "#rrggbb", "points": n, "block": i}] (mf.chains = "1".."n")
+        self._far = self._light = None; self.drawings = set()
         self.map = None  # (array z, y, x, origin xyz Å, step Å per voxel xyz)
         self.mesh = None
         self.note = ""
@@ -123,7 +147,8 @@ class ModelFile:
         if self.kind == "map":
             a, _o, st = self.map
             return f"density map · {a.shape[2]} × {a.shape[1]} × {a.shape[0]} · {st[0]:.3g} Å" + (f" · {self.note}" if self.note else "")
-        return f"mesh · {self.mesh.n_cells:,} triangles"
+        n = len(self.pieces)
+        return f"mesh · {self.mesh.n_cells:,} triangles" + (f" · {n} piece{'s' if n != 1 else ''}" if n else "")
 
     def centre(self):
         """The middle of the model (Å): of its atoms, of the map's box, of the mesh."""
@@ -247,8 +272,164 @@ def _read_map(mf):
         mf.map = (np.asarray(a, np.float32), o, st)
 
 
+GLTF_TYPES = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
+GLTF_SIZES = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+
+
+def srgb(lin):
+    """glTF colours are linear light: to the sRGB values a screen shows (0..1), as ChimeraX does when it reads them."""
+    lin = np.clip(np.asarray(lin, np.float64), 0.0, 1.0)
+    return np.where(lin > 0.0031308, 1.055 * lin ** (1 / 2.4) - 0.055, lin * 12.92)
+
+
+def _gltf_parts(path):
+    """(json, binary buffers) of a .glb or .gltf file (its .bin files next to it, or data: URIs)."""
+    import base64
+    import json
+    import struct
+    raw = open(path, "rb").read()
+    if raw[:4] == b"glTF":
+        js, bufs, at = None, [], 12
+        while at + 8 <= len(raw):
+            n, kind = struct.unpack_from("<II", raw, at); chunk = raw[at + 8:at + 8 + n]; at += 8 + n
+            if kind == 0x4E4F534A:
+                js = json.loads(chunk.decode("utf-8"))
+            elif kind == 0x004E4942:
+                bufs.append(chunk)
+        if js is None:
+            raise ValueError("no JSON chunk")
+    else:
+        js = json.loads(raw.decode("utf-8")); bufs = []
+    out = []
+    for i, b in enumerate(js.get("buffers", [])):
+        uri = b.get("uri")
+        if uri is None:
+            out.append(bufs[i] if i < len(bufs) else bufs[0])
+        elif uri.startswith("data:"):
+            out.append(base64.b64decode(uri.split(",", 1)[1]))
+        else:  # (next to the .gltf file; only a plain file name or a path below its folder)
+            q = os.path.normpath(os.path.join(os.path.dirname(path), uri))
+            if not q.startswith(os.path.dirname(os.path.abspath(path))):
+                raise ValueError("a buffer outside the file's folder")
+            out.append(open(q, "rb").read())
+    return js, out
+
+
+def _accessor(js, bufs, i):
+    a = js["accessors"][i]; v = js["bufferViews"][a["bufferView"]]
+    t = GLTF_TYPES[a["componentType"]]; k = GLTF_SIZES[a["type"]]; n = a["count"]
+    off = v.get("byteOffset", 0) + a.get("byteOffset", 0); stride = v.get("byteStride")
+    item = np.dtype(t).itemsize * k
+    data = bufs[v["buffer"]]
+    if stride and stride != item:
+        arr = np.ndarray((n, k), t, data, off, (stride, np.dtype(t).itemsize))
+    else:
+        arr = np.frombuffer(data, t, n * k, off).reshape(n, k)
+    arr = np.array(arr, copy=True)
+    if a.get("normalized") and np.issubdtype(t, np.integer):
+        arr = arr.astype(np.float64) / float(np.iinfo(t).max)
+    return arr
+
+
+def _node_matrix(nd):
+    if "matrix" in nd:
+        return np.array(nd["matrix"], float).reshape(4, 4).T  # (column-major in the file)
+    M4 = np.eye(4)
+    if "scale" in nd:
+        M4 = np.diag(list(nd["scale"]) + [1.0]) @ M4
+    if "rotation" in nd:
+        from . import orient
+        x, y, z, w = nd["rotation"]; R = np.eye(4); R[:3, :3] = orient.matrix([w, x, y, z]); M4 = R @ M4
+    if "translation" in nd:
+        T = np.eye(4); T[:3, 3] = nd["translation"]; M4 = T @ M4
+    return M4
+
+
+def piece_names(names):
+    """Short names for ChimeraX models: without the file extension, a "_resampled12" ending and the start all of
+    them share ("lowpass_25_..._open_region_upper_arch_resampled13.mrc" -> "upper arch")."""
+    import re
+    out = []
+    for nm in names:
+        for ext in (".gz", ".mrc", ".map", ".ccp4", ".pdb", ".cif", ".ent"):
+            nm = nm[:-len(ext)] if nm.lower().endswith(ext) else nm
+        out.append(re.sub(r"[_ -]?resampled\d*$", "", nm))
+    if len(out) > 1:
+        pre = os.path.commonprefix(out)
+        if all(len(n) > len(pre) for n in out):
+            out = [n[len(pre):] for n in out]
+    out = [n.strip("_- ").replace("_", " ") or names[i] for i, n in enumerate(out)]
+    return out
+
+
+def _read_gltf(mf):
+    """A glTF scene (ChimeraX "save name.glb"), in Å as saved, every mesh placed by its nodes. Split into pieces by
+    ChimeraX model (the scene's top nodes: a map, a Segger region, a structure) and colour (a chain coloured in a
+    colour of its own keeps it). Colours from the vertices or the material, turned from linear light into sRGB.
+    Point data "chain" = piece index, "file_rgb" = its colour (uint8); mf.pieces[i]["name"] = the ChimeraX model's name."""
+    import pyvista as pv
+    js, bufs = _gltf_parts(mf.path)
+    nodes = js.get("nodes", []); meshes = js.get("meshes", []); mats = js.get("materials", [])
+    scene = js.get("scenes", [{}])[js.get("scene", 0)] if js.get("scenes") else {"nodes": list(range(len(nodes)))}
+    pieces, P, F, CH, RGB, base = {}, [], [], [], [], 0
+    drawings = set()  # (names of the nodes that hold meshes: ChimeraX calls atoms drawn as balls "atoms")
+
+    def mat_colour(i):
+        f = ((mats[i] if i is not None and i < len(mats) else {}).get("pbrMetallicRoughness") or {}).get("baseColorFactor")
+        return np.array(f[:3] if f else (1.0, 1.0, 1.0), float)
+
+    def walk(ni, M4, top):
+        nonlocal base
+        nd = nodes[ni]; M4 = M4 @ _node_matrix(nd)
+        if "mesh" in nd:
+            drawings.add(str(nd.get("name") or ""))
+        for pr in (meshes[nd["mesh"]]["primitives"] if "mesh" in nd else []):
+            if pr.get("mode", 4) != 4 or "POSITION" not in pr.get("attributes", {}):
+                continue  # (triangles only: lines and points are left out)
+            pts = _accessor(js, bufs, pr["attributes"]["POSITION"]).astype(np.float64)
+            pts = pts @ M4[:3, :3].T + M4[:3, 3]
+            tri = (_accessor(js, bufs, pr["indices"]).ravel() if "indices" in pr else np.arange(len(pts))).astype(np.int64).reshape(-1, 3)
+            mc = mat_colour(pr.get("material"))
+            if "COLOR_0" in pr["attributes"]:
+                c = _accessor(js, bufs, pr["attributes"]["COLOR_0"]).astype(np.float64)[:, :3]
+                c = c if c.max() <= 1.0 + 1e-6 else c / 255.0
+                c = c * mc[None, :]
+            else:
+                c = np.repeat(mc[None, :], len(pts), 0)
+            c8 = np.clip(np.rint(srgb(c) * 255), 0, 255).astype(np.uint8)
+            code = (c8[:, 0].astype(np.int64) << 16) | (c8[:, 1].astype(np.int64) << 8) | c8[:, 2]
+            ids = np.empty(len(pts), np.int32); us, first = np.unique(code, return_index=True)
+            for u in us[np.argsort(first)]:  # (numbered in the order they come in the file)
+                j = pieces.setdefault((top, int(u)), len(pieces)); ids[code == u] = j
+            P.append(pts.astype(np.float32)); F.append(tri + base); CH.append(ids); RGB.append(c8); base += len(pts)
+        for ch in nd.get("children", []):
+            walk(ch, M4, top)
+    for ni in scene.get("nodes", []):
+        walk(ni, np.eye(4), ni)
+    if not P:
+        raise UserError(f"{os.path.basename(mf.path)} has no surface")
+    F = np.concatenate(F)
+    mf.mesh = pv.PolyData(np.concatenate(P), faces=np.c_[np.full(len(F), 3), F].ravel())
+    mf.mesh.point_data["chain"] = np.concatenate(CH); mf.mesh.point_data["file_rgb"] = np.concatenate(RGB)
+    counts = np.bincount(mf.mesh.point_data["chain"], minlength=len(pieces))
+    per_top = {}
+    for (top, _u), j in pieces.items():
+        per_top.setdefault(top, []).append(j)
+    mf.pieces = [None] * len(pieces)
+    full = {t: str(nodes[t].get("name") or f"part {t + 1}") for t in per_top}
+    short = piece_names(list(full.values()))
+    for (top, u), j in pieces.items():
+        nm = short[list(full).index(top)]
+        if len(per_top[top]) > 1:
+            nm += f" ({per_top[top].index(j) + 1})"
+        mf.pieces[j] = {"colour": "#%06x" % u, "points": int(counts[j]), "block": int(top), "name": nm, "file_name": full[top]}
+    mf.chains = [str(j + 1) for j in range(len(pieces))]; mf.drawings = drawings
+
+
 def _read_mesh(mf):
     import pyvista as pv
+    if mf.path.lower().endswith(GLTF_EXTS):
+        _read_gltf(mf); return
     m = pv.read(mf.path)
     if not isinstance(m, pv.PolyData):
         m = m.extract_surface()
@@ -295,10 +476,11 @@ def field(mf, look=None):
         out = (a, np.asarray(o, float), np.asarray(st, float), lvl)
     else:
         import pyvista as pv
-        b = np.array(mf.mesh.bounds).reshape(3, 2); ext = b[:, 1] - b[:, 0]; step = max(ext.max() / 96.0, 1e-6)
+        src = lighter(mf, FIELD_TRIANGLES)
+        b = np.array(src.bounds).reshape(3, 2); ext = b[:, 1] - b[:, 0]; step = max(ext.max() / 96.0, 1e-6)
         lo = b[:, 0] - 2 * step; n = np.ceil((ext + 4 * step) / step).astype(int) + 1
         img = pv.ImageData(dimensions=tuple(n), spacing=(step,) * 3, origin=tuple(lo))
-        d = img.compute_implicit_distance(mf.mesh)["implicit_distance"]
+        d = img.compute_implicit_distance(src)["implicit_distance"]
         out = (-np.asarray(d, np.float32).reshape(n[::-1]), lo, np.full(3, step), 0.0)
     if len(_FIELDS) > 12:
         _FIELDS.clear()
@@ -316,12 +498,45 @@ def _contour(g, lo, step, level):
     return m.smooth_taubin(n_iter=15, pass_band=0.1)
 
 
+def lighter(mf, most):
+    """A mesh model's surface with at most about `most` triangles (each piece thinned on its own, so its colour and
+    number stay); the mesh itself when it is small enough. Kept on the ModelFile."""
+    import pyvista as pv
+    m = mf.mesh
+    if m.n_cells <= most:
+        return m
+    kept = mf.__dict__.setdefault("_lighter", {})
+    if most in kept:
+        return kept[most]
+    if most < FAR_TRIANGLES and m.n_cells > FAR_TRIANGLES:  # (from the far copy: much quicker than from the whole)
+        m = lighter(mf, FAR_TRIANGLES)
+        if m.n_cells <= most:
+            return m
+    keep = most / m.n_cells; parts = []
+    ch = np.asarray(m.point_data["chain"]) if "chain" in m.point_data else np.zeros(m.n_points, np.int32)
+    rgb = np.asarray(m.point_data["file_rgb"]) if "file_rgb" in m.point_data else None
+    faces = m.faces.reshape(-1, 4)[:, 1:]
+    for j in np.unique(ch):
+        f = faces[ch[faces[:, 0]] == j]  # (a triangle belongs to the piece of its first corner)
+        used, inv = np.unique(f, return_inverse=True)
+        piece = pv.PolyData(np.asarray(m.points)[used], faces=np.c_[np.full(len(f), 3), inv.reshape(-1, 3)].ravel())
+        if piece.n_cells > 50:  # (tiny pieces stay as they are)
+            piece = piece.decimate(1.0 - keep)
+        piece.point_data["chain"] = np.full(piece.n_points, j, np.int32)
+        if rgb is not None:
+            piece.point_data["file_rgb"] = np.repeat(rgb[used[0]][None, :], piece.n_points, 0)
+        parts.append(piece)
+    out = pv.merge(parts) if len(parts) > 1 else parts[0]
+    kept[most] = out
+    return out
+
+
 def drawn(mf, look=None):
     """What is drawn, in Å in the model's frame (a PolyData with point data "chain" for atomic models)."""
     import pyvista as pv
     look = look or {}; how = look.get("draw", "surface") if mf.kind == "atoms" else "surface"
     if mf.kind == "mesh":
-        return mf.mesh.copy()
+        return lighter(mf, FAR_TRIANGLES).copy()  # (a heavy .glb: its full detail only close up, model_detail "full")
     if how == "tube":
         parts = []
         for i, ca in enumerate(mf.ca):
@@ -418,6 +633,8 @@ def colour_mesh(mesh, mf, look):
     """2026-12-15: point data for the renderer on a drawn mesh (Å frame): "model_rgb" (uint8) from look["colour"] and
     "model_dim" (0..1 towards grey) for chains not highlighted; chains "hide" removes them. Returns the mesh."""
     look = look or {}; how = look.get("colour", "one")
+    if mf.kind == "mesh" and mf.pieces and "chain" in mesh.point_data:
+        return _colour_pieces(mesh, mf, look)
     idx, others = highlight_of(look, mf) if mf.kind == "atoms" else (None, None)
     if mf.kind != "atoms" or (how in (None, "one") and idx is None) or not mesh.n_points:
         return mesh
@@ -445,10 +662,98 @@ def colour_mesh(mesh, mf, look):
     return mesh
 
 
+def _colour_pieces(mesh, mf, look):
+    """colour_mesh for a mesh with pieces (.glb): the file's colours, one colour or a colour per piece; pieces
+    highlighted (others greyed or hidden)."""
+    how = look.get("colour", "file"); idx, others = highlight_of(look, mf)
+    ch = np.asarray(mesh.point_data["chain"])
+    if idx is not None and others == "hide":
+        keep = np.isin(ch, list(idx))
+        if keep.any() and not keep.all():
+            mesh.point_data["_keep"] = keep.astype(np.uint8)
+            th = mesh.threshold(0.5, scalars="_keep", all_scalars=True)
+            try:
+                mesh = th.extract_surface(algorithm="dataset_surface")
+            except TypeError:  # (older PyVista)
+                mesh = th.extract_surface()
+            mesh.point_data.pop("_keep", None); mesh.cell_data.pop("_keep", None); ch = np.asarray(mesh.point_data["chain"])
+        idx = None
+    if how == "file" and "file_rgb" in mesh.point_data:
+        mesh.point_data["model_rgb"] = np.asarray(mesh.point_data["file_rgb"], np.uint8)
+    elif how == "chain":
+        mesh.point_data["model_rgb"] = chain_colours(mesh, 0)
+    if idx is not None:
+        mesh.point_data["model_dim"] = np.where(np.isin(ch, list(idx)), 0.0, OTHER_GREY).astype(np.float32)
+    return mesh
+
+
+def chimerax_name(m):
+    """The file name (no extension) a model was saved as, for the commands in notes."""
+    return os.path.splitext(os.path.basename(str((m or {}).get("path") or "my_model")))[0] or "my_model"
+
+
+def glb_notes(mf, name="my_model"):
+    """2026-12-15: what TomoReveal found in a .glb, in plain words: [(kind "ok" / "warn", text, ChimeraX command or
+    None)]. First a summary, then problems with a fix."""
+    if mf.kind != "mesh" or not mf.pieces:
+        return []
+    import re
+
+    def short(t):  # (long names do not wrap: they would widen the settings)
+        return t if len(t) <= 24 else t[:23] + "…"
+    tops = list(dict.fromkeys(re.sub(r" \(\d+\)$", "", p.get("name", "")) for p in mf.pieces))
+    b = np.array(mf.mesh.bounds).reshape(3, 2); size = float((b[:, 1] - b[:, 0]).max()) / 10.0
+    n, k = len(mf.pieces), len(tops); shown = ", ".join(short(t) for t in tops[:3]) + (f" and {k - 3} more" if k > 3 else "")
+    out = [("ok", f"{n} piece{'s' if n != 1 else ''} from {k} ChimeraX model{'s' if k != 1 else ''}"
+            + (f" ({shown})" if shown else "") + f" · {size:.0f} nm across.", None)]
+    tri = mf.mesh.n_cells
+    if "atoms" in (mf.drawings or ()) and tri > HEAVY_ATOMS:
+        out.append(("warn", f"This was saved with every atom as a ball ({tri / 1e6:.1f} million triangles): slow, and "
+                    "grainy from afar. In ChimeraX, show it as a cartoon or a surface and save it again.",
+                    CHIMERAX_SAVES[1][1].format(name=name)))
+    elif tri > FAR_TRIANGLES:
+        out.append(("ok", f"{tri / 1e6:.1f} million triangles: a lighter copy is drawn away from its close-up "
+                    "(Close up ▸ full detail draws all of it).", None))
+    if len({p["colour"] for p in mf.pieces}) == 1 and n >= 1:
+        out.append(("warn", "Everything is one colour: colour it in ChimeraX first (for example color bychain), or "
+                    "choose Colours ▸ by piece here.", None))
+    return out
+
+
+def piece_colour(mf, i, how):
+    """The colour piece / chain i is drawn in: the file's ("file"), or the palette's."""
+    if how == "file" and mf.pieces:
+        return mf.pieces[i]["colour"]
+    return CHAIN_COLOURS[i % len(CHAIN_COLOURS)]
+
+
+def size_note(mf, other):
+    """2026-12-15: a sentence comparing the lengths of two models (a .glb and the PDB it was saved from)."""
+    def extent(f):
+        if f.kind == "atoms":
+            return np.sort(f.atoms.max(0) - f.atoms.min(0))
+        if f.kind == "mesh":
+            b = np.array(f.mesh.bounds).reshape(3, 2); return np.sort(b[:, 1] - b[:, 0])
+        a, _o, st = f.map; return np.sort(np.array(a.shape[::-1]) * np.asarray(st))
+    a, b = extent(mf), extent(other)
+    la, lb = float(a[-1]) / 10.0, float(b[-1]) / 10.0
+    if lb <= 0:
+        return ""
+    r = la / lb
+    if abs(r - 1.0) <= SAME_SIZE:
+        return f"It is {la:.0f} nm long, the other {lb:.0f} nm: the same size."
+    return (f"It is {la:.0f} nm long, the other {lb:.0f} nm ({r:.2g} times): they differ. Was it scaled when it was "
+            "saved? Sizes in TomoReveal come from the file, in Å.")
+
+
 def legend_rows(mf, look):
     """[(name, "#rrggbb")] of a model coloured by chain (one per chain) or polymer (one per polymer), only the
     highlighted chains when some are; [] for other colours. Names: look["chain_names"], else "chain A"."""
     look = look or {}; how = look.get("colour", "one")
+    if mf.kind == "mesh" and mf.pieces and how in ("file", "chain"):
+        names = chain_names(look, mf); idx, _o = highlight_of(look, mf)
+        return [(names.get(mf.chains[i]) or mf.pieces[i].get("name") or f"piece {mf.chains[i]}", piece_colour(mf, i, how))
+                for i in range(len(mf.chains)) if idx is None or i in idx]
     if mf.kind != "atoms" or how not in ("chain", "polymer"):
         return []
     names = chain_names(look, mf); idx, _o = highlight_of(look, mf)

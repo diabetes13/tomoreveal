@@ -18,6 +18,7 @@ from . import models as M
 
 CLOSE = (("as from afar", "same"), ("fine surface", "surface"), ("cartoon (ribbons)", "cartoon"),
          ("atoms as sticks", "sticks"), ("atoms as balls", "balls"))
+CLOSE_MESH = (("as from afar", "same"), ("full detail", "full"))  # 2026-12-15: a heavy mesh (.glb)
 CLOSE_AT = 0.3           # the model fills 30 % of the picture height
 FINE_RESOLUTION = 2.5    # Å
 SAMPLES = 6              # spline points per residue (cartoon)
@@ -34,7 +35,8 @@ def close_of(look, kind="atoms"):
     """(what is drawn close up, at what share of the picture height); ("same", 1) when nothing changes."""
     look = look or {}
     how = look.get("close") or "same"
-    if kind != "atoms" or how not in dict((v, t) for t, v in CLOSE):
+    offered = CLOSE if kind == "atoms" else CLOSE_MESH if kind == "mesh" else ()
+    if how not in {v for _t, v in offered}:
         how = "same"
     try:
         at = float(look.get("close_at") or CLOSE_AT)
@@ -193,6 +195,8 @@ def close_mesh(mf, how, look=None):
     look = dict(look or {})
     if how == "surface":
         return M.drawn(mf, dict(look, draw="surface", resolution=min(FINE_RESOLUTION, float(look.get("resolution") or M.RESOLUTION))))
+    if how == "full":  # a mesh in all its detail
+        return mf.mesh.copy()
     if how == "cartoon":
         return cartoon(mf)
     if how == "sticks":

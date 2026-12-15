@@ -23,11 +23,11 @@ def voxel(win):
     return voxel_size(win.spec, win.st.ds) if win.spec and win.st.ds is not None else None
 
 
-def add(win):
+def add(win, path=None):
     """+ Add model…: a file (anywhere), then a click on the object it belongs to: it is fitted in (2026-12-14)."""
     if not win.spec or win.busy or win.gen is not None:
         win.say("Open a tomogram or a segmentation first: a model is placed on its grid.", "err"); return
-    path = ask_file(win)
+    path = path or ask_file(win)
     if not path:
         return
     if M.kind_of(path) is None:
@@ -74,6 +74,76 @@ def sync(win):
         notes = [f"{(M.find(win.spec, mid) or {}).get('name', 'a model')}: {why}" for mid, why in win.st.model_notes.items()]
         return "Model not shown: " + "; ".join(notes) if notes else ""
     win.run_job(lambda log: st.set_models(models, vox, log=log, make_renderer=False), "Placing the model ...", then)
+
+
+# ---- bringing a model from ChimeraX (2026-12-15)
+
+class ChimeraXGuide(QtW.QDialog):
+    """+ Models ▸ From ChimeraX…: the steps, the ChimeraX commands with Copy buttons (M.CHIMERAX_SAVES), then Choose
+    the .glb file, which adds it like + Add model…."""
+
+    def __init__(self, win):
+        super().__init__(win); self.win = win; self.setWindowTitle("Bring a model from ChimeraX")
+        self.setMinimumWidth(720)  # (the longest command shows whole)
+        v = QtW.QVBoxLayout(self)
+        def para(t):
+            lb = QtW.QLabel(t); lb.setWordWrap(True); v.addWidget(lb); return lb
+        para("<b>1</b>  In ChimeraX, make it look the way you want: colours, threshold, cartoon or surface. Hide "
+             "what you don't want: only what is shown is saved.")
+        para("<b>2</b>  Copy a command and paste it into ChimeraX's command line, then press Enter.")
+        h = QtW.QHBoxLayout(); h.addWidget(QtW.QLabel("File name:"))
+        self.name = QtW.QLineEdit("my_model"); self.name.setToolTip("The name of the file ChimeraX saves (on your Desktop)")
+        self.name.textChanged.connect(self.sync); h.addWidget(self.name, 1); v.addLayout(h)
+        self.cmds, self.copies = [], []
+        for title, _tmpl, tip in M.CHIMERAX_SAVES:
+            v.addWidget(QtW.QLabel(title))
+            row = QtW.QHBoxLayout(); ed = QtW.QLineEdit(); ed.setReadOnly(True); ed.setToolTip(tip)
+            ed.setStyleSheet("font-family: monospace"); row.addWidget(ed, 1)
+            bt = QtW.QPushButton("Copy"); bt.setToolTip("Copy this command, to paste into ChimeraX")
+            bt.clicked.connect(lambda _=False, ed=ed: self.copy(ed)); row.addWidget(bt); v.addLayout(row)
+            self.cmds.append(ed); self.copies.append(bt)
+        para("<b>3</b>  Then choose the file ChimeraX saved. Its sizes are in Å, so the scale bar is right.")
+        self.choose = QtW.QPushButton("Choose the .glb file…"); self.choose.setToolTip("Open the file ChimeraX saved")
+        self.choose.clicked.connect(self.pick); v.addWidget(self.choose)
+        self.said = QtW.QLabel(""); self.said.setStyleSheet("color: palette(placeholder-text)"); v.addWidget(self.said)
+        self.sync()
+
+    def file_name(self):
+        n = "".join(c for c in self.name.text().strip() if c.isalnum() or c in "-_.") or "my_model"
+        return n[:-4] if n.lower().endswith(".glb") else n
+
+    def sync(self):
+        for ed, (_t, tmpl, _tip) in zip(self.cmds, M.CHIMERAX_SAVES):
+            ed.setText(tmpl.format(name=self.file_name()))
+
+    def copy(self, ed):
+        QtW.QApplication.clipboard().setText(ed.text()); self.said.setText("Copied: paste it into ChimeraX.")
+
+    def pick(self):
+        path = ask_file(self.win)
+        if path:
+            self.accept(); add(self.win, path)
+
+
+def show_guide(win):
+    """The From ChimeraX… card (tests replace exec with show)."""
+    dlg = ChimeraXGuide(win); win._cx_guide = dlg; dlg.exec()
+
+
+def notes_rows(win, form, mf, m):
+    """2026-12-15: what TomoReveal found in a .glb (M.glb_notes), each a line with a Copy button for a command."""
+    for kind, text, cmd in M.glb_notes(mf, M.chimerax_name(m)):
+        lab = QtW.QLabel(text); lab.setWordWrap(True)
+        from .gui_theme import message_color
+        lab.setStyleSheet(f"color:{message_color('err')}" if kind == "warn" else "color: palette(placeholder-text)")
+        if cmd:
+            bt = QtW.QPushButton("Copy the command"); bt.setToolTip(f"Copy this ChimeraX command: {cmd}")
+            bt.clicked.connect(lambda _=False, c=cmd: QtW.QApplication.clipboard().setText(c))
+            w = QtW.QWidget(); vv = QtW.QVBoxLayout(w); vv.setContentsMargins(0, 0, 0, 0); vv.addWidget(lab); vv.addWidget(bt, 0, QtC.Qt.AlignLeft)
+            form.addRow("", w)
+        else:
+            form.addRow("", lab)
+        win.__dict__.setdefault("_glb_notes", []).append(text)
 
 
 # ---- placing by a click
@@ -159,7 +229,7 @@ class ChainTable(QtW.QTableWidget):
 
     def __init__(self, win, mid, mf, look, put_look):
         super().__init__(len(mf.chains), 2); self.win, self.mid, self.mf, self.put_look = win, mid, mf, put_look
-        self.setHorizontalHeaderLabels(["Chain", "Name"]); self.verticalHeader().setVisible(False)
+        self.setHorizontalHeaderLabels(["Piece" if mf.pieces else "Chain", "Name"]); self.verticalHeader().setVisible(False)
         self.horizontalHeader().setStretchLastSection(True); self.setColumnWidth(0, 90)
         self.setToolTip("Tick chains to highlight them (the others are greyed or hidden, as chosen below). Type a name "
                         "for a chain (FlaB1, a domain's name): the legend uses it when it lists the chains.")
@@ -167,8 +237,15 @@ class ChainTable(QtW.QTableWidget):
         self.blockSignals(True)
         for i, c in enumerate(mf.chains):
             a = QtW.QTableWidgetItem(c); a.setFlags(QtC.Qt.ItemIsUserCheckable | QtC.Qt.ItemIsEnabled)
+            if mf.pieces:  # (a .glb's piece: its colour in the file)
+                from PySide6 import QtGui as QtG
+                pm = QtG.QPixmap(12, 12); pm.fill(QtG.QColor(mf.pieces[i]["colour"])); a.setIcon(QtG.QIcon(pm))
             a.setCheckState(QtC.Qt.Checked if c in want else QtC.Qt.Unchecked); self.setItem(i, 0, a)
             b = QtW.QTableWidgetItem(names.get(c, "")); self.setItem(i, 1, b)
+            if mf.pieces and mf.pieces[i].get("name"):  # (a .glb piece: the ChimeraX model it came from)
+                a.setToolTip(f"From the ChimeraX model {mf.pieces[i].get('file_name') or mf.pieces[i]['name']}"); b.setToolTip(a.toolTip())
+                if not names.get(c):
+                    self.blockSignals(True); b.setText(mf.pieces[i]["name"]); self.blockSignals(False)
         self.blockSignals(False)
         self.setFixedHeight(min(7, len(mf.chains) + 1) * 26 + 4)
         self.itemChanged.connect(self.changed)
@@ -186,25 +263,65 @@ class ChainTable(QtW.QTableWidget):
 def chain_rows(win, form, mid, mf, look, put_look):
     """Chains to highlight, what the others do, names, and the legend listing them (2026-12-15)."""
     from .gui_widgets import flow_row
-    if mf.kind != "atoms" or not mf.chains:
+    if not mf.chains or (mf.kind != "atoms" and not mf.pieces):
         return
     tab = ChainTable(win, mid, mf, look, put_look); win._chain_table = tab
-    form.addRow("Chains", tab)
+    form.addRow("Pieces" if mf.pieces else "Chains", tab)
     oth = QtW.QComboBox()
     for t, d in M.OTHERS:
         oth.addItem(t, d)
     oth.setCurrentIndex(max(0, oth.findData((look or {}).get("others", "grey"))))
     oth.setToolTip("What the chains that are not ticked do: greyed (they stay for context) or hidden")
     oth.activated.connect(lambda j: put_look(others=oth.itemData(j))); win._others_cb = oth
-    leg = QtW.QCheckBox("List the chains in the legend")
+    leg = QtW.QCheckBox(f"List the {'pieces' if mf.pieces else 'chains'} in the legend")
     leg.setChecked(bool((look or {}).get("legend_chains")))
-    leg.setEnabled((look or {}).get("colour") in ("chain", "polymer"))
+    leg.setEnabled((look or {}).get("colour", "file" if mf.pieces else "one") in (("file", "chain") if mf.pieces else ("chain", "polymer")))
     leg.setToolTip("Coloured by chain or by polymer: the legend shows a row for each chain (or kind of chain) in its "
                    "colour, with the names typed above, instead of one row for the model")
     leg.toggled.connect(lambda on: put_look(legend_chains=bool(on) or None)); win._legend_chains = leg
     lab = QtW.QLabel("Not ticked:")
     form.addRow("", flow_row(lab, oth))
     form.addRow("", leg)
+
+
+def follow_row(win, form, mid):
+    """2026-12-15: "Same place as": the model takes another model's place (a .glb saved from ChimeraX and the PDB it
+    shows), with a sentence comparing their sizes. Returns the model followed, or None (its own place)."""
+    m = M.find(win.spec, mid); models = M.models_of(win.spec)
+    others = [x for x in models if x["id"] != mid and not x.get("follow")]
+    lead = M.leader_of(models, m)
+    if not others:
+        return None
+    cb = QtW.QComboBox(); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    cb.addItem("its own place", None)
+    for x in others:
+        cb.addItem(x.get("name") or "model", x["id"])
+    cb.setCurrentIndex(max(0, cb.findData(lead["id"])) if lead else 0)
+    cb.setToolTip("Put this model where another one is, turned the same way: for a .glb saved from ChimeraX and the "
+                  "PDB it shows (both are lined up by their middles). Move or fit the other one; this one follows.")
+
+    def put(j):
+        mm = M.find(win.spec, mid); v = cb.itemData(j)
+        if mm is None or mm.get("follow") == v:
+            return
+        if v is None:
+            mm.pop("follow", None)
+        else:
+            mm["follow"] = v
+            if any(x.get("follow") == mid for x in M.models_of(win.spec)):  # (a model followed by others can't follow)
+                win.say("Other models are in this one's place, so it keeps its own.", "err"); mm.pop("follow", None); return
+        win.editor.commit()
+    cb.activated.connect(put); win._follow_cb = cb
+    form.addRow("Same place as", cb)
+    if lead is not None:
+        try:
+            note = M.size_note(M.read(m["path"]), M.read(lead["path"]))
+        except UserError:
+            note = ""
+        lab = QtW.QLabel(f"In the place of {lead.get('name') or 'the other model'}: move or fit that one. " + note)
+        lab.setWordWrap(True); win._follow_note = lab
+        form.addRow("", lab)
+    return lead
 
 
 def marker_row(win, form, mid):
@@ -390,7 +507,11 @@ class ModelsBox(QtW.QWidget):
         self.add_btn = QtW.QPushButton("+ Add model…")
         self.add_btn.setToolTip("Open an atomic model (PDB, mmCIF), a density map (MRC, MAP, CCP4) or a mesh (OBJ, STL, PLY, "
                                 "VTK) you have, then click where it goes. It is shown like a structure: legend, eye, close-ups.")
-        self.add_btn.clicked.connect(lambda _=False: add(win)); head.addWidget(self.add_btn); v.addLayout(head)
+        self.add_btn.clicked.connect(lambda _=False: add(win)); head.addWidget(self.add_btn)
+        self.cx_btn = QtW.QPushButton("From ChimeraX…")  # 2026-12-15
+        self.cx_btn.setToolTip("How to bring a model from ChimeraX with its look (colours, cartoon, regions, names): the "
+                               "command to paste into ChimeraX, then the file it saves")
+        self.cx_btn.clicked.connect(lambda _=False: show_guide(win)); head.addWidget(self.cx_btn); v.addLayout(head)
         self.rows = QtW.QVBoxLayout(); self.rows.setContentsMargins(4, 0, 0, 0); v.addLayout(self.rows)
         self._sig = None
 
@@ -507,6 +628,37 @@ def model_rows(win, form, key):
         share.setToolTip("How close: the change happens once the model fills this much of the picture's height")
         share.editingFinished.connect(lambda: put_look(close_at=share.value() / 100.0))
         form.addRow("Close up", flow_row(near, share))
+    elif m.get("kind") == "mesh":  # 2026-12-15: a .glb's pieces and full detail close up
+        try:
+            mf = M.read(m["path"])
+        except UserError:
+            mf = None
+        if mf is not None and mf.pieces:
+            win._glb_notes = []; notes_rows(win, form, mf, m)
+            cl = QtW.QComboBox()
+            for t, d in M.MESH_COLOURS:
+                cl.addItem(t, d)
+            cl.setCurrentIndex(max(0, cl.findData(look.get("colour", "file"))))
+            cl.setToolTip("As in the file: the colours it was saved with (ChimeraX). One colour: the legend's. By "
+                          "piece: each piece in a colour of TomoReveal's own")
+            cl.activated.connect(lambda j: put_look(colour=cl.itemData(j)))
+            form.addRow("Colours", cl)
+            chain_rows(win, form, mid, mf, look, put_look)
+        if mf is not None and mf.mesh.n_cells > M.FAR_TRIANGLES:
+            from . import model_detail as D
+            how, at = D.close_of(look, "mesh")
+            near = QtW.QComboBox()
+            for t, d in D.CLOSE_MESH:
+                near.addItem(t, d)
+            near.setCurrentIndex(max(0, near.findData(how)))
+            near.setToolTip(f"This mesh has {mf.mesh.n_cells:,} triangles: away from its close-up a lighter copy "
+                            f"({M.FAR_TRIANGLES:,}) is drawn. Full detail: all of it once you come close")
+            near.activated.connect(lambda j: put_look(close=near.itemData(j)))
+            share = QtW.QSpinBox(); share.setRange(5, 100); share.setSuffix(" % of the picture"); share.setPrefix("from ")
+            share.setValue(int(round(100 * at))); share.setEnabled(how != "same")
+            share.setToolTip("How close: the change happens once the model fills this much of the picture's height")
+            share.editingFinished.connect(lambda: put_look(close_at=share.value() / 100.0))
+            form.addRow("Close up", flow_row(near, share))
     elif m.get("kind") == "map":
         try:
             mf = M.read(m["path"]); a = mf.map[0]; lo, hi = float(np.percentile(a, 50)), float(a.max())
@@ -519,91 +671,93 @@ def model_rows(win, form, key):
         sl.valueChanged.connect(lambda x: val.setText(f"{lo + span * x / 1000:.4g}"))
         sl.sliderReleased.connect(lambda: put_look(contour=round(lo + span * sl.value() / 1000, 6)))
         form.addRow("Contour", flow_row(sl, val))
-    place = m.get("place") or {}
-    fitb = QtW.QPushButton("Fit into an object…")  # 2026-12-14
-    fitb.setToolTip("Click the segmented object this structure belongs to (a ribosome, a membrane protein): it is "
-                    "turned and moved until it fills that object best. Shift-click: its middle just goes there.")
-    fitb.clicked.connect(lambda _=False: win.clicks.start(FitModel(mid)))
-    click = QtW.QPushButton("Stand on a surface…")
-    click.setToolTip("Click a spot on a structure: the model stands on its surface there. Shift-click: its middle goes there")
-    click.clicked.connect(lambda _=False: win.clicks.start(PlaceModel(mid)))
-    on = place.get("on") or {}
-    ax = QtW.QComboBox()
-    for t, d in (("Z up", "z"), ("X up", "x"), ("Y up", "y")):
-        ax.addItem(t, d)
-    ax.setCurrentIndex(max(0, ax.findData(on.get("axis", "z"))))
-    ax.setToolTip("Which axis of the model points away from the surface it stands on (the model file's own X, Y or Z)")
+    lead = follow_row(win, form, mid)  # 2026-12-15: in the place of another model
+    if lead is None:
+        place = m.get("place") or {}
+        fitb = QtW.QPushButton("Fit into an object…")  # 2026-12-14
+        fitb.setToolTip("Click the segmented object this structure belongs to (a ribosome, a membrane protein): it is "
+                        "turned and moved until it fills that object best. Shift-click: its middle just goes there.")
+        fitb.clicked.connect(lambda _=False: win.clicks.start(FitModel(mid)))
+        click = QtW.QPushButton("Stand on a surface…")
+        click.setToolTip("Click a spot on a structure: the model stands on its surface there. Shift-click: its middle goes there")
+        click.clicked.connect(lambda _=False: win.clicks.start(PlaceModel(mid)))
+        on = place.get("on") or {}
+        ax = QtW.QComboBox()
+        for t, d in (("Z up", "z"), ("X up", "x"), ("Y up", "y")):
+            ax.addItem(t, d)
+        ax.setCurrentIndex(max(0, ax.findData(on.get("axis", "z"))))
+        ax.setToolTip("Which axis of the model points away from the surface it stands on (the model file's own X, Y or Z)")
 
-    def restand(axis=None, spin=None):
-        mm = M.find(win.spec, mid); o = ((mm or {}).get("place") or {}).get("on")
-        if mm is None:  # (gone meanwhile, for example by Undo)
-            return
-        if not o or o.get("structure") is None:
-            mm["place"] = {**(mm.get("place") or {}), "on": {**(o or {}), "axis": axis or (o or {}).get("axis", "z"),
-                                                              "spin": (o or {}).get("spin", 0.0) if spin is None else spin}}
-            win.editor.commit(); return
-        k = win.st.ds.id_of(o["structure"])
-        if k is None or k not in win.st.ds.meshes:
-            return
-        try:
-            mf = M.read(mm["path"]); pos = o["point"]; n = M.normal_at(win.st.ds.meshes[k], pos)
-            put_place(M.stand_on(mf, mm.get("look"), pos, n, voxel(win), axis=axis or o.get("axis", "z"),
-                                 spin=o.get("spin", 0.0) if spin is None else spin, structure=o["structure"]))
-        except Exception as exc:  # noqa: BLE001
-            win.say(f"Could not place the model: {exc}", "err")
-    ax.activated.connect(lambda j: restand(axis=ax.itemData(j)))
-    spin = QtW.QDoubleSpinBox(); spin.setRange(-180, 180); spin.setDecimals(0); spin.setSingleStep(15); spin.setSuffix(" °"); spin.setPrefix("turn ")
-    spin.setValue(float(on.get("spin", 0.0))); spin.setToolTip("Turn the model about the axis it stands on")
-    spin.editingFinished.connect(lambda: restand(spin=float(spin.value())))
-    along = QtW.QPushButton("Lay along a filament…")
-    along.setToolTip("Click a filament (or any long structure): the model's longest direction lies along it there, its "
-                     "middle on the filament's middle line. Turn it with Rotation or Turn with the mouse afterwards.")
-    along.clicked.connect(lambda _=False: win.clicks.start(PlaceModel(mid, along=True)))
-    put = QtW.QPushButton("Put it where I click…")  # 2026-12-15
-    put.setToolTip("Click a spot in the picture: the model's middle goes there, turned as it is now. Enough for a "
-                   "movie where a box marks the model until its close-up.")
-    put.clicked.connect(lambda _=False: win.clicks.start(PutModel(mid))); win._put_btn = put
-    form.addRow("Place", flow_row(put, fitb, along))
-    fit_rows(win, form, mid, place)
-    form.addRow("", flow_row(click, ax, spin))
-    c = place.get("centre") or [0.0, 0.0, 0.0]
-    pos = []
-    for i, n in enumerate("xyz"):
-        s = QtW.QDoubleSpinBox(); s.setRange(-100000, 100000); s.setDecimals(1); s.setPrefix(f"{n} "); s.setValue(float(c[i]))
-        s.setToolTip(f"Where the model's middle is, along {n.upper()} (voxels of the volume as shown)"); pos.append(s)
+        def restand(axis=None, spin=None):
+            mm = M.find(win.spec, mid); o = ((mm or {}).get("place") or {}).get("on")
+            if mm is None:  # (gone meanwhile, for example by Undo)
+                return
+            if not o or o.get("structure") is None:
+                mm["place"] = {**(mm.get("place") or {}), "on": {**(o or {}), "axis": axis or (o or {}).get("axis", "z"),
+                                                                  "spin": (o or {}).get("spin", 0.0) if spin is None else spin}}
+                win.editor.commit(); return
+            k = win.st.ds.id_of(o["structure"])
+            if k is None or k not in win.st.ds.meshes:
+                return
+            try:
+                mf = M.read(mm["path"]); pos = o["point"]; n = M.normal_at(win.st.ds.meshes[k], pos)
+                put_place(M.stand_on(mf, mm.get("look"), pos, n, voxel(win), axis=axis or o.get("axis", "z"),
+                                     spin=o.get("spin", 0.0) if spin is None else spin, structure=o["structure"]))
+            except Exception as exc:  # noqa: BLE001
+                win.say(f"Could not place the model: {exc}", "err")
+        ax.activated.connect(lambda j: restand(axis=ax.itemData(j)))
+        spin = QtW.QDoubleSpinBox(); spin.setRange(-180, 180); spin.setDecimals(0); spin.setSingleStep(15); spin.setSuffix(" °"); spin.setPrefix("turn ")
+        spin.setValue(float(on.get("spin", 0.0))); spin.setToolTip("Turn the model about the axis it stands on")
+        spin.editingFinished.connect(lambda: restand(spin=float(spin.value())))
+        along = QtW.QPushButton("Lay along a filament…")
+        along.setToolTip("Click a filament (or any long structure): the model's longest direction lies along it there, its "
+                         "middle on the filament's middle line. Turn it with Rotation or Turn with the mouse afterwards.")
+        along.clicked.connect(lambda _=False: win.clicks.start(PlaceModel(mid, along=True)))
+        put = QtW.QPushButton("Put it where I click…")  # 2026-12-15
+        put.setToolTip("Click a spot in the picture: the model's middle goes there, turned as it is now. Enough for a "
+                       "movie where a box marks the model until its close-up.")
+        put.clicked.connect(lambda _=False: win.clicks.start(PutModel(mid))); win._put_btn = put
+        form.addRow("Place", flow_row(put, fitb, along))
+        fit_rows(win, form, mid, place)
+        form.addRow("", flow_row(click, ax, spin))
+        c = place.get("centre") or [0.0, 0.0, 0.0]
+        pos = []
+        for i, n in enumerate("xyz"):
+            s = QtW.QDoubleSpinBox(); s.setRange(-100000, 100000); s.setDecimals(1); s.setPrefix(f"{n} "); s.setValue(float(c[i]))
+            s.setToolTip(f"Where the model's middle is, along {n.upper()} (voxels of the volume as shown)"); pos.append(s)
 
-    def moved():
-        mm = M.find(win.spec, mid)
-        if mm is not None:
-            p = M.put_at([s.value() for s in pos], mm.get("place"))
-            if p.get("fit"):
-                p["fit"] = {**p["fit"], "moved": True}
-            put_place(p)
-    for s in pos:
-        s.editingFinished.connect(moved)
-    form.addRow("Position", flow_row(*pos))
-    ang = _angles(place); rot = []
-    for i, n in enumerate("XYZ"):
-        s = QtW.QDoubleSpinBox(); s.setRange(-180, 180); s.setDecimals(0); s.setSingleStep(15); s.setPrefix(f"{n} "); s.setSuffix(" °")
-        s.setValue(round(ang[i])); s.setToolTip(f"The model's rotation about the volume's {n} axis"); rot.append(s)
+        def moved():
+            mm = M.find(win.spec, mid)
+            if mm is not None:
+                p = M.put_at([s.value() for s in pos], mm.get("place"))
+                if p.get("fit"):
+                    p["fit"] = {**p["fit"], "moved": True}
+                put_place(p)
+        for s in pos:
+            s.editingFinished.connect(moved)
+        form.addRow("Position", flow_row(*pos))
+        ang = _angles(place); rot = []
+        for i, n in enumerate("XYZ"):
+            s = QtW.QDoubleSpinBox(); s.setRange(-180, 180); s.setDecimals(0); s.setSingleStep(15); s.setPrefix(f"{n} "); s.setSuffix(" °")
+            s.setValue(round(ang[i])); s.setToolTip(f"The model's rotation about the volume's {n} axis"); rot.append(s)
 
-    def turned():
-        mm = M.find(win.spec, mid)
-        if mm is not None:
-            p = dict(mm.get("place") or {}); p["rot"] = _from_angles(*[s.value() for s in rot]); p.pop("on", None)
-            if p.get("fit"):
-                p["fit"] = {**p["fit"], "moved": True}
-            if p.get("centre") is None:
-                p["centre"] = [s.value() for s in pos]
-            put_place(p)
-    for s in rot:
-        s.editingFinished.connect(turned)
-    mouse = QtW.QPushButton("Turn with the mouse"); mouse.setCheckable(True)
-    mouse.setChecked(getattr(win, "model_turn", None) == mid)
-    mouse.setToolTip("While this is on, a left drag on the picture turns the model itself (not the view), about its "
-                     "middle, as in ChimeraX. Right drag and the wheel still move the view. Esc or a second click ends it.")
-    mouse.toggled.connect(lambda on: set_mouse_turn(win, mid if on else None)); win._model_turn_btn = mouse
-    form.addRow("Rotation", flow_row(*rot)); form.addRow("", mouse)
+        def turned():
+            mm = M.find(win.spec, mid)
+            if mm is not None:
+                p = dict(mm.get("place") or {}); p["rot"] = _from_angles(*[s.value() for s in rot]); p.pop("on", None)
+                if p.get("fit"):
+                    p["fit"] = {**p["fit"], "moved": True}
+                if p.get("centre") is None:
+                    p["centre"] = [s.value() for s in pos]
+                put_place(p)
+        for s in rot:
+            s.editingFinished.connect(turned)
+        mouse = QtW.QPushButton("Turn with the mouse"); mouse.setCheckable(True)
+        mouse.setChecked(getattr(win, "model_turn", None) == mid)
+        mouse.setToolTip("While this is on, a left drag on the picture turns the model itself (not the view), about its "
+                         "middle, as in ChimeraX. Right drag and the wheel still move the view. Esc or a second click ends it.")
+        mouse.toggled.connect(lambda on: set_mouse_turn(win, mid if on else None)); win._model_turn_btn = mouse
+        form.addRow("Rotation", flow_row(*rot)); form.addRow("", mouse)
     form.addRow(PartsChecks(win, key))  # 3.13: only some parts of the movie (2026-12-13: a list you can see)
     marker_row(win, form, mid)  # 2026-12-15
     rm = QtW.QPushButton("Remove model"); rm.setToolTip("Remove this model from the project (the file is not touched)")

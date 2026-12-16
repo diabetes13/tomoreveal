@@ -6,7 +6,9 @@ import numpy as np
 
 from .animations import closeup_animation, fx_settings, steady_framing
 from .frame_passes import (  # noqa: F401 (used from here)
-    LOOK_BLEND, OUTLINE_ONLY, OVERVIEW, PART_LOOK, caption_fades, depth_ranges, part_chains, part_look, part_looks, part_opacity, ramp)
+    LOOK_BLEND, OUTLINE_ONLY, OVERVIEW, PART_LOOK, caption_fades, depth_ranges, part_look, part_looks, part_opacity, ramp)
+from .chain_moves import chain_frames
+from .morph import morph_frames
 from . import moves, orient
 from .common import UserError
 from .parts import removed_keys, structure_order  # noqa: F401 (5.1 / 5.3, used from here)
@@ -340,8 +342,12 @@ def build_plan(spec, ds):
             lo, hi = np.array(cb[0], float), np.array(cb[1], float)
     tilt, az, zoom = float(v.get("tilt", 42)), float(v.get("az", 0)), max(0.05, float(v.get("zoom", 1)))
 
-    def zoomed(p, z):
-        p = dict(p); p["dist"] /= z; p["scale"] /= z
+    def zoomed(p, z, deep=False):
+        p = dict(p); zz = min(float(z), DOLLY_MAX) if deep and not fr.ortho else float(z)
+        p["dist"] /= zz; p["scale"] /= z
+        if zz < z:  # 2026-12-16 (deep zoom, up to 50x): past DOLLY_MAX the camera stops coming closer (it would go
+            t = math.tan(math.radians(fr.fov) / 2) * zz / float(z)  # into the model) and its view narrows instead
+            p["fov"] = 2.0 * math.degrees(math.atan(t))
         return p
 
     shown_c = (np.array(cb[0], float) + np.array(cb[1], float)) / 2 if cb else None  # middle of the kept part
@@ -812,7 +818,7 @@ def build_plan(spec, ds):
                     p = dict(c=c, tilt=t_, az=a_, dist=dist, scale=scale, up=u, wdir=b, free=True)
                 if steady is not None:  # the same distance at every angle: the object does not grow and shrink (3.5)
                     p["dist"], p["scale"] = steady
-                p = zoomed(p, fz)
+                p = zoomed(p, fz, deep=True)
                 if frot is not None:
                     p["pos"] = p["c"] + p["dist"] * p["wdir"]
                 return p
@@ -971,7 +977,7 @@ def build_plan(spec, ds):
         caption_fades(frames, max(1, int(round(cap_fade * fps))))
     if any(isinstance(p.get("look"), dict) and p["look"] for p in spec.get("shots", [])):
         part_looks(spec, frames, fps)  # effects only in some parts (3.5)
-    part_visibility(spec, frames, fps); part_opacity(spec, frames, fps, HIDE_FADE); part_chains(spec, frames)  # hidden (3.6) / see-through in some parts
+    part_visibility(spec, frames, fps); part_opacity(spec, frames, fps, HIDE_FADE); chain_frames(spec, frames, fps); morph_frames(spec, frames, fps)  # hidden (3.6) / see-through in some parts
     from .cuts import frame_cuts
     frame_cuts(spec, frames)  # PLAN-3.7 10.1: the cuts that are on in each part (only when the movie has cuts)
     from .parts import thickness_of
@@ -1027,7 +1033,10 @@ def main_range(plan, part_id):
     return None
 
 
-JSON_KEYS = ("om", "vgo", "crop", "cutq", "vis", "pop", "swq", "mch")
+DOLLY_MAX = 4.0  # 2026-12-16: a zoom above this narrows the field of view instead of moving the camera closer
+CLOSEUP_ZOOM_MAX = 50.0
+
+JSON_KEYS = ("om", "vgo", "crop", "cutq", "vis", "pop", "swq", "mch", "mfx", "mor")
 
 
 def state_key(s):

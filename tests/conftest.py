@@ -119,3 +119,6 @@ def private_data_dir(tmp_path_factory):
     gs.ask_still = lambda win: None
     import tomoreveal.gui_photo as gph  # 2026-12-13: photo mode's settings dialog
     gph.ask_settings = lambda win, cur: None
+    import tomoreveal.gui_models as gmo  # 2026-12-16: the order of a model's chains (tests set their own answer)
+    gmo.ask_assembly = lambda win, chains, cur, kind: None
+    gmo.ask_colour = lambda win, start: None

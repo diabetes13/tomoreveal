@@ -62,6 +62,11 @@ FEATURES = {
                      lambda spec: any(isinstance(p, dict) and p.get("opacity") for p in spec.get("shots") or [])),  # as in the movie
     "model_chains": ("chains of a model hidden in some parts only",  # 2026-12-16: an older version would show them
                      lambda spec: any(isinstance(p, dict) and p.get("chains_hidden") for p in spec.get("shots") or [])),
+    "chain_moves": ("chains of a model flying, shrinking or sinking, or put together one by one",  # 2026-12-16
+                    lambda spec: any(isinstance(p, dict) and (p.get("chains_go") or p.get("assemble") or p.get("chain_look"))
+                                     for p in spec.get("shots") or [])),
+    "model_morph": ("one model turning into another",  # 2026-12-16: an older version would show neither change
+                    lambda spec: any(isinstance(p, dict) and isinstance(p.get("morph"), dict) for p in spec.get("shots") or [])),
     "model_swap": ("close-ups where a segmentation turns into a model",  # 2026-12-13: an older version would show both
                    lambda spec: any(isinstance(p, dict) and isinstance(p.get("swap"), dict) for p in spec.get("shots") or [])),
     "path_look_from": ("camera paths through points seen from their own angle",  # 2026-12-15: an older version would

@@ -253,7 +253,7 @@ def set_closeup_view(part, v):
     part["view"] = vw
 
 
-CLOSEUP_ZOOM = (0.3, 4.0)  # (the range of a close-up's Zoom box)
+CLOSEUP_ZOOM = (0.3, 50.0)  # (the range of a close-up's Zoom box; 2026-12-16: deep zoom)
 
 
 def zoom_closeup(win, part, factor):

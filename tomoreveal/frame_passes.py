@@ -229,15 +229,8 @@ def part_opacity(spec, frames, fps, fade):
             f["pop"] = v
 
 
-def part_chains(spec, frames):
-    """2026-12-16: frames get "mch" = {model key: [chain ids]}, the chains of a model left out in that frame's part
-    (`part["chains_hidden"]`); card frames keep the value before them. Plans without it are unchanged."""
-    own = {p["id"]: chains_hidden_in(p) for p in spec.get("shots", []) if p.get("on", True)}
-    if not any(own.values()):
-        return
-    prev = {}
-    for f in frames:
-        v = prev if f.get("card") else own.get(f.get("part"), {})
-        if v:
-            f["mch"] = v
-        prev = v
+
+def part_chains(spec, frames, fps=10.0):
+    """2026-12-16: frames get "mch" (chains of a model not drawn) and "mfx" (chains moving): chain_moves."""
+    from .chain_moves import chain_frames
+    chain_frames(spec, frames, fps)

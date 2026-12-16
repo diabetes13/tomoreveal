@@ -55,7 +55,8 @@ def remove(win, mid):
     for p in list(win.spec.get("shots") or []):
         if edits.part_locked(p):
             continue
-        items = [it.get("structure") for it in (p.get("target") or {}).get("items") or [] if isinstance(it, dict)]
+        from .parts import target_items  # (every form of target: 2026-12-16, an old {"class": key} one was missed)
+        items = [k for k, _c in target_items(p.get("target") or {})]
         sw = p.get("swap") if isinstance(p.get("swap"), dict) else None
         if p.get("type") == "focus" and items and set(items) == {key}:
             win.spec["shots"].remove(p); gone += 1; continue
@@ -63,10 +64,11 @@ def remove(win, mid):
             p["each"] = {k: v for k, v in p["each"].items() if k != key}
             if not p["each"]:
                 p.pop("each")
-        if isinstance(p.get("chains_hidden"), dict) and key in p["chains_hidden"]:  # (2026-12-16)
-            p["chains_hidden"] = {k: v for k, v in p["chains_hidden"].items() if k != key}
-            if not p["chains_hidden"]:
-                p.pop("chains_hidden")
+        for name in ("chains_hidden", "chains_go", "assemble", "chain_look"):  # (2026-12-16)
+            if isinstance(p.get(name), dict) and key in p[name]:
+                p[name] = {k: v for k, v in p[name].items() if k != key}
+                if not p[name]:
+                    p.pop(name)
         if sw is not None:
             sw["in"] = [k for k in sw.get("in") or [] if k != key]; sw["out"] = [k for k in sw.get("out") or [] if k != key]
             if not sw["in"]:
@@ -106,11 +108,61 @@ def _sent(win):
     return json.dumps([models, voxel(win)], sort_keys=True, default=float)
 
 
+def orphans(spec):
+    """(close-ups showing only models that are gone, model keys of gone models mentioned anywhere in the parts)."""
+    from .parts import target_items
+    have = {M.key_of(m) for m in M.models_of(spec)}
+    gone = lambda k: isinstance(k, str) and k.startswith("model:") and k not in have  # noqa: E731
+    parts, keys = [], set()
+    for p in spec.get("shots") or []:
+        items = [k for k, _c in target_items(p.get("target") or {})]
+        if p.get("type") == "focus" and items and all(gone(k) for k in items):
+            parts.append(p["id"])
+        for name in ("each", "chains_hidden", "opacity", "chains_go", "assemble", "chain_look"):
+            keys |= {k for k in (p.get(name) or {}) if gone(k)}
+    return parts, keys
+
+
+def tidy(win):
+    """Remove the close-ups of models that are gone and every mention of them (one Undo step)."""
+    parts, keys = orphans(win.spec)
+    if not parts and not keys:
+        return 0
+    locked = [p for p in win.spec["shots"] if p["id"] in parts and edits.part_locked(p)]
+    win.spec["shots"] = [p for p in win.spec["shots"] if p["id"] not in parts or p in locked]
+    for p in win.spec["shots"]:
+        if edits.part_locked(p):
+            continue
+        for name in ("each", "chains_hidden", "opacity", "chains_go", "assemble", "chain_look"):
+            if isinstance(p.get(name), dict) and keys & set(p[name]):
+                p[name] = {k: v for k, v in p[name].items() if k not in keys}
+                if not p[name]:
+                    p.pop(name)
+    win.editor.commit()
+    n = len(parts) - len(locked)
+    win.say(f"Removed {n} close-up{'s' if n != 1 else ''} of models that are no longer in the project."
+            + (" Locked parts were kept." if locked else "") + " Undo brings them back.", "ok")
+    return n
+
+
+def offer_tidy(win):
+    """Once per project: close-ups of removed models (older versions left them) are offered for removal."""
+    parts, _keys = orphans(win.spec)
+    if not parts or getattr(win, "_tidy_offered", None) == set(parts):
+        return
+    win._tidy_offered = set(parts)  # (not again for the same parts, e.g. after Undo)
+    nums = [str(i) for i, p in enumerate(win.spec["shots"], 1) if p["id"] in parts]
+    win.say(f"Part{'s' if len(nums) > 1 else ''} {', '.join(nums)} zoom{'' if len(nums) > 1 else 's'} into a model "
+            "that is no longer in the project, so nothing shows there.", "warn", ("Remove them", lambda: tidy(win)))
+
+
 def sync(win):
     """The Studio's models in step with the settings: placed again (in the background) when they changed."""
     st = win.st
     if win.spec is None or st.ds is None or not st.can_show:
         return
+    if not win.busy and win.gen is None:
+        offer_tidy(win)
     if not M.models_of(win.spec) and not st.models:
         win._models_sent = _sent(win); return
     now = _sent(win)
@@ -281,12 +333,49 @@ class PutModel(Mode):
         return False
 
 
+class LabelResidue(Mode):
+    """2026-12-16: click a model: an arrow to the residue under the mouse, labelled "LYS 42 (A)"."""
+    message = "Click a residue of the model to label it."
+
+    def __init__(self, mid):
+        self.mid = mid
+
+    def click(self, win, fx, fy):
+        from . import annotations as an
+        from .gui_annotations import commit, part_on_screen
+        m = M.find(win.spec, self.mid); ren = win.st.ren; ds = win.st.ds
+        if m is None or ren is None or ds is None:
+            return False
+        kk = ds.id_of(M.key_of(m)); hit = ren.pick(float(fx), float(fy))
+        if kk is None or hit is None or hit[0] != kk:
+            win.say("Click on the model itself.", "err"); return True
+        settings, vox = ds.model_info[kk]
+        try:
+            mf = M.read(m["path"])
+        except UserError as exc:
+            win.say(str(exc), "err"); return False
+        place = settings.get("place") or {}
+        got = M.residue_at(mf, M.from_grid(np.asarray([hit[1]], float), mf, place, vox)[0])
+        if got is None:
+            win.say("This model has no residues to label.", "err"); return False
+        ch, num, name, at = got
+        xyz = M.to_grid(np.asarray([at], float), mf, place, vox)[0]
+        ok, pid = part_on_screen(win)
+        if not ok:
+            return False
+        a = an.new_arrow(xyz, M.key_of(m), None, f"{name.title()} {num} ({ch})", parts=[pid] if pid else "all")
+        win.spec.setdefault("annotations", []).append(a); commit(win, select=pid)
+        win.say(f"Labelled {name.title()} {num} of chain {ch}. Click another residue, or press Esc.", "ok")
+        return True
+
+
 class ChainTable(QtW.QTableWidget):
     """2026-12-15: the model's chains: a tick highlights a chain, the second column is the name it goes by (legend)."""
 
     def __init__(self, win, mid, mf, look, put_look):
-        super().__init__(len(mf.chains), 2); self.win, self.mid, self.mf, self.put_look = win, mid, mf, put_look
-        self.setHorizontalHeaderLabels(["Piece" if mf.pieces else "Chain", "Name"]); self.verticalHeader().setVisible(False)
+        cols = 3 if mf.kind == "atoms" else 2  # (2026-12-16: how each chain is drawn close up, as in ChimeraX)
+        super().__init__(len(mf.chains), cols); self.win, self.mid, self.mf, self.put_look = win, mid, mf, put_look
+        self.setHorizontalHeaderLabels(["Piece" if mf.pieces else "Chain", "Name", "Close up"][:cols]); self.verticalHeader().setVisible(False)
         self.horizontalHeader().setStretchLastSection(True); self.setColumnWidth(0, 90)
         self.setToolTip("Tick chains to highlight them (the others are greyed or hidden, as chosen below). Type a name "
                         "for a chain (FlaB1, a domain's name): the legend uses it when it lists the chains.")
@@ -304,8 +393,24 @@ class ChainTable(QtW.QTableWidget):
                 if not names.get(c):
                     self.blockSignals(True); b.setText(mf.pieces[i]["name"]); self.blockSignals(False)
         self.blockSignals(False)
-        self.setFixedHeight(min(7, len(mf.chains) + 1) * 26 + 4)
+        self.draws = {}
+        if cols == 3:
+            own = (look or {}).get("chain_draw") or {}
+            for i, c in enumerate(mf.chains):
+                cb = QtW.QComboBox()
+                for t, d in M.CHAIN_DRAWS:
+                    cb.addItem(t, d)
+                cb.setCurrentIndex(max(0, cb.findData(own.get(c))))
+                cb.setToolTip(f"How chain {c} is drawn close up: its own look (surface, cartoon, sticks, balls) or hidden; "
+                              "'as the rest' follows Close up below")
+                cb.activated.connect(lambda _j: self.draw_changed()); self.setCellWidget(i, 2, cb); self.draws[c] = cb
+            self.setColumnWidth(0, 60); self.setColumnWidth(1, 120)
+        self.setFixedHeight(min(7, len(mf.chains) + 1) * 30 + 4)
         self.itemChanged.connect(self.changed)
+
+    def draw_changed(self):
+        own = {c: cb.currentData() for c, cb in self.draws.items() if cb.currentData()}
+        self.put_look(chain_draw=own or None)
 
     def changed(self, item):
         if item.column() == 0:
@@ -324,6 +429,15 @@ def chain_rows(win, form, mid, mf, look, put_look):
         return
     tab = ChainTable(win, mid, mf, look, put_look); win._chain_table = tab
     form.addRow("Pieces" if mf.pieces else "Chains", tab)
+    if mf.kind == "atoms":  # 2026-12-16: side chains as sticks, residue labels (ChimeraX)
+        side = QtW.QLineEdit(M.residues_text((look or {}).get("sticks_for"))); side.setPlaceholderText("e.g. A:40-60, B:12")
+        side.setToolTip("Residues drawn as sticks (their side chains) close up, over the rest: chain:first-last, "
+                        "separated by commas; no chain = in every chain")
+        side.editingFinished.connect(lambda: put_look(sticks_for=M.parse_residues(side.text()) or None)); win._side_le = side
+        lab = QtW.QPushButton("Label a residue…")
+        lab.setToolTip("Click the model: an arrow points at the residue there, labelled with its name and number")
+        lab.clicked.connect(lambda _=False: win.clicks.start(LabelResidue(mid))); win._label_res_btn = lab
+        form.addRow("Side chains", flow_row(side, lab))
     oth = QtW.QComboBox()
     for t, d in M.OTHERS:
         oth.addItem(t, d)
@@ -726,6 +840,7 @@ def model_rows(win, form, key):
         from . import model_detail as D  # 2026-12-13: more detail once you come close
         how, at = D.close_of(look)
         near = QtW.QComboBox(); near.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        win._close_cb = near
         near.setMinimumContentsLength(14)  # (2026-12-15: without it the box shrank to one letter in the flow row)
         for t, d in D.CLOSE:
             near.addItem(t, d)
@@ -1348,13 +1463,180 @@ def set_chains_hidden(win, pid, key, hidden):
     p = win.parts_panel.part(pid)
     if p is None or win.editor.is_locked(pid):
         return
-    own = chains_hidden_in(p)
+    own = chains_hidden_in(p); was = set(own.get(key, []))
     if hidden:
         own[key] = sorted({str(c) for c in hidden})
     else:
         own.pop(key, None)
     if own != chains_hidden_in(p):
         win.parts_panel.set(pid, "chains_hidden", own or None)
+        ask_how(win, pid, key, set(own.get(key, [])) ^ was)
+
+
+def set_chain_look(win, pid, key, c, opacity=None, colour=None):
+    """A chain's opacity (0..1) or own colour ("" = none) in part pid only, as one edit."""
+    from .chain_moves import chain_look_of
+    p = win.parts_panel.part(pid)
+    if p is None or win.editor.is_locked(pid):
+        return
+    own = chain_look_of(p); e = dict(own.get(key, {}).get(c, {}))
+    if opacity is not None:
+        if opacity >= 0.9995:
+            e.pop("opacity", None)
+        else:
+            e["opacity"] = round(float(opacity), 3)
+    if colour is not None:
+        if colour:
+            e["colour"] = colour
+        else:
+            e.pop("colour", None)
+    d = dict(own.get(key, {}))
+    if e:
+        d[c] = e
+    else:
+        d.pop(c, None)
+    if d:
+        own[key] = d
+    else:
+        own.pop(key, None)
+    if own != chain_look_of(p):
+        win.parts_panel.set(pid, "chain_look", own or None, rebuild=colour is not None)
+
+
+def ask_colour(win, start):
+    """A colour from the colour dialog ("#rrggbb"), or None. Tests replace this."""
+    from PySide6 import QtGui as QtG
+    c = QtW.QColorDialog.getColor(QtG.QColor(start or "#ffffff"), win, "Colour of the chain in this part")
+    return c.name() if c.isValid() else None
+
+
+def pick_chain_colour(win, pid, key, c):
+    from .chain_moves import chain_look_of
+    p = win.parts_panel.part(pid)
+    got = ask_colour(win, chain_look_of(p).get(key, {}).get(c, {}).get("colour")) if p is not None else None
+    if got:
+        set_chain_look(win, pid, key, c, colour=got)
+
+
+def part_before(win, pid):
+    """The part played before part pid (cards and clips left out), or None."""
+    on = [p for p in win.spec["shots"] if p.get("on", True) and p.get("type") not in ("card", "clip")]
+    ids = [p["id"] for p in on]
+    return on[ids.index(pid) - 1] if pid in ids and ids.index(pid) > 0 else None
+
+
+def changed_chains(win, pid, key):
+    """(chains leaving at the start of part pid, chains coming back) compared with the part before."""
+    from .parts import chains_hidden_in
+    p = win.parts_panel.part(pid); before = part_before(win, pid)
+    now = set(chains_hidden_in(p).get(key, [])); then = set(chains_hidden_in(before).get(key, [])) if before else set()
+    return sorted(now - then), sorted(then - now)
+
+
+def set_go(win, pid, key, how):
+    from .chain_moves import go_of
+    p = win.parts_panel.part(pid)
+    if p is None or go_of(p, key) == how or win.editor.is_locked(pid):
+        return
+    own = dict(p.get("chains_go") or {}); own[key] = how
+    if how == "fade":
+        own.pop(key)
+    win.parts_panel.set(pid, "chains_go", own or None)
+
+
+def ask_how(win, pid, key, flipped):
+    """2026-12-16 (the user's choice): a chain hidden here but shown in the part before (or the other way round) is
+    noticed at once, and a message offers how it goes (Fade if nothing is chosen; Chains go in the part changes it)."""
+    from .chain_moves import HOWS
+    if not flipped or part_before(win, pid) is None:
+        return
+    going, coming = changed_chains(win, pid, key)
+    moving = [c for c in going + coming if c in flipped]
+    if not moving:
+        return
+    m = next((x for x in M.models_of(win.spec) if M.key_of(x) == key), {})
+    _mf, chains = chains_of_model(m); names = dict(chains)
+    n = win.spec["shots"].index(win.parts_panel.part(pid)) + 1
+    who = ", ".join(str(names.get(c, c)) for c in moving)
+    verb = "leaves" if moving[0] in going else "comes back"
+    if len(moving) > 1:
+        verb = "leave" if moving[0] in going else "come back"
+    win.say(f"{who} {verb} at the start of part {n}. How?", "ok",
+            [(t, lambda how=h: set_go(win, pid, key, how)) for t, h in HOWS])
+
+
+class AssemblyDialog(QtW.QDialog):
+    """Put a model together (or take it apart) chain by chain: the order (drag to change it, untick to leave a chain
+    where it is), seconds between two chains, seconds of each chain's flight, and how they come."""
+
+    def __init__(self, win, chains, cur, kind):
+        from .chain_moves import ASSEMBLE_EACH, ASSEMBLE_GAP, HOWS
+        super().__init__(win); self.setWindowTitle("Put the model together" if kind == "assemble" else "Take the model apart")
+        v = QtW.QVBoxLayout(self)
+        lab = QtW.QLabel("Drag the chains into the order they come in" if kind == "assemble" else
+                         "Drag the chains into the order they leave in"); lab.setWordWrap(True); v.addWidget(lab)
+        self.list = QtW.QListWidget(); self.list.setDragDropMode(QtW.QAbstractItemView.InternalMove)
+        self.list.setToolTip("Drag a chain up or down to change when it comes; untick a chain to leave it in place")
+        order = list((cur or {}).get("order") or []); names = dict(chains)
+        ids = order + [c for c, _n in chains if c not in order]
+        for c in ids:
+            if c not in names:
+                continue
+            it = QtW.QListWidgetItem(str(names[c])); it.setData(QtC.Qt.UserRole, c)
+            it.setFlags(it.flags() | QtC.Qt.ItemIsUserCheckable | QtC.Qt.ItemIsDragEnabled)
+            it.setCheckState(QtC.Qt.Checked if (not order or c in order) else QtC.Qt.Unchecked); self.list.addItem(it)
+        v.addWidget(self.list)
+        f = QtW.QFormLayout(); v.addLayout(f)
+        self.gap = QtW.QDoubleSpinBox(); self.gap.setRange(0.0, 20.0); self.gap.setSingleStep(0.1); self.gap.setSuffix(" s")
+        self.gap.setValue(float((cur or {}).get("gap", ASSEMBLE_GAP)))
+        self.gap.setToolTip("Seconds between one chain starting and the next (0: all at once)")
+        self.each = QtW.QDoubleSpinBox(); self.each.setRange(0.1, 20.0); self.each.setSingleStep(0.1); self.each.setSuffix(" s")
+        self.each.setValue(float((cur or {}).get("each", ASSEMBLE_EACH))); self.each.setToolTip("Seconds each chain takes")
+        self.how = QtW.QComboBox()
+        for t, h in HOWS:
+            self.how.addItem("Flies in" if h == "fly" and kind == "assemble" else t, h)
+        self.how.setCurrentIndex(max(0, self.how.findData((cur or {}).get("how", "fly"))))
+        self.how.setToolTip("How each chain comes (or goes): flying along a curve, fading, growing or rising")
+        f.addRow("Between chains", self.gap); f.addRow("Each chain", self.each); f.addRow("How", self.how)
+        bb = QtW.QDialogButtonBox(QtW.QDialogButtonBox.Ok | QtW.QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept); bb.rejected.connect(self.reject); v.addWidget(bb)
+        self.kind = kind
+
+    def result_dict(self):
+        order = [self.list.item(i).data(QtC.Qt.UserRole) for i in range(self.list.count())
+                 if self.list.item(i).checkState() == QtC.Qt.Checked]
+        return dict(kind=self.kind, order=order, gap=round(self.gap.value(), 3), each=round(self.each.value(), 3),
+                    how=self.how.currentData())
+
+
+def ask_assembly(win, chains, cur, kind):
+    """The assembly chosen in AssemblyDialog, or None (Cancel). Tests replace this."""
+    d = AssemblyDialog(win, chains, cur, kind)
+    return d.result_dict() if d.exec() == QtW.QDialog.Accepted else None
+
+
+def set_assembly(win, pid, key, kind):
+    """Put together / Take apart in part pid's settings: asks the order, then one Undo step."""
+    from .chain_moves import assembly_of, assembly_seconds
+    p = win.parts_panel.part(pid); m = next((x for x in M.models_of(win.spec) if M.key_of(x) == key), None)
+    if p is None or m is None or win.editor.is_locked(pid):
+        return
+    _mf, chains = chains_of_model(m)
+    got = ask_assembly(win, chains, assembly_of(p).get(key), kind)
+    if not got:
+        return
+    own = dict(p.get("assemble") or {})
+    if got["order"]:
+        own[key] = got
+    else:
+        own.pop(key, None)
+    win.parts_panel.set(pid, "assemble", own or None, rebuild=True)
+    if got["order"]:
+        a = assembly_of(win.parts_panel.part(pid)).get(key); need = assembly_seconds(a)
+        msg = ("The chains come together" if kind == "assemble" else "The chains leave") + f" over {need:.1f} s."
+        if need > float(p.get("seconds", 5)):
+            msg += f" The part is {float(p.get('seconds', 5)):.1f} s long: make it longer to see it all."
+        win.say(msg, "ok")
 
 
 def part_chain_rows(panel, pid, p, form):
@@ -1370,11 +1652,27 @@ def part_chain_rows(panel, pid, p, form):
         mf, chains = chains_of_model(m)
         if mf is None:
             continue
-        hid = set(own.get(key, [])); boxes = []
+        hid = set(own.get(key, [])); boxes = []; cells = []
+        from .chain_moves import chain_look_of
+        cl = chain_look_of(p).get(key, {})
         for c, name in chains:
             b = QtW.QCheckBox(str(name)); b.setChecked(c not in hid)
             b.setToolTip(f"Show {name} of {m.get('name') or 'the model'} in this part; untick to hide it here only")
             boxes.append((c, b))
+            op = QtW.QSpinBox(); op.setRange(0, 100); op.setSuffix(" %"); op.setValue(int(round(100 * cl.get(c, {}).get("opacity", 1.0))))
+            op.setKeyboardTracking(False); op.setToolTip(f"How solid {name} is in this part only (100 % = solid)")
+            op.lineEdit().setToolTip(op.toolTip())
+            op.valueChanged.connect(lambda v, c=c, key=key: set_chain_look(win, pid, key, c, opacity=v / 100.0))
+            sw = QtW.QPushButton(""); sw.setFixedSize(22, 22); col = cl.get(c, {}).get("colour")
+            sw.setStyleSheet(f"background:{col}; border:1px solid palette(mid)" if col else "")
+            sw.setText("" if col else "…")
+            sw.setToolTip(f"A colour of its own for {name} in this part only (right-click: back to its usual colour)")
+            sw.clicked.connect(lambda _=False, c=c, key=key: pick_chain_colour(win, pid, key, c))
+            sw.setContextMenuPolicy(QtC.Qt.CustomContextMenu)
+            sw.customContextMenuRequested.connect(lambda _pt, c=c, key=key: set_chain_look(win, pid, key, c, colour=""))
+            cell = QtW.QWidget(); h = QtW.QHBoxLayout(cell); h.setContentsMargins(0, 0, 6, 0); h.setSpacing(3)
+            h.addWidget(b); h.addWidget(op); h.addWidget(sw); cells.append(cell)
+            win.__dict__.setdefault("_part_chain_looks", {})[(key, c)] = (op, sw)
 
         def put(_=False, key=key, boxes=boxes):
             set_chains_hidden(win, pid, key, [c for c, b in boxes if not b.isChecked()])
@@ -1384,4 +1682,97 @@ def part_chain_rows(panel, pid, p, form):
         word = "Pieces" if mf.pieces else "Chains"
         lab = QtW.QLabel(f"{m.get('name') or 'model'}:"); lab.setWordWrap(True); lab.setMaximumWidth(260)
         lab.setToolTip("The model these ticks are for")
-        form.addRow(word, flow_row(lab, *[b for _c, b in boxes]))
+        form.addRow(word, flow_row(lab, *cells))
+        going, coming = changed_chains(win, pid, key) if part_before(win, pid) is not None else ([], [])
+        if going or coming:  # how they leave or come back at the start of this part
+            from .chain_moves import HOWS, go_of
+            cb = QtW.QComboBox()
+            for t, h in HOWS:
+                cb.addItem(t, h)
+            cb.setCurrentIndex(max(0, cb.findData(go_of(p, key))))
+            cb.setToolTip("How the chains hidden here (or shown again here) leave or come back at the start of this part")
+            cb.activated.connect(lambda j, key=key, cb=cb: set_go(win, pid, key, cb.itemData(j)))
+            win._chains_go_cb = cb
+            form.addRow("Chains go", cb)
+        from .chain_moves import assembly_of
+        a = assembly_of(p).get(key)
+        put = QtW.QPushButton("Put together…"); put.setToolTip("The chains come into place one after another in this "
+                                                                 "part, in an order you choose (like a suit assembling)")
+        put.clicked.connect(lambda _=False, key=key: set_assembly(win, pid, key, "assemble"))
+        apart = QtW.QPushButton("Take apart…"); apart.setToolTip("The chains leave one after another in this part, in "
+                                                                 "an order you choose")
+        apart.clicked.connect(lambda _=False, key=key: set_assembly(win, pid, key, "disassemble"))
+        row = [put, apart]
+        if a is not None:
+            names = dict(chains); words = QtW.QLabel(("Put together: " if a["kind"] == "assemble" else "Taken apart: ")
+                                                     + ", ".join(str(names.get(c, c)) for c in a["order"]))
+            words.setWordWrap(True); words.setToolTip("The order the chains come in (or leave in); click the button to change it")
+            stop = QtW.QPushButton("Stop"); stop.setToolTip("No assembling in this part: the model is shown whole")
+            stop.clicked.connect(lambda _=False, key=key: win.parts_panel.set(
+                pid, "assemble", {k: v for k, v in (win.parts_panel.part(pid).get("assemble") or {}).items() if k != key} or None, rebuild=True))
+            row = [put, apart, stop]; form.addRow("", words)
+        win._assembly_btns = row
+        form.addRow("", flow_row(*row))
+
+
+def set_morph(win, pid, frm, to):
+    """Part pid turns model frm into model to (None: no morph). The first model is hidden in the parts after it and
+    the second in the parts before it, so each shows on its own side of the change; one Undo step."""
+    p = win.parts_panel.part(pid)
+    if p is None or win.editor.is_locked(pid):
+        return
+    if not frm or not to or frm == to:
+        p.pop("morph", None); win.editor.commit(); win.parts_panel.fill_details(pid); return
+    p["morph"] = dict((p.get("morph") or {}), **{"from": frm, "to": to})
+    shots = [q for q in win.spec["shots"] if q.get("on", True)]
+    i = shots.index(p) if p in shots else -1
+    for j, q in enumerate(shots):
+        if edits.part_locked(q):
+            continue
+        each = dict(q.get("each") or {})
+        if j < i:  # (only hides are added: what the user hid elsewhere stays hidden)
+            each[to] = "hide"
+        elif j > i:
+            each[frm] = "hide"
+        else:
+            each.pop(frm, None); each.pop(to, None)
+        if each:
+            q["each"] = each
+        else:
+            q.pop("each", None)
+    win.editor.commit(); win.parts_panel.fill_details(pid)
+    names = {M.key_of(m): m.get("name") or "model" for m in M.models_of(win.spec)}
+    win.say(f"{names.get(frm, 'The model')} turns into {names.get(to, 'the other model')} in this part; before it only "
+            "the first shows, after it only the second (change that in each part's eyes).", "ok")
+
+
+def morph_rows(panel, pid, p, form):
+    """Turn one model into another in this part (2026-12-16)."""
+    from .gui_widgets import flow_row
+    from .morph import morph_of
+    win = panel.win; models = [m for m in M.models_of(win.spec) if M.key_of(m) not in set(win.spec.get("removed") or [])]
+    if len(models) < 2 or p.get("type") in ("card", "clip", "path"):
+        return
+    w = morph_of(p) or {}
+    a, b = QtW.QComboBox(), QtW.QComboBox()
+    a.addItem("nothing", None)
+    for m in models:
+        a.addItem(m.get("name") or "model", M.key_of(m)); b.addItem(m.get("name") or "model", M.key_of(m))
+    for cb in (a, b):
+        cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(8)
+    a.setCurrentIndex(max(0, a.findData(w.get("from")))); b.setCurrentIndex(max(0, b.findData(w.get("to"))))
+    if not w and b.count() > 1:
+        b.setCurrentIndex(1)
+    b.setEnabled(bool(w))
+    a.setToolTip("The model that changes shape in this part (nothing: no morph)")
+    b.setToolTip("The model it turns into: its shape flows into this one's, moving from one place to the other")
+    def put(_j=0):
+        frm, to = a.currentData(), b.currentData()
+        if frm == to and frm is not None:
+            j = next((k for k in range(b.count()) if b.itemData(k) != frm), None)
+            if j is not None:
+                b.setCurrentIndex(j); to = b.itemData(j)
+        set_morph(win, pid, frm, to)
+    a.activated.connect(put); b.activated.connect(put); win._morph_cbs = (a, b)
+    into = QtW.QLabel("into")
+    form.addRow("Morph", flow_row(a, into, b))

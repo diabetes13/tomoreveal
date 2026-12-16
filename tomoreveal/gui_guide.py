@@ -69,9 +69,20 @@ class Snackbar(_Floating):
         h.addWidget(self.label, 1); h.addWidget(self.action); h.addWidget(self.close_btn)
         self.timer = QtC.QTimer(self); self.timer.setSingleShot(True); self.timer.timeout.connect(self._timeout)
         self._fn = None; self.action.clicked.connect(self._act)
+        self.more = []  # (2026-12-16: further choices beside the first, e.g. Fade / Fly away / Shrink / Sink)
+        self._h = h
 
     def show_message(self, text, kind=None, action=None):
-        """text (empty: hide), kind None / "ok" / "err", action (label, function) or None."""
+        """text (empty: hide), kind None / "ok" / "err", action (label, function), a list of them, or None."""
+        for b in self.more:
+            b.setParent(None); b.deleteLater()
+        self.more = []
+        if isinstance(action, list):
+            rest = action[1:]; action = action[0] if action else None
+            for label, fn in rest:
+                b = QtW.QPushButton(label); b.setFlat(True); b.setFocusPolicy(QtC.Qt.NoFocus); b.setToolTip("Do this now")
+                b.clicked.connect(lambda _=False, fn=fn: (self.hide(), fn())); self._h.insertWidget(self._h.count() - 1, b)
+                self.more.append(b)
         self.label.setText(text or "")
         if not text:
             self.timer.stop(); self.hide(); return

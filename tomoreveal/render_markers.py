@@ -198,3 +198,123 @@ class ModelSharpen:
             set_opacity(b, op * (1.0 - q)); b.SetVisibility(op * (1.0 - q) > 0.002)
             translucent |= 0.002 < op * q < 0.999 or 0.002 < op * (1.0 - q) < 0.999
         return translucent
+
+
+class ChainMoves:
+    """2026-12-16: chains of a model on their own actors while they come and go (chain_moves: frames "mfx")."""
+
+    def _chain_mesh(self, kk, src, cid):
+        from . import models as M
+        cache = self.__dict__.setdefault("_chain_mesh_cache", {}); key = (kk, id(src), cid)
+        hit = cache.get(key)
+        if hit is not None and hit[0] is src:
+            return hit[1]
+        settings, _vox = self.ds.model_info[kk]
+        try:
+            mf = M.read(settings["path"])
+        except (M.UserError, OSError, KeyError, TypeError):
+            return None
+        out = M.only_chains(src, mf, [cid])
+        if len(cache) > 64:
+            cache.clear()
+        cache[key] = (src, out, np.asarray(out.points, float).mean(0) if out is not None and out.n_points else None)
+        return out
+
+    def _apply_chain_moves(self, s, spec):
+        from .chain_moves import placement
+        from .render import set_opacity
+        acts = self.__dict__.setdefault("chain_actors", {})
+        for a in acts.values():
+            a.SetVisibility(False)
+        want = s.get("mfx") or {}
+        if not want:
+            return False
+        ds = self.ds; translucent = False
+        for gk, chains in want.items():
+            kk = ds.id_of(gk); act = self.actors.get(kk) if kk is not None else None
+            src = (getattr(self, "_chain_src", None) or {}).get(kk)
+            if act is None or src is None or not act.GetVisibility() or kk not in (getattr(ds, "model_info", None) or {}):
+                continue
+            b = np.array(src.bounds, float).reshape(3, 2); centre = b.mean(1); size = float(np.max(b[:, 1] - b[:, 0])) or 1.0
+            base = float(act.GetProperty().GetOpacity())
+            for cid, entry in chains.items():
+                how, q = entry[0], entry[1]; own = entry[2] if len(entry) > 2 else None
+                mesh = self._chain_mesh(kk, src, cid)
+                if mesh is None or not mesh.n_points:
+                    continue
+                cc = self._chain_mesh_cache[(kk, id(src), cid)][2]
+                a = acts.get((kk, cid))
+                if a is None:
+                    a = acts[(kk, cid)] = self.pl.add_mesh(mesh, color="white", smooth_shading=True, render=False,
+                                                         reset_camera=False, pickable=False, specular=0.2,
+                                                         specular_power=15, ambient=0.25, diffuse=0.8)
+                    a._src = mesh
+                if getattr(a, "_src", None) is not mesh:
+                    a.mapper.SetInputData(mesh); a._src = mesh
+                a.mapper.SetClippingPlanes(act.mapper.GetClippingPlanes())
+                if own:  # (2026-12-16: its own colour in this part)
+                    from .common import hex2rgb
+                    a.mapper.ScalarVisibilityOff(); a.GetProperty().SetColor(*hex2rgb(own))
+                elif "model_rgb" in mesh.point_data:
+                    a.mapper.SetScalarModeToUsePointFieldData(); a.mapper.SelectColorArray("model_rgb")
+                    a.mapper.SetColorModeToDirectScalars(); a.mapper.ScalarVisibilityOn()
+                else:
+                    a.mapper.ScalarVisibilityOff(); a.GetProperty().SetColor(*act.GetProperty().GetColor())
+                M4, op = placement(how, q, centre, cc, size)
+                self._set_matrix(a, M4)
+                set_opacity(a, base * op); a.SetVisibility(base * op > 0.002)
+                translucent |= 0.002 < base * op < 0.999
+        return translucent
+
+
+class ModelMorph:
+    """2026-12-16: one model's shape flowing into another's (morph: frames "mor")."""
+
+    def _apply_morph(self, s, spec):
+        from .morph import Morph
+        from .render import set_opacity
+        a = self.__dict__.get("morph_actor")
+        if a is not None:
+            a.SetVisibility(False)
+        w = s.get("mor")
+        if not isinstance(w, dict):
+            return False
+        ds = self.ds; ka, kb = ds.id_of(w.get("from")), ds.id_of(w.get("to"))
+        if ka is None or kb is None or ka not in ds.meshes or kb not in ds.meshes:
+            return False
+        A, B = self.actors.get(ka), self.actors.get(kb)
+        if A is None or B is None:
+            return False
+        ma, mb = ds.meshes[ka], ds.meshes[kb]
+        got = self.__dict__.get("_morph")
+        if got is None or got[0] is not ma or got[1] is not mb:
+            try:
+                got = self._morph = (ma, mb, Morph(ma, mb))
+            except Exception:  # noqa: BLE001 (an open surface or an empty one: both models are shown as they are)
+                self._morph = (ma, mb, None); return False
+        if got[2] is None:
+            return False
+        t = float(w.get("t", 0.0))
+        oa, ob = float(A.GetProperty().GetOpacity()), float(B.GetProperty().GetOpacity())
+        ca = np.asarray(self._legend_col.get(ka, A.GetProperty().GetColor()), float)
+        cb = np.asarray(self._legend_col.get(kb, B.GetProperty().GetColor()), float)
+        if t <= 0.0 or t >= 1.0:  # (before and after the change: the model itself, the other one hidden)
+            (B if t <= 0.0 else A).SetVisibility(False)
+            return False
+        A.SetVisibility(False); B.SetVisibility(False)
+        for (kk, _c), x in (self.__dict__.get("chain_actors") or {}).items():
+            if kk in (ka, kb):
+                x.SetVisibility(False)
+        mesh = got[2].at(t)
+        if mesh is None or not mesh.n_points:
+            return False
+        if a is None:
+            a = self.morph_actor = self.pl.add_mesh(mesh, color="white", smooth_shading=True, render=False, reset_camera=False,
+                                                    pickable=False, specular=0.2, specular_power=15, ambient=0.25, diffuse=0.8)
+            a._src = mesh
+        if getattr(a, "_src", None) is not mesh:
+            a.mapper.SetInputData(mesh); a._src = mesh
+        a.mapper.SetClippingPlanes(A.mapper.GetClippingPlanes())
+        a.GetProperty().SetColor(*((1 - t) * ca + t * cb)); op = (1 - t) * oa + t * ob
+        set_opacity(a, op); a.SetVisibility(op > 0.002)
+        return 0.002 < op < 0.999

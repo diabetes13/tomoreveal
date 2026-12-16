@@ -1,0 +1,168 @@
+"""Chains of a model that come and go (2026-12-16, the user's list; no Qt).
+
+- Hidden in a part (`part["chains_hidden"]`): a chain shown in the part before goes at the start of the part, in the
+  way `part["chains_go"][model key]` says (fade / fly / shrink / sink; missing = fade); a chain hidden in the part
+  before and shown in this one comes back the same way, run backwards.
+- Assemble / disassemble (`part["assemble"][model key]` = {kind "assemble" / "disassemble", order [chain ids],
+  gap s (between one chain's start and the next), each s (one chain's flight), how (fly / fade / shrink / sink)}):
+  the chains come into place one after another in the order given (or leave). Chains not in the order stay put.
+
+Frames get "mch" = {model key: [chain ids not drawn]} and "mfx" = {model key: {chain id: [how, q]}} where q is 0 in
+place and 1 gone. Plans without these settings are unchanged (no keys)."""
+import numpy as np
+
+from .parts import chains_hidden_in
+
+HOWS = (("Fade", "fade"), ("Fly away", "fly"), ("Shrink", "shrink"), ("Sink", "sink"))
+HOW_KEYS = tuple(k for _t, k in HOWS)
+GO_SECONDS = 1.2          # a chain leaving or coming back at a part change
+ASSEMBLE_GAP = 0.6        # s between two chains' starts
+ASSEMBLE_EACH = 1.4       # s of one chain's flight
+
+
+def go_of(part, key):
+    """How the chains of model key leave or come back at the start of this part."""
+    h = ((part or {}).get("chains_go") or {}).get(key)
+    return h if h in HOW_KEYS else "fade"
+
+
+def assembly_of(part):
+    """{model key: {kind, order, gap, each, how}} of a part, checked (bad entries are left out)."""
+    out = {}
+    for key, a in ((part or {}).get("assemble") or {}).items():
+        if not isinstance(a, dict) or not isinstance(key, str):
+            continue
+        order = [str(c) for c in (a.get("order") or []) if isinstance(c, (str, int)) and not isinstance(c, bool)]
+        if not order:
+            continue
+        num = lambda v, d: float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 else d  # noqa: E731
+        out[key] = dict(kind="disassemble" if a.get("kind") == "disassemble" else "assemble", order=order,
+                        gap=num(a.get("gap"), ASSEMBLE_GAP), each=max(0.05, num(a.get("each"), ASSEMBLE_EACH)),
+                        how=a.get("how") if a.get("how") in HOW_KEYS else "fly")
+    return out
+
+
+def chain_look_of(part):
+    """{model key: {chain id: {"opacity": 0..1, "colour": "#rrggbb"}}} of a part (2026-12-16: chains see-through or
+    in their own colour in this part only), checked."""
+    import re
+    out = {}
+    for key, d in ((part or {}).get("chain_look") or {}).items():
+        if not isinstance(d, dict):
+            continue
+        for c, v in d.items():
+            if not isinstance(v, dict):
+                continue
+            e = {}
+            op = v.get("opacity")
+            if isinstance(op, (int, float)) and not isinstance(op, bool) and 0.0 <= op < 0.9995:
+                e["opacity"] = float(op)
+            col = v.get("colour")
+            if isinstance(col, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", col):
+                e["colour"] = col.lower()
+            if e:
+                out.setdefault(key, {})[str(c)] = e
+    return out
+
+
+def ease(x):
+    """0..1 with a gentle start and a settling end (smootherstep)."""
+    x = min(1.0, max(0.0, float(x)))
+    return x * x * x * (x * (6 * x - 15) + 10)
+
+
+def assembly_seconds(a):
+    """How long an assembly takes from its first start to its last chain in place."""
+    return a["gap"] * (len(a["order"]) - 1) + a["each"]
+
+
+def chain_frames(spec, frames, fps):
+    """Fill "mch" and "mfx" in frames (see the module's text)."""
+    shots = [p for p in spec.get("shots", []) if p.get("on", True)]
+    hid = {p["id"]: chains_hidden_in(p) for p in shots}
+    asm = {p["id"]: assembly_of(p) for p in shots}
+    looks = {p["id"]: chain_look_of(p) for p in shots}
+    if not any(hid.values()) and not any(asm.values()) and not any(looks.values()):
+        return
+    fps = float(fps) or 1.0
+    order = [p["id"] for p in shots if p.get("type") not in ("card", "clip")]
+    prev_of = {pid: (order[i - 1] if i > 0 else None) for i, pid in enumerate(order)}
+    by_id = {p["id"]: p for p in shots}
+    first = {}
+    main0 = {}
+    for i, f in enumerate(frames):
+        pid = f.get("part")
+        first.setdefault(pid, i)
+        if f.get("phase") == "main":
+            main0.setdefault(pid, i)
+    last = ({}, {})
+    for i, f in enumerate(frames):
+        pid = f.get("part")
+        if f.get("card") or pid not in by_id or by_id[pid].get("type") in ("card", "clip"):
+            mch, mfx = last
+        else:
+            p = by_id[pid]; now = hid.get(pid, {}); before = hid.get(prev_of.get(pid), {}) if prev_of.get(pid) else {}
+            t = (i - first[pid]) / fps
+            mch = {k: list(v) for k, v in now.items()}; mfx = {}
+            for key in (set(now) | set(before)) if prev_of.get(pid) else ():  # (the first part has nothing to leave from)
+                h_now, h_before = set(now.get(key, [])), set(before.get(key, []))
+                q = ease(t / GO_SECONDS)
+                if q < 1.0:
+                    how = go_of(p, key)
+                    for c in sorted(h_now - h_before):  # leaving: in place -> gone
+                        mfx.setdefault(key, {})[c] = [how, round(q, 4)]
+                    for c in sorted(h_before - h_now):  # coming back: gone -> in place
+                        mfx.setdefault(key, {})[c] = [how, round(1.0 - q, 4)]
+            ta = (i - main0.get(pid, first[pid])) / fps
+            for key, a in asm.get(pid, {}).items():
+                for j, c in enumerate(a["order"]):
+                    if c in set(now.get(key, [])):
+                        continue
+                    x = ease((ta - j * a["gap"]) / a["each"])
+                    q = 1.0 - x if a["kind"] == "assemble" else x
+                    mfx.setdefault(key, {})[c] = [a["how"], round(q, 4)]
+            for key, d in looks.get(pid, {}).items():  # see-through or own colour in this part (on their own actors)
+                for c, e in d.items():
+                    if c in set(mch.get(key, [])) or c in mfx.get(key, {}):
+                        continue
+                    v = ["fade", round(1.0 - e.get("opacity", 1.0), 4)]
+                    if e.get("colour"):
+                        v.append(e["colour"])
+                    mfx.setdefault(key, {})[c] = v
+            for key, d in mfx.items():  # (a chain moving is drawn by itself, not with the model)
+                for c in d:
+                    if c in mch.get(key, []):
+                        mch[key] = [x for x in mch[key] if x != c]
+                mch[key] = sorted(set(mch.get(key, [])) | {c for c, v in d.items() if v[1] >= 0.9999})
+                mfx[key] = {c: v for c, v in d.items() if (0.0 < v[1] or len(v) > 2) and v[1] < 0.9999}
+            mch = {k: v for k, v in mch.items() if v}; mfx = {k: v for k, v in mfx.items() if v}
+        if mch:
+            f["mch"] = mch
+        if mfx:
+            f["mfx"] = mfx
+        last = (mch, mfx)
+
+
+def placement(how, q, centre, chain_centre, size):
+    """(4x4 matrix, opacity) of a chain q of the way gone (0 = in place) about the model's centre; size: the model's
+    longest side (voxels)."""
+    q = min(1.0, max(0.0, float(q)))
+    M = np.eye(4); op = 1.0
+    c = np.asarray(chain_centre, float); m = np.asarray(centre, float)
+    if how == "fade":
+        op = 1.0 - q
+    elif how == "shrink":
+        k = max(1e-3, 1.0 - q); M[:3, :3] *= k; M[:3, 3] = c - k * c
+    elif how == "sink":
+        M[2, 3] = -q * size; op = 1.0 - max(0.0, (q - 0.6) / 0.4)
+    else:  # fly: out from the model's middle along a curve, turning a little, gone at the end
+        d = c - m; n = float(np.linalg.norm(d))
+        d = d / n if n > 1e-6 else np.array([0.0, 0.0, 1.0])
+        side = np.cross(d, [0.0, 0.0, 1.0]); side = side / (np.linalg.norm(side) or 1.0)
+        off = q * 1.6 * size * d + 0.35 * size * np.sin(np.pi * q) * side + q * q * 0.4 * size * np.array([0.0, 0.0, 1.0])
+        a = np.radians(50.0 * q); ax = side
+        K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]])
+        R = np.eye(3) + np.sin(a) * K + (1 - np.cos(a)) * K @ K
+        M[:3, :3] = R; M[:3, 3] = c - R @ c + off
+        op = 1.0 - max(0.0, (q - 0.75) / 0.25)
+    return M, op

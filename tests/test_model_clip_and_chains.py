@@ -19,10 +19,12 @@ def test_chains_hidden_reach_the_frames_of_their_part_only():
     a, b = sb.new_part("overview", seconds=1.0), sb.new_part("hold", seconds=1.0)
     b["chains_hidden"] = {"model:x#1": ["B", "A", "A"], "bad": "no", "model:y#1": []}
     assert P.chains_hidden_in(b) == {"model:x#1": ["A", "B"]} and P.chains_hidden_in(a) == {}
-    frames = [{"part": a["id"]}, {"part": b["id"]}, {"part": b["id"], "card": True}, {"part": a["id"]}]
+    frames = [{"part": b["id"]}, {"part": b["id"], "card": True}]
+    frames += [{"part": a["id"]} for _ in range(20)]
     from tomoreveal.frame_passes import part_chains
-    part_chains({"shots": [a, b]}, frames)
-    assert [f.get("mch") for f in frames] == [None, {"model:x#1": ["A", "B"]}, {"model:x#1": ["A", "B"]}, None]
+    part_chains({"shots": [b, a]}, frames)  # (the first part leaves them out at once; the next brings them back)
+    assert [f.get("mch") for f in frames[:3]] == [{"model:x#1": ["A", "B"]}] * 3
+    assert "mfx" in frames[8] and frames[-1].get("mch") is None and frames[-1].get("mfx") is None
     assert "mch" in sb.JSON_KEYS
     from tomoreveal import project
     assert project.FEATURES["model_chains"][1]({"shots": [b]}) and not project.FEATURES["model_chains"][1]({"shots": [a]})

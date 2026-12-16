@@ -16,7 +16,7 @@ from .picking import PreviewPicking
 from .camera import pose_camera
 from .picture_looks import PictureLooks
 from .render_styles import MeshStyles
-from .render_markers import ModelMarkers, ModelSharpen
+from .render_markers import ChainMoves, ModelMarkers, ModelMorph, ModelSharpen
 from .shadows import restore_unlit, unlit_to_ambient
 from .storyboard import Framer, class_spec, clip_box, others_of, target_items
 from .volumes import FLAT
@@ -127,7 +127,7 @@ def set_opacity(act, op):
 _WINDOW_ENV = os.environ.get("VTK_DEFAULT_OPENGL_WINDOW")  # as TomoReveal found it (3.6: put back for the graphics card)
 
 
-class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelSharpen):
+class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelSharpen, ChainMoves, ModelMorph):
     def __init__(self, ds, headless=False):
         if headless and software_rendering_available():
             os.environ["VTK_DEFAULT_OPENGL_WINDOW"] = "vtkOSOpenGLRenderWindow"
@@ -241,7 +241,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             mesh = own if own is not None else ds.meshes.get(kk)
             if self._cam_now is not None and kk in (getattr(ds, "model_info", None) or {}):  # 2026-12-13: a model seen
                 mesh = self._model_close(spec, kk) or mesh                                    # from close up
-                hid = (getattr(self, "_mch_now", None) or {}).get(ds.classes[kk]["key"])
+                gk = ds.classes[kk]["key"]
+                hid = sorted(set((getattr(self, "_mch_now", None) or {}).get(gk) or []) | set((getattr(self, "_mfx_now", None) or {}).get(gk) or {}))
+                self.__dict__.setdefault("_chain_src", {})[kk] = mesh  # (the moving chains are cut from it)
                 if hid and mesh is not None:
                     mesh = self._without_chains(kk, mesh, hid)
             if mesh is not None and self._cuts_now:  # PLAN-3.7 10.1: cuts that need the processor (kept once made)
@@ -275,7 +277,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         pos, _foc, _up, angle, scale = self._cam_now
         if D.share_of_picture(lo, hi, pos, angle, scale) < at:
             return None
-        m = dict(settings, look=dict(settings.get("look") or {}, close=how))
+        now = cur.get("look") or {}  # (look keys that change no surface are read from the settings now: 2026-12-16)
+        base = {k: v for k, v in (settings.get("look") or {}).items() if k not in M.DRAWN_ONLY}
+        m = dict(settings, look={**base, **{k: now[k] for k in M.DRAWN_ONLY if k in now}, "close": how})
         got = D.ready(m, vox, how)
         if got is None and self.surface_async:
             self.model_pending[(kk, how)] = (m, vox, how); return None
@@ -504,6 +508,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self._l35 = L35
         self._cuts_now = cutm.active(spec, s, self.shape)  # PLAN-3.7 10.1
         self._mch_now = s.get("mch") if isinstance(s.get("mch"), dict) else {}  # 2026-12-16: chains hidden in this part
+        self._mfx_now = s.get("mfx") if isinstance(s.get("mfx"), dict) else {}  # ... and chains moving (chain_moves)
         self._crop_now = s.get("crop") if isinstance(s.get("crop"), dict) else None  # 10.5 D2
         self._cam_now = pose_camera(self._framer(spec, size), s["pose"]) if getattr(ds, "model_info", None) else None
         self._use_surfaces(spec, own.get("soften"))
@@ -622,6 +627,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self._apply_caps()  # PLAN-3.7 10.4: pale inner faces where a cut opens a structure
         translucent |= self._apply_fx(s.get("fx") or {}, items, spec, e, keep, all_op)
         translucent |= self._apply_sharpen(s, spec)  # 2026-12-15: a model sharpening out of its blurred self
+        translucent |= self._apply_chain_moves(s, spec)  # 2026-12-16: chains flying, shrinking, sinking or fading
+        translucent |= self._apply_morph(s, spec)  # 2026-12-16: one model flowing into another
         translucent |= self._apply_markers(s, spec, size)  # 2026-12-15: a box where a model is left out
         # Depth peeling only while some structure is see-through and the slice is opaque or hidden: with OSMesa (VTK 9.6)
         # peeling plus a see-through slice gives an all-black frame when drawn without anti-aliasing (3.2 and 3.4 pitfall).

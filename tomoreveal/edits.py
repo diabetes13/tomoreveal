@@ -83,7 +83,7 @@ def locked_changes(old, new):
     def plain(k, v):  # (2026-12-16: a new model is hidden in every part, locked ones too; a removed one leaves them)
         if k[0] != "part":
             return v
-        for name in ("each", "chains_hidden"):
+        for name in ("each", "chains_hidden", "chains_go", "assemble", "chain_look"):
             if isinstance(v.get(name), dict):
                 d = {key: x for key, x in v[name].items() if not str(key).startswith("model:") or key in both}
                 v = {**v, name: d} if d else {a: b for a, b in v.items() if a != name}

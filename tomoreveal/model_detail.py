@@ -38,6 +38,8 @@ def close_of(look, kind="atoms"):
     offered = CLOSE if kind == "atoms" else CLOSE_MESH if kind == "mesh" else ()
     if how not in {v for _t, v in offered}:
         how = "same"
+    if how == "same" and kind == "atoms" and (look.get("chain_draw") or look.get("sticks_for")):
+        how = "mix"  # (2026-12-16: chains drawn their own way close up, the rest as from afar)
     try:
         at = float(look.get("close_at") or CLOSE_AT)
     except (TypeError, ValueError):
@@ -167,10 +169,15 @@ def cartoon(mf):
     return mesh
 
 
-def sticks(mf):
-    """Every bond as a stick, every atom as a small ball (Å), with point data "chain"."""
+def sticks(mf, only=None):
+    """Every bond as a stick, every atom as a small ball (Å), with point data "chain"; only: atoms to draw (bool)."""
     import pyvista as pv
     from scipy.spatial import cKDTree
+    if only is not None:  # (2026-12-16: side chains of chosen residues)
+        class _Sub:
+            pass
+        sub = _Sub(); sub.atoms = mf.atoms[only]; sub.chain = mf.chain[only]
+        return sticks(sub)
     xyz = mf.atoms; pairs = cKDTree(xyz).query_pairs(BOND, output_type="ndarray")
     if len(pairs) > MANY_BONDS:
         pairs = pairs[:: int(np.ceil(len(pairs) / MANY_BONDS))]
@@ -191,8 +198,39 @@ def sticks(mf):
 
 
 def close_mesh(mf, how, look=None):
-    """What is drawn close up (Å, the model's frame)."""
+    """What is drawn close up (Å, the model's frame). 2026-12-16: chains drawn their own way (look["chain_draw"],
+    like ChimeraX's mixed looks) and side chains as sticks for chosen residues (look["sticks_for"])."""
     look = dict(look or {})
+    own = M.chain_draw_of(look, mf) if mf.kind == "atoms" else {}
+    sel = M.residue_atoms(mf, look.get("sticks_for"))
+    if not own and sel is None:
+        return _one(mf, how, look)
+    import pyvista as pv
+    hows = {i: own.get(i, how) for i in range(len(mf.chains))}
+    parts = []
+    for h in sorted(set(hows.values())):
+        if h == "hidden":
+            continue
+        idx = [i for i, x in hows.items() if x == h]
+        m = _one(mf, h, look)
+        if len(idx) < len(mf.chains) and "chain" in m.point_data:
+            keep = np.isin(np.asarray(m.point_data["chain"]), idx)
+            m = M._keep_points(m, keep) if keep.any() and not keep.all() else (m if keep.all() else None)
+        if m is not None and m.n_points:
+            parts.append(m.triangulate())
+    if sel is not None:
+        parts.append(sticks(mf, sel).triangulate())
+    if not parts:
+        return pv.PolyData()
+    out = pv.merge(parts) if len(parts) > 1 else parts[0]
+    out.point_data["chain"] = np.asarray(out.point_data["chain"]).astype(np.int32)
+    return out
+
+
+def _one(mf, how, look):
+    look = dict(look or {})
+    if how in ("same", "mix"):
+        return M.drawn(mf, look)
     if how == "surface":
         return M.drawn(mf, dict(look, draw="surface", resolution=min(FINE_RESOLUTION, float(look.get("resolution") or M.RESOLUTION))))
     if how == "full":  # a mesh in all its detail
@@ -212,7 +250,8 @@ def key_of(m, vox, how):
     import os
     st = os.stat(m["path"]); look = m.get("look") or {}
     return (m["path"], st.st_size, st.st_mtime, how, look.get("colour"), look.get("resolution"), repr(m.get("place")), float(vox),
-            repr(look.get("chains")), look.get("others"))  # (2026-12-15: highlighted chains)
+            repr(look.get("chains")), look.get("others"),  # (2026-12-15: highlighted chains)
+            repr(sorted((look.get("chain_draw") or {}).items())), repr(look.get("sticks_for")))  # (2026-12-16)
 
 
 def ready(m, vox, how):

@@ -1284,9 +1284,10 @@ class PartsPanel(QtW.QWidget):
         if t == "focus" and isinstance(p.get("swap"), dict):  # 2026-12-13: the segmentation turns into a model
             from .gui_models import swap_rows
             swap_rows(self, pid, p, form)
-        if t not in ("card", "clip"):  # 2026-12-16: chains of a model hidden in this part only
-            from .gui_models import part_chain_rows
+        if t not in ("card", "clip"):  # 2026-12-16: chains of a model hidden in this part only; one model into another
+            from .gui_models import morph_rows, part_chain_rows
             part_chain_rows(self, pid, p, form)
+            morph_rows(self, pid, p, form)
         if t in ("focus", "overview", "hold"):  # PLAN-3.7 Phase 11
             from .gui_objects import object_rows
             object_rows(self, pid, p, form)
@@ -1864,7 +1865,7 @@ class PartsPanel(QtW.QWidget):
         from .gui_moves import move_rows
         move_rows(self, pid, p, form)
         self._animation_rows(pid, p, form)
-        form.addRow("Zoom", _spin(0.3, 4, float(p.get("zoom", 1)), lambda v: self.set(pid, "zoom", v), step=0.1, suffix=" x"))
+        form.addRow("Zoom", _spin(0.3, sb.CLOSEUP_ZOOM_MAX, float(p.get("zoom", 1)), lambda v: self.set(pid, "zoom", v), step=0.1, suffix=" x"))
         form.addRow("Tilt", _spin(-1, 85, float(p["tilt"]) if p.get("tilt") is not None else -1,
                                   lambda v: self.set(pid, "tilt", None if v < 0 else v), step=5, suffix="\u00b0", decimals=0,
                                   special="automatic"))

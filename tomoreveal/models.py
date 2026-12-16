@@ -31,7 +31,7 @@ DIALOG_FILTER = ("Models (*.pdb *.ent *.cif *.mmcif *.map *.mrc *.ccp4 *.map.gz 
 DRAW = (("molecular surface", "surface"), ("backbone tube", "tube"), ("atoms as balls", "balls"))
 COLOURS = (("one colour", "one"), ("by chain", "chain"), ("by polymer", "polymer"), ("rainbow, start to end", "rainbow"),
            ("by element", "element"), ("by B-factor", "bfactor"), ("by hydrophobicity", "hydrophobic"))
-DRAWN_ONLY = ("close", "close_at", "chain_names", "legend_chains")  # look keys that change no surface of the model
+DRAWN_ONLY = ("close", "close_at", "chain_names", "legend_chains", "chain_draw", "sticks_for")  # look keys that change no surface of the model
 OTHERS = (("greyed", "grey"), ("hidden", "hide"))  # 2026-12-15: chains not highlighted
 OTHER_GREY = 0.85          # how far the chains not highlighted go towards grey
 ELEMENT_COLOURS = {"C": "#909090", "N": "#3050f8", "O": "#ff0d0d", "S": "#e6c830", "P": "#ff8000", "SE": "#ffa100"}
@@ -180,7 +180,7 @@ class ModelFile:
     def __init__(self, path, kind):
         self.path, self.kind = path, kind
         self.atoms = self.chain = self.ca = None; self.chains = []; self.backbone = []; self.file_ss = {}
-        self.element = self.bfac = self.resname = self.resfrac = None; self.entity = []  # 2026-12-15: per atom; per chain
+        self.element = self.bfac = self.resname = self.resfrac = self.resnum = None; self.entity = []  # 2026-12-15: per atom; per chain
         self._tree = None
         self.pieces = []  # 2026-12-15: a .glb's pieces: [{"colour": "#rrggbb", "points": n, "block": i}] (mf.chains = "1".."n")
         self._far = self._light = None; self.drawings = set()
@@ -254,7 +254,7 @@ def _read_atoms(mf):
     if len(s) == 0:
         raise UserError(f"{os.path.basename(mf.path)} has no atoms")
     model = s[0]; xyz, ch, ca, names, backbone = [], [], [], [], []
-    els, bfs, rns, fracs, seqs = [], [], [], [], []
+    els, bfs, rns, fracs, seqs, rnum = [], [], [], [], [], []
     for i, chain in enumerate(model):
         pts, cas, oxs, nums = [], [], [], []
         nres = max(1, len(chain) - 1)
@@ -263,6 +263,7 @@ def _read_atoms(mf):
             for at in res:
                 pts.append((at.pos.x, at.pos.y, at.pos.z))
                 els.append(at.element.name.upper()); bfs.append(at.b_iso); rns.append(res.name); fracs.append(r / nres)
+                rnum.append(res.seqid.num)
                 if at.name == "CA" or (at.name == "P" and len(res.name) <= 2):  # proteins: Cα; nucleic acids: P
                     here = (at.pos.x, at.pos.y, at.pos.z)
                 elif at.name in ("O", "OP1"):  # (2026-12-13: the carbonyl O turns a cartoon's ribbon)
@@ -280,6 +281,7 @@ def _read_atoms(mf):
     n = len(xyz); keep = len(els) == n  # (atoms of chains with no atoms left are none)
     mf.element = np.array(els if keep else ["C"] * n); mf.bfac = np.array(bfs if keep else [0.0] * n, np.float32)
     mf.resname = np.array(rns if keep else ["UNK"] * n); mf.resfrac = np.array(fracs if keep else [0.0] * n, np.float32)
+    mf.resnum = np.array(rnum if keep else [0] * n, np.int32)  # (2026-12-16: side chains and residue labels)
     kinds = {}  # a polymer = chains with the same sequence (entities)
     mf.entity = [kinds.setdefault(q, len(kinds)) for q in seqs]
 
@@ -714,6 +716,17 @@ def without_chains(mesh, mf, ids):
     return _keep_points(mesh, keep)
 
 
+def only_chains(mesh, mf, ids):
+    """2026-12-16: the part of a drawn mesh made of the chains (or pieces) whose ids are given."""
+    want = {str(c) for c in ids}; idx = [i for i, c in enumerate(mf.chains or []) if str(c) in want]
+    if mesh is None or not mesh.n_points or "chain" not in mesh.point_data or not idx:
+        return pv_empty()
+    keep = np.isin(np.asarray(mesh.point_data["chain"]), idx)
+    if keep.all():
+        return mesh
+    return _keep_points(mesh, keep) if keep.any() else pv_empty()
+
+
 def pv_empty():
     import pyvista as pv
     return pv.PolyData()
@@ -1131,3 +1144,63 @@ def rescale_place(place, to_point):
     if isinstance(out.get("on"), dict) and out["on"].get("point") is not None:
         out["on"] = dict(out["on"], point=[round(float(v), 3) for v in to_point(out["on"]["point"])])
     return out
+
+
+# ---- 2026-12-16: ChimeraX-like close looks: each chain drawn its own way, side chains, residues
+CHAIN_DRAWS = (("as the rest", None), ("surface", "surface"), ("cartoon", "cartoon"), ("sticks", "sticks"),
+               ("balls", "balls"), ("hidden", "hidden"))
+
+
+def chain_draw_of(look, mf):
+    """{chain index: how} from look["chain_draw"] ({chain id: surface / cartoon / sticks / balls / hidden})."""
+    ok = {v for _t, v in CHAIN_DRAWS if v}
+    want = (look or {}).get("chain_draw") or {}
+    return {i: want[c] for i, c in enumerate(mf.chains or []) if want.get(c) in ok}
+
+
+def parse_residues(text):
+    """"A:40-60, B:12, 7" -> [{"chain": "A", "from": 40, "to": 60}, ...] (a missing chain: every chain); bad pieces are
+    left out."""
+    out = []
+    for piece in str(text or "").replace(";", ",").split(","):
+        piece = piece.strip()
+        if not piece:
+            continue
+        ch, _sep, rng = piece.rpartition(":")
+        a, _d, b = rng.strip().partition("-")
+        try:
+            lo = int(a); hi = int(b) if b.strip() else lo
+        except ValueError:
+            continue
+        out.append({"chain": ch.strip() or None, "from": min(lo, hi), "to": max(lo, hi)})
+    return out
+
+
+def residues_text(sel):
+    return ", ".join((f"{r['chain']}:" if r.get("chain") else "") + (f"{r['from']}" if r["from"] == r["to"] else f"{r['from']}-{r['to']}")
+                     for r in sel or [])
+
+
+def residue_atoms(mf, sel):
+    """Bool per atom: in one of the residue ranges sel (look["sticks_for"])."""
+    if mf.kind != "atoms" or mf.resnum is None or not sel:
+        return None
+    m = np.zeros(len(mf.atoms), bool)
+    for r in sel:
+        here = (mf.resnum >= int(r["from"])) & (mf.resnum <= int(r["to"]))
+        if r.get("chain"):
+            idx = [i for i, c in enumerate(mf.chains) if c == r["chain"]]
+            here &= np.isin(mf.chain, idx)
+        m |= here
+    return m if m.any() else None
+
+
+def residue_at(mf, point):
+    """(chain id, residue number, residue name, Cα or the nearest atom in Å) of the atom nearest a point (Å)."""
+    if mf.kind != "atoms" or mf.resnum is None:
+        return None
+    i = int(atom_of(mf, [point])[0]); ch = int(mf.chain[i]); num = int(mf.resnum[i])
+    same = np.flatnonzero((mf.chain == ch) & (mf.resnum == num))
+    mid = mf.atoms[same].mean(0)  # (the atom of the residue nearest its middle: where a label points)
+    at = mf.atoms[same[int(np.argmin(np.linalg.norm(mf.atoms[same] - mid, axis=1)))]]
+    return mf.chains[ch], num, str(mf.resname[i]), np.asarray(at, float)

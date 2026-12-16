@@ -87,7 +87,7 @@ def test_close_up_row_and_turning_with_the_mouse(window, pdb):
     pump(app, 30)
     key = M.key_of(m); win.show_step(win.STEP_STRUCTURES); win.select_structure(key); pump(app)
     page = win.inspector.pages["structure"]["page"]
-    near = next(c for c in page.findChildren(QtW.QComboBox) if c.findData("sticks") >= 0)
+    near = win._close_cb
     near.setCurrentIndex(near.findData("cartoon")); near.activated.emit(near.currentIndex()); pump(app)
     assert M.models_of(win.spec)[0]["look"]["close"] == "cartoon"
     btn = next(b for b in page.findChildren(QtW.QPushButton) if b.text() == "Turn with the mouse")

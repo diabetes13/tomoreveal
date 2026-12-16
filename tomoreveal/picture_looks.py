@@ -189,7 +189,8 @@ class PictureLooks:
                   *([self.angle_actor] if getattr(self, "angle_actor", None) is not None else []),
                   getattr(self, "crop_actor", None), *getattr(self, "line_actors", {}).values(),
                   *[a for t in getattr(self, "marker_actors", {}).values() for a in t],
-                  *getattr(self, "blur_actors", {}).values()]
+                  *getattr(self, "blur_actors", {}).values(), *getattr(self, "chain_actors", {}).values(),
+                  getattr(self, "morph_actor", None)]
         # (10.4: the structure's own actor stands for its inside here; 12: mesh lines get no outline)
         for a in others + hidden:
             if a is not None:

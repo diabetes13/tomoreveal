@@ -19,6 +19,10 @@
   - **Fix: removing a model left a morph pointing at it** (Undo brings both back).
   - **The methods text** says that chain moves and morphs are illustrations, not measured or simulated movements.
   - A chain hidden in the movie's first part is simply left out (nothing to leave from).
+- **Second round of tests, on real models and a real session** (an AlphaFold model, a 315-chain model with 677,000 atoms, both .glb files including the 13.7-million-triangle flagellum, a Dragonfly session; transparent and layer movies, motion blur, `tomoreveal render`, save and open again):
+  - **Fix: a morph from the flagellum never got going**: working out its shape took more than 20 minutes (a soup of atom balls). Dense surfaces are now filled from their points: 1.6 s.
+  - **The morph no longer jumps from the detailed model to a smooth blob**: over its first and last tenth, the model itself fades out of (and the next one into) the blend, which rests on it meanwhile.
+  - **Fix: after a morph, the first model came back** in the flight into the next part, then faded out again.
 
 - **A Photo button** in the bar at the top (beside Make movie) opens and closes photo mode (also View ▸ Photo mode, Ctrl+Shift+P).
 - **A close-up turns and zooms with the mouse**: in a close-up (such as a zoom into a model) dragging the picture turns the close-up's own angle, freely in any direction, and the wheel, + / - and Ctrl + right drag change its own zoom. Before, a drag turned the main view (which the close-up ignored, so it stayed seen from above) and zooming was refused. Each drag is one Undo step; the main view never changes. A close-up with a locked view stays as it is.

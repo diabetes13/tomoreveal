@@ -305,7 +305,9 @@ class ModelMorph:
         for (kk, _c), x in (self.__dict__.get("chain_actors") or {}).items():
             if kk in (ka, kb):
                 x.SetVisibility(False)
-        mesh = got[2].at(t)
+        from .morph import MORPH_EDGE
+        u = min(1.0, max(0.0, (t - MORPH_EDGE) / (1.0 - 2.0 * MORPH_EDGE)))  # (the blend rests on each model at its ends)
+        mesh = got[2].at(u)
         if mesh is None or not mesh.n_points:
             return False
         if a is None:
@@ -315,6 +317,18 @@ class ModelMorph:
         if getattr(a, "_src", None) is not mesh:
             a.mapper.SetInputData(mesh); a._src = mesh
         a.mapper.SetClippingPlanes(A.mapper.GetClippingPlanes())
-        a.GetProperty().SetColor(*((1 - t) * ca + t * cb)); op = (1 - t) * oa + t * ob
+        a.GetProperty().SetColor(*((1 - u) * ca + u * cb)); op = (1 - u) * oa + u * ob
         set_opacity(a, op); a.SetVisibility(op > 0.002)
+        # (2026-12-16 real models: the blend is sampled coarsely, so a detailed model turned into a smooth blob at
+        # once. Over the first and last MORPH_EDGE of the change the model itself fades out of / into the blend, which
+        # rests on it meanwhile.)
+        edge = None
+        if t < MORPH_EDGE:
+            edge, k = A, 1.0 - t / MORPH_EDGE
+        elif t > 1.0 - MORPH_EDGE:
+            edge, k = B, (t - (1.0 - MORPH_EDGE)) / MORPH_EDGE
+        if edge is not None and k > 0.002:
+            o0 = oa if edge is A else ob
+            set_opacity(edge, o0 * k); edge.SetVisibility(True)
+            return True
         return 0.002 < op < 0.999

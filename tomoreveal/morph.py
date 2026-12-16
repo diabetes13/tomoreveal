@@ -10,6 +10,8 @@ import numpy as np
 MORPH_AT = (0.15, 0.85)
 SAMPLES = 72        # grid points along the longer side of the shared box
 STEPS = 120         # shapes kept per morph (t rounded to 1/STEPS)
+DENSE_POINTS = 200_000   # more points than this, and closer than half a grid step: filled from the points
+MORPH_EDGE = 0.12   # share of the change at each end where the model itself fades out of / into the blend
 
 
 def morph_of(part):
@@ -47,6 +49,24 @@ def morph_frames(spec, frames, fps):
         a, b = w["at"]
         t = 0.0 if u <= a else 1.0 if u >= b else ease((u - a) / max(1e-6, b - a))
         f["mor"] = {"from": w["from"], "to": w["to"], "t": round(float(t), 4)}
+    for pid, m in idx.items():  # (2026-12-16, a real session: the flight into the next part drew the first model again)
+        w = mo[pid]; done = by_id[pid].get("span") is None or span_of(by_id[pid], len(m))[2] >= span_of(by_id[pid], len(m))[0] - 1
+        if not done or not (morph_frames_end(frames, m[-1]) > m[-1] + 1):
+            continue
+        for i in range(m[-1] + 1, morph_frames_end(frames, m[-1])):
+            frames[i].setdefault("mor", {"from": w["from"], "to": w["to"], "t": 1.0})
+
+
+def morph_frames_end(frames, last):
+    """Index of the first main frame of another part after frame `last` (the frames between are the flight on)."""
+    pid = frames[last].get("part")
+    for i in range(last + 1, len(frames)):
+        f = frames[i]
+        if f.get("phase") == "main" and f.get("part") != pid:
+            return i
+        if f.get("card"):
+            return i
+    return len(frames)
 
 
 def inside_grid(mesh, origin, step, n):
@@ -56,6 +76,9 @@ def inside_grid(mesh, origin, step, n):
     from vtkmodules.util.numpy_support import vtk_to_numpy
     import pyvista as pv
     m = mesh.extract_surface() if not isinstance(mesh, pv.PolyData) else mesh
+    pts = np.asarray(m.points, float)
+    if len(pts) > DENSE_POINTS and _spacing(m) < 0.5 * step:  # (2026-12-16: a soup of atom balls took VTK minutes)
+        return _filled_shell(pts, origin, step, n)
     m = m.triangulate()
     st = vtkPolyDataToImageStencil(); st.SetInputData(m)
     st.SetOutputOrigin(*[float(v) for v in origin]); st.SetOutputSpacing(step, step, step)
@@ -64,6 +87,27 @@ def inside_grid(mesh, origin, step, n):
     im.SetInsideValue(1); im.SetOutsideValue(0); im.SetOutputScalarTypeToUnsignedChar(); im.Update()
     a = vtk_to_numpy(im.GetOutput().GetPointData().GetScalars()).reshape(n, n, n)  # (z, y, x): x fastest
     return a.transpose(2, 1, 0).astype(bool)
+
+
+def _spacing(m):
+    """Typical distance between neighbouring points of a surface: sqrt(area per point)."""
+    try:
+        return float(np.sqrt(max(float(m.area), 1e-12) / max(1, m.n_points)))
+    except Exception:  # noqa: BLE001
+        return float("inf")
+
+
+def _filled_shell(pts, origin, step, n):
+    """Inside of a dense surface: the grid points its points fall next to, small gaps closed, the inside filled."""
+    from scipy import ndimage
+    g = np.zeros((n, n, n), bool)
+    ij = np.round((pts - np.asarray(origin, float)) / step).astype(np.int64)
+    ok = np.all((ij >= 0) & (ij < n), axis=1); ij = ij[ok]
+    g[ij[:, 0], ij[:, 1], ij[:, 2]] = True
+    shell = ndimage.binary_closing(np.pad(g, 2), iterations=1)[2:-2, 2:-2, 2:-2]
+    full = ndimage.binary_fill_holes(shell)
+    inner = full & ~g  # (the cells the surface passes through are its edge, not its inside)
+    return inner if inner.any() else full
 
 
 def sdf_on(mesh, centre, half, n):

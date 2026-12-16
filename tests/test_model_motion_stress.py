@@ -219,3 +219,65 @@ def test_the_methods_text_says_moves_and_morphs_are_illustrations():
     words = " ".join(methods._motion_words(spec))
     assert "illustrations, not measured" in words and "from one.pdb to two.pdb is a shape interpolation" in words
     assert methods._motion_words({"shots": [sb.new_part("hold")]}) == []
+
+
+def _all_frames(app, win, step=6):
+    """The playhead through the whole movie, a picture at each stop."""
+    plan = sb.build_plan(copy.deepcopy(win.spec), win.st.ds)
+    for i in range(0, len(plan.frames), step):
+        win.timeline.set_frame(i); win.frame = i; win.do_preview(); pump(app, 2)
+    return plan
+
+
+def test_the_window_scrubs_plays_flips_bins_saves_and_reopens(window, pdb, monkeypatch, tmp_path):
+    """Everything at once in the window: a morph, an assembly and hidden chains, then the volume flipped and binned
+    and the project saved and opened again."""
+    from PySide6 import QtCore
+    app, win, errs = window
+    from tomoreveal import gui_models as gm
+    win.frame_store.limit_mb(0)
+    mid, key = _model_window(app, win, pdb, monkeypatch)
+    monkeypatch.setattr(gm, "ask_file", lambda w: write_pdb(str(tmp_path / "three.pdb"), chains=3, n=30))
+    win.models_box.add_btn.click(); _wait(app, win); win.clicks.end(); pump(app)
+    k2 = next(M.key_of(m) for m in M.models_of(win.spec) if M.key_of(m) != key)
+    shots = win.spec["shots"]; p1, p2 = shots[0]["id"], shots[1]["id"]
+    gm.set_morph(win, p1, key, k2); pump(app)
+    monkeypatch.setattr(gm, "ask_assembly", lambda w, chains, cur, kind: dict(kind=kind, order=["B", "A"], gap=0.3, each=0.8, how="fly"))
+    gm.set_assembly(win, p2, key, "assemble"); pump(app)
+    gm.set_chains_hidden(win, p2, key, ["A"]); pump(app)
+    want = {n: copy.deepcopy(win.parts_panel.part(p).get(n)) for p in (p1, p2) for n in ("morph", "assemble", "chains_hidden")}
+    _all_frames(app, win)
+    win.timeline.set_frame(0); win.start_play()
+    t = QtCore.QElapsedTimer(); t.start()
+    while t.elapsed() < 1500:
+        app.processEvents()
+    win.toggle_play() if getattr(win, "playing", False) else None; pump(app)
+    for how in (lambda: win.flip_volume(("x",)), lambda: win.bin_volume(2)):
+        loop = QtCore.QEventLoop(); how(); win.worker.finished.connect(loop.quit)
+        if win.worker.isRunning():
+            loop.exec()
+        _wait(app, win); pump(app, 10)
+        assert {n: win.parts_panel.part(p).get(n) for p in (p1, p2) for n in ("morph", "assemble", "chains_hidden")} == want
+        plan = _all_frames(app, win, 12)
+        assert any("mor" in f for f in plan.frames) and any("mfx" in f for f in plan.frames)
+    path = str(tmp_path / "motion.tomoreveal")
+    assert win.project.save_to(path)
+    before = sb.build_plan(copy.deepcopy(win.spec), win.st.ds).frames
+    win.project.open(path, ask=False); _wait(app, win); pump(app, 20); _wait(app, win)
+    after = sb.build_plan(copy.deepcopy(win.spec), win.st.ds).frames
+    keys = ("mch", "mfx", "mor")
+    assert len(after) == len(before) and [{k: f.get(k) for k in keys} for f in after] == [{k: f.get(k) for k in keys} for f in before]
+    _all_frames(app, win, 15)
+    assert not errs, errs
+
+
+def test_after_a_morph_the_first_model_stays_gone_in_the_flight_on():
+    """A real session: in the flight into the next part the first model came back and faded out again."""
+    a = sb.new_part("hold"); b = sb.new_part("hold")
+    a["morph"] = {"from": "model:x#1", "to": "model:y#1"}
+    frames = ([dict(part=a["id"], phase="main") for _ in range(10)] + [dict(part=a["id"], phase="pause")]
+              + [dict(part=b["id"], phase="transition") for _ in range(5)] + [dict(part=b["id"], phase="main") for _ in range(5)])
+    mo.morph_frames({"shots": [a, b]}, frames, 10)
+    assert [f["mor"]["t"] for f in frames[:11]][-2:] == [1.0, 1.0]
+    assert all(f.get("mor", {}).get("t") == 1.0 for f in frames[11:16])  # (the flight: still the second model only)
+    assert all("mor" not in f for f in frames[16:])

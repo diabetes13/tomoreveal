@@ -880,6 +880,13 @@ def voxel_mask(mf, look, place, vox, shape):
     return np.ascontiguousarray(m[sl]), (int(a[2] + sl[0].start), int(a[1] + sl[1].start), int(a[0] + sl[2].start))
 
 
+def nearest_voxel(mesh, shape):
+    """(1x1x1 mask, offset z, y, x): the grid voxel nearest to the middle of a model lying outside the tomogram."""
+    c = np.asarray(mesh.center, float) if mesh is not None and mesh.n_points else (np.array(shape[::-1], float) - 1) / 2
+    x, y, z = (int(np.clip(np.rint(v), 0, n - 1)) for v, n in zip(c, shape[::-1]))
+    return np.ones((1, 1, 1), bool), (z, y, x)
+
+
 def axis_vector(axis):
     if isinstance(axis, (list, tuple)) and len(axis) == 3:
         v = np.asarray(axis, float)

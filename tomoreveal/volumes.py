@@ -752,6 +752,13 @@ class Dataset:
         k = self.id_of(tgt["class"])
         if k is None:
             raise KeyError(tgt["class"])
+        if k in self._models and self._models[k][2] is not None and self._models[k][2].n_points:
+            # 2026-12-16: a model is framed by its own surface (its voxel mask is clipped to the grid), closely
+            b = np.asarray(self._models[k][2].bounds, float).reshape(3, 2); lo, hi = b[:, 0], b[:, 1]
+            if not pad:
+                return lo, hi
+            c = (lo + hi) / 2
+            return c - np.maximum((hi - lo) / 2 * 1.1, 1.5), c + np.maximum((hi - lo) / 2 * 1.1, 1.5)
         sl = self._comp_slices(k, int(tgt["component"])) if tgt.get("component") is not None else self.bbox[k]
         lo = np.array([sl[2].start, sl[1].start, sl[0].start], float); hi = np.array([sl[2].stop, sl[1].stop, sl[0].stop], float) - 1
         if not pad:

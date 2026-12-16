@@ -460,8 +460,8 @@ class Studio:
                     crop, off = M.voxel_mask(mf, look, place, vox, shape)
                 except UserError as e:
                     notes[m["id"]] = str(e); continue
-                if crop is None:
-                    notes[m["id"]] = "it is outside the volume: place it again"; continue
+                if crop is None:  # (2026-12-16: outside the tomogram it still shows; one voxel nearest to it on the grid)
+                    crop, off = M.nearest_voxel(mesh, shape)
                 got = (sig, dict(kind="model", key=f"model:{m['id']}", title=os.path.basename(m["path"]), name=m.get("name") or "model",
                                  mesh=mesh, mask=crop, off=off, version=new_version(), summary=mf.summary(),
                                  settings=copy.deepcopy(dict(m, place=place)), vox=float(vox)))

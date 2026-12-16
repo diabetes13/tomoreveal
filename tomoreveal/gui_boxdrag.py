@@ -33,6 +33,27 @@ def selected(win):
     return m, kk
 
 
+def free_view(win):
+    """A model's settings open while the picture shows a locked part (2026-12-16, the user: with the parts before it
+    locked, the model could not be turned or moved): show the fresh scene, a free view of its own that no part keeps.
+    True when it is shown now."""
+    from . import gui_fresh
+    if gui_fresh.on(win):
+        return False
+    if selected(win) is None:
+        return False
+    gui_fresh.start(win, "scene"); win._model_fresh = True
+    win.say("This part is locked, so a free view shows while you edit the model: no part changes.")
+    return True
+
+
+def end_free_view(win):
+    """The model's settings closed: the movie's frame again."""
+    if getattr(win, "_model_fresh", False) and not win.busy and selected(win) is None and win.clicks.mode is None:
+        from . import gui_fresh
+        win._model_fresh = False; gui_fresh.stop(win)
+
+
 def live(T, pts):
     return np.asarray(pts, float) @ T[:3, :3].T + T[:3, 3] if T is not None else np.asarray(pts, float)
 
@@ -180,6 +201,8 @@ class BoxDrag:
 
 def paint(p, prev, win):
     """The box's edges (dashed), squares on its corners and a ring at its middle; while a drag goes, in orange."""
+    if getattr(win, "_model_fresh", False) and selected(win) is None:
+        QtC.QTimer.singleShot(0, win, lambda: end_free_view(win))
     hs = shown(win, prev)
     if len(hs) < 9:
         return

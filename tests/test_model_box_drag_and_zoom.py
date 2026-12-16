@@ -9,7 +9,7 @@ from tomoreveal import models as M
 from tomoreveal import overlays as ov
 from tomoreveal import storyboard as sb
 from test_model_box_and_colour_parts import _wait
-from test_models import pdb, write_pdb  # noqa: F401 (fixture)
+from test_models import pdb, studio_with_model, write_pdb  # noqa: F401 (fixture)
 from test_tidy_panels import pump, window  # noqa: F401 (fixture)
 
 
@@ -154,3 +154,66 @@ def test_the_scale_bar_follows_a_zoom_in(studio):
             px = ov.px_per_voxel(f["pose"], H, fr.fov, fr.ortho) * f["bar_nm"] * 10.0 / vox
             assert 0.05 * W <= px <= 0.36 * W
     assert ov.zooms_in(part) and not ov.zooms_in(sb.new_part("overview"))
+
+
+# ---- 2026-12-16, the user's second try
+
+def test_a_model_outside_the_tomogram_still_shows_and_a_zoom_frames_it(studio_with_model):
+    st, m = studio_with_model; ds = st.ds
+    far = dict(m, place=dict(m["place"], centre=[60.0, 60.0, ds.shape[0] + 30.0], scale=0.2)); far.pop("marker", None)
+    far["place"].pop("on", None)
+    st.set_models([far], ds.vox, log=lambda *a: None)
+    key = M.key_of(far); k = st.ds.id_of(key)
+    assert far["id"] not in st.model_notes and k is not None  # (no "outside the volume": drawn from its own surface)
+    b = np.asarray(st.ds.meshes[k].bounds).reshape(3, 2)
+    lo, hi = st.ds.target_box({"class": key, "component": None})
+    assert np.all(lo <= b[:, 0]) and np.all(hi >= b[:, 1]) and np.all(hi - lo < 1.3 * (b[:, 1] - b[:, 0]) + 3.1)
+
+
+def test_the_flight_into_a_zoom_ends_where_the_push_in_starts(studio):
+    import tomoreveal as tr
+    ds = studio.ds; spec = tr.default_spec(ds)
+    kv = next(ds.classes[k]["key"] for k in ds.meshes if ds.classes[k]["name"] == "vesicles")
+    part = sb.focus_shot({"items": [{"structure": kv, "component": None}]}, "x", motion="none", seconds=6.0,
+                         push={"on": True, "start": 0.15, "end": 1.6})
+    spec["shots"] = [sb.new_part("overview", seconds=2.0), part]
+    fr = sb.build_plan(copy.deepcopy(spec), ds).frames
+    i = next(j for j, f in enumerate(fr) if f["part"] == part["id"] and f.get("phase") == "main")
+    d = [f["pose"]["dist"] for f in fr]
+    assert d[i - 1] == pytest.approx(d[i], rel=0.08)  # (it went all the way in, then jumped out)
+
+
+def test_removing_a_model_takes_its_zoom_in_and_a_locked_part_hides_a_new_model(window, pdb, monkeypatch):
+    app, win, errs = window
+    win.editor.lock_all(True); pump(app)
+    mid, key = _model_window(app, win, pdb, monkeypatch)
+    assert all((p.get("each") or {}).get(key) == "hide" for p in win.spec["shots"] if p.get("on", True))  # (locked too)
+    win.editor.lock_all(False); pump(app)
+    win.editor.zoom_to_model(mid); _wait(app, win)
+    n = len(win.spec["shots"])
+    from tomoreveal import gui_models as gm
+    gm.remove(win, mid); _wait(app, win)
+    assert len(win.spec["shots"]) == n - 1
+    assert not any(key in json_of(p) for p in win.spec["shots"])
+    win.editor.undo(); _wait(app, win)
+    assert len(win.spec["shots"]) == n and M.find(win.spec, mid) is not None
+    assert not errs, errs
+
+
+def json_of(p):
+    import json
+    return json.dumps(p)
+
+
+def test_a_locked_part_gives_a_free_view_while_the_model_is_edited(window, pdb, monkeypatch):
+    app, win, errs = window
+    from tomoreveal import gui_fresh
+    mid, key = _model_window(app, win, pdb, monkeypatch)
+    win.editor.lock_all(True); win.select_structure(key); pump(app)
+    views = json_of([p.get("view") for p in win.spec["shots"]]) + json_of(win.spec["view"])
+    win.on_drag(40, 10); win.on_release(); pump(app)
+    assert gui_fresh.on(win)  # (the model's settings open over a locked part: a free view)
+    assert json_of([p.get("view") for p in win.spec["shots"]]) + json_of(win.spec["view"]) == views
+    win.select_part(win.spec["shots"][0]["id"]); pump(app); win.prev.repaint(); pump(app)
+    assert not gui_fresh.on(win)
+    assert not errs, errs

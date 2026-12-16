@@ -2451,6 +2451,9 @@ def build_gui(args):
             part = self.view_source()
             if part is None or not edits.view_locked(part):
                 return None
+            from . import gui_boxdrag
+            if say and gui_boxdrag.free_view(self):  # 2026-12-16: editing a model over a locked part: a free view
+                return None
             if say:
                 n = self.spec["shots"].index(part) + 1
                 if edits.part_locked(part):

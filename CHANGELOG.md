@@ -2,6 +2,11 @@
 
 ## Not released yet (after 3.14.0)
 
+- **The model's box is only for editing**: it shows in the window, never in the movie.
+- **Fixed: a zoom flew all the way in during the flight, then jumped out and zoomed in again.** The flight now ends where the push-in starts. A zoom into a model frames the model itself (its own surface), so it comes much closer.
+- **A model outside the tomogram still shows** (it is drawn from its own surface): no more "outside the volume".
+- **Removing a model removes its zoom-in parts** and every mention of it in other parts (Undo brings them back). Before, a zoom part kept pointing at a removed model and zoomed into nothing.
+- **Locked parts**: a new model is hidden in them too (it doesn't change how they look). With a model's settings open over a locked part, turning the view gives a free view of its own, so you can move and turn the model without unlocking anything.
 - **Fixed: making a model smaller said it was outside the volume**, and the model disappeared. A small model is now placed on every voxel it touches.
 - **Fixed: a crash after resizing a model and pressing Undo**: placing the model again in the background started while the panels were still being filled.
 - **Move and resize a model's box in the picture**: with the model's settings open, its box shows with dashed edges, corner squares and a ring in the middle. Drag inside it to move the model; drag a corner to make it bigger or smaller. The model and its box follow at once, and each drag is one Undo step. **Size** (in its settings) types the same thing; **Real size** puts it back. A model at any other size is not to scale with the tomogram: the message says so, and so does the methods text.

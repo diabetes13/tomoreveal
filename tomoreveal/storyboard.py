@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 
-from .animations import closeup_animation, steady_framing
+from .animations import closeup_animation, fx_settings, steady_framing
 from .frame_passes import (  # noqa: F401 (used from here)
     LOOK_BLEND, OUTLINE_ONLY, OVERVIEW, PART_LOOK, caption_fades, depth_ranges, part_look, part_looks, part_opacity, ramp)
 from . import moves, orient
@@ -837,6 +837,8 @@ def build_plan(spec, ds):
             nxt = (lambda j, f=anim_w, n=n: f(j / (n - 1) if n > 1 else 1.0))
             m2 = min(round(fps * tr["overlap_next"]), nt, n - 1) if tr["kind"] == "flight" else 0
             p0, p1, e0, old, oldmode, s0 = pose[0], fp() if tpose is None else tpose(0.0), st["e"], st["target"], st["others"], st["slice"]
+            if anim is not None and (fx_settings(part)["push"] or {}).get("on"):
+                p1 = anim(0.0)["pose"]  # (2026-12-16, the user: the flight went all the way in, then the push-in jumped out)
             s1 = ramp["s1"]  # the fly-in is this part's tomogram fade
             mode, cap = closeup_others(part), part.get("caption", "")
             ra = owner() if rown[0] is None else rown[0]

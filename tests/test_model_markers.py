@@ -56,16 +56,17 @@ def test_a_box_where_the_model_is_left_out(studio_with_model):
     pics = {}
     for kind in ("none", "box", "outline", "dot"):
         spec["models"] = [dict(m, marker=kind)]
-        pics[kind] = st.ren.draw(f_out, spec, (320, 180)); vis = _shown(st)
+        pics[kind] = st.ren.draw(f_out, spec, (320, 180), preview=True); vis = _shown(st)
         assert vis == {"none": [False] * 3, "box": [True, True, False], "outline": [False, True, False],
                        "dot": [False, False, True]}[kind]
     for kind in ("box", "outline", "dot"):
         assert not np.array_equal(pics[kind], pics["none"])
     spec["models"] = [dict(m, marker="box")]
-    st.ren.draw(f_in, spec, (320, 180))
+    st.ren.draw(f_out, spec, (320, 180)); assert _shown(st) == [False] * 3  # (2026-12-16: never in the movie)
+    st.ren.draw(f_in, spec, (320, 180), preview=True)
     assert _shown(st) == [False] * 3  # (the model itself is drawn there)
     spec["classes"][key]["show"] = False  # (a model switched off has no marker either)
-    st.ren.draw(f_out, spec, (320, 180)); assert _shown(st) == [False] * 3
+    st.ren.draw(f_out, spec, (320, 180), preview=True); assert _shown(st) == [False] * 3
 
 
 def test_the_marker_row_and_put_it_where_i_click(window, pdb, monkeypatch):

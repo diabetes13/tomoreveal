@@ -7,6 +7,7 @@ import os
 import numpy as np
 from PySide6 import QtCore as QtC, QtWidgets as QtW
 
+from . import edits
 from . import models as M
 from .common import UserError
 from .gui_clicks import Mode
@@ -44,10 +45,31 @@ def add(win, path=None):
 
 
 def remove(win, mid):
+    """The model goes, and with it every mention of it: its zoom-in parts, its hiding and swaps in other parts
+    (2026-12-16: a zoom part kept pointing at a removed model and zoomed into nothing)."""
+    key = f"model:{mid}#1"
     win.spec["models"] = [m for m in M.models_of(win.spec) if m["id"] != mid]
     if not win.spec["models"]:
         win.spec.pop("models")
+    gone = 0
+    for p in list(win.spec.get("shots") or []):
+        if edits.part_locked(p):
+            continue
+        items = [it.get("structure") for it in (p.get("target") or {}).get("items") or [] if isinstance(it, dict)]
+        sw = p.get("swap") if isinstance(p.get("swap"), dict) else None
+        if p.get("type") == "focus" and items and set(items) == {key}:
+            win.spec["shots"].remove(p); gone += 1; continue
+        if isinstance(p.get("each"), dict) and key in p["each"]:
+            p["each"] = {k: v for k, v in p["each"].items() if k != key}
+            if not p["each"]:
+                p.pop("each")
+        if sw is not None:
+            sw["in"] = [k for k in sw.get("in") or [] if k != key]; sw["out"] = [k for k in sw.get("out") or [] if k != key]
+            if not sw["in"]:
+                p.pop("swap")
     win.editor.commit()
+    if gone:
+        win.say(f"Removed the model and its zoom-in ({gone} part{'s' if gone > 1 else ''}). Undo brings them back.", "ok")
 
 
 def _sent(win):

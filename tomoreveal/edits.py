@@ -77,9 +77,17 @@ def locked_changes(old, new):
     before, after = locked_things(old), locked_things(new)
     ids_new = {("part", p["id"]) for p in new.get("shots") or []} | {("ann", a["id"]) for a in new.get("annotations") or []}
     out = []
+    both = {f"model:{m['id']}#1" for m in old.get("models") or [] if isinstance(m, dict)} & \
+        {f"model:{m['id']}#1" for m in new.get("models") or [] if isinstance(m, dict)}
+
+    def plain(k, v):  # (2026-12-16: a new model is hidden in every part, locked ones too; a removed one leaves them)
+        if k[0] != "part" or not isinstance(v.get("each"), dict):
+            return v
+        each = {key: x for key, x in v["each"].items() if not str(key).startswith("model:") or key in both}
+        return {**v, "each": each} if each else {a: b for a, b in v.items() if a != "each"}
     for k, v in before.items():
         if k in after:
-            if after[k] != v:
+            if plain(k, after[k]) != plain(k, v):
                 out.append(k)
         elif k[0] != "label" and k not in ids_new:  # deleted (still locked when it went)
             out.append(k)

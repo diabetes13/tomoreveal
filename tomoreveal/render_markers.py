@@ -85,6 +85,8 @@ class ModelMarkers:
             for a in trio:
                 a.SetVisibility(False)
         ds = self.ds; translucent = False
+        if not (getattr(self, "_preview_draw", False) or getattr(self, "_screen_draw", False)):
+            return False  # 2026-12-16 (the user): the box is a help for editing, never in the movie
         for kk, info in (getattr(ds, "model_info", None) or {}).items():
             if kk not in self.actors or kk not in ds.classes:
                 continue

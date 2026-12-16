@@ -89,7 +89,8 @@ def test_add_click_fit_choose_and_undo_in_the_window(window, pdb, monkeypatch):
     win.show_step(win.STEP_MOVIE); pump(app)
     win.models_box.add_btn.click(); wait()
     m = M.models_of(win.spec)[0]; key = M.key_of(m)
-    assert isinstance(win.clicks.mode, gm.FitModel) and "belongs to" in win.clicks.mode.text(win)
+    assert isinstance(win.clicks.mode, gm.PlaceNew)  # (2026-12-16: a box put by a click; Fit into an object… fits)
+    win.clicks.start(gm.FitModel(m["id"])); assert "belongs to" in win.clicks.mode.text(win)
     ds = win.st.ds; ves = next(j for j in ds.classes if ds.classes[j]["name"] == "vesicles")
     P = np.asarray(ds.meshes[ves].points); pt = P[len(P) // 2]
     monkeypatch.setattr(win.st.ren, "pick", lambda fx, fy: (ves, tuple(pt)))

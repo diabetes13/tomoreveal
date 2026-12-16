@@ -36,6 +36,10 @@ def add(win, path=None):
         win.say("Set the voxel size first (Data step, Scale): a model is in Å.", "err"); return
     m = M.new_model(path)
     win.spec.setdefault("models", []).append(m); win._model_place = m["id"]
+    key = M.key_of(m)  # 2026-12-16 (the user's wish): a box in the scene; the model itself only in its zoom-in
+    for p in win.spec.get("shots") or []:
+        if p.get("on", True):
+            p["each"] = {**(p.get("each") or {}), key: "hide"}
     win.editor.commit()  # (sync() places it on the grid in the background; then the click comes)
 
 
@@ -69,8 +73,11 @@ def sync(win):
 
     def then():
         if pending and any(m["id"] == pending for m in models) and pending not in win.st.model_notes:
-            QtC.QTimer.singleShot(0, win, lambda: win.clicks.start(FitModel(pending)))  # (2026-12-14: fit into an object)
+            QtC.QTimer.singleShot(0, win, lambda: win.clicks.start(PlaceNew(pending)))  # (2026-12-16: a box, put by a click)
         win._model_place = None
+        offer, win._offer_zoom = getattr(win, "_offer_zoom", None), None
+        if offer:  # (after the job's own message)
+            QtC.QTimer.singleShot(0, win, lambda: offer_zoom(win, *offer))
         notes = [f"{(M.find(win.spec, mid) or {}).get('name', 'a model')}: {why}" for mid, why in win.st.model_notes.items()]
         return "Model not shown: " + "; ".join(notes) if notes else ""
     win.run_job(lambda log: st.set_models(models, vox, log=log, make_renderer=False), "Placing the model ...", then)
@@ -382,7 +389,59 @@ class FitModel(Mode):
         return False
 
 
-def fit_model(win, mid, structure, point):
+class PlaceNew(FitModel):
+    """2026-12-16, right after + Add model…: the model is a box in the scene (it is left out of every part); a click
+    puts the box's middle there (Shift-click: fit it into the object clicked). Then the message offers the zoom-in, the
+    part in which the model itself appears."""
+    message = "Click where the model goes: a box marks it. Shift-click: fit it into the object you click."
+
+    def click(self, win, fx, fy):
+        m = M.find(win.spec, self.mid); ren = win.st.ren
+        if m is None or ren is None:
+            return False
+        if QtW.QApplication.keyboardModifiers() & QtC.Qt.ShiftModifier:
+            return self._fit(win, fx, fy)
+        hit = ren.pick(float(fx), float(fy))
+        if hit is not None and win.st.ds.classes.get(hit[0], {}).get("key") == M.key_of(m):
+            hit = None  # (the model itself)
+        p = hit[1] if hit is not None else ren.point_under(float(fx), float(fy))[0]
+        if p is None:
+            win.say("Click on the picture.", "err"); return True
+        m["place"] = M.put_at(p, m.get("place")); win.editor.commit()
+        later_offer(win, self.mid, "The box marks where the model is.")
+        return False
+
+    def _fit(self, win, fx, fy):
+        ren = win.st.ren; ds = win.st.ds; m = M.find(win.spec, self.mid)
+        hit = ren.pick(float(fx), float(fy))
+        if hit is not None and ds.classes.get(hit[0], {}).get("key") == M.key_of(m):
+            hit = None
+        if hit is None or ds.pick_component(hit[0], hit[1]) is None:
+            win.say("Shift-click on a structure: the object the model belongs to.", "err"); return True
+        fit_model(win, self.mid, ds.classes[hit[0]]["key"], hit[1], then=lambda: later_offer(win, self.mid, ""))
+        return False
+
+
+def later_offer(win, mid, first):
+    """offer_zoom once the model is placed again (the job's own message would cover it), or now when nothing runs."""
+    if win.worker is not None and win.worker.isRunning():
+        win._offer_zoom = (mid, first)
+    else:
+        offer_zoom(win, mid, first)
+
+
+def offer_zoom(win, mid, first):
+    """The message after a new model is put somewhere: where it shows, and a button for its zoom-in."""
+    m = M.find(win.spec, mid)
+    if m is None:
+        return
+    shown = [p for p in win.spec.get("shots") or [] if p.get("on", True) and (p.get("each") or {}).get(M.key_of(m)) != "hide"]
+    text = (first + " " if first else "") + ("The model itself shows in a zoom-in: add one to see it." if not shown else
+                                              "Move or turn it in its settings (Movie step, Models).")
+    win.say(text.strip(), "ok", ("Zoom into it", lambda: win.editor.zoom_to_model(mid, win.editor.anchor())) if not shown else None)
+
+
+def fit_model(win, mid, structure, point, then=None):
     """Fit model mid into the object of `structure` at `point` (grid voxels), in a thread; then one Undo step."""
     from . import fitting as F
     m = M.find(win.spec, mid); ds = win.st.ds; k = ds.id_of(structure) if ds is not None else None
@@ -417,6 +476,8 @@ def fit_model(win, mid, structure, point):
         win.editor.commit()
         win.say(f"Fitted into {name}: {score_words(best, res.get('near'))}." + (f" {res['note']}" if res["note"] else "")
                 + " Its settings have the other good fits, End for end, and moving it by hand.", "ok")
+        if then is not None:
+            then()
     done.finished.connect(finished)
 
     def run():
@@ -814,23 +875,39 @@ class PartsChecks(QtW.QWidget):
     box, ticked where the model shows; buttons for the usual choices (every part, only the selected part, from the
     selected part on), and one sentence saying what that gives. Every click is one Undo step."""
 
-    def __init__(self, win, key):
+    WHAT = "the model"  # (ColourParts: "its colours")
+
+    def __init__(self, win, key, title="In which parts of the movie"):
         from .gui_widgets import flow_row
-        super().__init__(); self.win, self.key = win, key; self.boxes = {}; win._parts_checks = self
+        super().__init__(); self.win, self.key = win, key; self.boxes = {}; self.attach()
         v = QtW.QVBoxLayout(self); v.setContentsMargins(0, 6, 0, 0); v.setSpacing(2)
-        head = QtW.QLabel("<b>In which parts of the movie</b>"); v.addWidget(head)
-        self.every = QtW.QPushButton("Every part"); self.every.setToolTip("Show the model in every part of the movie")
-        self.only = QtW.QPushButton("Only this part"); self.only.setToolTip("Show the model only in the part selected on the timeline")
+        head = QtW.QLabel(f"<b>{title}</b>"); v.addWidget(head)
+        w = self.WHAT
+        self.every = QtW.QPushButton("Every part"); self.every.setToolTip(f"Show {w} in every part of the movie")
+        self.only = QtW.QPushButton("Only this part"); self.only.setToolTip(f"Show {w} only in the part selected on the timeline")
         self.after = QtW.QPushButton("From this part on")
-        self.after.setToolTip("Leave the model out of the parts before the selected one: it appears in the selected part and stays")
+        self.after.setToolTip(f"Leave {w} out of the parts before the selected one: it comes in the selected part and stays")
         self.every.clicked.connect(lambda: self.choose("every")); self.only.clicked.connect(lambda: self.choose("only"))
         self.after.clicked.connect(lambda: self.choose("after"))
         v.addWidget(flow_row(self.every, self.only, self.after))
         self.list = QtW.QVBoxLayout(); self.list.setContentsMargins(0, 0, 0, 0); self.list.setSpacing(0); v.addLayout(self.list)
         self.says = QtW.QLabel(); self.says.setWordWrap(True); self.says.setStyleSheet("color: palette(placeholder-text)")
         v.addWidget(self.says)
-        self.setToolTip("Tick the parts the model is in. Where it goes from one part to the next it fades out or in.")
+        self.setToolTip(f"Tick the parts {w} {'are' if w.startswith('its') else 'is'} in. From one part to the next it fades out or in.")
         self.sync()
+
+    # ---- what the list stands for (ColourParts overrides these)
+    def attach(self):
+        self.win._parts_checks = self
+
+    def shown_in(self, p):
+        return (p.get("each") or {}).get(self.key) != "hide"
+
+    def apply(self, show):
+        set_parts(self.win, self.key, show)
+
+    def sentence(self):
+        return words(self.win.spec, self.key)
 
     def _parts(self):
         return [p for p in self.win.spec.get("shots") or [] if p.get("on", True)]
@@ -845,19 +922,19 @@ class PartsChecks(QtW.QWidget):
             clear_layout(self.list); self.boxes = {}
             for p in parts:
                 b = QtW.QCheckBox(f"{ids.index(p['id']) + 1}  {part_name(p, w.spec, w.st.ds)}"); b.setIcon(part_icon(p))
-                b.setToolTip("Ticked: the model is in this part. Unticked: it is left out of it")
+                b.setToolTip(f"Ticked: {self.WHAT} in this part. Unticked: left out of it")
                 b.toggled.connect(lambda on, pid=p["id"]: self.tick(pid, on)); self.list.addWidget(b); self.boxes[p["id"]] = b
         for p in parts:
-            b = self.boxes[p["id"]]; b.blockSignals(True); b.setChecked((p.get("each") or {}).get(self.key) != "hide"); b.blockSignals(False)
+            b = self.boxes[p["id"]]; b.blockSignals(True); b.setChecked(self.shown_in(p)); b.blockSignals(False)
         sel = w.parts_panel.part(w.selected_part) if w.selected_part else None
         n = ids.index(sel["id"]) + 1 if sel is not None and sel in parts else None
         self.only.setEnabled(n is not None); self.after.setEnabled(n is not None)
         self.only.setText(f"Only part {n}" if n else "Only this part"); self.after.setText(f"From part {n} on" if n else "From this part on")
-        self.says.setText(words(w.spec, self.key))
+        self.says.setText(self.sentence())
 
     def tick(self, pid, on):
-        from .gui_visibility import set_hidden
-        set_hidden(self.win, pid, self.key, not on); self.sync()
+        show = {p["id"] for p in self._parts() if (self.shown_in(p) if p["id"] != pid else on)}
+        self.apply(show); self.sync()
 
     def choose(self, how):
         w = self.win; parts = self._parts(); ids = [p["id"] for p in parts]
@@ -870,15 +947,16 @@ class PartsChecks(QtW.QWidget):
             show = {sel}
         else:
             show = set(ids[ids.index(sel):])
-        set_parts(w, self.key, show); self.sync()
+        self.apply(show); self.sync()
 
 
 def sync_parts_checks(win):
-    """The model's parts list again (another part selected, parts changed, undo), when it is on screen."""
+    """The parts lists again (the model's, a structure's colours'; another part selected, parts changed, undo), when on screen."""
     from shiboken6 import isValid
-    w = getattr(win, "_parts_checks", None)
-    if w is not None and isValid(w) and win.spec is not None:
-        w.sync()
+    for name in ("_parts_checks", "_colour_parts"):
+        w = getattr(win, name, None)
+        if w is not None and isValid(w) and win.spec is not None:
+            w.sync()
 
 
 def words(spec, key):
@@ -887,8 +965,11 @@ def words(spec, key):
     shown = shown_parts(spec, key)
     if len(shown) == len(on):
         return "The model is in every part."
+    mk = M.marker_of(M.find(spec, key.split(":", 1)[1].split("#")[0]) if ":" in key else None)  # 2026-12-15
     if not shown:
-        return "The model is in no part: it is not in the movie."
+        mark = {"box": "a box", "outline": "a box's edges", "dot": "a dot"}.get(mk)
+        return (f"The model itself is in no part yet: {mark} marks where it is. Add a zoom-in to show it (+ Add a "
+                "part ▸ Close-up ▸ zoom in to it)." if mark else "The model is in no part: it is not in the movie.")
     nums = [ids.index(p["id"]) + 1 for p in shown]; runs = []
     for n in nums:
         if runs and n == runs[-1][1] + 1:
@@ -896,7 +977,6 @@ def words(spec, key):
         else:
             runs.append([n, n])
     text = ", ".join(f"{a}" if a == b else f"{a} and {b}" if b == a + 1 else f"{a} to {b}" for a, b in runs)
-    mk = M.marker_of(M.find(spec, key.split(":", 1)[1].split("#")[0]) if ":" in key else None)  # 2026-12-15
     elsewhere = {"box": " Elsewhere a box marks where it is.", "outline": " Elsewhere a box's edges mark where it is.",
                  "dot": " Elsewhere a dot marks where it is."}.get(mk, "")
     return (f"The model is in part{'s' if len(nums) > 1 else ''} {text} only. It fades in and out where it starts and "

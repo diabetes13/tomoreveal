@@ -154,15 +154,17 @@ class GalleryTile(QtW.QAbstractButton):
         p.setPen(QtG.QPen(C(t["primary"]), 2) if on or self.hasFocus() else QtG.QPen(C(t["outline-variant"]), 1))
         rad = self.corner()
         p.setBrush(bg); p.drawRoundedRect(r, rad, rad)
-        en = self.isEnabled(); pic = self._picture(en)
-        if self.kind is not None and self.icon().isNull():
+        en = self.isEnabled(); pic = self._picture(en) if self.pic_h else None
+        if pic is None:
+            pass  # (a tile without a picture: its name and line only)
+        elif self.kind is not None and self.icon().isNull():
             p.drawPixmap(int((self.width() - pic.width() / pic.devicePixelRatio()) / 2), 6, pic)
         else:  # rounded corners on the picture, narrower when the tile is
             pw = min(self.pic_w, self.width() - 12); ph = pw * self.pic_h / self.pic_w; x = (self.width() - pw) / 2
             box = QtC.QRectF(x, 6 + (self.pic_h - ph) / 2, pw, ph)
             clip = QtG.QPainterPath(); clip.addRoundedRect(box, 6, 6)
             p.save(); p.setClipPath(clip); p.drawPixmap(box, pic, QtC.QRectF(pic.rect())); p.restore()
-        y = 6 + self.pic_h + 4
+        y = 6 + self.pic_h + (4 if self.pic_h else 0)
         f = QtG.QFont(self.font()); f.setBold(True); p.setFont(f)
         p.setPen(C(t["on-secondary-container"] if on else t["on-surface"] if en else t["disabled-content"]))
         fm = QtG.QFontMetrics(f)
@@ -344,7 +346,7 @@ class PurposeGallery(QtW.QWidget):
         super().__init__(); self.win = win; self.tiles = {}; self._cols = 0
         self.grid = QtW.QGridLayout(self); self.grid.setContentsMargins(0, 0, 0, 0); self.grid.setSpacing(6)
         for kind, name, line, _q, _f in PURPOSES:
-            t = GalleryTile("purpose", name, line); t.setCheckable(True); t.setIcon(QtG.QIcon(purpose_picture(kind)))
+            t = GalleryTile("purpose", name, line, pic=(PIC_W, 0)); t.setCheckable(True)  # (2026-12-16: no pictures, the user's wish)
             t.setToolTip(PURPOSE_TIPS[kind] + (". A talk, a paper and a quick look differ in size: one of them at a time."
                                                if _q is not None else ". It can go with any of the others."))
             t.clicked.connect(lambda _=False, kind=kind: self.toggle(kind)); self.tiles[kind] = t

@@ -2,6 +2,9 @@
 
 ## Not released yet (after 3.14.0)
 
+- **+ Add model… puts a box in the scene first**: the new model is left out of every part, so a box its size marks it; the click that follows puts the box there (Shift-click fits the model into the object clicked). The message then offers **Zoom into it**: a close-up in which the model itself appears. Parts added later leave it out too, until you choose otherwise in **In which parts of the movie**.
+- **Colour by in some parts only**: when a structure is coloured by a measurement, **Colours in which parts of the movie** (under Colour by) lists the parts with tick boxes and Every part / Only this part / From this part on; elsewhere the structure keeps its own colour, blending at the part's edge.
+- **The Make movie tiles** (A talk, A paper, …) no longer have pictures.
 - **A camera path through points is laid out from above**: adding one (or switching a path to "moves through points") shows the tomogram seen from above with every structure whole; each click puts a point on the top surface under the mouse ("height: on the top surface"; a typed height still works). While editing from above, the lower left corner shows **what the camera sees at the selected point**. New paths start at zoom 0.5× for all points. The "Add point by clicking in the preview" button is gone (clicking from above does it).
 - **New camera path points go on a flat plane at the top**: seen from above, the plane shows faintly over the tomogram with its height, and every click puts a point on it, so all points start at one height. **Points go** in the path's settings switches to the top surface under the mouse, and the height of the plane can be typed.
 - **Where a path's camera looks from**: **Looks from** in a path through points: the main view's angle (as before), straight above, an angle you set (tilt and turn), or from behind and above, looking ahead along the path.

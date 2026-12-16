@@ -7,6 +7,7 @@ from .gui_numbers import NumberEdit
 from . import look as lk
 from .gui_fold import Section
 from .gui_theme import DIM
+from .gui_models import PartsChecks
 
 
 def _quiet(w, fn):
@@ -342,8 +343,20 @@ def style_rows(win, form, key):
         allb = QtW.QPushButton("Apply to all"); allb.setToolTip("Give every structure this style (and its colours)")
         allb.clicked.connect(lambda: apply_all()); h.addWidget(allb)
 
+    pbox = QtW.QWidget(); pl = QtW.QVBoxLayout(pbox); pl.setContentsMargins(0, 0, 0, 0)
+
+    def fill_parts():  # 2026-12-16: the colours of a measurement in some parts of the movie only
+        while pl.count():
+            w = pl.takeAt(0).widget()
+            if w is not None:
+                w.setParent(None); w.deleteLater()
+        on = ss.colour_of(lk.style_of(win.spec, key)) is not None and bool(win.spec.get("shots"))
+        if on:
+            pl.addWidget(ColourParts(win, key))
+        pbox.setVisible(on)
+
     def fill_cb():
-        clear(ch)
+        clear(ch); fill_parts()
         cb = ss.colour_of(lk.style_of(win.spec, key))
         if cb is None:
             return
@@ -382,9 +395,39 @@ def style_rows(win, form, key):
     fill(); fill_cb()
     form.addRow("Style", opts)
     form.addRow("Colour by", cbw)
+    form.addRow(pbox)
     if not isinstance(getattr(win, "_style_rows", None), dict):
         win._style_rows = {}
-    win._style_rows[key] = dict(kind=kind, by=by, opts=opts, colour=cbw)  # (tests: the rows of each structure)
+    win._style_rows[key] = dict(kind=kind, by=by, opts=opts, colour=cbw, parts=pbox)  # (tests: the rows of each structure)
+
+
+class ColourParts(PartsChecks):
+    """2026-12-16: the parts in which a structure is coloured by its measurement (Colour by); elsewhere it keeps its
+    own colour, blending at the part's edge. Every click is one Undo step."""
+    WHAT = "its colours"
+
+    def __init__(self, win, key):
+        super().__init__(win, key, title="Colours in which parts of the movie")
+
+    def attach(self):
+        self.win._colour_parts = self
+
+    def shown_in(self, p):
+        return lk.colour_by_in(self.win.spec, self.key, p)
+
+    def apply(self, show):
+        if lk.set_colour_parts(self.win.spec, self.key, show):
+            self.win.editor.commit()
+
+    def sentence(self):
+        parts = self._parts(); ids = [p["id"] for p in self.win.spec.get("shots") or []]
+        on = [ids.index(p["id"]) + 1 for p in parts if self.shown_in(p)]
+        if len(on) == len(parts):
+            return "Coloured by the measurement in every part."
+        if not on:
+            return "Coloured by the measurement in no part: it keeps its own colour everywhere."
+        return ("Coloured by the measurement in part" + ("s " if len(on) > 1 else " ") + ", ".join(map(str, on))
+                + "; its own colour in the others.")
 
 
 def FlowLayoutOf(w):

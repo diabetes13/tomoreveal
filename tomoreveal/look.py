@@ -63,6 +63,53 @@ def style_of(spec, key, own=None):
     return st
 
 
+def colour_by_in(spec, key, part):
+    """True when structure `key` is coloured by a measurement in this part (the Structures step's Colour by, unless the
+    part keeps its own colour; or the part's own Colour by)."""
+    from .frame_passes import part_look
+    from .surface_styles import colour_of
+    return colour_of(style_of(spec, key, part_look(part).get("styles"))) is not None
+
+
+def set_colour_parts(spec, key, show):
+    """2026-12-16: the Structures step's Colour by of `key` only in the parts with ids in `show`: the others keep the
+    structure's own colour (part["look"]["styles"][key]["colour_by"] = {"by": "own"}, blended at the part's edge like
+    any part look). Returns True when a part changed."""
+    from .frame_passes import part_look
+    from .surface_styles import colour_of
+    whole = colour_of(style_of(spec, key))
+    changed = False
+    for p in spec.get("shots") or []:
+        if not p.get("on", True):
+            continue
+        want = p["id"] in show
+        if want == colour_by_in(spec, key, p):
+            continue
+        cur = part_look(p); styles = dict(cur.get("styles") or {}); mine = dict(styles.get(key) or {})
+        if want:
+            if whole is None:
+                mine["colour_by"] = {"by": "height"}  # (not offered: the list shows only with a Colour by for the movie)
+            else:
+                mine.pop("colour_by", None)
+        else:
+            mine["colour_by"] = {"by": "own"}
+        if mine:
+            styles[key] = mine
+        else:
+            styles.pop(key, None)
+        own = dict(p.get("look") or {}) if isinstance(p.get("look"), dict) else {}
+        if styles:
+            own["styles"] = styles
+        else:
+            own.pop("styles", None)
+        if own:
+            p["look"] = own
+        else:
+            p.pop("look", None)
+        changed = True
+    return changed
+
+
 def aa_mode(v):
     """Anti-aliasing mode from a bool (older callers) or a mode name. Multisample ("msaa", in older projects) is
     drawn as Best: see-through structures can't be drawn multisampled, and switching per frame made the picture jump."""

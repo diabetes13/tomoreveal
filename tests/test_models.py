@@ -235,7 +235,7 @@ def test_adding_and_placing_in_the_window(window, pdb, monkeypatch):
     assert any(isinstance(w, QtW.QPushButton) and w.text() == "Stand on a surface…" for w in rows)
     assert any(isinstance(w, QtW.QPushButton) and w.text() == "Fit into an object…" for w in rows)
     from tomoreveal.gui_models import PartsChecks  # 3.13 (2026-12-13: a list of the parts with tick boxes)
-    assert any(w.says.text() == "The model is in every part." for w in page.findChildren(PartsChecks))
+    assert any("a box marks where it is" in w.says.text() for w in page.findChildren(PartsChecks))  # (2026-12-16)
     assert not any(isinstance(w, QtW.QComboBox) and w.findText("Flat sheet, even thickness") >= 0 for w in rows)  # (no surface rows)
     # undo: the place, then the model
     win.editor.undo(); wait()

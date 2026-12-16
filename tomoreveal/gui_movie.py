@@ -376,6 +376,12 @@ class MovieEditor(QtC.QObject):
         after = after or self.anchor()
         from .parts import window_part_defaults
         window_part_defaults(part, bool((self.win.info or {}).get("has_tomogram")))  # (a part made in the window)
+        from . import models as M  # 2026-12-16: a model left out of every part (a box marks it) stays out of a new one
+        on = [p for p in self.spec["shots"] if p.get("on", True)]
+        for m in M.models_of(self.spec):
+            k = M.key_of(m)
+            if on and all((p.get("each") or {}).get(k) == "hide" for p in on) and k not in (part.get("each") or {}):
+                part["each"] = {**(part.get("each") or {}), k: "hide"}
         edits.insert_part(self.spec, part, after=after)
         self.commit(select=part["id"], show=part["id"])
 

@@ -513,7 +513,7 @@ class MovieEditor(QtC.QObject):
     def add_closeup(self, key, name, after=None):
         self.insert(sb.focus_shot({"class": key}, name), after)
 
-    def zoom_to_model(self, mid, after=None):
+    def zoom_to_model(self, mid, after=None, order="together"):
         """2026-12-13: a close-up that flies in to a model, the segmentation under it fading out while the model fades
         in (part["swap"]); the model is left out of the other parts, and turns into its close-up look (a cartoon for
         an atomic model whose Close up said "same")."""
@@ -528,6 +528,9 @@ class MovieEditor(QtC.QObject):
                              others={"colour": "keep", "opacity": 1.0}, motion="none", seconds=8.0,
                              push={"on": True, "start": 0.15, "end": 1.6})
         part["swap"] = {"out": outs, "in": [key], "at": list(sb.SWAP_AT)}
+        if order == "first":  # 2026-12-16: the camera zooms in to the box first, then the model fades in
+            part["swap"], part["push"] = sb.with_zoom_order(part, "first")
+        part["overlays"] = {**(part.get("overlays") or {}), "scale_bar": "show"}  # (2026-12-16: the model's own scale)
         ds = self.win.st.ds; mk = ds.id_of(key); box = ds.bbox.get(mk) if mk is not None else None
         if box is not None:  # seen from where nothing stands in front of it, as near the main view's angle as can be
             from . import flythrough as fl, gui_turn as gt
@@ -544,7 +547,8 @@ class MovieEditor(QtC.QObject):
         self.insert(part, after)
         set_parts(self.win, key, {part["id"]})  # (one more Undo step: the model in this part only)
         names = [(self.spec["classes"].get(k) or {}).get("name", k) for k in outs]
-        self.win.say(f"Added a zoom-in to {m.get('name') or 'the model'}: " + (f"{', '.join(names)} fade{'s' if len(names) == 1 else ''} "
+        first = " The camera zooms in first, then" if order == "first" else ""
+        self.win.say(f"Added a zoom-in to {m.get('name') or 'the model'}:{first} " + (f"{', '.join(names)} fade{'s' if len(names) == 1 else ''} "
                      "out as the model fades in." if names else "no structure lies under the model, so it only fades in.")
                      + (" Other structures stand in front of it from every side, so they are see-through in this part."
                         if (part.get("others") or {}).get("opacity", 1.0) < 1.0 else "")
@@ -775,6 +779,28 @@ class MovieEditor(QtC.QObject):
         from . import gui_clips  # PLAN-3.7 15
         a = menu.addAction("Video clip\u2026", lambda: gui_clips.add(self.win, after))
         a.setToolTip("A movie file as a part: a clip exported from another TomoReveal movie, or any video")
+        menu.setToolTipsVisible(True)
+
+    def fill_model_menu(self, menu, after=None):
+        """2026-12-16 + Add a part ▸ Zoom into a model: for each model, a zoom-in in which it fades in while the camera
+        zooms, or after it."""
+        from . import models as _M
+        ms = _M.models_of(self.spec or {})
+        if not ms:
+            a = menu.addAction("No model yet: add one in the Models list (+ Add model…)"); a.setEnabled(False)
+            return
+        for m in ms:
+            name = m.get("name") or "the model"
+            if len(ms) > 1:
+                menu.addSection(name)
+            a = menu.addAction(f"{name}: fades in while zooming" if len(ms) > 1 else "Fades in while zooming",
+                               lambda mid=m["id"]: self.zoom_to_model(mid, after or self.anchor()))
+            a.setToolTip("The camera flies in to the model; the segmentation under it (or its box) fades out while the "
+                         "model fades in, with a scale bar for its size")
+            a = menu.addAction(f"{name}: zoom first, then it fades in" if len(ms) > 1 else "Zoom first, then it fades in",
+                               lambda mid=m["id"]: self.zoom_to_model(mid, after or self.anchor(), order="first"))
+            a.setToolTip("The camera zooms in to the box first; only then does the model fade in, with a scale bar for "
+                         "its size")
         menu.setToolTipsVisible(True)
 
     def fill_path_menu(self, menu, after=None):

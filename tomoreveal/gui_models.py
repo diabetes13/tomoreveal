@@ -184,7 +184,8 @@ class PlaceModel(Mode):
         elif self.along:  # 2026-12-13: along the filament clicked
             k, pos = hit; name = (win.spec["classes"].get(ds.classes[k]["key"]) or {}).get("name", ds.classes[k]["name"])
             try:
-                place = M.lie_along(M.read(m["path"]), m.get("look"), ds.meshes[k], pos, voxel(win), ds.classes[k]["key"])
+                place = M.lie_along(M.read(m["path"]), m.get("look"), ds.meshes[k], pos, voxel(win), ds.classes[k]["key"],
+                                      scale=M.scale_of(m.get("place")))
             except UserError as exc:
                 win.say(str(exc), "err"); return True
             except Exception as exc:  # noqa: BLE001
@@ -197,7 +198,7 @@ class PlaceModel(Mode):
                 n = M.normal_at(ds.meshes[k], pos)
                 on = (m.get("place") or {}).get("on") or {}
                 place = M.stand_on(mf, m.get("look"), pos, n, voxel(win), axis=on.get("axis", "z"), spin=on.get("spin", 0.0),
-                                   structure=ds.classes[k]["key"])
+                                   structure=ds.classes[k]["key"], scale=M.scale_of(m.get("place")))
             except Exception as exc:  # noqa: BLE001
                 win.say(f"Could not place the model: {exc}", "err"); return True
             name = (win.spec["classes"].get(ds.classes[k]["key"]) or {}).get("name", ds.classes[k]["name"])
@@ -763,7 +764,8 @@ def model_rows(win, form, key):
             try:
                 mf = M.read(mm["path"]); pos = o["point"]; n = M.normal_at(win.st.ds.meshes[k], pos)
                 put_place(M.stand_on(mf, mm.get("look"), pos, n, voxel(win), axis=axis or o.get("axis", "z"),
-                                     spin=o.get("spin", 0.0) if spin is None else spin, structure=o["structure"]))
+                                     spin=o.get("spin", 0.0) if spin is None else spin, structure=o["structure"],
+                                     scale=M.scale_of(mm.get("place"))))
             except Exception as exc:  # noqa: BLE001
                 win.say(f"Could not place the model: {exc}", "err")
         ax.activated.connect(lambda j: restand(axis=ax.itemData(j)))
@@ -797,6 +799,27 @@ def model_rows(win, form, key):
         for s in pos:
             s.editingFinished.connect(moved)
         form.addRow("Position", flow_row(*pos))
+        size = QtW.QDoubleSpinBox(); size.setRange(M.SCALE_MIN, M.SCALE_MAX); size.setDecimals(2); size.setSingleStep(0.1)
+        size.setSuffix(" × its real size"); size.setValue(M.scale_of(place)); win._model_size = size
+        size.setToolTip("How big the model is drawn: 1 = its real size in the tomogram's scale. Also: drag a corner of "
+                        "its box in the picture while these settings are open (drag inside the box to move it). Any "
+                        "other size is not to scale, and the methods text says so.")
+
+        def resized():
+            mm = M.find(win.spec, mid)
+            if mm is None or abs(M.scale_of(mm.get("place")) - size.value()) < 1e-6:
+                return
+            p = dict(mm.get("place") or {}); p.pop("scale", None)
+            if abs(size.value() - 1.0) > 1e-6:
+                p["scale"] = round(float(size.value()), 4)
+            if p.get("centre") is None:
+                p["centre"] = [s.value() for s in pos]
+            put_place(p)
+        size.editingFinished.connect(resized)
+        real = QtW.QPushButton("Real size"); real.setEnabled(abs(M.scale_of(place) - 1.0) > 1e-6)
+        real.setToolTip("Back to the model's real size (1 ×)")
+        real.clicked.connect(lambda _=False: (size.setValue(1.0), resized()))
+        form.addRow("Size", flow_row(size, real))
         ang = _angles(place); rot = []
         for i, n in enumerate("XYZ"):
             s = QtW.QDoubleSpinBox(); s.setRange(-180, 180); s.setDecimals(0); s.setSingleStep(15); s.setPrefix(f"{n} "); s.setSuffix(" °")
@@ -969,7 +992,7 @@ def words(spec, key):
     if not shown:
         mark = {"box": "a box", "outline": "a box's edges", "dot": "a dot"}.get(mk)
         return (f"The model itself is in no part yet: {mark} marks where it is. Add a zoom-in to show it (+ Add a "
-                "part ▸ Close-up ▸ zoom in to it)." if mark else "The model is in no part: it is not in the movie.")
+                "part ▸ Zoom into a model)." if mark else "The model is in no part: it is not in the movie.")
     nums = [ids.index(p["id"]) + 1 for p in shown]; runs = []
     for n in nums:
         if runs and n == runs[-1][1] + 1:
@@ -1064,10 +1087,28 @@ def swap_rows(panel, pid, p, form):
             return
         win.parts_panel.set(pid, "swap", dict(q["swap"], style=how.currentData()))
     how.currentIndexChanged.connect(put_how)
-    form.addRow("Turns into", lab); form.addRow("How", how); form.addRow("", flow_row(a, b, off))
+    from . import storyboard as sb
+    when = QtW.QComboBox(); when.setObjectName("swap_when")  # 2026-12-16
+    when.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    for label, key in SWAP_WHEN:
+        when.addItem(label, key)
+    when.setCurrentIndex(max(0, when.findData(sb.zoom_order(p))))
+    when.setToolTip("While zooming: the model fades in as the camera flies in. After the zoom: the camera zooms in to "
+                    "the box (or the segmentation) first, and only then does the model fade in. Sets the starts at / "
+                    "done at shares below.")
+
+    def put_when(_i):
+        q = win.parts_panel.part(pid)
+        if q is None or not isinstance(q.get("swap"), dict) or sb.zoom_order(q) == when.currentData():
+            return
+        w2, push = sb.with_zoom_order(q, when.currentData())
+        win.parts_panel.set_many(pid, {"swap": w2, "push": push}, rebuild=True)
+    when.currentIndexChanged.connect(put_when)
+    form.addRow("Turns into", lab); form.addRow("How", how); form.addRow("When", when); form.addRow("", flow_row(a, b, off))
 
 
 SWAP_HOW = (("Cross-fade", "crossfade"), ("Sharpen", "sharpen"), ("Ghost", "ghost"))
+SWAP_WHEN = (("While zooming in", "together"), ("After the zoom", "first"))
 
 
 def show_everywhere(win, key):

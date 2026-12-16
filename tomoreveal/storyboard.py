@@ -162,6 +162,27 @@ SWAP_STYLES = ("crossfade", "sharpen", "ghost")
 GHOST_HIDE = 0.7
 
 
+ZOOM_FIRST_AT = (0.55, 0.9)  # 2026-12-16 "zoom first, then it fades in": the swap after the push-in, which ends at
+ZOOM_FIRST_PUSH = 0.5       # this share of the main phase (part["push"]["until"])
+
+
+def zoom_order(part):
+    """"first" when a zoom-in to a model flies in before the model fades in, else "together"."""
+    w = (part or {}).get("swap")
+    return "first" if isinstance(w, dict) and w.get("order") == "first" else "together"
+
+
+def with_zoom_order(part, order):
+    """(swap, push) of a zoom-in to a model for this order: "first" = the camera zooms in, then the segmentation turns
+    into the model; "together" = both at once (SWAP_AT, the push over the whole part)."""
+    w = dict(part.get("swap") or {}); push = dict(part.get("push") or {})
+    if order == "first":
+        w["order"] = "first"; w["at"] = list(ZOOM_FIRST_AT); push["until"] = ZOOM_FIRST_PUSH
+    else:
+        w.pop("order", None); w["at"] = list(SWAP_AT); push.pop("until", None)
+    return w, push
+
+
 def swap_of(part):
     """{out: [structure keys], in: [model keys], at: (a, b)} of a part that turns a segmentation into a model, or None."""
     w = (part or {}).get("swap")

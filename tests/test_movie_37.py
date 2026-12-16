@@ -12,8 +12,9 @@ def test_add_a_part_menu_adds_parts_after_the_playhead(window):
     page = win.steps.widget(win.STEP_MOVIE); g = win.gallery
     assert page.isAncestorOf(g.button) and g.button.menu() is g.menu  # one button with a drop-down menu (user's wish)
     assert [a.name for a in g.entries.values()] == [n for _, n, _ in PART_TILES]
-    assert [a.text() for a in g.menu.actions()] == [n for _, n, _ in PART_TILES]
-    g.sync(); assert all(a.isEnabled() for a in g.entries.values())  # the demo has a tomogram and a segmentation
+    assert [a.text().split("  (")[0] for a in g.menu.actions()] == [n for _, n, _ in PART_TILES]
+    g.sync()  # the demo has a tomogram and a segmentation; no model yet (2026-12-16: Zoom into a model waits for one)
+    assert all(a.isEnabled() for k, a in g.entries.items() if k != "model") and not g.entries["model"].isEnabled()
     assert page.minimumSizeHint().width() <= 360
     first = win.spec["shots"][0]["id"]; win.select_part(first); win.req = {"at": {"part": first, "u": 0.5}}; win.do_preview(); pump(app)
     n = len(win.spec["shots"])

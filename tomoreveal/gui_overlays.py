@@ -544,6 +544,9 @@ class OverlayDrag(QtC.QObject):
         cd = getattr(w, "cut_drag", None)
         if m is None and cd is not None and cd.press(f, mods):  # a selected cut's faces (after PLAN-3.7)
             self.drag = dict(name="cut", mode="cut"); return True
+        bd = getattr(w, "box_drag", None)
+        if bd is not None and bd.press(f, mods):  # 2026-12-16: the box of a model whose settings are open
+            self.drag = dict(name="box", mode="box"); return True
         am = getattr(w, "ann_mouse", None)
         if am is not None and am.press(self, f, mods):  # arrows and text boxes (3.5) are on top
             self.drag = dict(name="ann", mode="ann"); return True
@@ -611,6 +614,8 @@ class OverlayDrag(QtC.QObject):
             w.ann_mouse.move(self, f, mods); return
         if d["mode"] == "cut":
             w.cut_drag.move(f, mods); return
+        if d["mode"] == "box":
+            w.box_drag.move(f, mods); return
         if d["mode"] == "locked":
             if not d["said"]:
                 d["said"] = True; w.editor.is_locked(item=d["name"])
@@ -696,6 +701,8 @@ class OverlayDrag(QtC.QObject):
             self.win.ann_mouse.release(self); return
         if d["mode"] == "cut":
             self.win.cut_drag.release(); return
+        if d["mode"] == "box":
+            self.win.box_drag.release(); return
         if name.startswith(("marker:", "look:")):
             p = self.path_part()
             if p is not None:
@@ -737,6 +744,11 @@ class OverlayDrag(QtC.QObject):
             from .gui_cutdrag import handle_at
             if handle_at(self.win, self.win.prev, self.win.prev.to_widget(*f)) is not None:
                 self.win.prev.setCursor(QtC.Qt.SizeAllCursor); return
+        if name is None and f is not None and getattr(self.win, "box_drag", None) is not None:  # a model's box (2026-12-16)
+            from .gui_boxdrag import handle_at as box_at
+            h = box_at(self.win, self.win.prev, self.win.prev.to_widget(*f))
+            if h is not None:
+                self.win.prev.setCursor(QtC.Qt.SizeFDiagCursor if h[0] == "corner" else QtC.Qt.SizeAllCursor); return
         self.win.prev.setCursor(QtC.Qt.SizeFDiagCursor if on_h else QtC.Qt.SizeAllCursor if name else QtC.Qt.ArrowCursor)
 
     def context(self, f, gpos):

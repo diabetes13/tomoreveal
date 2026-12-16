@@ -2,6 +2,9 @@
 
 ## Not released yet (after 3.14.0)
 
+- **Move and resize a model's box in the picture**: with the model's settings open, its box shows with dashed edges, corner squares and a ring in the middle. Drag inside it to move the model; drag a corner to make it bigger or smaller. The model and its box follow at once, and each drag is one Undo step. **Size** (in its settings) types the same thing; **Real size** puts it back. A model at any other size is not to scale with the tomogram: the message says so, and so does the methods text.
+- **+ Add a part ▸ Zoom into a model**: for each model, **Fades in while zooming** or **Zoom first, then it fades in** (the camera flies in to the box, then the box gives way to the model). **When** in the part's settings switches between the two.
+- **The scale bar in a zoom-in**: a zoom-in to a model shows the scale bar, and in any close-up that zooms (push-in) the bar picks a new length as the camera comes closer, so it stays 7–35 % of the picture's width instead of growing across it.
 - **+ Add model… puts a box in the scene first**: the new model is left out of every part, so a box its size marks it; the click that follows puts the box there (Shift-click fits the model into the object clicked). The message then offers **Zoom into it**: a close-up in which the model itself appears. Parts added later leave it out too, until you choose otherwise in **In which parts of the movie**.
 - **Colour by in some parts only**: when a structure is coloured by a measurement, **Colours in which parts of the movie** (under Colour by) lists the parts with tick boxes and Every part / Only this part / From this part on; elsewhere the structure keeps its own colour, blending at the part's edge.
 - **The Make movie tiles** (A talk, A paper, …) no longer have pictures.

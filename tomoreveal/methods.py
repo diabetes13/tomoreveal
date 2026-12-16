@@ -233,6 +233,9 @@ def _model_words(spec, ds):
             where = f", placed by hand standing on the surface of {sname}"
         elif m.get("place"):
             where = ", placed by hand"
+        sc = M.scale_of(m.get("place"))
+        if abs(sc - 1.0) > 1e-6:  # 2026-12-16: resized on its box
+            where += f", and shown at {sc:.3g} times its real size (not to scale)"
         out.append(what + where + ".")
     return out
 

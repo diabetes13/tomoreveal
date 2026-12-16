@@ -13,6 +13,7 @@ from PySide6 import QtGui as QtG
 from PySide6 import QtWidgets as QtW
 
 from .gui_theme import TYPE_COLOURS
+from .models import models_of as _models_of
 
 PIC_W, PIC_H = 72, 45   # 16:10
 DRAW_W, DRAW_H = 86, 54  # the pictures are drawn at this size and scaled
@@ -27,7 +28,7 @@ def kind_picture(kind, w=PIC_W, h=PIC_H, enabled=True):
     p.scale(w / DRAW_W, h / DRAW_H); w, h = DRAW_W, DRAW_H
     path = QtG.QPainterPath(); path.addRoundedRect(QtC.QRectF(0, 0, w, h), 6, 6); p.fillPath(path, QtG.QColor(STAGE))
     colour = {"slide_up": "slide", "reveal": "slide", "slice_close": "slide", "overview": "overview", "view": "overview",
-              "closeup": "focus", "pick": "focus", "peel": "overview", "path": "path", "hold": "hold", "card": "card", "clip": "clip"}.get(kind, "hold")
+              "closeup": "focus", "pick": "focus", "model": "focus", "peel": "overview", "path": "path", "hold": "hold", "card": "card", "clip": "clip"}.get(kind, "hold")
     c = QtG.QColor(TYPE_COLOURS[colour]); light = QtG.QColor("#d9dce1"); cx, cy = w / 2, h / 2
     pen = QtG.QPen(c, 2); pen.setCapStyle(QtC.Qt.RoundCap); pen.setJoinStyle(QtC.Qt.RoundJoin)
 
@@ -70,6 +71,10 @@ def kind_picture(kind, w=PIC_W, h=PIC_H, enabled=True):
         blob(cx - 4, cy - 2, 9, "#4fb3e8")
         p.setPen(QtG.QPen(c, 3)); p.setBrush(QtC.Qt.NoBrush); p.drawEllipse(QtC.QPointF(cx - 4, cy - 2), 15, 15)
         p.drawLine(QtC.QPointF(cx + 7, cy + 9), QtC.QPointF(cx + 17, cy + 19))
+    elif kind == "model":  # 2026-12-16: a dashed box giving way to the model, an arrow flying in
+        dash = QtG.QPen(light, 1.5, QtC.Qt.DashLine); p.setPen(dash); p.setBrush(QtC.Qt.NoBrush)
+        p.drawRect(QtC.QRectF(cx - 2, cy - 14, 26, 26)); blob(cx + 11, cy - 1, 8, "#4fb3e8")
+        arrow(cx - 30, cy + 14, cx - 8, cy + 2)
     elif kind == "pick":
         blob(cx - 8, cy - 4, 11, "#4fb3e8")
         pts = [(0, 0), (0, 16), (4, 12), (7, 19), (10, 18), (7, 11), (12, 11)]
@@ -182,6 +187,7 @@ PART_TILES = (("slide_up", "Slide up", "Through the slices"),
               ("reveal", "Reveal", "Slide back, a wall sweeping, a box opening"),
               ("overview", "Overview", "The whole volume, turning"),
               ("closeup", "Close-up", "Of one structure"),
+              ("model", "Zoom into a model", "The model fades in as you come close"),
               ("pick", "Close-up of what I click", "Click a structure in the preview"),
               ("peel", "Peel away\u2026", "A structure fades, showing what is inside"),
               ("view", "View from here", "A still view, as the camera is now"),
@@ -201,6 +207,8 @@ class PartGallery(QtW.QWidget):
             "reveal": "Show the segmentation: the slice slides back, a wall sweeps along X or Y, walls close in, or a box opens",
             "overview": "The whole volume, turning (spin, rock, or still)",
             "closeup": "The camera moves in to one structure: choose which",
+            "model": "The camera flies in to a model you added (Models list): its box gives way to the model itself, "
+                     "while zooming or after it, with a scale bar for its size",
             "pick": "Then click a structure, or one object of it, in the preview. Esc cancels.",
             "peel": "A part of its own in which a structure you choose (for example the outer membrane) fades away slowly, "
                     "leaving what is inside it",
@@ -227,7 +235,7 @@ class PartGallery(QtW.QWidget):
         lay.addWidget(self.button)
         for kind, name, line in PART_TILES:
             tip = self.TIPS[kind] + ". It goes after the part under the playhead."
-            if kind in ("closeup", "path", "card", "reveal"):
+            if kind in ("closeup", "path", "card", "reveal", "model"):
                 sub = self.menu.addMenu(QtG.QIcon(kind_picture(kind, 40, 24)), name); sub.setToolTipsVisible(True)
                 sub.aboutToShow.connect(lambda kind=kind, sub=sub: self._fill(kind, sub))
                 a = sub.menuAction(); self.subs[kind] = sub
@@ -249,6 +257,7 @@ class PartGallery(QtW.QWidget):
         need = {"slide_up": no_t if not has_t else "", "reveal": no_s if not has_s else "", "slice_close": no_t if not has_t else "",
                 "closeup": no_s if not has_s else "", "pick": no_s if not has_s else "", "path": "",
                 "peel": no_s if not has_s else "",
+                "model": "" if _models_of(self.win.spec or {}) else "add a model first",
                 "overview": "", "view": "", "hold": "", "card": "", "clip": ""}
         for kind, a in self.entries.items():
             why = need[kind] if self.win.spec is not None else "load data first"
@@ -265,6 +274,8 @@ class PartGallery(QtW.QWidget):
             ed.fill_path_menu(m, None)
         elif kind == "reveal":  # PLAN-3.7 10.2
             ed.fill_reveal_menu(m, None)
+        elif kind == "model":  # 2026-12-16
+            ed.fill_model_menu(m, None)
         else:
             from .gui_movie import CARD_ENTRIES
             for text, k in CARD_ENTRIES:

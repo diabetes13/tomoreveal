@@ -498,6 +498,8 @@ def build_gui(args):
             self.prev.overlay = OverlayDrag(self)
             from .gui_cutdrag import CutDrag
             self.cut_drag = CutDrag(self)  # (after PLAN-3.7: a cut's faces dragged in the picture)
+            from .gui_boxdrag import BoxDrag
+            self.box_drag = BoxDrag(self)  # (2026-12-16: a model's box moved and resized in the picture)
             self.prev.clicked.connect(self.on_click); self.prev.dragged.connect(self.on_drag)
             self.prev.released.connect(self.on_release); self.prev.wheel.connect(self.on_wheel)
             self.clicks = ClickModes(self); self.prev.boxed.connect(self.clicks.boxed)  # the click mode in the preview, if any

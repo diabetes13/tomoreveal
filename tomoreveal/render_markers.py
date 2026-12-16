@@ -99,6 +99,10 @@ class ModelMarkers:
             if shape is None:
                 continue
             corners, centre, half = shape
+            T = (getattr(self, "model_live", None) or {}).get(kk)
+            if T is not None:  # 2026-12-16: a box being moved or resized with the mouse
+                corners = corners @ T[:3, :3].T + T[:3, 3]; centre = T[:3, :3] @ centre + T[:3, 3]
+                half = half * float(np.cbrt(abs(np.linalg.det(T[:3, :3]))))
             col = (getattr(self, "_legend_col", {}) or {}).get(kk) or self.actors[kk].GetProperty().GetColor()
             fa, ea, da = self._marker_actors(kk)
             if kind == "dot":

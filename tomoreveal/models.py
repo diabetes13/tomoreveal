@@ -788,15 +788,27 @@ def rot_of(place):
     return orient.matrix(q) if q is not None else np.eye(3)
 
 
+def scale_of(place):
+    """2026-12-16: how many times its real size the model is shown (place["scale"], dragged on its box; missing = 1)."""
+    try:
+        v = float((place or {}).get("scale", 1.0))
+    except (TypeError, ValueError):
+        return 1.0
+    return min(SCALE_MAX, max(SCALE_MIN, v)) if np.isfinite(v) and v > 0 else 1.0
+
+
+SCALE_MIN, SCALE_MAX = 0.05, 20.0
+
+
 def to_grid(points, mf, place, vox):
     """Model points (Å) -> grid (voxels, x y z)."""
     R = rot_of(place); c = np.asarray((place or {}).get("centre") or (0, 0, 0), float)
-    return (np.asarray(points, float) - mf.centre()) @ R.T / float(vox) + c
+    return (np.asarray(points, float) - mf.centre()) @ R.T * (scale_of(place) / float(vox)) + c
 
 
 def from_grid(points, mf, place, vox):
     R = rot_of(place); c = np.asarray((place or {}).get("centre") or (0, 0, 0), float)
-    return (np.asarray(points, float) - c) * float(vox) @ R + mf.centre()
+    return (np.asarray(points, float) - c) * (float(vox) / scale_of(place)) @ R + mf.centre()
 
 
 _REF_SIGN = []
@@ -880,9 +892,11 @@ def _turning(a, b):
     return np.eye(3) + K + K @ K * ((1 - c) / s ** 2)
 
 
-def stand_on(mf, look, point, normal, vox, axis="z", spin=0.0, structure=None):
-    """A place where the model's axis points along normal (outwards) and its lowest part touches point (grid voxels)."""
+def stand_on(mf, look, point, normal, vox, axis="z", spin=0.0, structure=None, scale=1.0):
+    """A place where the model's axis points along normal (outwards) and its lowest part touches point (grid voxels);
+    scale = its size (scale_of), kept from its place before."""
     from . import orient
+    scale = scale_of({"scale": scale})
     n = np.asarray(normal, float); n = n / (np.linalg.norm(n) or 1.0); ax = axis_vector(axis)
     R = _turning(ax, n)
     if spin:
@@ -891,9 +905,12 @@ def stand_on(mf, look, point, normal, vox, axis="z", spin=0.0, structure=None):
     inside = np.argwhere(g >= level)  # (z, y, x indices)
     pts = lo + inside[:, ::-1] * step - mf.centre() if len(inside) else np.zeros((1, 3))
     below = float(-(pts @ ax).min()) if len(pts) else 0.0  # Å from the middle to the lowest part along the axis
-    centre = np.asarray(point, float) + n * below / float(vox)
-    return dict(centre=[round(float(v), 3) for v in centre], rot=[round(float(v), 6) for v in orient.from_matrix(R)],
+    centre = np.asarray(point, float) + n * below * scale / float(vox)
+    out = dict(centre=[round(float(v), 3) for v in centre], rot=[round(float(v), 6) for v in orient.from_matrix(R)],
                 on=dict(structure=structure, point=[round(float(v), 3) for v in point], axis=axis, spin=float(spin)))
+    if scale != 1.0:
+        out["scale"] = scale
+    return out
 
 
 def long_axis(mf, look=None):
@@ -931,16 +948,19 @@ def filament_near(mesh, point, length):
     return None
 
 
-def lie_along(mf, look, mesh, point, vox, structure=None):
+def lie_along(mf, look, mesh, point, vox, structure=None, scale=1.0):
     """2026-12-13: a place where the model lies along a filament: its middle on the filament's middle line near point,
     its longest direction along the filament. Raises UserError when the structure has no clear direction there."""
     from . import orient
-    ax, ext = long_axis(mf, look); got = filament_near(mesh, point, ext / max(1e-6, float(vox)))
+    scale = scale_of({"scale": scale})
+    ax, ext = long_axis(mf, look); got = filament_near(mesh, point, ext * scale / max(1e-6, float(vox)))
     if got is None:
         raise UserError("That structure has no clear direction there. Click a filament, or Shift-click to put the model "
                         "at a spot.")
     c, d = got; R = _turning(ax, d)
     out = dict(centre=[round(float(v), 3) for v in c], rot=[round(float(v), 6) for v in orient.from_matrix(R)])
+    if scale != 1.0:
+        out["scale"] = scale
     if structure is not None:
         out["along"] = structure  # (the filament it lies along: what a zoom-in turns into it)
     return out

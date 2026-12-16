@@ -276,6 +276,8 @@ class Preview(QtW.QLabel):
                 paint_frames(p, self, self.nav.win)
                 from .gui_cutdrag import paint as paint_cut_handles
                 paint_cut_handles(p, self, self.nav.win)
+                from .gui_boxdrag import paint as paint_model_box
+                paint_model_box(p, self, self.nav.win)
             paint_marker(p, self, self.nav); paint_ring(p, self, self.nav); p.end()
 
     def mousePressEvent(self, e):

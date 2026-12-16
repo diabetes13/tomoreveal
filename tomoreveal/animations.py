@@ -113,7 +113,8 @@ def closeup_animation(part, ds, fr, fp, n, fps, k0=0, nz=1, turn=None):
         else:
             p = fp(360.0 * u if m == "orbit" else ang * math.sin(2 * math.pi * u) if m == "rock" else 0.0)
         if push.get("on"):
-            z = float(push["start"]) + (float(push["end"]) - float(push["start"])) * smooth01(u)
+            until = min(1.0, max(0.05, float(push.get("until") or 1.0)))  # 2026-12-16: a push-in done early (zoom first)
+            z = float(push["start"]) + (float(push["end"]) - float(push["start"])) * smooth01(min(1.0, u / until))
             if p.get("free"):  # (free rotation)
                 from .orient import pose_axes
                 _, nd, ns = fr.fit_dir(lo, hi, *pose_axes(fr, p), 1.02); need = dict(dist=nd, scale=ns)

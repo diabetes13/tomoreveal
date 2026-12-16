@@ -27,7 +27,8 @@ def morph_of(part):
 def morph_frames(spec, frames, fps):
     from .chain_moves import ease
     shots = [p for p in spec.get("shots", []) if p.get("on", True)]
-    mo = {p["id"]: morph_of(p) for p in shots}
+    from .parts import span_of
+    mo = {p["id"]: morph_of(p) for p in shots}; by_id = {p["id"]: p for p in shots}
     if not any(mo.values()):
         return
     idx = {}
@@ -41,31 +42,35 @@ def morph_frames(spec, frames, fps):
         m = idx.get(f["part"], [])
         if not m:
             continue
-        u = 0.0 if i < m[0] else 1.0 if i > m[-1] else (i - m[0]) / max(1, len(m) - 1)
+        of, off, _to = span_of(by_id[f["part"]], len(m))  # (a split part: its pieces share one morph)
+        u = (off / max(1, of - 1)) if i < m[0] else min(1.0, (off + len(m) - 1) / max(1, of - 1)) if i > m[-1] else (off + i - m[0]) / max(1, of - 1)
         a, b = w["at"]
         t = 0.0 if u <= a else 1.0 if u >= b else ease((u - a) / max(1e-6, b - a))
         f["mor"] = {"from": w["from"], "to": w["to"], "t": round(float(t), 4)}
 
 
-def _inside(mesh, pts):
-    """Bool per point: inside the closed surface mesh (VTK's enclosed points test)."""
+def inside_grid(mesh, origin, step, n):
+    """Bool n³ array (x, y, z order): grid points inside the closed surface, filled by VTK's scan conversion
+    (vtkPolyDataToImageStencil: about a second even for millions of triangles; testing each point took minutes)."""
+    from vtkmodules.vtkImagingStencil import vtkImageStencilToImage, vtkPolyDataToImageStencil
+    from vtkmodules.util.numpy_support import vtk_to_numpy
     import pyvista as pv
-    cloud = pv.PolyData(np.asarray(pts, float))
-    try:
-        sel = cloud.select_interior_points(mesh, check_surface=False)
-        return np.asarray(sel.point_data["selected_points"], bool)
-    except AttributeError:  # (older PyVista)
-        sel = cloud.select_enclosed_points(mesh, check_surface=False)
-        return np.asarray(sel.point_data["SelectedPoints"], bool)
+    m = mesh.extract_surface() if not isinstance(mesh, pv.PolyData) else mesh
+    m = m.triangulate()
+    st = vtkPolyDataToImageStencil(); st.SetInputData(m)
+    st.SetOutputOrigin(*[float(v) for v in origin]); st.SetOutputSpacing(step, step, step)
+    st.SetOutputWholeExtent(0, n - 1, 0, n - 1, 0, n - 1); st.SetTolerance(0.0)
+    im = vtkImageStencilToImage(); im.SetInputConnection(st.GetOutputPort())
+    im.SetInsideValue(1); im.SetOutsideValue(0); im.SetOutputScalarTypeToUnsignedChar(); im.Update()
+    a = vtk_to_numpy(im.GetOutput().GetPointData().GetScalars()).reshape(n, n, n)  # (z, y, x): x fastest
+    return a.transpose(2, 1, 0).astype(bool)
 
 
 def sdf_on(mesh, centre, half, n):
     """Signed distance (voxels; negative inside) of a closed surface on an n³ grid of half size `half` around centre."""
     from scipy import ndimage
-    ax = np.linspace(-half, half, n); step = ax[1] - ax[0]
-    X, Y, Z = np.meshgrid(ax, ax, ax, indexing="ij")
-    pts = np.c_[X.ravel(), Y.ravel(), Z.ravel()] + np.asarray(centre, float)
-    inside = _inside(mesh, pts).reshape(n, n, n)
+    step = 2.0 * half / (n - 1)
+    inside = inside_grid(mesh, np.asarray(centre, float) - half, step, n)
     if not inside.any():
         return np.full((n, n, n), half, np.float32), step
     out = ndimage.distance_transform_edt(~inside) - ndimage.distance_transform_edt(inside)
@@ -73,15 +78,19 @@ def sdf_on(mesh, centre, half, n):
 
 
 class Morph:
-    """The blended shapes of two placed surfaces (voxels of the volume)."""
+    """The blended shapes of two placed surfaces (voxels of the volume). Each is sampled on a grid of its own size
+    (distances in units of that size), so a model 50 times smaller than the other still has a shape; the blend
+    mixes shape, size and place."""
 
     def __init__(self, a, b):
         ba, bb = np.array(a.bounds).reshape(3, 2), np.array(b.bounds).reshape(3, 2)
         self.ca, self.cb = ba.mean(1), bb.mean(1)
-        half = 0.6 * max(float(np.max(ba[:, 1] - ba[:, 0])), float(np.max(bb[:, 1] - bb[:, 0])), 1.0)
-        self.n = SAMPLES; self.half = half
-        self.A, self.step = sdf_on(a, self.ca, half, self.n)
-        self.B, _ = sdf_on(b, self.cb, half, self.n)
+        self.ha = 0.6 * max(float(np.max(ba[:, 1] - ba[:, 0])), 1e-3)
+        self.hb = 0.6 * max(float(np.max(bb[:, 1] - bb[:, 0])), 1e-3)
+        self.n = SAMPLES
+        A, _s = sdf_on(a, self.ca, self.ha, self.n)
+        B, _s = sdf_on(b, self.cb, self.hb, self.n)
+        self.A, self.B = A / self.ha, B / self.hb  # (in units of each one's own half size)
         self._kept = {}
 
     def at(self, t):
@@ -93,7 +102,9 @@ class Morph:
         u = k / STEPS
         s = (1.0 - u) * self.A + u * self.B
         c = (1.0 - u) * self.ca + u * self.cb
-        g = pv.ImageData(dimensions=(self.n,) * 3, spacing=(self.step,) * 3, origin=tuple(c - self.half))
+        half = float(np.exp((1.0 - u) * np.log(self.ha) + u * np.log(self.hb)))  # (size grows evenly, not in a jump)
+        step = 2.0 * half / (self.n - 1)
+        g = pv.ImageData(dimensions=(self.n,) * 3, spacing=(step,) * 3, origin=tuple(c - half))
         g.point_data["s"] = s.ravel(order="F")
         mesh = g.contour([0.0], scalars="s")
         if mesh.n_points:

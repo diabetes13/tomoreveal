@@ -183,11 +183,35 @@ def paragraph(spec, ds, srcs=None):
     s += _colour_words(spec, ds)  # PLAN-3.7 12
     s += _model_words(spec, ds)  # PLAN-3.7 14
     s += _clip_words(spec)  # PLAN-3.7 15
+    s += _motion_words(spec)  # 2026-12-16
     o = spec.get("output") or {}; size = o.get("size") or [None, None]
     w, h = (int(size[0]) // 2 * 2, int(size[1]) // 2 * 2) if size[0] and size[1] else (BLANK, BLANK)
     s.append(f"Movies were rendered at {w} × {h} pixels and {o.get('fps', BLANK)} frames per second and encoded as "
              f"{_encoding_words(spec)}.")
     return " ".join(s)
+
+
+def _motion_words(spec):
+    """2026-12-16: chains moved for the movie and morphs, said plainly so nobody takes them for data."""
+    from . import models as M
+    from .chain_moves import assembly_of, chain_look_of
+    from .morph import morph_of
+    from .parts import chains_hidden_in
+    names = {M.key_of(m): os.path.basename(m.get("path") or "") or BLANK for m in M.models_of(spec)}
+    shots = [p for p in spec.get("shots") or [] if isinstance(p, dict) and p.get("on", True)]
+    out = []
+    moved = sorted({names.get(k, BLANK) for p in shots for k in list(chains_hidden_in(p)) + list(assembly_of(p))})
+    if moved:
+        out.append(f"Chains of {' and '.join(moved)} were moved apart, together or out of view for the movie only; "
+                   "these motions are illustrations, not measured or simulated movements.")
+    if any(chain_look_of(p) for p in shots):
+        out.append("Some chains were drawn see-through or in their own colour in parts of the movie.")
+    for p in shots:
+        w = morph_of(p)
+        if w:
+            out.append(f"The change from {names.get(w['from'], BLANK)} to {names.get(w['to'], BLANK)} is a shape "
+                       "interpolation (blended distance fields) for illustration, not a computed conformational change.")
+    return out
 
 
 def _clip_words(spec):

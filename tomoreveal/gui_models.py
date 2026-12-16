@@ -69,6 +69,9 @@ def remove(win, mid):
                 p[name] = {k: v for k, v in p[name].items() if k != key}
                 if not p[name]:
                     p.pop(name)
+        mo = p.get("morph")
+        if isinstance(mo, dict) and key in (mo.get("from"), mo.get("to")):  # (2026-12-16 stress test: a morph to a removed model)
+            p.pop("morph")
         if sw is not None:
             sw["in"] = [k for k in sw.get("in") or [] if k != key]; sw["out"] = [k for k in sw.get("out") or [] if k != key]
             if not sw["in"]:

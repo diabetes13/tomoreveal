@@ -9,6 +9,16 @@
 - **ChimeraX-like looks for atom models**: **Close up** per chain (surface, ribbon, sticks, balls or hidden) in the chain table, so ribbons and surfaces can be mixed; **Side chains** (residues typed like `A:40-60, B:12`) drawn as sticks; **Label a residue…** (click on the model: an arrow labelled like "Lys 42 (A)"); and in each part, a chain's own **opacity** (see-through chains) and **colour**.
 - **One model turning into another (morph)**: **Morph** in a part's settings, from one model to another: during the part the shape flows from the first into the second, moving to the second's place, its colour blending. Before the part only the first is shown, after it only the second.
 - Projects that use chains going, assembly, chain looks per part or a morph need this version or later.
+- **Stress and bug test of these features** (400 random movies, whole movies made twice, very different model sizes):
+  - **Fix: a damaged project** (a number or a word where a list of chains belongs) stopped the whole movie; the damaged setting is now left out.
+  - **Fix: a morph in a close-up flowed off the picture**: the close-up framed only the first model. It now frames both (no closer than both fit), and the second model is the one in focus at the end.
+  - **Fix: a morph between models of very different sizes** (one 60 times smaller) drew nothing until the second model popped in. Each model is now measured on its own grid; shape and size blend evenly.
+  - **The morph is ready about 25 times faster** (a 2-million-triangle model: 1.7 s instead of 40 s; a small one: 0.1 s instead of 4 s), so the window no longer stops at the first morph frame.
+  - **Fix: a close-up zoomed past 3–4× could put the camera inside a tall model** (the picture was all wall). The camera now stops at the front of what it frames, and the narrowing view does the rest of the zoom.
+  - **Fix: splitting a part started its assembly and morph again** in the second piece; the two pieces now play them exactly as the whole part did.
+  - **Fix: removing a model left a morph pointing at it** (Undo brings both back).
+  - **The methods text** says that chain moves and morphs are illustrations, not measured or simulated movements.
+  - A chain hidden in the movie's first part is simply left out (nothing to leave from).
 
 - **A Photo button** in the bar at the top (beside Make movie) opens and closes photo mode (also View ▸ Photo mode, Ctrl+Shift+P).
 - **A close-up turns and zooms with the mouse**: in a close-up (such as a zoom into a model) dragging the picture turns the close-up's own angle, freely in any direction, and the wheel, + / - and Ctrl + right drag change its own zoom. Before, a drag turned the main view (which the close-up ignored, so it stayed seen from above) and zooming was refused. Each drag is one Undo step; the main view never changes. A close-up with a locked view stays as it is.

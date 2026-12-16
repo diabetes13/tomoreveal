@@ -433,7 +433,8 @@ def chains_hidden_in(part):
     """{model structure key: [chain ids]} of a part (2026-12-16, the user: hide parts of a model in some parts of the
     movie): the chains (or pieces of a mesh, "1".."n") of a model left out in this part. Missing = all shown."""
     out = {}
-    for k, v in ((part or {}).get("chains_hidden") or {}).items():
+    d = (part or {}).get("chains_hidden")
+    for k, v in (d if isinstance(d, dict) else {}).items():
         if isinstance(k, str) and isinstance(v, list):
             ids = sorted({str(c) for c in v if isinstance(c, (str, int)) and not isinstance(c, bool)})
             if ids:

@@ -318,6 +318,22 @@ class Plan:
         return len(self.frames)
 
 
+def with_morph_target(part):
+    """A close-up whose morph starts from one of its objects frames and shows the model it turns into as well (the
+    shape flows from one place to the other, and once there it is the object in focus), no closer than both fit.
+    Returns the part itself when nothing changes, else a shallow copy."""
+    from .morph import morph_of
+    w = morph_of(part) if part.get("type") == "focus" else None
+    items = target_items(part.get("target") or {}) if w else []
+    if not w or w["from"] not in [k for k, _ in items] or w["to"] in [k for k, _ in items]:
+        return part
+    out = dict(part, target=make_target(items + [(w["to"], None)]))
+    z = part.get("zoom")
+    if isinstance(z, (int, float)) and not isinstance(z, bool) and z > 1.0:
+        out["zoom"] = 1.0  # (the zoom was chosen for the first model alone: closer would cut both out of the picture)
+    return out
+
+
 def build_plan(spec, ds):
     """Settings -> Plan. Parts may come in any order; each starts where the previous one ended, and a transition is
     inserted when the camera, the slice or the close-up emphasis must change first."""
@@ -342,8 +358,13 @@ def build_plan(spec, ds):
             lo, hi = np.array(cb[0], float), np.array(cb[1], float)
     tilt, az, zoom = float(v.get("tilt", 42)), float(v.get("az", 0)), max(0.05, float(v.get("zoom", 1)))
 
-    def zoomed(p, z, deep=False):
+    def zoomed(p, z, deep=False, box=None):
         p = dict(p); zz = min(float(z), DOLLY_MAX) if deep and not fr.ortho else float(z)
+        if deep and not fr.ortho and box is not None and zz > 1.0:  # (2026-12-16 stress test: never into the box)
+            b = np.asarray(p["wdir"], float) if p.get("wdir") is not None else np.asarray(fr.axes(p["tilt"], p["az"])[0], float)
+            lo, hi = np.asarray(box[0], float), np.asarray(box[1], float)
+            front = float(((lo + hi) / 2 - np.asarray(p["c"], float)) @ b + 0.5 * np.abs(b) @ (hi - lo))
+            zz = max(1.0, min(zz, p["dist"] / (1.15 * max(front, 0.0) + 2.0)))
         p["dist"] /= zz; p["scale"] /= z
         if zz < z:  # 2026-12-16 (deep zoom, up to 50x): past DOLLY_MAX the camera stops coming closer (it would go
             t = math.tan(math.radians(fr.fov) / 2) * zz / float(z)  # into the model) and its view narrows instead
@@ -654,6 +675,7 @@ def build_plan(spec, ds):
     for si, part in enumerate(shots):
         if not part.get("on", True):
             continue
+        part = with_morph_target(part)  # (2026-12-16: a close-up's morph frames both models; a copy, never written back)
         typ = part.get("type"); n = max(1, round(fps * max(0.1, float(part.get("seconds", 5)))))
         cur.update(id=part.get("id"), index=si, type=typ, owner=part.get("split_from") or part.get("id"))
         sp = part.get("span") if isinstance(part.get("span"), dict) and typ in ("slide", "overview", "focus") else None
@@ -818,7 +840,7 @@ def build_plan(spec, ds):
                     p = dict(c=c, tilt=t_, az=a_, dist=dist, scale=scale, up=u, wdir=b, free=True)
                 if steady is not None:  # the same distance at every angle: the object does not grow and shrink (3.5)
                     p["dist"], p["scale"] = steady
-                p = zoomed(p, fz, deep=True)
+                p = zoomed(p, fz, deep=True, box=(blo, bhi))
                 if frot is not None:
                     p["pos"] = p["c"] + p["dist"] * p["wdir"]
                 return p

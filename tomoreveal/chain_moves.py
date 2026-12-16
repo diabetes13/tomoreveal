@@ -11,7 +11,7 @@ Frames get "mch" = {model key: [chain ids not drawn]} and "mfx" = {model key: {c
 place and 1 gone. Plans without these settings are unchanged (no keys)."""
 import numpy as np
 
-from .parts import chains_hidden_in
+from .parts import chains_hidden_in, span_of
 
 HOWS = (("Fade", "fade"), ("Fly away", "fly"), ("Shrink", "shrink"), ("Sink", "sink"))
 HOW_KEYS = tuple(k for _t, k in HOWS)
@@ -20,16 +20,22 @@ ASSEMBLE_GAP = 0.6        # s between two chains' starts
 ASSEMBLE_EACH = 1.4       # s of one chain's flight
 
 
+def _dict(part, name):
+    """part[name] when it is a dict, else {} (a damaged project never stops the movie)."""
+    d = (part or {}).get(name) if isinstance(part, dict) else None
+    return d if isinstance(d, dict) else {}
+
+
 def go_of(part, key):
     """How the chains of model key leave or come back at the start of this part."""
-    h = ((part or {}).get("chains_go") or {}).get(key)
+    h = _dict(part, "chains_go").get(key)
     return h if h in HOW_KEYS else "fade"
 
 
 def assembly_of(part):
     """{model key: {kind, order, gap, each, how}} of a part, checked (bad entries are left out)."""
     out = {}
-    for key, a in ((part or {}).get("assemble") or {}).items():
+    for key, a in _dict(part, "assemble").items():
         if not isinstance(a, dict) or not isinstance(key, str):
             continue
         order = [str(c) for c in (a.get("order") or []) if isinstance(c, (str, int)) and not isinstance(c, bool)]
@@ -47,7 +53,7 @@ def chain_look_of(part):
     in their own colour in this part only), checked."""
     import re
     out = {}
-    for key, d in ((part or {}).get("chain_look") or {}).items():
+    for key, d in _dict(part, "chain_look").items():
         if not isinstance(d, dict):
             continue
         for c, v in d.items():
@@ -113,7 +119,7 @@ def chain_frames(spec, frames, fps):
                         mfx.setdefault(key, {})[c] = [how, round(q, 4)]
                     for c in sorted(h_before - h_now):  # coming back: gone -> in place
                         mfx.setdefault(key, {})[c] = [how, round(1.0 - q, 4)]
-            ta = (i - main0.get(pid, first[pid])) / fps
+            ta = (i - main0.get(pid, first[pid]) + span_of(p, 1)[1]) / fps  # (a split part's second piece goes on)
             for key, a in asm.get(pid, {}).items():
                 for j, c in enumerate(a["order"]):
                     if c in set(now.get(key, [])):

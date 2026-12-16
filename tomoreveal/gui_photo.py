@@ -229,6 +229,9 @@ class Photo:
         a = getattr(self.win, "photo_act", None)
         if a is not None:
             a.blockSignals(True); a.setChecked(self.on); a.blockSignals(False)
+        b = getattr(getattr(self.win, "app_bar", None), "photo", None)
+        if b is not None:
+            b.blockSignals(True); b.setChecked(self.on); b.blockSignals(False)
 
     # ---- the movie's camera
     def views(self):

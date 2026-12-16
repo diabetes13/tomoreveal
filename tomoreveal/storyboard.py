@@ -6,7 +6,7 @@ import numpy as np
 
 from .animations import closeup_animation, fx_settings, steady_framing
 from .frame_passes import (  # noqa: F401 (used from here)
-    LOOK_BLEND, OUTLINE_ONLY, OVERVIEW, PART_LOOK, caption_fades, depth_ranges, part_look, part_looks, part_opacity, ramp)
+    LOOK_BLEND, OUTLINE_ONLY, OVERVIEW, PART_LOOK, caption_fades, depth_ranges, part_chains, part_look, part_looks, part_opacity, ramp)
 from . import moves, orient
 from .common import UserError
 from .parts import removed_keys, structure_order  # noqa: F401 (5.1 / 5.3, used from here)
@@ -971,7 +971,7 @@ def build_plan(spec, ds):
         caption_fades(frames, max(1, int(round(cap_fade * fps))))
     if any(isinstance(p.get("look"), dict) and p["look"] for p in spec.get("shots", [])):
         part_looks(spec, frames, fps)  # effects only in some parts (3.5)
-    part_visibility(spec, frames, fps); part_opacity(spec, frames, fps, HIDE_FADE)  # hidden (3.6) / see-through in some parts
+    part_visibility(spec, frames, fps); part_opacity(spec, frames, fps, HIDE_FADE); part_chains(spec, frames)  # hidden (3.6) / see-through in some parts
     from .cuts import frame_cuts
     frame_cuts(spec, frames)  # PLAN-3.7 10.1: the cuts that are on in each part (only when the movie has cuts)
     from .parts import thickness_of
@@ -1027,7 +1027,7 @@ def main_range(plan, part_id):
     return None
 
 
-JSON_KEYS = ("om", "vgo", "crop", "cutq", "vis", "pop", "swq")
+JSON_KEYS = ("om", "vgo", "crop", "cutq", "vis", "pop", "swq", "mch")
 
 
 def state_key(s):

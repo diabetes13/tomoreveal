@@ -179,13 +179,18 @@ class AppBar(QtW.QWidget):
             b.setFlat(True); set_icon(b, name, 22); b.setFixedWidth(44)
         self.theme = QtW.QPushButton(""); self.theme.setToolTip("Switch the window between light and dark (the movie does not change)")
         self.theme.setFlat(True)
+        self.photo = QtW.QPushButton("Photo"); self.photo.setCheckable(True); self.photo.setFlat(True)
+        set_icon(self.photo, "photo_camera", 20)
+        self.photo.setToolTip("Photo mode: the picture fills the window; turn and zoom, then Space saves a picture "
+                              "(Ctrl+Shift+P). Click again or press Esc to leave.")
         self.make = QtW.QPushButton("Make movie"); self.make.setObjectName("app_make"); variant(self.make, "filled")
         self.make.setToolTip("Go to the last step: choose what the movie is for and make it")
-        for b in (self.undo, self.redo, self.theme, self.make):
+        for b in (self.undo, self.redo, self.theme, self.photo, self.make):
             b.setFocusPolicy(QtC.Qt.TabFocus); lay.addWidget(b)
         self.undo.clicked.connect(lambda: win.editor.undo()); self.redo.clicked.connect(lambda: win.editor.redo())
         self.theme.clicked.connect(lambda: win.set_theme("light" if is_dark() else "dark"))
         self.make.clicked.connect(lambda: win.show_step(STEP_MAKE))
+        self.photo.clicked.connect(lambda on: win.photo_act.setChecked(on))
         win.windowTitleChanged.connect(lambda t: self.title.setText(t.replace("TomoReveal – ", "") if "–" in t else t))
         self.sync_theme()
 

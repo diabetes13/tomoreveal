@@ -2,7 +2,7 @@
 depth range of the depth fade and the opacity of structures in single parts."""
 import numpy as np
 
-from .parts import focus_box, opacity_in
+from .parts import chains_hidden_in, focus_box, opacity_in
 
 
 OVERVIEW = "(overview)"  # the owner of the depth range after the flight back: the overview of the whole movie
@@ -227,3 +227,17 @@ def part_opacity(spec, frames, fps, fade):
         v = {k: round(float(q), 4) for k, q in zip(keys, row) if q < 0.9999}
         if v:
             f["pop"] = v
+
+
+def part_chains(spec, frames):
+    """2026-12-16: frames get "mch" = {model key: [chain ids]}, the chains of a model left out in that frame's part
+    (`part["chains_hidden"]`); card frames keep the value before them. Plans without it are unchanged."""
+    own = {p["id"]: chains_hidden_in(p) for p in spec.get("shots", []) if p.get("on", True)}
+    if not any(own.values()):
+        return
+    prev = {}
+    for f in frames:
+        v = prev if f.get("card") else own.get(f.get("part"), {})
+        if v:
+            f["mch"] = v
+        prev = v

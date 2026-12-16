@@ -241,6 +241,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             mesh = own if own is not None else ds.meshes.get(kk)
             if self._cam_now is not None and kk in (getattr(ds, "model_info", None) or {}):  # 2026-12-13: a model seen
                 mesh = self._model_close(spec, kk) or mesh                                    # from close up
+                hid = (getattr(self, "_mch_now", None) or {}).get(ds.classes[kk]["key"])
+                if hid and mesh is not None:
+                    mesh = self._without_chains(kk, mesh, hid)
             if mesh is not None and self._cuts_now:  # PLAN-3.7 10.1: cuts that need the processor (kept once made)
                 cc = cutm.cpu_cuts(self._cuts_now, ds.classes[kk]["key"])
                 if cc:
@@ -282,6 +285,24 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             except (M.UserError, OSError):
                 return None
         return got
+
+    def _without_chains(self, kk, mesh, ids):
+        """A model's mesh without the chains a part hides (2026-12-16), kept per mesh and set of chains."""
+        from . import models as M
+        key = (kk, id(mesh), tuple(ids)); cache = self.__dict__.setdefault("_chain_cache", {})
+        hit = cache.get(key)
+        if hit is not None and hit[0] is mesh:
+            return hit[1]
+        settings, _vox = self.ds.model_info[kk]
+        try:
+            mf = M.read(settings["path"])
+        except (M.UserError, OSError, KeyError, TypeError):
+            return mesh
+        out = M.without_chains(mesh, mf, ids)
+        if len(cache) > 16:
+            cache.clear()
+        cache[key] = (mesh, out)
+        return out
 
     def mesh_of(self, k):
         """The surface of structure k that is drawn now (None: there is none)."""
@@ -482,6 +503,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             lk["shadows"]["slice"]["on"] = bool(own["tomo_shadow"])
         self._l35 = L35
         self._cuts_now = cutm.active(spec, s, self.shape)  # PLAN-3.7 10.1
+        self._mch_now = s.get("mch") if isinstance(s.get("mch"), dict) else {}  # 2026-12-16: chains hidden in this part
         self._crop_now = s.get("crop") if isinstance(s.get("crop"), dict) else None  # 10.5 D2
         self._cam_now = pose_camera(self._framer(spec, size), s["pose"]) if getattr(ds, "model_info", None) else None
         self._use_surfaces(spec, own.get("soften"))

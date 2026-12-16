@@ -216,6 +216,55 @@ def pivot_of(win, v):
     return p if p is not None else shown_middle(win)
 
 
+def closeup_part(win):
+    """2026-12-16 (the user: in a zoom into a model the view could not be turned): the close-up on screen whose own
+    angle a drag turns (not a view-locked one, not while the fresh scene shows), or None."""
+    from .edits import view_locked
+    if getattr(win, "fresh", None) is not None or win.spec is None:
+        return None
+    part = win.view_source()
+    if part is None or part["type"] != "focus" or view_locked(part):
+        return None
+    plan = win.timeline.canvas.plan if hasattr(win, "timeline") else None  # (the close-up itself at the playhead, not a
+    if plan is None or not (0 <= win.frame < len(plan.frames)):           # hold after it: that turns the main view)
+        return None
+    return part if plan.frames[win.frame].get("part") == part["id"] else None
+
+
+def closeup_view(win, part):
+    """A close-up's angle as a view {tilt, az, rot}: its own tilt (else the main view's, at least 50 degrees, as the
+    movie frames it), its own az (else the main view's) and its free orientation, if any."""
+    main = win.spec.get("view") or {}; v = part.get("view") if isinstance(part.get("view"), dict) else {}
+    out = {"tilt": float(part.get("tilt", max(float(main.get("tilt", 42)), 50.0))),
+           "az": float(v["az"] if v.get("az") is not None else main.get("az", 0.0)), "zoom": 1.0}
+    if v.get("rot") is not None:
+        out["rot"] = v["rot"]
+    return out
+
+
+def set_closeup_view(part, v):
+    """Write a turned angle back into the close-up (tilt in the part, az and the free orientation in its view)."""
+    part["tilt"] = round(float(v["tilt"]), 4)
+    vw = dict(part.get("view") or {}); vw["az"] = round(float(v["az"]), 4)
+    if v.get("rot") is not None:
+        vw["rot"] = v["rot"]
+    else:
+        vw.pop("rot", None)
+    part["view"] = vw
+
+
+CLOSEUP_ZOOM = (0.3, 4.0)  # (the range of a close-up's Zoom box)
+
+
+def zoom_closeup(win, part, factor):
+    """The wheel, + / - or Ctrl + right drag in a close-up: its own zoom (it used to be refused)."""
+    z = min(CLOSEUP_ZOOM[1], max(CLOSEUP_ZOOM[0], float(part.get("zoom", 1.0)) * float(factor)))
+    if abs(z - float(part.get("zoom", 1.0))) < 1e-6:
+        return
+    part["zoom"] = round(z, 4); win.parts_panel.refresh_line(part["id"])
+    win.req = {"frame": win.frame}; win.do_preview(quick=True); win.editor.changed()
+
+
 def about(win, v0, v1, P):
     """v1 (turned from v0) moved so that the point P stays where it was in the picture: the turn goes around P. The
     camera keeps its distance (the zoom makes up for the framing of the box changing with the angle), so the

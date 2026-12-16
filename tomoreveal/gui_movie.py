@@ -1284,6 +1284,9 @@ class PartsPanel(QtW.QWidget):
         if t == "focus" and isinstance(p.get("swap"), dict):  # 2026-12-13: the segmentation turns into a model
             from .gui_models import swap_rows
             swap_rows(self, pid, p, form)
+        if t not in ("card", "clip"):  # 2026-12-16: chains of a model hidden in this part only
+            from .gui_models import part_chain_rows
+            part_chain_rows(self, pid, p, form)
         if t in ("focus", "overview", "hold"):  # PLAN-3.7 Phase 11
             from .gui_objects import object_rows
             object_rows(self, pid, p, form)

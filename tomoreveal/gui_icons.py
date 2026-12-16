@@ -131,6 +131,9 @@ def _draw(p, name, col, filled):
         p.drawPath(_P((6, 9.5), (12, 15.5), (18, 9.5)))
     elif name == "chevron_right":
         p.drawPath(_P((9.5, 6), (15.5, 12), (9.5, 18)))
+    elif name == "photo_camera":  # 2026-12-16: the app bar's Photo button
+        p.drawPath(_P((3, 8), (8, 8), (9.5, 5), (14.5, 5), (16, 8), (21, 8), (21, 19), (3, 19), (3, 8)))
+        p.setBrush(QtC.Qt.NoBrush); p.drawEllipse(QtC.QPointF(12, 13), 3.6, 3.6)
     else:  # an unknown name: a dot, never a crash
         p.setBrush(col); p.drawEllipse(QtC.QPointF(12, 12), 3, 3)
 

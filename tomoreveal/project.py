@@ -60,6 +60,8 @@ FEATURES = {
                                       for p in spec.get("shots") or [])),
     "part_opacity": ("structures see-through in some parts only",  # 2026-12-13: an older version would draw them
                      lambda spec: any(isinstance(p, dict) and p.get("opacity") for p in spec.get("shots") or [])),  # as in the movie
+    "model_chains": ("chains of a model hidden in some parts only",  # 2026-12-16: an older version would show them
+                     lambda spec: any(isinstance(p, dict) and p.get("chains_hidden") for p in spec.get("shots") or [])),
     "model_swap": ("close-ups where a segmentation turns into a model",  # 2026-12-13: an older version would show both
                    lambda spec: any(isinstance(p, dict) and isinstance(p.get("swap"), dict) for p in spec.get("shots") or [])),
     "path_look_from": ("camera paths through points seen from their own angle",  # 2026-12-15: an older version would

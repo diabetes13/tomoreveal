@@ -1,5 +1,5 @@
 """In a close-up the mouse wheel, the + and - keys and Ctrl + right drag never zoom the main view (that jumped back to
-the overview); a message says where the close-up's zoom is set instead."""
+the overview): they zoom the close-up itself (2026-12-16); a locked one says where its zoom is set instead."""
 import copy
 
 import pytest
@@ -21,24 +21,28 @@ def at_closeup(app, win):
     return f
 
 
-def test_zooming_in_a_closeup_warns_and_changes_nothing(window):
+def test_zooming_in_a_closeup_zooms_the_closeup_not_the_main_view(window):
+    """2026-12-16 (the user: the zoom into a model could not be zoomed): the wheel, + / - and Ctrl + right drag zoom the
+    close-up itself (its Zoom box); the main view never changes. A close-up whose view is locked still says why not."""
     app, win, errors = window
     f = at_closeup(app, win); view0 = copy.deepcopy(win.spec["view"]); frame0 = win.frame
-    win.say("")
+    z = lambda: float(win.parts_panel.part(f["id"]).get("zoom", 1.0))  # noqa: E731
+    z0 = z()
     win.prev.wheelEvent(QtGui.QWheelEvent(QtCore.QPointF(300, 200), QtCore.QPointF(300, 200), QtCore.QPoint(), QtCore.QPoint(0, 120),
                                           QtCore.Qt.NoButton, QtCore.Qt.NoModifier, QtCore.Qt.NoScrollPhase, False)); pump(app)
-    assert "can't zoom here" in win.snack.label.text() and win.snack.isVisible()
-    win.say("")
+    z1 = z(); assert z1 != pytest.approx(z0)
     QtTest.QTest.keyClick(win.prev, QtCore.Qt.Key_Plus); pump(app)
-    assert "can't zoom here" in win.snack.label.text()
-    win.say("")
+    z2 = z(); assert z2 == pytest.approx(min(4.0, z1 * 1.25))
     c = win.prev.rect().center()
     QtTest.QTest.mousePress(win.prev, QtCore.Qt.RightButton, QtCore.Qt.ControlModifier, c)
-    QtTest.QTest.mouseMove(win.prev, c + QtCore.QPoint(0, -40))
-    QtTest.QTest.mouseRelease(win.prev, QtCore.Qt.RightButton, QtCore.Qt.ControlModifier, c + QtCore.QPoint(0, -40)); pump(app)
-    assert "can't zoom here" in win.snack.label.text()
+    QtTest.QTest.mouseMove(win.prev, c + QtCore.QPoint(0, 40))
+    QtTest.QTest.mouseRelease(win.prev, QtCore.Qt.RightButton, QtCore.Qt.ControlModifier, c + QtCore.QPoint(0, 40)); pump(app)
+    assert z() < z2  # (down = further away)
     finish(app, win)
     assert win.spec["view"] == view0 and win.frame == frame0 and win.nav._anim is None
+    win.parts_panel.part(f["id"])["locked"] = True; win.say("")
+    QtTest.QTest.keyClick(win.prev, QtCore.Qt.Key_Plus); pump(app)
+    assert "can't zoom here" in win.snack.label.text()
     win.snack.action.click(); pump(app)  # Open settings: the close-up is selected in the Movie step
     assert win.selected_part == f["id"] and win.steps.currentIndex() == win.STEP_MOVIE
     assert not errors, errors

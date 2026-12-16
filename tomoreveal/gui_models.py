@@ -63,6 +63,10 @@ def remove(win, mid):
             p["each"] = {k: v for k, v in p["each"].items() if k != key}
             if not p["each"]:
                 p.pop("each")
+        if isinstance(p.get("chains_hidden"), dict) and key in p["chains_hidden"]:  # (2026-12-16)
+            p["chains_hidden"] = {k: v for k, v in p["chains_hidden"].items() if k != key}
+            if not p["chains_hidden"]:
+                p.pop("chains_hidden")
         if sw is not None:
             sw["in"] = [k for k in sw.get("in") or [] if k != key]; sw["out"] = [k for k in sw.get("out") or [] if k != key]
             if not sw["in"]:
@@ -865,6 +869,7 @@ def model_rows(win, form, key):
         real.setToolTip("Back to the model's real size (1 ×)")
         real.clicked.connect(lambda _=False: (size.setValue(1.0), resized()))
         form.addRow("Size", flow_row(size, real))
+        clip_row(win, form, mid)
         ang = _angles(place); rot = []
         for i, n in enumerate("XYZ"):
             s = QtW.QDoubleSpinBox(); s.setRange(-180, 180); s.setDecimals(0); s.setSingleStep(15); s.setPrefix(f"{n} "); s.setSuffix(" °")
@@ -1253,3 +1258,130 @@ def turn_done(win, d):
     if p.get("fit"):
         p["fit"] = {**p["fit"], "moved": True}
     m["place"] = p; win.editor.commit()
+
+
+# ---- 2026-12-16: clipping a model (like ChimeraX's clip planes) and chains hidden in some parts ----
+CLIPS = (("Box", "box", "A box around the model, cutting nothing yet: drag its faces in the picture (or set them on "
+          "the right) to cut into the model"),
+         ("Front half", "half", "Cut away the half of the model nearest the camera, so its inside shows"),
+         ("Thin slab", "slab", "Keep a thin slice through the middle of the model, facing the camera, like a section"))
+
+
+def model_box(win, key):
+    """(lo, hi) of a model's voxels (x y z, inclusive), or None."""
+    ds = win.st.ds; kk = ds.id_of(key) if ds is not None else None
+    b = ds.bbox.get(kk) if kk is not None else None
+    if b is None:
+        return None
+    return (np.array([b[2].start, b[1].start, b[0].start], float), np.array([b[2].stop - 1, b[1].stop - 1, b[0].stop - 1], float))
+
+
+def clip_cut(how, key, lo, hi, towards, shape, name):
+    """The cut a Clip button adds for the model key (a cut that applies to it alone)."""
+    from . import cuts as cm
+    if how == "half":
+        return cm.open_cut("plane", [key], lo, hi, towards, shape, name=name)
+    c = cm.new_cut("box", shape, name=name, applies_to=[key], keep="inside")
+    box = {a: [int(np.floor(lo[i])), int(np.ceil(hi[i]))] for i, a in enumerate("xyz")}
+    if how == "slab":  # thin across the axis that faces the camera most
+        i = int(np.argmax(np.abs(towards))); a = "xyz"[i]; mid = (lo[i] + hi[i]) / 2.0
+        half = max(1.0, (hi[i] - lo[i]) / 12.0)
+        box[a] = [int(np.floor(mid - half)), int(np.ceil(mid + half))]
+    c["box"] = box
+    return c
+
+
+def clip_model(win, mid, how):
+    """Add a cut for one model, on in the selected part only (else every part), and show its settings and handles."""
+    from . import cuts as cm
+    from .gui_cuts import select_cut
+    m = M.find(win.spec, mid)
+    if m is None or win.st.ds is None or win.st.ren is None:
+        return None
+    key = M.key_of(m); got = model_box(win, key)
+    if got is None:
+        win.say("The model has no place in the tomogram yet, so there is nothing to clip.", "warn"); return None
+    lo, hi = got; cpos = np.asarray(win.st.ren.camera_frame()[0], float)
+    towards = cpos - (lo + hi) / 2.0
+    n = len(cm.cuts_of(win.spec)) + 1; word = dict((d, t) for t, d, _ in CLIPS)[how].lower()
+    c = clip_cut(how, key, lo, hi, towards, win.st.ds.shape, f"Cut {n} ({m.get('name') or 'model'}: {word})")
+    pid = win.selected_part if win.parts_panel.part(win.selected_part) is not None else None
+    if pid is not None:
+        c["only_in"] = [pid]
+    win.spec.setdefault("cuts", []).append(c); win.editor.commit()
+    if win.steps.currentIndex() != win.STEP_MOVIE:
+        win.show_step(win.STEP_MOVIE)
+    select_cut(win, c["id"])
+    where = f"in part {win.spec['shots'].index(win.parts_panel.part(pid)) + 1} only" if pid is not None else "in every part"
+    win.say(f"Added {c['name']}, {where}. Drag its handles in the picture, or set it on the right; Delete there "
+            "removes it.", "ok")
+    return c
+
+
+def clip_row(win, form, mid):
+    from .gui_widgets import flow_row
+    bs = []
+    for text, how, tip in CLIPS:
+        b = QtW.QPushButton(text); b.setToolTip(tip + ". It cuts this model only, in the selected part (no part "
+                                                       "selected: every part).")
+        b.clicked.connect(lambda _=False, how=how: clip_model(win, mid, how)); bs.append(b)
+    win._clip_btns = bs
+    form.addRow("Clip", flow_row(*bs))
+
+
+def chains_of_model(m):
+    """(model file, [(chain id, name)]) of a model with more than one chain or piece, else (None, [])."""
+    try:
+        mf = M.read(m["path"])
+    except (UserError, OSError, KeyError):
+        return None, []
+    if len(mf.chains or []) < 2:
+        return None, []
+    names = M.chain_names(m.get("look"), mf)
+    return mf, [(c, names.get(c) or (mf.pieces[i].get("name") if mf.pieces and mf.pieces[i].get("name") else c))
+                for i, c in enumerate(mf.chains)]
+
+
+def set_chains_hidden(win, pid, key, hidden):
+    """The chains of model key hidden in part pid (a list; empty = all shown), as one edit."""
+    from .parts import chains_hidden_in
+    p = win.parts_panel.part(pid)
+    if p is None or win.editor.is_locked(pid):
+        return
+    own = chains_hidden_in(p)
+    if hidden:
+        own[key] = sorted({str(c) for c in hidden})
+    else:
+        own.pop(key, None)
+    if own != chains_hidden_in(p):
+        win.parts_panel.set(pid, "chains_hidden", own or None)
+
+
+def part_chain_rows(panel, pid, p, form):
+    """A part's own choice of a model's chains: one tick per chain, ticked = shown in this part."""
+    from .gui_widgets import flow_row
+    from .parts import chains_hidden_in
+    from .storyboard import hidden_in
+    win = panel.win; gone = hidden_in(p); own = chains_hidden_in(p); win._part_chain_boxes = {}
+    for m in M.models_of(win.spec):
+        key = M.key_of(m)
+        if key in gone or key in set(win.spec.get("removed") or []):
+            continue
+        mf, chains = chains_of_model(m)
+        if mf is None:
+            continue
+        hid = set(own.get(key, [])); boxes = []
+        for c, name in chains:
+            b = QtW.QCheckBox(str(name)); b.setChecked(c not in hid)
+            b.setToolTip(f"Show {name} of {m.get('name') or 'the model'} in this part; untick to hide it here only")
+            boxes.append((c, b))
+
+        def put(_=False, key=key, boxes=boxes):
+            set_chains_hidden(win, pid, key, [c for c, b in boxes if not b.isChecked()])
+        for _c, b in boxes:
+            b.toggled.connect(put)
+        win._part_chain_boxes[key] = boxes
+        word = "Pieces" if mf.pieces else "Chains"
+        lab = QtW.QLabel(f"{m.get('name') or 'model'}:"); lab.setWordWrap(True); lab.setMaximumWidth(260)
+        lab.setToolTip("The model these ticks are for")
+        form.addRow(word, flow_row(lab, *[b for _c, b in boxes]))

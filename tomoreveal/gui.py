@@ -2477,6 +2477,15 @@ def build_gui(args):
             if isinstance(self.clicks.mode, (NewCloseup, CloseupObject)) and self.fresh is None or not self.spec or self.gen is not None or self.busy or self.locked_part():
                 return
             from . import gui_turn as gt
+            if self._drag0 is None and self.view_part() is None and gt.closeup_part(self) is not None:
+                cu = gt.closeup_part(self); self._drag0 = ("closeup", cu["id"], gt.closeup_view(self, cu))
+            if self._drag0 is not None and self._drag0[0] == "closeup":  # 2026-12-16: a close-up turns its own angle
+                cu = self.parts_panel.part(self._drag0[1])
+                if cu is None:
+                    return
+                v = gt.turned(gt.framer(self), self._drag0[2], how, dx, dy, roll, gt.ctrl_held(), gt.mode(self.spec))
+                gt.set_closeup_view(cu, v); self.parts_panel.refresh_line(cu["id"]); self.editor.changed()
+                self.req = {"frame": self.frame}; self.do_preview(quick=True); return
             if self._drag0 is None:  # the view it changes is taken when it starts, and the point it turns around
                 part = self.view_part(); v0 = dict(part["view"] if part else self.spec["view"]); self.hold_view(part)
                 self._drag0 = (part["id"] if part else None, v0, gt.pivot_of(self, v0))
@@ -2506,7 +2515,9 @@ def build_gui(args):
             return getattr(self, "_shown_i", self.frame)
 
         def on_release(self):
-            self._drag0 = None; self.schedule(0)
+            was = self._drag0; self._drag0 = None; self.schedule(0)
+            if was is not None and was[0] == "closeup":
+                self.parts_panel.sync()  # (its Tilt box follows)
 
         def on_wheel(self, delta):
             if self.spec and self.gen is None and not self.locked_part():

@@ -677,6 +677,48 @@ def atom_colours(mf, how):
     return None
 
 
+def chain_ids_of(mesh, mf):
+    """The chain (or mesh piece) number of every point of a drawn mesh."""
+    if "chain" in mesh.point_data:
+        return np.asarray(mesh.point_data["chain"])
+    if mf.kind == "atoms" and mf.chain is not None and mesh.n_points:
+        return np.asarray(mf.chain)[atom_of(mf, mesh.points)]
+    return None
+
+
+def _keep_points(mesh, keep):
+    mesh = mesh.copy(deep=False); mesh.point_data["_keep"] = keep.astype(np.uint8)
+    th = mesh.threshold(0.5, scalars="_keep", all_scalars=True)
+    try:
+        out = th.extract_surface(algorithm="dataset_surface")
+    except TypeError:  # (older PyVista)
+        out = th.extract_surface()
+    out.point_data.pop("_keep", None); out.cell_data.pop("_keep", None)
+    return out
+
+
+def without_chains(mesh, mf, ids):
+    """2026-12-16: a drawn mesh without the chains (or pieces) whose ids are given (a part hides them). A placed mesh
+    carries its chains as point data ("chain", added by placed)."""
+    want = {str(c) for c in ids}; idx = [i for i, c in enumerate(mf.chains or []) if str(c) in want]
+    if not idx or mesh is None or not mesh.n_points:
+        return mesh
+    ch = np.asarray(mesh.point_data["chain"]) if "chain" in mesh.point_data else None
+    if ch is None:
+        return mesh
+    keep = ~np.isin(ch, idx)
+    if keep.all():
+        return mesh
+    if not keep.any():
+        return pv_empty()
+    return _keep_points(mesh, keep)
+
+
+def pv_empty():
+    import pyvista as pv
+    return pv.PolyData()
+
+
 def colour_mesh(mesh, mf, look):
     """2026-12-15: point data for the renderer on a drawn mesh (Å frame): "model_rgb" (uint8) from look["colour"] and
     "model_dim" (0..1 towards grey) for chains not highlighted; chains "hide" removes them. Returns the mesh."""
@@ -883,6 +925,8 @@ def placed(mesh, mf, place, vox, colour=None, look=None):
     m = mesh.copy()
     if look is not None:
         m = colour_mesh(m, mf, look); colour = None
+    if "chain" not in m.point_data and mf.kind == "atoms" and len(mf.chains or []) > 1 and m.n_points:
+        m.point_data["chain"] = chain_ids_of(m, mf).astype(np.int32)  # (2026-12-16: a part may hide some chains)
     m.points = to_grid(m.points, mf, place, vox).astype(np.float32)
     m = m.triangulate()
     if m.n_cells and _winding(m) != ref_winding():

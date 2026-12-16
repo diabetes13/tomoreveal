@@ -429,6 +429,18 @@ def opacity_in(part):
     return {k: v for k, v in out.items() if v < 0.9995}
 
 
+def chains_hidden_in(part):
+    """{model structure key: [chain ids]} of a part (2026-12-16, the user: hide parts of a model in some parts of the
+    movie): the chains (or pieces of a mesh, "1".."n") of a model left out in this part. Missing = all shown."""
+    out = {}
+    for k, v in ((part or {}).get("chains_hidden") or {}).items():
+        if isinstance(k, str) and isinstance(v, list):
+            ids = sorted({str(c) for c in v if isinstance(c, (str, int)) and not isinstance(c, bool)})
+            if ids:
+                out[k] = ids
+    return out
+
+
 def closeup_others(part):
     """The others setting a close-up's frames carry. Without per-structure choices it is the part's own setting
     (old projects draw exactly as before); with them, a dict that also holds "each"."""

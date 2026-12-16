@@ -2,6 +2,11 @@
 
 ## Not released yet (after 3.14.0)
 
+- **A Photo button** in the bar at the top (beside Make movie) opens and closes photo mode (also View ▸ Photo mode, Ctrl+Shift+P).
+- **A close-up turns and zooms with the mouse**: in a close-up (such as a zoom into a model) dragging the picture turns the close-up's own angle, freely in any direction, and the wheel, + / - and Ctrl + right drag change its own zoom. Before, a drag turned the main view (which the close-up ignored, so it stayed seen from above) and zooming was refused. Each drag is one Undo step; the main view never changes. A close-up with a locked view stays as it is.
+- **Clip a model** (like ChimeraX's clip planes): **Clip** in a model's settings adds a cut for that model only, in the selected part: **Box** (a box around it, cutting nothing yet: drag its faces in the picture), **Front half** (the half nearest the camera cut away, so its inside shows) or **Thin slab** (a thin slice through its middle, facing the camera). Each is a cut like any other: it shows in the Cuts list and its settings on the right.
+- **Hide chains of a model in some parts only**: each part's settings list the chains (or pieces of a .glb) of every model shown in it, with a tick each; untick a chain to leave it out of that part only. The project then needs this version or later.
+- **Fix: the eye of a structure in a locked part** printed an error in the terminal and did nothing; it now says the part is locked (as other changes to a locked part do).
 - **A model stays inside the tomogram**: dragging its box stops at the volume's edge, and a model put, turned or sized so that part of its box would be outside is moved back in (and made smaller if it is bigger than the volume), with a message.
 - **The model's box is only for editing**: it shows in the window, never in the movie.
 - **Fixed: a zoom flew all the way in during the flight, then jumped out and zoomed in again.** The flight now ends where the push-in starts. A zoom into a model frames the model itself (its own surface), so it comes much closer.

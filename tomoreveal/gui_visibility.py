@@ -127,7 +127,7 @@ def eye_toggled(win, c, on):
 def set_hidden(win, pid, key, hide):
     """Hide a structure in one part only (or show it there again), as one edit."""
     p = win.parts_panel.part(pid)
-    if p is None:
+    if p is None or win.editor.is_locked(pid):  # (a locked part: the message, not an error in the terminal)
         return
     each = dict(p.get("each") or {})
     if hide:
@@ -144,7 +144,7 @@ def set_hidden(win, pid, key, hide):
 def set_opacity(win, pid, key, share):
     """A structure's opacity in one part only (a share of its opacity in the movie; 1 = as in the movie), as one edit."""
     p = win.parts_panel.part(pid)
-    if p is None:
+    if p is None or win.editor.is_locked(pid):
         return
     own = dict(p.get("opacity") or {})
     if share >= 0.9995:

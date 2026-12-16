@@ -1257,8 +1257,10 @@ def build_gui(args):
             if self.right.currentIndex() == 3:  # the empty stage: the picture comes
                 self.right.setCurrentIndex(0)
             self.build_controls()
-            if not keep_message:
+            if not keep_message and (note or not same):
                 self.say(note or "Your movie is ready to play.", "ok", None if note else ("Play", self.start_play))
+            elif not keep_message:  # (2026-12-17: adding a model or a flip said "ready to play" again: only the job's progress line goes)
+                self.say("")
             if same and prev.get("dims") == info.get("dims") and prev.get("flip") == info.get("flip"):
                 self.editor.history.merge(info["spec"]); self.editor.refresh_buttons()
             else:  # older steps belong to another movie, another grid, or name objects whose numbers have changed
@@ -1702,7 +1704,7 @@ def build_gui(args):
             sync_models(self)
 
         def _paint(self, b, hexc):
-            b.setStyleSheet(f"background:{hexc}; border:1px solid palette(mid); border-radius:3px")
+            b.setStyleSheet(f"background:{hexc}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px")
 
         def pick_color(self, k, b=None):
             c = QtW.QColorDialog.getColor(QtG.QColor(self.spec["classes"][k]["color"]), self, "Colour")

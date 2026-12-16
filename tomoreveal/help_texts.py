@@ -37,7 +37,7 @@ TEXTS = {
     "text:Next": "The slice after (Down arrow or Page Down for 10).",
     "text:Start the slice sweep here": "The movie's slide through the slices starts at this slice.",
     "text:End the slice sweep here": "The movie's slide through the slices ends at this slice.",
-    "text:Add a close-up of the structure under the mouse": "Adds a close-up of the structure you point at to the movie.",
+    "text:Add a close-up (point at a structure)": "Adds a close-up of the structure you point at to the movie.",
     "label:Overlay opacity": "How strongly the segmentation colours are drawn over the slice.",
     "label:Show": "Draw the segmentation filled, as outlines, or not at all.",
     "label:Segmentation": "How the segmentation is drawn on the slice.",
@@ -230,11 +230,19 @@ def text_for(w):
     return None
 
 
+def inner_edit(w):
+    """The text field inside a number box or a drop-down: it has no tooltip of its own, so Qt shows the box's (2026-12-17:
+    it got "X: change this setting; the preview follows.", which hid the box's own text when the mouse was over the
+    number)."""
+    p = w.parentWidget()
+    return w.inherits("QLineEdit") and p is not None and (p.inherits("QAbstractSpinBox") or p.inherits("QComboBox"))
+
+
 def apply(root):
     """Give every interactive control under root a tooltip, status tip and "What's this?" text."""
     from PySide6 import QtWidgets as QtW
     for w in root.findChildren(QtW.QWidget):
-        if not any(w.inherits(c) for c in INTERACTIVE) or w.inherits("QScrollBar"):
+        if not any(w.inherits(c) for c in INTERACTIVE) or w.inherits("QScrollBar") or inner_edit(w):
             continue
         tip = w.toolTip()
         if not tip:

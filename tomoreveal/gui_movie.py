@@ -7,6 +7,7 @@ from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 from . import edits, gui_clicks as clk, moves, orient, storyboard as sb
 from .animations import fx_settings
 from .common import UserError
+from .gui_icons import set_icon
 from .gui_data import clear_layout
 from .gui_fold import Fold, fold_rows
 from .gui_theme import DIM, part_colour
@@ -1014,8 +1015,10 @@ class PartsPanel(QtW.QWidget):
         why = self._problems().get(p["id"])
         if why == "structure not loaded":
             return "structure not loaded, so it is left out; choose another structure or load it again"
-        if why:
-            return f"{why}, so it is left out"
+        if why:  # (2026-12-17: a problem written as a sentence read "...should follow., so it is left out")
+            why = str(why).strip()
+            return f"{why[:-1]}, so it is left out" if why.endswith(".") and why.count(".") == 1 else (
+                f"{why} It is left out." if why.endswith((".", "!", "?")) else f"{why}, so it is left out")
         return ""
 
     # ---- building ----
@@ -1329,7 +1332,9 @@ class PartsPanel(QtW.QWidget):
         tomo = self.win._tomo_row(p); add("", tomo); r["tomo"] = tomo
         add("On the picture", ovr)
         if t in ("slide", "overview", "focus"):
-            add("Slow down at the end", _combo(ENDS, p.get("ease_end", "sudden"), lambda v: self.set(pid, "ease_end", v)))
+            ee = _combo(ENDS, p.get("ease_end", "sudden"), lambda v: self.set(pid, "ease_end", v))
+            ee.setToolTip("Whether this part's own motion (a slide, a turn) slows down gently before it ends, or stops as it is")
+            add("Slow down at the end", ee)
         self._fold_more(t, form)
         self._effects_rows(pid, p, form)
         self._transition_rows(pid, p, form)
@@ -1403,7 +1408,7 @@ class PartsPanel(QtW.QWidget):
             kind.addItem(t, d)
         kind.setToolTip("Its style in this part only, for example a mesh in a close-up (the change blends in at the part's start)")
         by = QtW.QComboBox(); by.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); by.setMinimumContentsLength(8)
-        by.addItem("colours as in the Structures step", None)
+        by.addItem("its usual colours", None)  # (2026-12-17: "colours as in the Structures step" was wider than the line)
         for t, d in ss.BY:
             by.addItem(t, d)
         by.setToolTip("Its colours in this part only: its own colour or a measurement (the measurement's settings are the "
@@ -1457,7 +1462,7 @@ class PartsPanel(QtW.QWidget):
             else:
                 names = [self._name(k) for k in only]
                 text = ", ".join(names[:2]) + (f" and {len(names) - 2} more" if len(names) > 2 else "")
-            b.setText(text + " \u25be")
+            b.setText(text)
 
         def outlines_off(own):
             from .look import LOOK_PRESETS, style35
@@ -1891,12 +1896,9 @@ class PartsPanel(QtW.QWidget):
         """Wiggle amounts, push-in, highlight and object effect of a close-up (they can be combined)."""
         S = fx_settings(p)
 
-        def row(*ws):
-            w = QtW.QWidget(); h = QtW.QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
-            for x in ws:
-                h.addWidget(x)
-            h.addStretch(1)
-            return w
+        def row(*ws):  # (2026-12-17: goes on in a second line; push-in's "1.00 x →  1.60 x" widened the page to 397 px)
+            from .gui_widgets import flow_row
+            return flow_row(*ws)
         if p.get("motion") == "wiggle":
             w = S["wiggle"]
             amp = _spin(1, 30, float(w["amplitude"]), lambda v: self._fx(pid, "wiggle", amplitude=v), step=1, suffix="\u00b0", decimals=0)
@@ -1947,8 +1949,9 @@ class PartsPanel(QtW.QWidget):
 
     def _vignette_row(self, pid, p):
         """As in the Look step, or this close-up's own vignette (strength) and background blur."""
+        from .gui_widgets import FlowLayout
         v = p.get("vignette") if isinstance(p.get("vignette"), dict) else None
-        w = QtW.QWidget(); h = QtW.QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
+        w = QtW.QWidget(); h = FlowLayout(w)  # (2026-12-17: "as in the Look step" was cut to "as in the Lo")
 
         def vmode(m):
             own = dict(self.part(pid).get("vignette") or {})
@@ -1965,7 +1968,6 @@ class PartsPanel(QtW.QWidget):
             st = QtW.QSpinBox(); st.setRange(0, 100); st.setSuffix(" %"); st.setPrefix("strength "); st.setValue(round(100 * float(v.get("strength", 0.6))))
             st.valueChanged.connect(lambda x: self.set(pid, "vignette", dict(self.part(pid)["vignette"], strength=x / 100)))
             h.addWidget(st)
-        h.addStretch(1)
         return w
 
     def _blur_row(self, pid, p):
@@ -2067,7 +2069,7 @@ class PartsPanel(QtW.QWidget):
                     n = 0
                 text = f"one object of {self._name(key)}, {n:,} voxels"
             lab = QtW.QLabel(text); row.addWidget(lab, 1)
-            rm = QtW.QToolButton(); rm.setText("\u2715"); rm.setToolTip("Take this out of the close-up")
+            rm = QtW.QToolButton(); set_icon(rm, "close", 16); rm.setAccessibleName("Remove"); rm.setAutoRaise(True); rm.setToolTip("Take this out of the close-up")
             rm.clicked.connect(lambda _=False, i=i: self.set_items(pid, [it for j, it in enumerate(sb.target_items(self.part(pid)["target"])) if j != i]))
             row.addWidget(rm); v.addLayout(row)
         if not items:
@@ -2076,8 +2078,9 @@ class PartsPanel(QtW.QWidget):
 
     def _focus_buttons(self, pid, p):
         """'Objects in focus' check list of whole structures, and picking objects in the preview."""
-        w = QtW.QWidget(); h = QtW.QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
-        b = QtW.QToolButton(); b.setText("Structures in focus \u25be"); b.setPopupMode(QtW.QToolButton.InstantPopup)
+        from .gui_widgets import FlowLayout
+        w = QtW.QWidget(); h = FlowLayout(w)  # (2026-12-17: two lines in the narrow inspector)
+        b = QtW.QToolButton(); b.setText("Structures in focus"); b.setPopupMode(QtW.QToolButton.InstantPopup)
         b.setToolTip("Tick whole structures to show them together in this close-up")
         menu = QtW.QMenu(b); b.setMenu(menu)
 
@@ -2096,12 +2099,12 @@ class PartsPanel(QtW.QWidget):
         frame = QtW.QPushButton("Frame a region..."); frame.setToolTip(
             "Draw a frame in the preview: the close-up shows only what is inside it, for example where two objects touch.")
         frame.clicked.connect(lambda: self.win.clicks.start(clk.Region(pid)))
-        h.addWidget(b); h.addWidget(pick); h.addStretch(1)
+        h.addWidget(b); h.addWidget(pick)
         out = QtW.QWidget(); v = QtW.QVBoxLayout(out); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(2); v.addWidget(w)
         h2 = QtW.QHBoxLayout(); h2.addWidget(frame)
         if sb.part_region(p) is not None:
             lab = QtW.QLabel("shows the frame you drew"); lab.setStyleSheet(DIM); h2.addWidget(lab)
-            clr = QtW.QToolButton(); clr.setText("×"); clr.setToolTip("Forget the drawn frame: frame the objects in focus again")
+            clr = QtW.QToolButton(); set_icon(clr, "close", 16); clr.setAccessibleName("Forget the frame"); clr.setAutoRaise(True); clr.setToolTip("Forget the drawn frame: frame the objects in focus again")
             clr.clicked.connect(lambda: self.set(pid, "region", None, rebuild=True)); h2.addWidget(clr)
         h2.addStretch(1); v.addLayout(h2)
         return out

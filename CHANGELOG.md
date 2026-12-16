@@ -2,6 +2,18 @@
 
 ## Not released yet (after 3.14.0)
 
+- **Window looks, checked step by step (2026-12-17)**:
+  - Text buttons such as **+ Add a part**, **+ Add cut**, the **Draw** tools, **Layout boxes** and **Compact** now have the same rounded look as the other buttons, in light and dark. The menu arrow no longer covers "cut", and buttons that had a "▾" in their text no longer show two arrows.
+  - On the dark window, tick boxes and round choice buttons were almost invisible when not ticked. They are now drawn clearly in both themes, also in lists and tables (the model's chains).
+  - The settings on the right no longer slide under their scroll bar or scroll sideways when **More settings** is open. A model's zoom-in (with its push-in) and the Slices view fit too.
+  - Drop-downs in rows that wrap get the width their text needs ("as in the Structures step" was cut to "as in the Struc"). The close-up's **Vignette** row and the **Codec** box in smaller windows show their whole text.
+  - The colour squares in the Structures list were cut off at the bottom; they and other colour buttons keep their size.
+  - The model's **Chains** table uses the whole width and shows every chain without scroll bars.
+  - Remove and close buttons in the model list, close-up items, the drawn frame and the point panel use the design's icon, not a "✕" letter.
+  - Pointing at the number in a number box showed "X: change this setting; the preview follows." instead of the box's own explanation. The number now shows the box's explanation. The light direction, **Slow down at the end** and the path's **Structure** button got their own explanations.
+  - Adding a model, flipping or binning no longer says "Your movie is ready to play." again.
+  - A new camera path said "...should follow., so it is left out"; it now reads properly.
+
 - **Leftover parts of a removed model**: zoom-ins that still pointed at a removed model (older projects; also the old way such parts were stored) are found, and a message offers **Remove them** (one Undo step; locked parts are left alone). Removing a model now finds every kind of zoom part.
 - **Chains that leave between parts**: untick a chain in the next part and a message asks how it goes: **Fade**, **Fly away**, **Shrink** or **Sink** (Fade if you don't choose). **Chains go** in the part's settings changes it later. A chain ticked again comes back the same way, run backwards.
 - **Put together / take apart a model, one chain after another** (like a suit of armour closing round its wearer): **Put together…** in a part's chain list opens a list of the chains in the order they come, with the time between two chains and how long each takes; **Take apart…** sends them away in that order. **Stop** removes it.

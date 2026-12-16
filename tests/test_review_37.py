@@ -42,6 +42,7 @@ def test_no_undo_of_any_kind_while_a_movie_is_made(window, tmp_path):
 
 def test_every_inspector_page_fits(window):
     """3.7.0: a card needed 571 px, a camera path 443 px and the Slices view 389 px of the inspector's 360 px."""
+    from PySide6 import QtWidgets
     from tomoreveal import storyboard as sb
     from tomoreveal.gui_fold import Section
     app, win, errs = window
@@ -65,7 +66,9 @@ def test_every_inspector_page_fits(window):
     win.stage_btns["movie"].click(); pump(app)
     for key in ("data", "file", "structure", "look", "label", "make"):
         wide[key] = width(key)
-    assert all(w <= 360 for w in wide.values()), wide
+    # (2026-12-17: the page shares its 360 px with the scroll bar when sections are open: a page of 354 px scrolled sideways)
+    room = 360 - app.style().pixelMetric(QtWidgets.QStyle.PM_ScrollBarExtent)
+    assert all(w <= room for w in wide.values()), (room, wide)
     assert not errs, errs
 
 

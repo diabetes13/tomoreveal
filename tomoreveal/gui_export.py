@@ -48,6 +48,7 @@ class ExportControls(QtC.QObject):
         self.size_cb = QtW.QComboBox(); self.codec_cb = QtW.QComboBox()
         for cb in (self.size_cb, self.codec_cb):
             cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(14)
+        self.codec_cb.setMinimumContentsLength(24)  # (2026-12-17: "H.264 (plays everywher": the row wraps under its label instead)
         for t, d in SIZES:
             self.size_cb.addItem(t, d)
         for t, d in CODECS:

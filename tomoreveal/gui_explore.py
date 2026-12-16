@@ -9,6 +9,14 @@ from .explore import readout, slice_image
 from .storyboard import build_timeline, clip_box, default_opacity
 
 from .gui_theme import DIM
+
+
+def elide(text, n):
+    """text cut to n characters with an ellipsis (a long name never widens a button)."""
+    text = str(text)
+    return text if len(text) <= n else text[:n - 1] + "…"
+
+
 CUTS = (("structures above the slice", "above"), ("all structures", "all"), ("no structures", "none"))
 OVERLAYS = (("filled", "filled"), ("outlines", "outlines"), ("off", "off"))
 
@@ -142,7 +150,7 @@ class ExplorePanel(QtW.QWidget):
         self.end_btn = QtW.QPushButton("End the slice sweep here"); self.end_btn.clicked.connect(lambda: self.set_range(start=False))
         row.addWidget(self.start_btn); row.addWidget(self.end_btn); gl.addWidget(rw)
         self.range_lbl = self._dim(""); gl.addWidget(self.range_lbl)
-        self.focus_btn = QtW.QPushButton("Add a close-up of the structure under the mouse")
+        self.focus_btn = QtW.QPushButton("Add a close-up (point at a structure)")  # (2026-12-17: the longer text widened the inspector)
         self.focus_btn.clicked.connect(self.add_focus); self.focus_btn.setEnabled(False); gl.addWidget(self.focus_btn)
         lay.addStretch(1)
 
@@ -288,7 +296,7 @@ class ExplorePanel(QtW.QWidget):
         self.read_lbl.setText("  ·  ".join(parts))
         self.under = r
         self.focus_btn.setEnabled(bool(r["key"]))
-        self.focus_btn.setText(f"Add a close-up of {r['name']}" if r["key"] else "Add a close-up of the structure under the mouse")
+        self.focus_btn.setText(f"Add a close-up of {elide(r['name'], 24)}" if r["key"] else "Add a close-up (point at a structure)")
 
     def _left(self):
         self._hover = None

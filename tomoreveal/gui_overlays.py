@@ -379,7 +379,7 @@ class OverlayControls(QtC.QObject):
         self.cap_col.setCurrentIndex(max(0, self.cap_col.findData(c.get("color", "auto"))))
         _quiet(self.cap_bold, lambda: self.cap_bold.setChecked(bool(c.get("bold"))))
         _quiet(self.cap_fade, lambda: self.cap_fade.setChecked(float(c.get("fade") or 0) > 0))
-        self.cap_fill.setStyleSheet(f"background:{c.get('fill') or '#3a6ea5'}; border:1px solid palette(mid); border-radius:3px")
+        self.cap_fill.setStyleSheet(f"background:{c.get('fill') or '#3a6ea5'}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px")
         self._notes(items)
         axi = items["axes"]
         _quiet(self.ax_movie, lambda: self.ax_movie.setChecked(bool(axi.get("in_movie"))))
@@ -425,7 +425,7 @@ def part_overlay_row(win, pid, p):
     w = QtW.QWidget(); h = FlowLayout(w)  # (3.7: goes on in a second line in the narrow inspector)
     cur = p.get("overlays") or {}
     for name, text in PART_ITEMS:
-        cb = QtW.QComboBox(); cb.setToolTip(f"The {text} during this part"); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(10)
+        cb = QtW.QComboBox(); cb.setToolTip(f"The {text} during this part"); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(8)
         for t, d in (("as default", "default"), ("show", "show"), ("hide", "hide")):
             cb.addItem(t, d)
         lab = QtW.QLabel(text); lab.setToolTip(cb.toolTip())

@@ -127,7 +127,8 @@ def path_rows(panel, pid, p, form):
         for key, comp in items:
             names.append(panel._name(key) if comp is None else f"one object of {panel._name(key)}")
         lab = QtW.QLabel(", ".join(names) if names else "nothing chosen yet"); lab.setWordWrap(True)
-        b = QtW.QToolButton(); b.setText("Structure ▾"); b.setPopupMode(QtW.QToolButton.InstantPopup); menu = QtW.QMenu(b); b.setMenu(menu)
+        b = QtW.QToolButton(); b.setText("Structure"); b.setPopupMode(QtW.QToolButton.InstantPopup); menu = QtW.QMenu(b); b.setMenu(menu)
+        b.setToolTip("Choose the structure (or one object of it) the camera follows")
 
         def fill():
             menu.clear()
@@ -396,7 +397,7 @@ class PointPanel(QtW.QFrame):
                            "QFrame#pointpanel QLabel, QFrame#pointpanel QCheckBox, QFrame#pointpanel QRadioButton { background: transparent; border: none }")
         g = QtW.QGridLayout(self); g.setContentsMargins(8, 6, 8, 6); g.setVerticalSpacing(3)
         self.title = QtW.QLabel("Point"); self.title.setStyleSheet("font-weight: 600")
-        close = QtW.QToolButton(); close.setText("×"); close.setAutoRaise(True); close.setToolTip("Close")
+        close = QtW.QToolButton(); set_icon(close, "close", 16); close.setAccessibleName("Close"); close.setAutoRaise(True); close.setToolTip("Close")
         close.clicked.connect(self.close_panel)
         g.addWidget(self.title, 0, 0, 1, 3); g.addWidget(close, 0, 3)
         self.zoom = QtW.QSlider(QtC.Qt.Horizontal); self.zoom.setRange(0, 1000); self.zoom.setFixedWidth(140)

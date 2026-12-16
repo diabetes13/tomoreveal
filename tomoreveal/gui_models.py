@@ -9,6 +9,7 @@ from PySide6 import QtCore as QtC, QtWidgets as QtW
 
 from . import edits
 from . import models as M
+from .gui_icons import set_icon
 from .common import UserError
 from .gui_clicks import Mode
 
@@ -379,7 +380,7 @@ class ChainTable(QtW.QTableWidget):
         cols = 3 if mf.kind == "atoms" else 2  # (2026-12-16: how each chain is drawn close up, as in ChimeraX)
         super().__init__(len(mf.chains), cols); self.win, self.mid, self.mf, self.put_look = win, mid, mf, put_look
         self.setHorizontalHeaderLabels(["Piece" if mf.pieces else "Chain", "Name", "Close up"][:cols]); self.verticalHeader().setVisible(False)
-        self.horizontalHeader().setStretchLastSection(True); self.setColumnWidth(0, 90)
+        self.horizontalHeader().setStretchLastSection(False)
         self.setToolTip("Tick chains to highlight them (the others are greyed or hidden, as chosen below). Type a name "
                         "for a chain (FlaB1, a domain's name): the legend uses it when it lists the chains.")
         want = set((look or {}).get("chains") or []); names = M.chain_names(look, mf)
@@ -407,8 +408,16 @@ class ChainTable(QtW.QTableWidget):
                 cb.setToolTip(f"How chain {c} is drawn close up: its own look (surface, cartoon, sticks, balls) or hidden; "
                               "'as the rest' follows Close up below")
                 cb.activated.connect(lambda _j: self.draw_changed()); self.setCellWidget(i, 2, cb); self.draws[c] = cb
-            self.setColumnWidth(0, 60); self.setColumnWidth(1, 120)
-        self.setFixedHeight(min(7, len(mf.chains) + 1) * 30 + 4)
+            for cb in self.draws.values():
+                cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(8)
+        hh = self.horizontalHeader()  # (2026-12-17: the columns fit the inspector; the name takes what is left)
+        hh.setSectionResizeMode(0, QtW.QHeaderView.ResizeToContents); hh.setSectionResizeMode(1, QtW.QHeaderView.Stretch)
+        if cols == 3:
+            hh.setSectionResizeMode(2, QtW.QHeaderView.ResizeToContents)
+        self.setHorizontalScrollBarPolicy(QtC.Qt.ScrollBarAlwaysOff)
+        self.resizeRowsToContents()
+        rows = sum(self.rowHeight(i) for i in range(min(6, self.rowCount())))
+        self.setFixedHeight(rows + hh.sizeHint().height() + 2 * self.frameWidth())
         self.itemChanged.connect(self.changed)
 
     def draw_changed(self):
@@ -431,7 +440,7 @@ def chain_rows(win, form, mid, mf, look, put_look):
     if not mf.chains or (mf.kind != "atoms" and not mf.pieces):
         return
     tab = ChainTable(win, mid, mf, look, put_look); win._chain_table = tab
-    form.addRow("Pieces" if mf.pieces else "Chains", tab)
+    form.addRow(QtW.QLabel("Pieces" if mf.pieces else "Chains")); form.addRow(tab)  # (2026-12-17: the whole width, no side scrolling)
     if mf.kind == "atoms":  # 2026-12-16: side chains as sticks, residue labels (ChimeraX)
         side = QtW.QLineEdit(M.residues_text((look or {}).get("sticks_for"))); side.setPlaceholderText("e.g. A:40-60, B:12")
         side.setToolTip("Residues drawn as sticks (their side chains) close up, over the rest: chain:first-last, "
@@ -765,7 +774,7 @@ class ModelsBox(QtW.QWidget):
             b.clicked.connect(lambda _=False, m=m: self.open(m))
             info = QtW.QLabel(txt if m["id"] not in notes else f"not shown: {notes[m['id']]}"); info.setWordWrap(True)
             info.setStyleSheet("color: palette(placeholder-text)"); info.setToolTip(m["path"])
-            x = QtW.QToolButton(); x.setText("✕"); x.setAutoRaise(True); x.setToolTip("Remove this model from the project (the file is not touched)")
+            x = QtW.QToolButton(); set_icon(x, "close", 16); x.setAccessibleName("Remove"); x.setAutoRaise(True); x.setToolTip("Remove this model from the project (the file is not touched)")
             x.clicked.connect(lambda _=False, mid=m["id"]: remove(self.win, mid))
             col = QtW.QVBoxLayout(); col.setSpacing(0); col.addWidget(b); col.addWidget(info); h.addLayout(col, 1); h.addWidget(x)
             self.rows.addWidget(row)
@@ -1038,7 +1047,7 @@ def parts_button(win, key):
     from .gui_theme import part_icon
     from .gui_visibility import set_hidden
     from .storyboard import part_name
-    b = QtW.QToolButton(); b.setPopupMode(QtW.QToolButton.InstantPopup); b.setText(parts_text(win.spec, key) + "  ")
+    b = QtW.QToolButton(); b.setPopupMode(QtW.QToolButton.InstantPopup); b.setText(parts_text(win.spec, key))
     b.setToolTip("The parts of the movie this model is in. Untick a part to leave the model out of it (it fades out "
                  "and in at the part's edges, like a structure hidden with its eye in that part).")
     m = QtW.QMenu(b); m.setToolTipsVisible(True); b.setMenu(m)
@@ -1056,7 +1065,7 @@ def parts_button(win, key):
             act.toggled.connect(lambda on, pid=p["id"]: (set_hidden(win, pid, key, not on), _done()))
 
     def _done():
-        b.setText(parts_text(win.spec, key) + "  ")
+        b.setText(parts_text(win.spec, key))
     m.aboutToShow.connect(fill); b.fill = fill
     return b
 
@@ -1667,7 +1676,7 @@ def part_chain_rows(panel, pid, p, form):
             op.lineEdit().setToolTip(op.toolTip())
             op.valueChanged.connect(lambda v, c=c, key=key: set_chain_look(win, pid, key, c, opacity=v / 100.0))
             sw = QtW.QPushButton(""); sw.setFixedSize(22, 22); col = cl.get(c, {}).get("colour")
-            sw.setStyleSheet(f"background:{col}; border:1px solid palette(mid)" if col else "")
+            sw.setStyleSheet(f"background:{col}; border:1px solid palette(mid); min-height: 0px; min-width: 0px; padding: 0px" if col else "")
             sw.setText("" if col else "…")
             sw.setToolTip(f"A colour of its own for {name} in this part only (right-click: back to its usual colour)")
             sw.clicked.connect(lambda _=False, c=c, key=key: pick_chain_colour(win, pid, key, c))

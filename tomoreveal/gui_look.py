@@ -114,7 +114,9 @@ class LookControls(QtC.QObject):
         self.el = _slider(0, 90, lambda v: f"{v}°", lambda v: self.set_light(elevation=float(v)))
         for text, w in (("Side", self.az), ("Height", self.el)):
             r = QtW.QHBoxLayout(); lab = QtW.QLabel(text); lab.setFixedWidth(44); r.addWidget(lab); r.addWidget(w, 1); col.addLayout(r)
-        self.az.setToolTip("Where the light comes from, around the picture"); self.el.setToolTip("How high the light is")
+        for w, tip in ((self.az, "Where the light comes from, around the picture"), (self.el, "How high the light is")):
+            for x in (w, w.s, w.lab):  # (the slider itself too: it showed a generic text)
+                x.setToolTip(tip)
         self.follow = QtW.QCheckBox("Light moves with the camera")
         self.follow.setToolTip("On: the light keeps its direction as seen from the viewer. Off: the light is fixed in the "
                                "scene, so highlights and shadows move when the camera turns.")
@@ -591,7 +593,7 @@ class Look35Controls(QtC.QObject):
         _setv(self.bright, 100 * float(L.get("brightness", 1.0))); _setv(self.strength, 100 * float(L.get("colour_strength", 1.0)))
         mode = lk.membrane_look(L); self.mem_col.setVisible(mode != "own")
         col = L["glass_colour"] if mode == "glass" else (L["membrane_colour"] or lk.solid_colour(w.spec))
-        self.mem_col.setStyleSheet(f"background:{col}; border:1px solid palette(mid); border-radius:3px")
+        self.mem_col.setStyleSheet(f"background:{col}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px")
         self.mem_form.setRowVisible(self.glass_line, bool(L["glass"]))
         self.reach.setEnabled(L["shadow"] != "none"); self.ocol.setEnabled(L["outline"] != "off"); self.between.setEnabled(L["outline"] != "off")
 

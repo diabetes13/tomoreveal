@@ -995,7 +995,7 @@ class AnnotationPanel(QtC.QObject):
                 fc.setCurrentIndex(1 if st.get("shape_fill") not in (None, "none") else 0); fc.setToolTip("Fill the shape with a colour")
                 fw = QtW.QToolButton(); fw.setFixedSize(26, 22); fw.setToolTip("Choose the fill colour from a colour wheel")
                 if st.get("shape_fill") not in (None, "none"):
-                    fw.setStyleSheet(f"background:{st['shape_fill']}; border:1px solid palette(mid); border-radius:3px")
+                    fw.setStyleSheet(f"background:{st['shape_fill']}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px")
                 else:
                     from .gui_icons import set_icon
                     set_icon(fw, "palette", 16)
@@ -1021,7 +1021,7 @@ class AnnotationPanel(QtC.QObject):
             col.addItem("own colour", st["color"]); col.setCurrentIndex(col.count() - 1)
         wheel = QtW.QToolButton(); wheel.setFixedSize(26, 22)
         shown = st.get("fill") if not arrow and st.get("box") == "fill" else (st.get("color") if st.get("color", "auto") != "auto" else None)
-        wheel.setStyleSheet(f"background:{shown}; border:1px solid palette(mid); border-radius:3px" if shown else "")
+        wheel.setStyleSheet(f"background:{shown}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px" if shown else "")
         if not shown:  # 3.7: an icon, no emoji
             from .gui_icons import set_icon
             set_icon(wheel, "palette", 16)

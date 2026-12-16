@@ -16,12 +16,12 @@ PICTURES = "Pictures (*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG)"
 
 def _colour_button(hexc, on_pick, title="Colour"):
     b = QtW.QPushButton(); b.setFixedSize(30, 22); b.setToolTip(f"Choose the {title.lower()}")
-    b.setStyleSheet(f"background:{hexc}; border:1px solid palette(mid); border-radius:3px")
+    b.setStyleSheet(f"background:{hexc}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px")
 
     def pick():
         c = QtW.QColorDialog.getColor(QtG.QColor(hexc), b, title)
         if c.isValid():
-            b.setStyleSheet(f"background:{c.name()}; border:1px solid palette(mid); border-radius:3px"); on_pick(c.name())
+            b.setStyleSheet(f"background:{c.name()}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px"); on_pick(c.name())
     b.clicked.connect(pick)
     return b
 

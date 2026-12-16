@@ -54,6 +54,9 @@ class FlowLayout(QtW.QLayout):
 
     def addItem(self, item):  # noqa: N802 (Qt names)
         self._items.append(item)
+        w = item.widget()
+        if isinstance(w, QtW.QComboBox):  # (its wish follows the chosen text: place the row again)
+            w.currentIndexChanged.connect(lambda _i: self._grow())
 
     def count(self):
         return len(self._items)
@@ -105,13 +108,25 @@ class FlowLayout(QtW.QLayout):
             size.setHeight(max(size.height(), self.heightForWidth(self._w)))
         return size
 
+    @staticmethod
+    def _hint(it, room):
+        """An item's width in the row: a drop-down kept short (AdjustToMinimumContentsLength) gets the width its chosen
+        text needs, up to the whole line (2026-12-17: "as in the Structures step" showed as "as in the Struc")."""
+        hint = it.sizeHint(); w = it.widget()
+        if isinstance(w, QtW.QComboBox) and w.sizeAdjustPolicy() == QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon:
+            need = w.fontMetrics().horizontalAdvance(w.currentText()) + 32
+            if not w.itemIcon(w.currentIndex()).isNull():
+                need += w.iconSize().width() + 4
+            hint = QtC.QSize(max(hint.width(), min(need, room)), hint.height())
+        return hint
+
     def _place(self, rect, move):
         m = self.contentsMargins(); r = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())
         x, y, line = r.x(), r.y(), 0
         for it in self._items:
             if it.isEmpty():
                 continue
-            hint = it.sizeHint()
+            hint = self._hint(it, r.width())
             if x > r.x() and x + hint.width() > r.right() + 1:  # no room left on this line: start the next one
                 x = r.x(); y += line + self._gap; line = 0
             if move:

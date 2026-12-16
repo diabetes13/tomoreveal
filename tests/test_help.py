@@ -44,10 +44,10 @@ def window(tmp_path, demo):
 
 
 def missing_tooltips(win):
-    from tomoreveal.help_texts import _row_label
+    from tomoreveal.help_texts import _row_label, inner_edit
     out = []
     for w in win.findChildren(QtWidgets.QWidget):
-        if isinstance(w, INTERACTIVE) and not isinstance(w, QtWidgets.QScrollBar) and w.isVisibleTo(win) and not w.toolTip().strip():
+        if isinstance(w, INTERACTIVE) and not isinstance(w, QtWidgets.QScrollBar) and w.isVisibleTo(win) and not inner_edit(w) and not w.toolTip().strip():
             t = getattr(w, "text", None); t = t() if callable(t) else ""
             extra = w.currentText() if isinstance(w, QtWidgets.QComboBox) else (f"{w.minimum()}-{w.maximum()}" if isinstance(w, QtWidgets.QAbstractSlider) else "")
             title = w.parentWidget().title() if isinstance(w.parentWidget(), QtWidgets.QGroupBox) else ""

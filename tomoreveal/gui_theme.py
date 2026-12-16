@@ -78,6 +78,22 @@ QPushButton[variant="tonal"]:pressed { background: %(secondary-container-pressed
 QPushButton[variant="tonal"]:disabled { background: %(disabled-container)s; color: %(disabled-content)s; }
 QPushButton[hero="true"] { min-height: 44px; border-radius: 26px; padding: 6px 28px; }
 QPushButton[hero="true"]:pressed { border-radius: 12px; }
+QToolButton { color: %(on-surface)s; background: %(surface-container-low)s; border: 1px solid %(outline-variant)s;
+              border-radius: 8px; padding: 2px 6px; }
+QToolButton:hover { background: %(surface-container-hover)s; }
+QToolButton:pressed { background: %(surface-pressed)s; }
+QToolButton:checked { background: %(secondary-container)s; color: %(on-secondary-container)s; border-color: %(secondary-container)s; }
+QToolButton:disabled { color: %(disabled-content)s; background: %(disabled-container)s; border-color: %(disabled-container)s; }
+QToolButton[autoRaise="true"] { background: transparent; border: 0px; }
+QToolButton[autoRaise="true"]:hover { background: %(surface-hover)s; }
+QToolButton[autoRaise="true"]:checked { background: %(secondary-container)s; }
+QToolButton[autoRaise="true"]:disabled { background: transparent; }
+QToolButton[popupMode="2"] { padding-right: 18px; }
+QToolButton::menu-indicator { subcontrol-origin: padding; subcontrol-position: center right; right: 5px; }
+QToolButton[variant="tonal"] { background: %(secondary-container)s; color: %(on-secondary-container)s; border: 0px;
+                               border-radius: 18px; min-height: 28px; padding: 4px 28px 4px 16px; }
+QToolButton[variant="tonal"]:hover { background: %(secondary-container-hover)s; }
+QToolButton[variant="tonal"]:pressed { background: %(secondary-container-pressed)s; }
 QWidget#rail QToolButton { border: 0px; border-radius: 16px; padding: 4px 2px; color: %(on-surface-variant)s; background: transparent; }
 QWidget#rail QToolButton:hover { background: %(surface-container-hover)s; }
 QWidget#rail QToolButton:checked { background: %(secondary-container)s; color: %(on-surface)s; font-weight: 600; }
@@ -115,13 +131,46 @@ QFrame#coachcard[tone="caution"] QLabel, QFrame#coachcard[tone="caution"] QPushB
 QFrame#coachcard[tone="error"] { background: %(error-container)s; border: 0px; border-radius: 12px; }
 QFrame#coachcard[tone="error"] QLabel, QFrame#coachcard[tone="error"] QPushButton { color: %(on-error-container)s; }
 QFrame#coachcard QPushButton { font-weight: 600; }
+QCheckBox::indicator, QAbstractItemView::indicator { width: 12px; height: 12px; border: 2px solid %(on-surface-variant)s;
+                                                     border-radius: 3px; background: transparent; }
+QCheckBox::indicator:checked, QAbstractItemView::indicator:checked { background: %(primary)s; border-color: %(primary)s;
+                                                                     image: url(%(check-image)s); }
+QCheckBox::indicator:disabled, QAbstractItemView::indicator:disabled { border-color: %(disabled-content)s; }
+QCheckBox::indicator:checked:disabled, QAbstractItemView::indicator:checked:disabled { background: %(disabled-content)s; }
+QRadioButton::indicator { width: 12px; height: 12px; border: 2px solid %(on-surface-variant)s; border-radius: 8px; background: transparent; }
+QRadioButton::indicator:checked { border-color: %(primary)s; background: qradialgradient(cx: 0.5, cy: 0.5, radius: 0.5, fx: 0.5,
+                                  fy: 0.5, stop: 0 %(primary)s, stop: 0.55 %(primary)s, stop: 0.6 transparent); }
+QRadioButton::indicator:disabled { border-color: %(disabled-content)s; }
 """
 
 
 def style_sheet(dark):
     """The one application style sheet (design guide-5: level 1), from the colour tokens of the theme."""
     from . import gui_tokens as tk
-    return STYLE % tk.theme(dark)
+    return STYLE % {**tk.theme(dark), "check-image": check_image(tk.colour("on-primary", dark))}
+
+
+def check_image(colour):
+    """A tick drawn in `colour`, as a picture file the style sheet can name (2026-12-17: Fusion's tick boxes were
+    near-black on the dark window, so unticked boxes could not be seen; the boxes are now drawn by the style sheet,
+    which takes the tick only as a file). Kept in TomoReveal's own folder; "" when it cannot be written."""
+    import os
+    from .project import data_dir
+    try:
+        folder = os.path.join(data_dir(), "theme"); os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, f"tick-{colour.lstrip('#')}.png")
+        if not os.path.exists(path):
+            img = QtG.QImage(48, 48, QtG.QImage.Format_ARGB32); img.fill(QtC.Qt.transparent)
+            p = QtG.QPainter(img); p.setRenderHint(QtG.QPainter.Antialiasing)
+            pen = QtG.QPen(QtG.QColor(colour), 7); pen.setCapStyle(QtC.Qt.RoundCap); pen.setJoinStyle(QtC.Qt.RoundJoin); p.setPen(pen)
+            p.drawPolyline([QtC.QPointF(10, 25), QtC.QPointF(20, 35), QtC.QPointF(38, 14)]); p.end()
+            tmp = path + ".tmp.png"
+            if not img.save(tmp, "PNG"):
+                return ""
+            os.replace(tmp, path)
+        return path.replace(os.sep, "/")
+    except OSError:
+        return ""
 
 
 def system_is_dark(app):

@@ -2,6 +2,8 @@
 
 ## Not released yet (after 3.14.0)
 
+- **Fixed: making a model smaller said it was outside the volume**, and the model disappeared. A small model is now placed on every voxel it touches.
+- **Fixed: a crash after resizing a model and pressing Undo**: placing the model again in the background started while the panels were still being filled.
 - **Move and resize a model's box in the picture**: with the model's settings open, its box shows with dashed edges, corner squares and a ring in the middle. Drag inside it to move the model; drag a corner to make it bigger or smaller. The model and its box follow at once, and each drag is one Undo step. **Size** (in its settings) types the same thing; **Real size** puts it back. A model at any other size is not to scale with the tomogram: the message says so, and so does the methods text.
 - **+ Add a part ▸ Zoom into a model**: for each model, **Fades in while zooming** or **Zoom first, then it fades in** (the camera flies in to the box, then the box gives way to the model). **When** in the part's settings switches between the two.
 - **The scale bar in a zoom-in**: a zoom-in to a model shows the scale bar, and in any close-up that zooms (push-in) the bar picks a new length as the camera comes closer, so it stays 7–35 % of the picture's width instead of growing across it.

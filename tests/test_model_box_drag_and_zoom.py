@@ -23,6 +23,15 @@ def test_scale_makes_the_model_bigger_about_its_middle(pdb):
     assert M.stand_on(mf, {}, [10, 10, 10], [0, 0, 1], 10.0, scale=3.0)["scale"] == 3.0
 
 
+def test_a_model_made_small_is_still_inside_the_volume(pdb):
+    """The user's report: shrinking a model said it was outside the volume (a thin model fell between the voxels)."""
+    mf = M.read(pdb)
+    for sc in (1.0, 0.3, 0.1, M.SCALE_MIN):
+        crop, off = M.voxel_mask(mf, {}, {"centre": [50, 50, 20], "scale": sc}, 10.0, (40, 100, 100))
+        assert crop is not None and crop.any(), sc
+        assert all(0 <= o for o in off)
+
+
 def _model_window(app, win, pdb, monkeypatch):
     from tomoreveal import gui_models as gm
     monkeypatch.setattr(gm, "ask_file", lambda w: pdb)
@@ -64,6 +73,18 @@ def test_drag_inside_the_box_moves_the_model_and_a_corner_resizes_it(window, pdb
     assert win._model_size.value() == pytest.approx(sc, abs=0.01)
     half1 = win.st.ren._marker_shape(win.st.ds.id_of(key))[2]
     assert np.max(half1) == pytest.approx(sc * np.max(half0), rel=0.1)
+    # much smaller: still placed (no "outside the volume"), its box shrinks with it
+    win.select_structure(key); win.do_preview(); pump(app)
+    hs = {n: (w, p) for n, w, p in bd.shown(win, win.prev)}
+    fa = win.prev.frac(hs["c7"][0]); fm = win.prev.frac(hs["mid"][0])
+    assert win.prev.overlay.press(fa, None)
+    fb = (fm[0] + 0.1 * (fa[0] - fm[0]), fm[1] + 0.1 * (fa[1] - fm[1]))
+    win.prev.overlay.move(fb, None); pump(app); win.prev.overlay.release(); _wait(app, win)
+    assert M.scale_of(M.find(win.spec, mid)["place"]) < 0.5 * sc
+    assert mid not in win.st.model_notes and win.st.ds.id_of(key) is not None
+    # Undo while the model is placed again: the placing starts only once the panels are filled
+    win.editor.undo(); _wait(app, win)
+    assert M.scale_of(M.find(win.spec, mid)["place"]) == pytest.approx(sc, abs=1e-3)
     # typed: Real size puts it back
     win._model_size.setValue(1.0); win._model_size.editingFinished.emit(); _wait(app, win)
     assert "scale" not in M.find(win.spec, mid)["place"]

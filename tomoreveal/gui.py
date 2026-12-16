@@ -1657,7 +1657,7 @@ def build_gui(args):
             from .gui_structures import sync_removed
             sync_removed(self)  # 5.3: surfaces in step with the removed structures (also after undo)
             from .gui_models import sync as sync_models, sync_parts_checks
-            sync_models(self); self.models_box.refresh(); sync_parts_checks(self)  # PLAN-3.7 14: models placed as the settings say (also after undo)
+            self.models_box.refresh(); sync_parts_checks(self)
             self._struct_rows(); refresh_eyes(self)
             from .cuts import find as _find_cut  # PLAN-3.7 10.1 (also after undo: a cut may be gone or back)
             if self.selected_cut not in (None, "clip") and _find_cut(self.spec, self.selected_cut) is None:
@@ -1697,6 +1697,9 @@ def build_gui(args):
             self.bg_row.show_kind(kind); self.look35.sync(); self.presets.sync()
             self._setv(self.contrast_s, st.get("contrast", [1, 99])[0] * 2)
             self.title_le.blockSignals(True); self.title_le.set_content(st.get("title", ""), st.get("title_runs")); self.title_le.blockSignals(False)
+            # PLAN-3.7 14: models placed as the settings say (also after undo). Last: the placing runs in a worker thread,
+            # and nothing above may run beside it (2026-12-16: the panels filled while it ran, and the window crashed in VTK).
+            sync_models(self)
 
         def _paint(self, b, hexc):
             b.setStyleSheet(f"background:{hexc}; border:1px solid palette(mid); border-radius:3px")

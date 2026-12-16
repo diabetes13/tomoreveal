@@ -866,6 +866,14 @@ def voxel_mask(mf, look, place, vox, shape):
     mp = (from_grid(pts, mf, place, vox) - lo) / step  # (fractional grid index, x y z)
     val = ndimage.map_coordinates(g, [mp[:, 2], mp[:, 1], mp[:, 0]], order=1, mode="constant", cval=float(np.min(g)))
     m = (val >= level).reshape(Z.shape)
+    if float(vox) / scale_of(place) > float(np.min(step)):
+        # (2026-12-16, the user's report: shown smaller, one voxel spans more of the model than the field's step and a
+        # thin model fell between the sampled voxels: "outside the volume". Every voxel holding a part of it counts.)
+        ii = np.argwhere(g >= level)
+        if len(ii):
+            q = np.rint(to_grid(lo + ii[:, ::-1] * step, mf, place, vox)).astype(int) - a
+            q = q[np.all((q >= 0) & (q < (b - a)), axis=1)]
+            m[q[:, 2], q[:, 1], q[:, 0]] = True
     if not m.any():
         return None, None
     sl = ndimage.find_objects(m.astype(np.uint8))[0]

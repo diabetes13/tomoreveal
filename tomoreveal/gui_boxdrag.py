@@ -15,7 +15,7 @@ EDGES = ((0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4),
 def selected(win):
     """(model, structure id) of the model whose box shows: its settings open in the Movie or Structures step, placed
     on its own (not following another model), its box known."""
-    if win.spec is None or win.st.ds is None or win.st.ren is None or getattr(win, "_insp_last", None) != "structure":
+    if win.spec is None or win.busy or win.gen is not None or win.st.ds is None or win.st.ren is None or getattr(win, "_insp_last", None) != "structure":
         return None
     if win.steps.currentIndex() not in (win.STEP_MOVIE, win.STEP_STRUCTURES) or win.slices_shown():
         return None

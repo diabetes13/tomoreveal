@@ -72,6 +72,29 @@ def remove(win, mid):
         win.say(f"Removed the model and its zoom-in ({gone} part{'s' if gone > 1 else ''}). Undo brings them back.", "ok")
 
 
+def keep_inside(win):
+    """Every model's box inside the volume (2026-12-16, the user: a model may not be placed outside the tomogram's
+    box). Called before each undo step (MovieEditor._push); returns the names of the models moved."""
+    st = win.st; ds = st.ds if st is not None else None
+    if win.spec is None or ds is None or not hasattr(ds, "_models"):
+        return []
+    moved = []; cache = win.__dict__.setdefault("_local_boxes", {})
+    for m in M.models_of(win.spec):
+        if M.leader_of(M.models_of(win.spec), m) is not None or not isinstance(m.get("place"), dict):
+            continue
+        kk = ds.id_of(M.key_of(m)); got = ds._models.get(kk) if kk is not None else None
+        info = (getattr(ds, "model_info", None) or {}).get(kk)
+        if got is None or info is None or got[2] is None or not got[2].n_points or not (info[0] or {}).get("place"):
+            continue
+        hit = cache.get(m["id"])
+        if hit is None or hit[0] is not got[2]:
+            hit = cache[m["id"]] = (got[2], M.local_box(got[2].points, info[0]["place"]))
+        new = M.kept_inside(m["place"], *hit[1], ds.shape)
+        if new is not m["place"]:
+            m["place"] = new; moved.append(m.get("name") or "the model")
+    return moved
+
+
 def _sent(win):
     models = [{**{k: v for k, v in m.items() if k != "marker"},  # (a marker, names and the legend are drawn, not placed)
                "look": {k: v for k, v in (m.get("look") or {}).items() if k not in ("chain_names", "legend_chains")}}

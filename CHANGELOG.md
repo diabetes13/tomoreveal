@@ -2,6 +2,7 @@
 
 ## Not released yet (after 3.14.0)
 
+- **A model stays inside the tomogram**: dragging its box stops at the volume's edge, and a model put, turned or sized so that part of its box would be outside is moved back in (and made smaller if it is bigger than the volume), with a message.
 - **The model's box is only for editing**: it shows in the window, never in the movie.
 - **Fixed: a zoom flew all the way in during the flight, then jumped out and zoomed in again.** The flight now ends where the push-in starts. A zoom into a model frames the model itself (its own surface), so it comes much closer.
 - **A model outside the tomogram still shows** (it is drawn from its own surface): no more "outside the volume".

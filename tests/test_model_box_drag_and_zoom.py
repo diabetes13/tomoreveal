@@ -217,3 +217,33 @@ def test_a_locked_part_gives_a_free_view_while_the_model_is_edited(window, pdb, 
     win.select_part(win.spec["shots"][0]["id"]); pump(app); win.prev.repaint(); pump(app)
     assert not gui_fresh.on(win)
     assert not errs, errs
+
+
+def test_a_model_is_kept_inside_the_volume():
+    lo, hi = np.array([-5.0, -5, -10]), np.array([5.0, 5, 10])  # (a box 10 x 10 x 20 voxels at its real size)
+    shape = (30, 100, 100)  # z y x
+    p = {"centre": [50.0, 50.0, 15.0], "rot": [1, 0, 0, 0]}
+    assert M.kept_inside(p, lo, hi, shape) is p  # (inside: left as it is)
+    q = M.kept_inside(dict(p, centre=[50.0, 50.0, 40.0]), lo, hi, shape)  # (above the top)
+    C = M.corners_at(q, lo, hi); assert C.max(0)[2] <= 29 + 1e-6 and C.min(0)[2] >= 0
+    big = M.kept_inside(dict(p, scale=3.0), lo, hi, shape)  # (60 voxels tall in a 30-slice volume: made smaller)
+    C = M.corners_at(big, lo, hi); assert M.scale_of(big) < 1.5 and C.min(0)[2] >= -1e-6 and C.max(0)[2] <= 29 + 1e-6
+
+
+def test_dragging_the_box_stops_at_the_edge_of_the_volume(window, pdb, monkeypatch):
+    app, win, errs = window
+    from tomoreveal import gui_boxdrag as bd
+    mid, key = _model_window(app, win, pdb, monkeypatch)
+    hs = {n: (w, p) for n, w, p in bd.shown(win, win.prev)}
+    f = win.prev.frac(hs["mid"][0])
+    assert win.prev.overlay.press(f, None)
+    win.prev.overlay.move((f[0] + 3.0, f[1] - 3.0), None); pump(app); win.prev.overlay.release(); _wait(app, win)
+    kk = win.st.ds.id_of(key); C = np.asarray(win.st.ren._marker_shape(kk)[0], float)
+    lo, hi = M.grid_limits(win.st.ds.shape)
+    assert np.all(C.min(0) >= lo - 0.6) and np.all(C.max(0) <= hi + 0.6)
+    # typed much bigger than the volume: made to fit
+    win.select_structure(key); pump(app)
+    win._model_size.setValue(M.SCALE_MAX); win._model_size.editingFinished.emit(); _wait(app, win)
+    C = np.asarray(win.st.ren._marker_shape(win.st.ds.id_of(key))[0], float)
+    assert np.all(C.min(0) >= lo - 0.6) and np.all(C.max(0) <= hi + 0.6)
+    assert not errs, errs

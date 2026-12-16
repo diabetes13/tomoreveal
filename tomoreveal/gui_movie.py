@@ -213,6 +213,10 @@ class MovieEditor(QtC.QObject):
     def _push(self):
         """One undo step, after the lock guard: what changed in a locked part or item is put back, with a message."""
         old = self.history.current
+        from .gui_models import keep_inside
+        kept = keep_inside(self.win)  # 2026-12-16: a model's box stays inside the volume
+        if kept:
+            self.win.say(f"Kept {kept[0]} inside the tomogram: a model can't go outside it.")
         if old is not None:
             bad = edits.locked_changes(old, self.spec)
             if bad:

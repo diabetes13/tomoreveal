@@ -105,6 +105,54 @@ def box_of(points, place):
     return corners, mid @ R.T + c0, half
 
 
+def grid_limits(shape):
+    """(lo, hi) of the volume in grid voxels (x y z): where a model's box must stay (2026-12-16, the user)."""
+    return np.zeros(3), np.array(shape[::-1], float) - 1
+
+
+def local_box(points, place):
+    """(lo, hi) of the model's box in its own axes at its real size (place["rot"], no scale), from its placed surface."""
+    P = np.asarray(points, float); R = rot_of(place); c0 = np.asarray((place or {}).get("centre") or P.mean(0), float)
+    local = (P - c0) @ R / scale_of(place)
+    return local.min(0), local.max(0)
+
+
+def corners_at(place, lo, hi):
+    """The 8 corners (grid, x y z) of a local box (local_box) for a place."""
+    R = rot_of(place); c = np.asarray((place or {}).get("centre") or (0, 0, 0), float)
+    signs = np.array([[x, y, z] for z in (0, 1) for y in (0, 1) for x in (0, 1)], float)
+    return (lo + signs * (hi - lo)) * scale_of(place) @ R.T + c
+
+
+def shift_inside(corners, shape):
+    """The shift (x y z) that brings a box inside the volume, as little as it can; a box larger than the volume along
+    an axis is centred on it there (kept_inside makes it smaller first)."""
+    C = np.asarray(corners, float); glo, ghi = grid_limits(shape); lo, hi = C.min(0), C.max(0)
+    d = np.zeros(3)
+    for i in range(3):
+        if hi[i] - lo[i] > ghi[i] - glo[i]:
+            d[i] = (glo[i] + ghi[i]) / 2 - (lo[i] + hi[i]) / 2
+        elif lo[i] < glo[i]:
+            d[i] = glo[i] - lo[i]
+        elif hi[i] > ghi[i]:
+            d[i] = ghi[i] - hi[i]
+    return d
+
+
+def kept_inside(place, lo, hi, shape):
+    """place moved (and, when bigger than the volume, made smaller) so that the model's box lies inside the volume.
+    The same dict when it already does."""
+    C = corners_at(place, lo, hi); size = C.max(0) - C.min(0); glo, ghi = grid_limits(shape)
+    out = dict(place); k = float(np.min(np.where(size > 1e-9, (ghi - glo) / np.maximum(size, 1e-9), np.inf)))
+    if k < 1.0:
+        out["scale"] = round(max(SCALE_MIN, scale_of(place) * k * 0.999), 4); C = corners_at(out, lo, hi)
+    d = shift_inside(C, shape)
+    if not np.any(np.abs(d) > 1e-6) and k >= 1.0:
+        return place
+    out["centre"] = [round(float(v), 3) for v in np.asarray(out.get("centre") or (0, 0, 0), float) + d]
+    return out
+
+
 def leader_of(models, m):
     """The model whose place m takes (m["follow"] = its id), or None: missing, itself, or one that follows another."""
     f = (m or {}).get("follow")

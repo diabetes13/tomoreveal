@@ -154,6 +154,22 @@ class BoxDrag:
         T[:3, :3] *= k; T[:3, 3] = g["c"] - k * g["c"]
         return T, k
 
+    def inside(self, g, T, k):
+        """The drag's matrix limited so the box stays inside the volume (2026-12-16): no bigger than the volume, and
+        stopped at its faces."""
+        ren = self.win.st.ren; shape = self.win.st.ds.shape
+        corners = np.asarray(ren._marker_shape(g["kk"])[0], float)
+        C = live(T, corners)
+        if k is not None:
+            size = C.max(0) - C.min(0); lo, hi = M.grid_limits(shape)
+            f = float(np.min(np.where(size > 1e-9, (hi - lo) / np.maximum(size, 1e-9), np.inf)))
+            if f < 1.0:
+                k = k * f; T = np.eye(4); T[:3, :3] *= k; T[:3, 3] = g["c"] - k * g["c"]; C = live(T, corners)
+        d = M.shift_inside(C, shape)
+        if np.any(np.abs(d) > 1e-9):
+            T = T.copy(); T[:3, 3] += d
+        return T, k
+
     def move(self, f, mods):
         g = self.drag; w = self.win
         if g is None or f is None:
@@ -164,6 +180,7 @@ class BoxDrag:
         T, k = self.matrix(g, now)
         if T is None:
             return
+        T, k = self.inside(g, T, k)
         g["T"], g["k"], g["moved"] = T, k, True
         w.st.ren.model_live = {g["kk"]: T}
         w.req = {"frame": w.frame}; w.schedule(0, rough=True); w.prev.update()

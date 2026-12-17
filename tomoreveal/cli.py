@@ -485,6 +485,12 @@ def build_parser():
     p.add_argument("--gaps", type=int, default=3); p.add_argument("--flatness", type=float, default=3.0)
     p.set_defaults(func=cmd_flat_bench)
 
+    p = sub.add_parser("look-sheet", help=argparse.SUPPRESS)  # PLAN-looks 0.2: the same view in every look, for comparing
+    p.add_argument("files", nargs="+", help="data files, or one .tomoreveal project")
+    p.add_argument("--out", default="look_sheet.png"); p.add_argument("--size", dest="sheet_size", default="640x360")
+    p.add_argument("--looks", default=None, help="comma-separated look names (default: all)")
+    p.add_argument("--headless", action="store_true"); p.add_argument("--data-folder", action="append")
+    p.set_defaults(func=cmd_look_sheet)
     p = sub.add_parser("demo", help="write a small made-up tomogram + segmentation and open it (checks that the installation works)")
     p.add_argument("--folder", default=None, help="where to write the demo files (default: a temporary folder)")
     p.add_argument("--no-gui", action="store_true", help="only write the files")
@@ -587,6 +593,38 @@ def build_parser():
     return ap
 
 
+def cmd_look_sheet(args):
+    """Hidden command (PLAN-looks 0.2): a picture of the same view in every look, and turned by 20 degrees."""
+    from .look_sheet import make_sheet
+    from .render import card_without_screen, no_screen, use_card_without_screen
+    try:
+        W, H = (int(x) for x in args.sheet_size.lower().split("x"))
+    except ValueError:
+        raise UserError("--size needs WIDTHxHEIGHT, for example 640x360")
+    headless = args.headless
+    if not headless and no_screen():
+        ok, _ = card_without_screen()
+        if ok:
+            use_card_without_screen()
+        else:
+            headless = True
+    if len(args.files) == 1 and args.files[0].endswith(".tomoreveal"):
+        from .prepare import make_ready, open_project
+        st, spec, _ = open_project(args.files[0], args.data_folder or (), headless=headless, log=lambda *a: None)
+        make_ready(st, spec, log=lambda *a: None)
+    else:
+        from .storyboard import default_spec
+        st = Studio(headless=headless)
+        st.add_files(args.files, log=lambda *a: None, make_renderer=False)
+        if not st.can_show:
+            raise UserError("nothing to show in these files")
+        spec = default_spec(st.ds)
+    ren = st.ensure_renderer()
+    sheet, looks = make_sheet(ren, spec, st.ds, (W, H), [x.strip() for x in args.looks.split(",")] if args.looks else None)
+    sheet.save(args.out)
+    print(f"wrote {args.out}  ({len(looks)} looks)")
+
+
 def cmd_flat_bench(args):
     """Hidden command (PLAN-3.7 3.1.1): time and peak memory of each step of one structure's flat sheet."""
     import resource
@@ -634,7 +672,7 @@ def main():
     if argv[:1] == ["--diagnose"]:
         from .diagnose import report
         print(report()); return
-    if not argv or argv[0] not in ("gui", "app", "icon", "demo", "list", "inspect", "extract", "movie", "render", "preview", "flat-bench",
+    if not argv or argv[0] not in ("gui", "app", "icon", "demo", "list", "inspect", "extract", "movie", "render", "preview", "flat-bench", "look-sheet",
                                    "-h", "--help", "--version"):
         argv = ["gui"] + argv  # bare "tomoreveal [files]" opens the desktop program
     args = ap.parse_args(argv)

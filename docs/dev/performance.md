@@ -480,3 +480,24 @@ user can check the movies (answer 4 of the Phase 17 mock-ups).
 - **Drawing on the card without a window (EGL)**: 8 ms per HD frame, the same as with a window (7 ms), against about
   60 ms on the processor. Adopted for `tomoreveal render` when there is no display (`render.card_without_screen`, a
   self-test in a separate process; `use_card_without_screen`).
+
+## PLAN-looks Phase 0: speed baseline, a 60-frame spin (2026-12-17)
+
+`benchmarks/looks_spin.py` on `fili_5_seg` (5 structures, 9.0 M triangles; the plan's "1.7 M vertices" figure is
+older), the default movie's first overview turn, 60 frames at 1920 × 1080, movie anti-aliasing (SSAA), after one
+warm-up frame. Branch `release-looks` (= `free-rotation` 2aeeb1c). Mean per frame (median / slowest in the JSON):
+
+| Look | RTX 4070 SUPER (EGL) | Software (llvmpipe, OSMesa) |
+|---|---|---|
+| Classic | 11 ms | 0.81 s |
+| Soft | 130 ms | 2.42 s |
+| Soft on black | 43 ms | 1.69 s |
+| Ceramic | 44 ms | 1.69 s |
+| Ceramic with see-through membranes | 47 ms | 1.69 s |
+| Glass membranes | 155 ms | 2.45 s |
+| Illustration | 157 ms | 2.45 s |
+| On the tomogram | 106 ms | 2.40 s |
+| X-ray | 255 ms | 6.43 s |
+
+The budget for a new look is Soft + 40 ms = **170 ms** on the card. Soft costs about 85 ms more than Soft on black
+there: that is the outline pass (id pass + NumPy edges), which movies run with NumPy, not CuPy.

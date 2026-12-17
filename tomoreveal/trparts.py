@@ -302,4 +302,6 @@ def imported(spec, data, mapping, positions="scale", take_look=False, after=None
         for k in ("look", "style"):
             if data["look"].get(k) is not None:
                 spec[k] = copy.deepcopy(data["look"][k])
+    from .look import without_xray
+    without_xray(spec)  # PLAN-looks 1: an X-ray look or part look from an older file becomes Soft on black
     return spec, list(ids.values())

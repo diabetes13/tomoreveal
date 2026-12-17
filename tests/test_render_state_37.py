@@ -133,7 +133,7 @@ def test_preview_after_thumbnails_of_other_looks(setup):
     ren, fresh = Renderer(ds, headless=True), Renderer(ds, headless=True)
     f = plan.frames[sb.main_range(plan, a["id"])[0] + 3]
     ren.show(f, spec, SIZE)
-    for name in ("dark", "ceramic", "xray"):  # thumbnails of other looks, drawn in the same renderer
+    for name in ("dark", "ceramic", "ceramic_glass"):  # thumbnails of other looks, drawn in the same renderer
         other = lk.apply_look(copy.deepcopy(spec), name)
         ren.draw(plan.frames[-1], other, (160, 90))
     got = ren.show(f, spec, SIZE); want = fresh.show(f, spec, SIZE)

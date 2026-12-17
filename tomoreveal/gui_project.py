@@ -461,8 +461,9 @@ class ProjectManager(QtC.QObject):
             w.say("None of the project's data files could be used." if resolved else "The project has no data files.", "err")
             return False
         w.unload()
+        xray = bool(data.pop(pj.XRAY_NOTE, False))  # PLAN-looks 1: said once the project is shown
         self.path, self.extra = path, {k: v for k, v in data.items() if k not in known}
-        self.pending = SimpleNamespace(data=data, resolved=resolved, dirty=dirty, autosave=autosave)
+        self.pending = SimpleNamespace(data=data, resolved=resolved, dirty=dirty, autosave=autosave, xray=xray)
         self._skipped = [os.path.basename(r["entry"]["path"]) for r in resolved if not r.get("path")]
         w.run_job(lambda log: pj.load_into(w.st, data, resolved, log), "Opening the project: reading the files ...")
         return True
@@ -492,7 +493,7 @@ class ProjectManager(QtC.QObject):
             w.req = {"frame": int(ui["playhead_frame"])}
         w.timeline.canvas.pending_view = ui.get("timeline") if isinstance(ui.get("timeline"), dict) else None
         w.schedule(0)
-        self.saved_core = None if p.dirty else self.current_core()
+        self.saved_core = None if (p.dirty or p.xray) else self.current_core()  # (X-ray replaced: the file differs)
         self.refresh()
         if p.autosave and self.autosave_now():
             pj.discard_autosave(p.autosave)
@@ -500,7 +501,11 @@ class ProjectManager(QtC.QObject):
         msg = f"Opened {name}." if not p.dirty else "Your work was restored. Save it to keep it."
         if self._skipped:
             msg += f" Left out: {', '.join(self._skipped)}."
-        w.say(msg, "ok")
+        if p.xray:  # not red: nothing failed
+            w.say(msg + " X-ray has been removed. This project now uses Soft on black. To change it, open the Look step.",
+                  None, ("Open Look", lambda: w.show_step(w.STEP_LOOK)))
+        else:
+            w.say(msg, "ok")
         self.offer_smoother_paths()
 
     def offer_smoother_paths(self):

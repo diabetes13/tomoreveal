@@ -188,7 +188,7 @@ def vignette_weight(W, H, cx, cy, size, softness, shape="round"):
 # ---------------------------------------------------------------------------------------------------------------
 LOOKS = (("Classic", "classic"), ("Soft", "soft"), ("Soft on black", "dark"), ("Ceramic", "ceramic"),
          ("Ceramic with see-through membranes", "ceramic_glass"), ("Glass membranes", "glass"), ("Illustration", "illustration"),
-         ("On the tomogram", "tomogram"), ("X-ray", "xray"))
+         ("On the tomogram", "tomogram"))
 LOOK_NOTES = {
     "classic": "As in earlier versions: lit colours on black.",
     "soft": "White background, soft shadows in creases, thin outlines.",
@@ -198,11 +198,9 @@ LOOK_NOTES = {
     "glass": "Soft, with pale see-through membranes outlined at their outer edge.",
     "illustration": "Thick black outlines and flat light, like a textbook drawing.",
     "tomogram": "The structures over the grey tomogram slice.",
-    "xray": "Everything see-through on black, with glowing edges in each structure's colour: good for crowded scenes.",
 }
 GLASS_OUTLINES = (("all edges", "all"), ("outer edge only", "outer"), ("none", "none"))
-MATERIALS = (("normal", "normal"), ("ceramic (matte, soft sheen)", "ceramic"), ("X-ray (see-through, glowing)", "xray"))
-XRAY_OPACITY = 0.3  # every structure with the X-ray material: see-through, so what lies behind and inside shows
+MATERIALS = (("normal", "normal"), ("ceramic (matte, soft sheen)", "ceramic"))  # (PLAN-looks 1: X-ray removed, without_xray)
 MEMBRANE_LOOKS = (("their own colour", "own"), ("see-through (glass)", "glass"), ("solid colour (ceramic)", "cream"))
 CREAM = "#efe7d4"
 BACKGROUNDS = (("black", "black"), ("white", "white"), ("light grey", "lightgrey"), ("gradient (light grey to white)", "gradient"),
@@ -240,8 +238,6 @@ LOOK_PRESETS = {
                          depth_fade="light", lighting=True, richer=True, glass_outline="outer"),
     "tomogram": dict(background="tomogram", shadow="medium", outline="thin", outline_colour="dark", between=True, glass=False,
                      depth_fade="off", lighting=True, richer=False),
-    "xray": dict(background="black", shadow="none", outline="thin", outline_colour="glow", between=True, glass=False,
-                 depth_fade="medium", lighting=True, richer=False, material="xray"),
 }
 MEMBRANE_WORDS = ("membrane", "er", "envelope", "vesicle")
 
@@ -296,6 +292,26 @@ def apply_look(spec, name):
         st["solid_colour"] = keep
     set_background(spec, st["background"])
     return spec
+
+
+XRAY_INSTEAD = "dark"  # PLAN-looks 1 (answer 4): projects that used the removed X-ray look open in Soft on black
+
+
+def without_xray(spec):
+    """PLAN-looks 1: the X-ray look was removed. A whole X-ray look becomes Soft on black; a custom look whose material is
+    X-ray keeps its other settings with the normal material; parts with X-ray as their own look get Soft on black.
+    Works on a project's settings or a saved look ({"look": ..., "style": ...}). True when something changed."""
+    changed = False
+    st = (spec.get("look") or {}).get("style35") if isinstance(spec.get("look"), dict) else None
+    if isinstance(st, dict) and st.get("preset") == "xray":
+        apply_look(spec, XRAY_INSTEAD); changed = True
+    elif isinstance(st, dict) and st.get("material") == "xray":
+        st["material"] = "normal"; changed = True
+    for p in spec.get("shots") or []:
+        own = p.get("look") if isinstance(p, dict) else None
+        if isinstance(own, dict) and own.get("style") == "xray":
+            own["style"] = XRAY_INSTEAD; changed = True
+    return changed
 
 
 def set_look(spec, **kw):
@@ -362,7 +378,7 @@ def presence(s, key):
 
 def look_appearance(spec, ds, L35, k):
     """(colour, opacity) of structure k as the look draws it, before any close-up: its own colour and opacity, all
-    structures' opacity, glass or cream membranes, richer colours on light backgrounds, pastel, X-ray."""
+    structures' opacity, glass or cream membranes, richer colours on light backgrounds, pastel."""
     from .common import hex2rgb
     from .parts import class_spec
     c = class_spec(spec, ds, k); style = spec.get("style", {})
@@ -378,8 +394,6 @@ def look_appearance(spec, ds, L35, k):
     if L35["pastel"] and not mem:
         col = pastel(col)
     col = tuned(col, L35.get("brightness", 1.0), L35.get("colour_strength", 1.0))
-    if L35["material"] == "xray":  # X-ray: every structure see-through
-        op *= XRAY_OPACITY
     return col, op
 
 

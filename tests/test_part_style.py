@@ -25,10 +25,10 @@ def test_a_part_can_have_a_whole_look_of_its_own(studio):
     ren.draw(fr[sb_[0] + sb_[1] - 1], spec, (320, 180))
     assert ren.actors[mem].GetProperty().GetOpacity() < 0.5  # see-through in this part only
     assert ren._l35["background"] == lk.style35(spec)["background"]  # the background stays the movie's
-    spec2, _, b2 = two_parts(ds, second_look={"style": "xray", "outline": "off"})
+    spec2, _, b2 = two_parts(ds, second_look={"style": "ceramic", "outline": "off"})
     f = [g for g in sb.build_plan(spec2, ds).frames if g.get("part") == b2["id"]][-1]
     ren.draw(f, spec2, (320, 180))
-    assert ren._l35["material"] == "xray" and ren._l35["outline"] == "off"  # single effects still change on top
+    assert ren._l35["material"] == "ceramic" and ren._l35["outline"] == "off"  # single effects still change on top
 
 
 def test_softened_surfaces_are_smoother_and_keep_thin_membranes():

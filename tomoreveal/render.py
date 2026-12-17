@@ -1017,7 +1017,6 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         if matte:
             amb, spec_amt = 0.45, 0.04
         ceramic = pre == "default" and getattr(self, "_l35", {}).get("material") == "ceramic"
-        xray = pre == "default" and getattr(self, "_l35", {}).get("material") == "xray"
         glass = False
         objs = [(kk, act, False) for kk, act in self.actors.items()] + \
                [(kk, act, True) for (kk, _), act in self.comp_actors.items() if act is not None and act.GetVisibility()]
@@ -1028,8 +1027,6 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             pr.SetAmbient(amb); pr.SetDiffuse(0.6 if matte else 0.8); pr.SetSpecular(spec_amt); pr.SetSpecularPower(15)
             if ceramic:  # a porcelain model: bright, matte, with a broad soft sheen
                 pr.SetAmbient(0.5); pr.SetDiffuse(0.62); pr.SetSpecular(0.12); pr.SetSpecularPower(6)
-            elif xray:  # X-ray: luminous rather than lit, with a small glint
-                pr.SetAmbient(0.7); pr.SetDiffuse(0.35); pr.SetSpecular(0.3); pr.SetSpecularPower(25)
             mesh = None if obj else self.mesh_of(kk)  # (an object keeps its own surface: no dots, no outline)
             if kind == "dots" and mesh is not None:
                 pr.SetRepresentationToPoints(); pr.RenderPointsAsSpheresOn(); pr.SetPointSize(float(st["point_size"]))

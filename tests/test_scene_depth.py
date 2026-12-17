@@ -31,11 +31,11 @@ def test_a_region_over_the_slice_alone_is_framed(studio, outline):
     assert studio.ren.region_box(0.4, 0.4, 0.6, 0.6) is not None
 
 
-@pytest.mark.parametrize("look", ["xray", "glass"])
+@pytest.mark.parametrize("look", ["ceramic_glass", "glass"])  # (PLAN-looks 1: X-ray removed)
 def test_a_region_on_see_through_structures_is_framed(studio, look):
     ds = studio.ds; spec = tr.default_spec(ds); spec["style"].update(legend=False, slice_label=False)
     lk.apply_look(spec, look)
-    if look == "glass":
+    if True:  # every structure is glass, in both looks
         for c in spec["classes"].values():
             c["membrane"] = True  # every structure is glass
     f = dict(main_frames(spec, ds)[0], slice=0.0)  # the slice hidden: only see-through structures are there

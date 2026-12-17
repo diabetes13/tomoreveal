@@ -22,8 +22,7 @@ KEY = "presets/looks"
 TILE_NAMES = {"ceramic_glass": "Ceramic and glass"}
 TILE_LINES = {"classic": "Lit colours on black", "soft": "White, soft shadows", "dark": "Soft shadows on black",
               "ceramic": "Matte, like porcelain", "ceramic_glass": "See-through membranes", "glass": "Pale see-through membranes",
-              "illustration": "Thick outlines, flat light", "tomogram": "Over the tomogram slice",
-              "xray": "See-through, glowing edges"}
+              "illustration": "Thick outlines, flat light", "tomogram": "Over the tomogram slice"}
 BACKGROUNDS = (("Black", "black"), ("White", "white"), ("Light grey", "lightgrey"), ("Dark grey", "darkgrey"),
                ("Gradient (light grey to white)", "gradient"), ("The tomogram slice", "tomogram"))
 
@@ -31,9 +30,17 @@ BACKGROUNDS = (("Black", "black"), ("White", "white"), ("Light grey", "lightgrey
 def saved_presets():
     try:
         out = json.loads(QtC.QSettings().value(KEY, "{}") or "{}")
-        return out if isinstance(out, dict) else {}
     except (TypeError, ValueError):
         return {}
+    if not isinstance(out, dict):
+        return {}
+    from .look import without_xray
+    for p in out.values():  # PLAN-looks 1: looks saved with X-ray open in Soft on black (the background goes with it)
+        if isinstance(p, dict) and isinstance(p.get("look"), dict):
+            sp = {"look": p["look"], "style": {"bg": p.get("bg", "#000000")}}
+            if without_xray(sp):
+                p["bg"] = sp["style"]["bg"]
+    return out
 
 
 def _store(presets):

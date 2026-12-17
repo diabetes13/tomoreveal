@@ -264,7 +264,7 @@ def _colour(c, dark):
 def _visible_here(a, s, spec, ds, xyz, anc=None):
     """0..1: hidden while its structure is switched off or fully see-through, cut away by the reveal or the clip box, or
     faded or hidden in a close-up (look.closeup_factor: the others, and this structure's own setting in the close-up).
-    Glass and X-ray are not hiding: the opacity they draw with is not asked."""
+    Glass is not hiding: the opacity they draw with is not asked."""
     if not a.get("hide_when_hidden", True) or xyz is None:
         return 1.0
     from .look import closeup_factor

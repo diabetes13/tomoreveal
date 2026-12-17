@@ -498,7 +498,7 @@ class Look35Controls(QtC.QObject):
         self.fade = combo(lk.FADES, "depth_fade", "Far things fade towards the background: gives depth")
         f.addRow("Depth fade", self.fade)
         self.material = combo(lk.MATERIALS, "material", "Ceramic: bright and matte with a broad soft sheen, like a porcelain "
-                                                        "model. X-ray: every structure see-through, so what is behind and inside shows", 10)
+                                                        "model", 10)
         f.addRow("Surface", self.material)
         self.pastel = QtW.QCheckBox("Paler colours")
         self.pastel.setToolTip("Colours mixed a little towards white, as on a ceramic model")

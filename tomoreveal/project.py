@@ -203,6 +203,9 @@ def write_atomic(path, data):
         raise
 
 
+XRAY_NOTE = "_xray_removed"  # set by migrate_project when X-ray was replaced; the window says so (never saved)
+
+
 def migrate_project(data):
     """Bring a project (or older plain settings) up to the current schema; refuse newer schemas with a plain message."""
     if not isinstance(data, dict):
@@ -232,6 +235,9 @@ def migrate_project(data):
             sp.setdefault("look", {}).setdefault("style35", {"preset": "classic"})
         data["schema"] = s = 2
     # future: `if s == 2: ...; s = 3` steps go here
+    from .look import without_xray
+    if isinstance(data.get("spec"), dict) and without_xray(data["spec"]):  # PLAN-looks 1 (by value; no schema change)
+        data[XRAY_NOTE] = True
     data.setdefault("format", FORMAT); data.setdefault("sources", []); data.setdefault("segmentation_enabled", {})
     data.setdefault("tomogram_source", None); data.setdefault("spec", None); data.setdefault("ui", {})
     return data

@@ -49,9 +49,9 @@ def object_closeup(ds, look):
     return spec, [f for f in sb.build_plan(spec, ds).frames if f["phase"] == "main" and f["part"] == part["id"]][-1]
 
 
-@pytest.mark.parametrize("look", ["soft", "glass", "ceramic", "xray"])
+@pytest.mark.parametrize("look", ["soft", "glass", "ceramic", "ceramic_glass"])
 def test_an_object_in_focus_keeps_the_look(studio, look):
-    """A single object in focus snapped to its raw colour and opacity, without glass, cream, X-ray or soft shadows."""
+    """A single object in focus snapped to its raw colour and opacity, without glass, cream or soft shadows."""
     ds, ren = studio.ds, studio.ren; spec, f = object_closeup(ds, look); size = (480, 270)
     k = ds.id_of(ds.key_of(2))
     before = ren.draw(dict(f, e=0.0), spec, size).astype(int)
@@ -70,7 +70,7 @@ def test_an_object_in_focus_keeps_the_look(studio, look):
     assert changed(before, starts, obj) < 0.05, ("the object as the close-up starts", changed(before, starts, obj))
     assert changed(before, starts, struct) < 0.05, ("the rest of its structure", changed(before, starts, struct))
     # With the others hidden: what shows through a see-through object changes, and close-ups draw finer outlines on
-    # purpose (X-ray makes them glow). So the object alone is compared with its structure alone, without outlines.
+    # purpose. So the object alone is compared with its structure alone, without outlines.
     lk.set_look(spec, outline="off")
     only = json.loads(json.dumps(spec))
     for key, c in only["classes"].items():

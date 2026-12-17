@@ -24,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 
-LOOKS = ("classic", "soft", "glass", "ceramic", "xray")
+LOOKS = ("classic", "soft", "glass", "ceramic", "ceramic_glass")
 
 
 def main():

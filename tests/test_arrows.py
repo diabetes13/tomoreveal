@@ -261,17 +261,17 @@ def test_an_arrow_goes_with_what_the_close_up_hides(studio, case):
     studio.ren.draw(f, spec, (320, 180)); assert f"ann:{a['id']}" not in studio.ren.last_rects
 
 
-@pytest.mark.parametrize("case", ["glass in this close-up", "glass look", "x-ray look", "its own object in focus"])
+@pytest.mark.parametrize("case", ["glass in this close-up", "glass look", "ceramic and glass look", "its own object in focus"])
 def test_an_arrow_stays_where_the_close_up_only_changes_the_look(studio, case):
-    """Glass and X-ray draw structures at 30 % or less: that is the look, not hiding (the arrow would be dimmed)."""
+    """Glass membranes draw structures at 30 % or less: that is the look, not hiding (the arrow would be dimmed)."""
     ds = studio.ds; ves, mem = ds.key_of(2), ds.key_of(1)
     if case == "glass in this close-up":
         a, spec, f = arrow_in_a_closeup(ds, [(mem, None)], dict(colour="grey", opacity=1.0, each={ves: "glass"}))
     elif case == "its own object in focus":
         a, spec, f = arrow_in_a_closeup(ds, [(ves, 1)], dict(colour="grey", opacity=0.0))
     else:
-        a, spec, f = arrow_in_a_closeup(ds, [(mem, None)], dict(colour="grey", opacity=1.0), look="glass" if "glass" in case else "xray",
-                                        c2=dict(membrane=True) if "glass" in case else {})
+        a, spec, f = arrow_in_a_closeup(ds, [(mem, None)], dict(colour="grey", opacity=1.0), look="glass" if case == "glass look" else "ceramic_glass",
+                                        c2=dict(membrane=True))  # (PLAN-looks 1: ceramic and glass instead of X-ray)
     assert an._visible_here(a, f, spec, ds, an.anchor_xyz(a)) == 1.0
 
 

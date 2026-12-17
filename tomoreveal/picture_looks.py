@@ -339,8 +339,10 @@ class PictureLooks:
             if outer > 1.0:  # PLAN-looks 2.3: silhouettes (next to the background) thicker than the edges inside
                 sil = edge & nd.binary_dilation(bg, iterations=1, **bf)
                 it_o = int(max(0, round((w * outer - 1.0) / 2)))
+                # (PLAN-looks 4: the extra width grows outwards only, into the background, so thin filaments and small
+                # particles keep their colour inside a bold outline)
                 edge = (nd.binary_dilation(edge, iterations=it, **bf) if it else edge) | \
-                    (nd.binary_dilation(sil, iterations=it_o, **bf) if it_o else sil)
+                    ((nd.binary_dilation(sil, iterations=it_o, **bf) & bg) if it_o else sil)
             elif it:
                 edge = nd.binary_dilation(edge, iterations=it, **bf)
             if L35["glass"] and L35["glass_outline"] != "all":  # see-through membranes: only their outer edge, or none

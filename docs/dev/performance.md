@@ -516,3 +516,9 @@ the RTX 4070 SUPER (EGL), mean per frame: Soft 133.1 / 135.7 / 134.2 ms, Cel sha
 **+34 ms**, inside the 40 ms allowance. The light in steps itself costs about 1 ms (Phase 2 trial); the rest is probably the
 medium outline drawn 1.6 times thicker round the outside (wider dilation in the NumPy outline pass; not measured apart) and outlines
 between touching structures. Software (llvmpipe): Soft 2.39 s, Cel shading 2.41 s.
+
+## PLAN-looks Phase 4: Cartoon (2026-12-17)
+
+Same spin (`--looks soft,cartoon`), three runs on the RTX 4070 SUPER, mean per frame: Soft 138.0 / 137.5 / 139.3 ms,
+Cartoon 147.2 / 149.7 / 141.6 ms: **+4 to +12 ms** (no soft shadows to bake; thick outline, wider round the outside).
+Software: Soft 2.42 s, Cartoon 2.31 s.

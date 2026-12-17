@@ -274,7 +274,7 @@ def style_rows(win, form, key):
     for t, d in lk.STYLES:
         kind.addItem(t, d)
     kind.setCurrentIndex(max(0, kind.findData(st["kind"])))
-    kind.setToolTip("Normal: as before. Cartoon: flat colour with dark outlines. Dots: the surface drawn as dots. "
+    kind.setToolTip("Normal: as before. Outlined: flat colour with dark outlines. Dots: the surface drawn as dots. "
                     "Glossy: shiny plastic, metal or glass. Mesh: the surface's triangles as lines (you see what is inside). "
                     "Mesh over surface: a see-through surface with its mesh on top. Square mesh: lines where the surface "
                     "crosses evenly spaced planes along X, Y and Z. Mesh styles have no soft shadows and no outline.")
@@ -494,6 +494,11 @@ class Look35Controls(QtC.QObject):
         self.ocol = combo(lk.OUTLINE_COLOURS, "outline_colour", "Colour of the outlines. Glowing: each structure's own colour "
                                                                   "with a soft halo (best on black)")
         f.addRow("Outlines", self.outline); f.addRow("Colour", self.ocol)
+        self.outer = _slider(100, 300, lambda v: f"{v} %", lambda v: self.set(outline_outer=v / 100))  # PLAN-looks 4
+        for w in (self.outer, self.outer.s):
+            w.setToolTip("Thicker outline round the outside: the line round each structure's outer edge, as a share of "
+                         "the lines inside it (100 % = the same)")
+        f.addRow("Round the outside", self.outer)
         self.between = QtW.QCheckBox("Also between touching structures")
         self.between.setToolTip("Outlines where two structures touch at the same depth (draws each frame twice)")
         self.between.toggled.connect(lambda v: self.set(between=bool(v))); f.addRow(self.between)
@@ -597,6 +602,7 @@ class Look35Controls(QtC.QObject):
             _quiet(cb, lambda cb=cb, v=v: cb.setChecked(bool(v)))
         _quiet(self.shadow_steps, lambda: self.shadow_steps.setChecked(int(L.get("shadow_steps", 0)) >= 2))
         self.shadow_steps.setEnabled(L["shadow"] != "none"); self.shading.sync(L)
+        _setv(self.outer, 100 * float(L.get("outline_outer", 1.0))); self.outer.setEnabled(L["outline"] != "off")
         _setv(self.glass_op, 100 * float(L["glass_opacity"])); self.mem_form.setRowVisible(self.glass_op, bool(L["glass"]))
         _setv(self.bright, 100 * float(L.get("brightness", 1.0))); _setv(self.strength, 100 * float(L.get("colour_strength", 1.0)))
         mode = lk.membrane_look(L); self.mem_col.setVisible(mode != "own")

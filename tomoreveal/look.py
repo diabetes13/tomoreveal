@@ -14,7 +14,8 @@ import numpy as np
 PRESETS = (("Default", "default"), ("Simple", "simple"), ("Soft", "soft"), ("Full", "full"), ("Flat", "flat"))
 AA_PREVIEW = (("Off", "off"), ("Fast", "fxaa"))
 AA_MOVIE = (("Off", "off"), ("Fast", "fxaa"), ("Best", "ssaa"))  # older projects' "msaa" (Multisample) is drawn as Best
-STYLES = (("Normal", "normal"), ("Cartoon", "cartoon"), ("Dots", "dots"), ("Glossy", "glossy"),
+STYLES = (("Normal", "normal"), ("Outlined", "cartoon"),  # (PLAN-looks 4: was "Cartoon"; the look has that name)
+          ("Dots", "dots"), ("Glossy", "glossy"),
           ("Mesh", "mesh"), ("Mesh over surface", "mesh_surface"), ("Square mesh", "square_mesh"))  # (the last three: PLAN-3.7 12)
 GLOSS = {"shiny": (0.0, 0.25, 1.0), "metallic": (0.8, 0.3, 1.0), "glass": (0.0, 0.05, 0.35)}  # metallic, roughness, opacity
 
@@ -188,7 +189,7 @@ def vignette_weight(W, H, cx, cy, size, softness, shape="round"):
 # ---------------------------------------------------------------------------------------------------------------
 LOOKS = (("Classic", "classic"), ("Soft", "soft"), ("Soft on black", "dark"), ("Ceramic", "ceramic"),
          ("Ceramic with see-through membranes", "ceramic_glass"), ("Glass membranes", "glass"), ("Illustration", "illustration"),
-         ("Cel shading", "cel"), ("On the tomogram", "tomogram"))
+         ("Cel shading", "cel"), ("Cartoon", "cartoon"), ("On the tomogram", "tomogram"))
 LOOK_NOTES = {
     "classic": "As in earlier versions: lit colours on black.",
     "soft": "White background, soft shadows in creases, thin outlines.",
@@ -198,6 +199,7 @@ LOOK_NOTES = {
     "glass": "Soft, with pale see-through membranes outlined at their outer edge.",
     "illustration": "Thick black outlines and flat light, like a textbook drawing.",
     "tomogram": "The structures over the grey tomogram slice.",
+    "cartoon": "Like a children's book: bright flat colours, one shiny spot and bold outlines, thicker round the outside.",
     "cel": "Like an animated film: each colour in two or three flat shades instead of a smooth fade, with dark outlines.",
 }
 GLASS_OUTLINES = (("all edges", "all"), ("outer edge only", "outer"), ("none", "none"))
@@ -260,6 +262,9 @@ LOOK_PRESETS = {
     "cel": dict(background="white", shading="bands", bands=3, band_edge=0.03, band_dark=0.55, highlight="none", palette="own",
                 richer=True, outline="medium", outline_colour="shade", outline_outer=1.6, shadow="light", shadow_steps=2,
                 between=True, glass=False, depth_fade="off", lighting=True, light_from="upper_left"),
+    "cartoon": dict(background="sky", shading="bands", bands=2, band_edge=0.0, band_dark=0.75, highlight="spot", palette="bright",
+                    richer=False, outline="thick", outline_colour="black", outline_outer=2.2, shadow="none", between=True,
+                    glass=False, depth_fade="off", lighting=True),
 }
 MEMBRANE_WORDS = ("membrane", "er", "envelope", "vesicle")
 

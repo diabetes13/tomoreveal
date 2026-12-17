@@ -43,6 +43,33 @@ class ShadingRows:
                                    "'Matte lighting' and the Default lighting)")
         self.light_from.activated.connect(lambda j: look35.set(light_from=self.light_from.itemData(j)))
         form.addRow("Light from", self.light_from)
+        self.highlight = QtW.QComboBox(); self.highlight.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.highlight.setMinimumContentsLength(10)
+        for t, d in lk.HIGHLIGHTS:
+            self.highlight.addItem(t, d)
+        self.highlight.setToolTip("Shiny spot: a small hard white spot where a surface faces the light, or a light rim "
+                                  "round the edges (with 'Matte lighting')")
+        self.highlight.activated.connect(lambda j: look35.set(highlight=self.highlight.itemData(j)))
+        form.addRow("Shiny spot", self.highlight)
+        self.round_off = QtW.QCheckBox("Round off every structure")  # PLAN-looks 4 (Cartoon): the smoothest surfaces
+        self.round_off.setToolTip("Makes every structure's surface as smooth and round as it can be (each structure's own "
+                                  "setting is 'Smoother surface' in the Structures step). The surfaces are made again.")
+        self.round_off.toggled.connect(self.set_round_off)
+        form.addRow(self.round_off)
+
+    def _keys(self):
+        w = self.look35.win
+        return [c["key"] for c in (w.info or {}).get("structures", [])]
+
+    def set_round_off(self, on):
+        """Smoothest surfaces (soften 3) for every structure, or back to none; the surfaces are made again a moment later."""
+        w = self.look35.win
+        if w.spec is None:
+            return
+        for key in self._keys():
+            sc = w.spec["classes"].setdefault(key, {})
+            if (sc.get("soften") or 0) != (3 if on else 0):
+                w._param_changed(key, "soften", 3 if on else 0)
 
     def sync(self, L):
         kind = L.get("shading", "smooth")
@@ -56,3 +83,9 @@ class ShadingRows:
         for w in (self.steps, self.softness, self.darkest):
             self.form.setRowVisible(w, steps)
         self.light_from.setEnabled(bool(L.get("lighting")))
+        _quiet(self.highlight, lambda: self.highlight.setCurrentIndex(max(0, self.highlight.findData(L.get("highlight", "none")))))
+        self.highlight.setEnabled(bool(L.get("lighting")))
+        w = self.look35.win; keys = self._keys()
+        _quiet(self.round_off, lambda: self.round_off.setChecked(bool(keys) and all(
+            (w.spec["classes"].get(k) or {}).get("soften") == 3 for k in keys)))
+        self.round_off.setEnabled(bool(keys))

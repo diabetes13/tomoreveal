@@ -28,7 +28,7 @@ TEXTS = {
     "label:Threshold": "For easymode / Ais scores: the surface is drawn where the network's score is above this value.",
     "label:Remove specks smaller than": "Leave out separate bits smaller than this many voxels. Helps with noisy segmentations.",
     "label:Smoothing": "Smoothing steps of the surface. 0 shows the raw voxel steps; more makes it rounder.",
-    "label:Style": "Normal, Cartoon (flat colour with outlines), Dots, or Glossy (shiny, metallic or glass).",
+    "label:Style": "Normal, Outlined (flat colour with outlines), Dots, or Glossy (shiny, metallic or glass).",
     "text:Apply to all": "Give every structure this surface style.",
     # Explore tab
     "text:2D slice": "Look at one slice of the tomogram with the segmentation drawn on it.",

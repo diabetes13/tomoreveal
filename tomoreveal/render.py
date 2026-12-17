@@ -125,6 +125,26 @@ def set_opacity(act, op):
 
 
 _WINDOW_ENV = os.environ.get("VTK_DEFAULT_OPENGL_WINDOW")  # as TomoReveal found it (3.6: put back for the graphics card)
+_GL_LOADED = None  # the kind of VTK window whose OpenGL functions this process has loaded last (see own_gl)
+
+
+def own_gl(rw, started=False):
+    """Call before a VTK window draws. VTK loads the OpenGL functions once for the whole process, from the library of
+    the window that started its drawing context last (OSMesa, EGL, GLX). A window of another kind made later (a
+    `tomoreveal preview` without --headless and without a screen draws through EGL on the card) leaves the earlier
+    window calling the wrong library: an OSMesa picture came back with the wrong view, missing structures and random
+    pixels, for good, even after the other window closed. Starting a throwaway window of this window's kind loads its
+    functions again (VTK 9.6 has no call that reloads them for a window already started)."""
+    global _GL_LOADED
+    kind = rw.GetClassName()
+    if started:  # (a window that has just started its context has loaded its own functions)
+        _GL_LOADED = kind if rw.GetInitialized() else _GL_LOADED
+        return
+    if _GL_LOADED not in (None, kind) and rw.GetInitialized():
+        import vtk
+        tmp = getattr(vtk, kind)(); tmp.SetOffScreenRendering(1); tmp.SetSize(2, 2)
+        tmp.AddRenderer(vtk.vtkRenderer()); tmp.Render(); tmp.Finalize()
+    _GL_LOADED = kind
 
 
 class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelSharpen, ChainMoves, ModelMorph):
@@ -166,6 +186,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         # VTK's window starts with 8 samples: "Off" would smooth until the mode first changes, and see-through
         # structures (depth peeling) can't be drawn multisampled. No mode uses multisampling (Multisample is drawn as Best).
         self.pl.ren_win.SetMultiSamples(0)
+        own_gl(self.pl.ren_win, started=True)
         self.shape = ds.shape; nz, ny, nx = self.shape
         self.img = pv.ImageData(dimensions=(nx, ny, 1), spacing=(1, 1, 1), origin=(0, 0, 0))
         self.img.point_data["I"] = np.zeros(nx * ny, np.uint8); self._slice_key = None
@@ -454,6 +475,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
 
     def draw(self, s, spec, size, aa=False, transparent=False, annotate=True, preview=False):
         """One frame. preview=True also shows helpers that never go into a movie (the path of a camera path part)."""
+        own_gl(self.pl.ren_win)  # first: a new window size already makes OSMesa call OpenGL
         self._preview_draw = bool(preview)  # 3.6: the orientation marker shows in the preview, in movies only if asked
         self._draws += 1
         ds, style = self.ds, spec.get("style", {})

@@ -207,7 +207,9 @@ def report(st=None):
     else:
         try:
             import pyvista as pv
-            pl = pv.Plotter(off_screen=True, window_size=[64, 64]); pl.add_mesh(pv.Sphere()); pl.screenshot(return_img=True)
+            from .render import own_gl
+            pl = pv.Plotter(off_screen=True, window_size=[64, 64]); pl.add_mesh(pv.Sphere()); own_gl(pl.ren_win)
+            pl.screenshot(return_img=True)
             win_class, rs = type(pl.ren_win).__name__, renderer_string(pl.ren_win); pl.close()
         except Exception as exc:
             lines.append(f"3D drawing could not start: {exc}")

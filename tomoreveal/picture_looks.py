@@ -172,7 +172,8 @@ class PictureLooks:
             W, H = self.size; redraw = self.pl.renderer.GetPass() is not None
             with self._flat_pass():
                 if redraw:
-                    self.pl.render()
+                    from .render import own_gl
+                    own_gl(self.pl.ren_win); self.pl.render()
                 arr = self.vtk.vtkFloatArray(); self.pl.ren_win.GetZbufferData(0, 0, W - 1, H - 1, arr)
             self._depth = vtk_to_numpy(arr).reshape(H, W)[::-1].copy()
         return self._depth
@@ -239,7 +240,8 @@ class PictureLooks:
         # structure, and smoothing would blend them at the edges.
         try:
             with self._flat_pass():
-                self.pl.render(); img = self.pl.screenshot(None)
+                from .render import own_gl
+                own_gl(self.pl.ren_win); self.pl.render(); img = self.pl.screenshot(None)
                 arr = self.vtk.vtkFloatArray(); self.pl.ren_win.GetZbufferData(0, 0, W - 1, H - 1, arr)
                 zb = vtk_to_numpy(arr).reshape(H, W)[::-1].copy()
         finally:

@@ -246,7 +246,16 @@ class Navigator:
         if getattr(self.win, "model_turn", None) and button == QtC.Qt.LeftButton:  # 2026-12-13: a drag turns the model
             self.drag = dict(kind="model", button=button, start=pos, last=pos, f=f, moved=False, depth=None, pushed=True)
             return True
+        from . import gui_steps
+        step = gui_steps.here(self.win)
         rot = button == QtC.Qt.LeftButton and not (mods & QtC.Qt.ShiftModifier)
+        if step is not None and button in (QtC.Qt.LeftButton, QtC.Qt.RightButton):  # 2026-12-17: a step's own camera
+            if self.swapped and not (mods & QtC.Qt.ShiftModifier):
+                rot = button == QtC.Qt.RightButton
+            zoom = button == QtC.Qt.RightButton and bool(mods & QtC.Qt.ControlModifier)
+            gui_steps.press(self, step, "zoom" if zoom else "turn" if rot else "pan", pos)
+            self.drag["button"] = button; self.drag["f"] = f
+            return True
         if self.swapped and button in (QtC.Qt.LeftButton, QtC.Qt.RightButton) and not (mods & QtC.Qt.ShiftModifier):
             rot = button == QtC.Qt.RightButton
         kind = "rotate" if rot else "pan"
@@ -273,6 +282,10 @@ class Navigator:
         if not d["moved"] and (pos - d["start"]).manhattanLength() <= CLICK_PX:
             return
         d["moved"] = True
+        if d["kind"].startswith("step_"):
+            from .gui_steps import move
+            move(self, d, pos); d["last"] = pos
+            return
         if d["kind"] == "model":
             from .gui_models import turn_drag
             turn_drag(self.win, d, pos.x() - d["start"].x(), pos.y() - d["start"].y()); d["last"] = pos
@@ -304,6 +317,9 @@ class Navigator:
         if d["kind"] == "model":
             from .gui_models import turn_done
             turn_done(self.win, d); return
+        if d["kind"].startswith("step_") and d["moved"]:
+            self.win.schedule(0); self.win.editor.record_pending()
+            return
         self.last_turn = d["kind"] == "rotate" and d["moved"]  # (the box outline fades after a turn only)
         if d["moved"]:
             if d["kind"] == "rotate":
@@ -329,6 +345,10 @@ class Navigator:
             else:
                 panel.fov.setValue(panel.fov.value() - int(2 * delta / 120))
             panel._commit(); return
+        from . import gui_steps
+        step = gui_steps.here(self.win)
+        if step is not None:  # 2026-12-17: a step's own camera comes closer
+            gui_steps.wheel(self.win, step, 1.15 ** (self.wheel_sign * delta / 120.0)); return
         if self.refuse_zoom(1.15 ** (self.wheel_sign * delta / 120.0)):
             return
         self.push()

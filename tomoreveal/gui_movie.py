@@ -170,10 +170,13 @@ class MovieEditor(QtC.QObject):
         self.add_btn.setToolTip("Add a part after the one under the playhead")
         self.split_btn = self._btn("Split", "Cut the part under the playhead in two (key S): together the two play as the part did", self.split)
         self.dup_btn = self._btn("Duplicate", "Copy the selected part (Ctrl+D)", lambda: self.duplicate())
+        self.step_btn = self._btn("Next step", "A step after the selected part (key N): it starts where that part ends; "
+                                  "turn, move or zoom the view and change what is shown, and the movie moves there smoothly",
+                                  lambda: self.next_step())
         self.del_btn = self._btn("Delete", "Remove the selected part (Delete). Undo brings it back.", lambda: self.delete())
         self.undo_btn = self._btn("Undo", "Undo the last change (Ctrl+Z)", self.undo)
         self.redo_btn = self._btn("Redo", "Redo (Ctrl+Shift+Z)", self.redo)
-        for i, b in enumerate((self.add_btn, self.split_btn, self.dup_btn, self.del_btn, self.undo_btn, self.redo_btn)):
+        for i, b in enumerate((self.add_btn, self.step_btn, self.split_btn, self.dup_btn, self.del_btn, self.undo_btn, self.redo_btn)):
             tl.buttons.insertWidget(i, b)
         tl.resizing.connect(self.resizing); tl.resized.connect(self.resized); tl.moved.connect(self.moved)
         tl.trimming.connect(self.trimming); tl.trimmed.connect(self.trimmed)  # PLAN-3.7 15
@@ -322,9 +325,21 @@ class MovieEditor(QtC.QObject):
         bar = getattr(self.win, "app_bar", None)
         if bar is not None:  # 3.7: the same Undo and Redo in the app bar
             bar.undo.setEnabled(undo); bar.redo.setEnabled(redo)
-        self.split_btn.setEnabled(self.can_split())
+        self.split_btn.setEnabled(self.can_split()); self.step_btn.setEnabled(self.can_step())
         if hasattr(self.win, "sync_edit_menu"):  # 3.7: the Edit menu and its keys follow
             self.win.sync_edit_menu()
+
+    def can_step(self):
+        """Next step: a part to start from (not a card or a clip), and nothing being made or read."""
+        p = self.win.parts_panel.part(self.target()) if self.spec is not None else None
+        return p is not None and p.get("type") not in ("card", "clip") and p.get("on", True) and self.free()
+
+    def next_step(self, pid=None):
+        """2026-12-17 Steps: a step after the part, starting with its last picture (gui_steps.next_step)."""
+        if self.spec is None or not self.free():
+            return None
+        from .gui_steps import next_step
+        return next_step(self.win, pid)
 
     def can_split(self):
         plan = self.plan
@@ -759,7 +774,7 @@ class MovieEditor(QtC.QObject):
         edits.move_part(self.spec, pid, new_index); self.commit(select=pid)
 
     def command(self, cmd):
-        {"delete": lambda: self.delete(), "duplicate": lambda: self.duplicate(), "split": self.split, "undo": self.undo,
+        {"delete": lambda: self.delete(), "duplicate": lambda: self.duplicate(), "split": self.split, "next_step": lambda: self.next_step(), "undo": self.undo,
          "redo": self.redo, "play": self.win.toggle_play, "delete_annotation": self.win.ann_panel.delete_clicked}[cmd]()
 
     # ---- menus ----
@@ -1282,6 +1297,14 @@ class PartsPanel(QtW.QWidget):
                     up.toggled.connect(lambda on: self.set(pid, "keep_upright", bool(on) or None))
                     add("", up)
             self._view_rows(pid, p, form)
+        elif t == "hold" and p.get("step_camera"):  # 2026-12-17 Steps: its camera is moved in the picture
+            ch = _spin(0.0, 30.0, sb.step_of(p)["change"], lambda v: self.set(pid, "step", {"change": float(v)}), step=0.5,
+                       suffix=" s", decimals=1)
+            ch.setToolTip("How long the change from the part before takes (gently); the step then holds still for its "
+                          "Duration. 0: a cut.")
+            add("Change takes", ch)
+            how = QtW.QLabel("Turn, move or zoom the view in the picture to set where this step looks from.")
+            how.setWordWrap(True); how.setStyleSheet(DIM); form.addRow(how)
         elif t == "hold":
             self._view_rows(pid, p, form)
         elif t == "focus":

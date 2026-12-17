@@ -2,6 +2,8 @@
 
 ## Not released yet (after 3.14.0)
 
+- **Steps (2026-12-17, stage 1)**: **Next step** (beside **Split**, key **N**, or **Edit ▸ Next step from the selected part**) adds a step after the selected part that starts exactly where it ends, with the same things shown and hidden. While the step is on screen, turning, moving or zooming the view sets the step's own camera, and the movie moves there smoothly over **Change takes** (1.5 s), then holds. The close-up's greying and the model stay. Stage 2 (moving the model per step) and stage 3 (chains and looks per step) follow.
+
 - **Peel away the objects you click (2026-12-17)**: **+ Add a part ▸ Peel away…** offers **Objects I click…**: click the objects (Shift-click: a whole structure), press Esc, and they fade away slowly during the part, showing what is behind them, and stay gone afterwards. Any part's **Move an object** has the same **fade away (peel)** choice, with **Come back at the end**.
 - **New close-ups hold still (2026-12-17)**: a close-up added in the window no longer orbits; choose orbit, rock or wiggle in its settings when you want motion. Older projects and the command line are unchanged.
 

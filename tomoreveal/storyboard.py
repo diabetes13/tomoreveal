@@ -19,6 +19,7 @@ from .parts import (  # most of them are used from here by other modules and tes
     others_of, part_name, part_region, set_others_choice, shot_tomogram, slice_axis, slice_crop, slice_region, target_items, text_block, tomogram_setting)
 from .parts import plane_range, slice_angle  # (after PLAN-3.7: slides along any angle)
 from .parts import carried_frames  # (split parts)
+from .parts import step_camera, step_of  # noqa: F401 (2026-12-17 Steps)
 from .paths import PathPending, path_poses
 from .transitions import ease_curve, lerp_camera, same_camera_pose, smooth01, transition_of, with_end_ease
 
@@ -202,11 +203,21 @@ def swap_of(part):
     return {"out": out, "in": inn, "at": (a, b), "style": style}
 
 
+def same_camera(fr, a, b, tol=1e-3):
+    """Whether two poses put the camera in the same place, looking the same way (whatever form they are written in)."""
+    from .camera import pose_camera
+    pa, fa, ua, va, sa = pose_camera(fr, a); pb, fb, ub, vb, sb_ = pose_camera(fr, b)
+    size = max(1.0, float(np.linalg.norm(pa - fa)))
+    return (float(np.linalg.norm(pa - pb)) < tol * size and float(np.linalg.norm(fa - fb)) < tol * size
+            and float(np.linalg.norm(ua / (np.linalg.norm(ua) or 1) - ub / (np.linalg.norm(ub) or 1))) < tol
+            and abs(va - vb) < 1e-6 and abs(float(a["scale"]) - float(b["scale"])) < tol * max(1.0, float(a["scale"])))
+
+
 def held_after(shots, pid):
     """The Hold parts right after the part `pid` (without a view of their own): they go on showing its last picture."""
     out = []
     for p in shots[[s["id"] for s in shots].index(pid) + 1:] if any(s["id"] == pid for s in shots) else []:
-        if p.get("type") != "hold" or p.get("view"):
+        if p.get("type") != "hold" or (p.get("view") and not p.get("step_camera")):
             break
         out.append(p)
     return out
@@ -916,6 +927,21 @@ def build_plan(spec, ds):
             pose[0] = fp() if tpose is None else frames[-1]["pose"] if mv["kind"] == "turn" and frames else tpose(0.0)
             if frames and frames[-1].get("part") == part["id"] and (fx_settings(part)["push"] or {}).get("on"):
                 pose[0] = dict(frames[-1]["pose"])  # (2026-12-17, the user: a Hold after a push-in zoomed back out)
+        elif typ == "hold" and step_of(part) is not None and step_camera(part, fr) is not None:
+            # 2026-12-17 Steps: the camera moves from where the part before ended to the step's own camera over the
+            # step's change (the close-up's greying and the model stay: not go_to, which fades them out), then holds
+            start_fade(part)
+            cam = step_camera(part, fr); p0 = pose[0]; nc = round(fps * step_of(part)["change"])
+            if rown[0] is None:
+                rown[0] = owner()
+            if nc > 0 and p0 is not None and not same_camera(fr, p0, cam):
+                def step_fn(u, p0=p0, cam=cam, nc=nc, tr=tr):
+                    i = int(round(u * (nc - 1))) if nc > 1 else 0
+                    return dict(pose=flight_pose(i, nc, ease_curve(u, tr["ease_out_prev"], tr["ease_in_next"]), p0, cam, (), 0, None, tr))
+                emit(nc, step_fn, "transition", None)
+            pose[0] = cam
+            st["caption"] = part.get("caption", "")
+            emit(n, lambda u: {}, "main", _mark_label(part))
         elif typ == "hold":
             vw = part.get("view") or None; A = []
             if vw:  # a view of its own (3.5): the camera flies there first

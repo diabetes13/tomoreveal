@@ -177,6 +177,7 @@ def build_gui(args):
             self.act_dup = em.addAction("Duplicate the selected part", lambda: self._edit("duplicate"))
             self.act_dup.setShortcut(QtG.QKeySequence("Ctrl+D"))
             self.act_del = em.addAction("Delete the selected part", lambda: self._edit("delete"))
+            self.act_step = em.addAction("Next step from the selected part", lambda: self._edit("next_step"))  # 2026-12-17
             em.addSeparator()  # Phase 6
             self.act_lock_all = em.addAction("Lock all parts", lambda: self.editor.lock_all(True))
             self.act_unlock_all = em.addAction("Unlock all", lambda: self.editor.lock_all(False))
@@ -830,7 +831,7 @@ def build_gui(args):
                 return
             ed = self.editor
             {"undo": ed.undo, "redo": ed.redo, "split": ed.split, "duplicate": lambda: ed.duplicate(),
-             "delete": lambda: ed.delete()}[what]()
+             "delete": lambda: ed.delete(), "next_step": lambda: ed.next_step()}[what]()
 
         def sync_edit_menu(self):
             ed = getattr(self, "editor", None)
@@ -840,6 +841,7 @@ def build_gui(args):
             self.act_undo.setEnabled(ok and ed.history.can_undo); self.act_redo.setEnabled(ok and ed.history.can_redo)
             self.act_split.setEnabled(ok and ed.can_split()); self.act_dup.setEnabled(bool(sel))
             self.act_del.setEnabled(bool(sel) and not edits.part_locked(self.parts_panel.part(sel)))
+            self.act_step.setEnabled(ed.can_step())
             shots = (self.spec or {}).get("shots") or []
             self.act_lock_all.setEnabled(ok and any(not edits.part_locked(p) for p in shots))
             self.act_unlock_all.setEnabled(ok and bool(edits.locked_things(self.spec or {})))
@@ -2184,11 +2186,14 @@ def build_gui(args):
             vp = self.view_part(); ep = self.editing_path()
             from .gui_fresh import FRESH, note as fresh_note
             vp = None if vp is not None and vp.get("id") == FRESH else vp
-            note = fresh_note(self) or (f"Changing the view of part {self.spec['shots'].index(vp) + 1}" if vp else
+            from .gui_steps import here as step_here
+            sp = step_here(self)
+            note = fresh_note(self) or (f"Changing step {self.spec['shots'].index(sp) + 1}: your changes move smoothly from the part before" if sp else
+                    f"Changing the view of part {self.spec['shots'].index(vp) + 1}" if vp else
                     f"Editing the camera path of part {self.spec['shots'].index(ep) + 1} – click to add points, drag to move, Esc to finish"
                     if ep else "")
             cur_note = self.prev.note.text()
-            if note or cur_note.startswith(("Changing the view of part", "Editing the camera path", "A fresh view")):
+            if note or cur_note.startswith(("Changing the view of part", "Editing the camera path", "A fresh view", "Changing step")):
                 self.prev.set_note(note)  # other notes (the first-time hint, skipped frames) stay
             if self.point_panel.isVisible():  # (it hides when its point is gone)
                 self.point_panel.refresh(); self.point_panel.place()
@@ -2433,7 +2438,7 @@ def build_gui(args):
             if not (self.spec and plan) or not (0 <= self.frame < len(plan.frames)):
                 return None
             on = [p for p in self.spec["shots"] if p.get("on", True)]; part = self.parts_panel.part(plan.frames[self.frame].get("part"))
-            while part is not None and part["type"] == "hold" and not part.get("view") and part in on:
+            while part is not None and part["type"] == "hold" and not part.get("view") and not part.get("step_camera") and part in on:
                 i = on.index(part); part = on[i - 1] if i > 0 else None
             return part
 

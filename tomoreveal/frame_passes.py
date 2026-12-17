@@ -67,6 +67,19 @@ LOOK_BLEND = 0.6
 OUTLINE_ONLY = "outline_only"  # part["look"]["outline_only"] = [structure keys]: only these get an outline in this part
 
 
+MODELS = "models"  # part["look"]["models"] = {model key: how} (2026-12-17)
+MODEL_FORMS = (("as set for the model", None), ("as from afar", "far"), ("fine surface", "surface"),
+               ("cartoon (ribbons)", "cartoon"), ("atoms as sticks", "sticks"), ("atoms as balls", "balls"))
+
+
+def model_forms_of(part):
+    """{model key: how it is drawn in this part} (how: one of MODEL_FORMS, never None), from part["look"]["models"]."""
+    own = (part or {}).get("look") if isinstance((part or {}).get("look"), dict) else {}
+    got = own.get(MODELS)
+    ok = {v for _t, v in MODEL_FORMS if v}
+    return {k: v for k, v in got.items() if isinstance(k, str) and v in ok} if isinstance(got, dict) else {}
+
+
 def part_look(part):
     """The Look settings this part changes: {setting: value} (only known settings with a real choice), plus
     "outline_only" (a list of structure keys) when the part outlines some structures only."""
@@ -75,6 +88,9 @@ def part_look(part):
     only = own.get(OUTLINE_ONLY)
     if isinstance(only, list) and all(isinstance(x, str) for x in only):
         out[OUTLINE_ONLY] = sorted(set(only))
+    forms = model_forms_of(part)  # 2026-12-17: how each model is drawn in this part (cartoon, sticks ...)
+    if forms:
+        out[MODELS] = forms
     sty = own.get("styles")  # PLAN-3.7 12: {structure key: its style in this part} (look.style_of)
     if isinstance(sty, dict):
         sty = {k: v for k, v in sty.items() if isinstance(k, str) and isinstance(v, dict) and v}
@@ -87,12 +103,24 @@ def part_looks(spec, frames, fps):
     """Each frame gets "lk" (its part's own look settings); the first frames after a change also get "lkfrom" (the
     settings before) and "lkq" (0..1), so the picture blends smoothly from one look into the next."""
     own = {p.get("id"): part_look(p) for p in spec.get("shots", [])}
-    n = max(1, int(round(LOOK_BLEND * fps))); prev, since, start = None, None, 0
+    prev_p = None  # 2026-12-17: a Hold that goes on with the picture before it keeps that part's model forms
+    for p in [q for q in spec.get("shots", []) if q.get("on", True)]:
+        if prev_p is not None and p.get("type") == "hold" and not isinstance(p.get("step"), dict) and not p.get("view") \
+                and MODELS not in own.get(p.get("id"), {}) and own.get(prev_p.get("id"), {}).get(MODELS):
+            own[p["id"]] = dict(own.get(p["id"]) or {}, **{MODELS: own[prev_p["id"]][MODELS]})
+        prev_p = p
+    steps = {p.get("id") for p in spec.get("shots", []) if isinstance(p.get("step"), dict)}
+    n0 = max(1, int(round(LOOK_BLEND * fps))); prev, since, start, n = None, None, 0, n0
     for i, f in enumerate(frames):
         cur = own.get(f.get("part"), {}) if not f.get("card") else (prev or {})
         f["lk"] = cur
         if prev is not None and cur != prev:
-            since, start = prev, i
+            since, start, n = prev, i, n0
+            if f.get("part") in steps:  # 2026-12-17: a step changes its look over its whole change, with the camera
+                j = i
+                while j < len(frames) and frames[j].get("part") == f.get("part") and frames[j].get("phase") == "transition":
+                    j += 1
+                n = max(n0, j - i)
         if since is not None:
             q = (i - start + 1) / (n + 1)
             if q < 1.0:

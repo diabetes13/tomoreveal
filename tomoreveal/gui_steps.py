@@ -85,7 +85,8 @@ def zoomed(cam, factor):
 def put(win, part, cam):
     """The step's camera changed (a drag or the wheel): drawn at once; one Undo step per drag (Navigator.release)."""
     part["step_camera"] = {k: ([round(float(x), 4) for x in v] if isinstance(v, list) else v) for k, v in cam.items()}
-    win.req = {"frame": win.frame}; win.do_preview(quick=True); win.editor.changed()
+    win.req = {"at": {"part": part["id"], "u": 0.0}}  # (the first drag adds the change before it: the frame numbers
+    win.do_preview(quick=True); win.editor.changed()   # move, so the step's own picture is asked for, not a number)
 
 
 def press(nav, part, kind, pos):

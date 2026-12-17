@@ -249,8 +249,8 @@ class Navigator:
         from . import gui_steps
         step = gui_steps.here(self.win)
         rot = button == QtC.Qt.LeftButton and not (mods & QtC.Qt.ShiftModifier)
-        if step is not None and button in (QtC.Qt.LeftButton, QtC.Qt.RightButton):  # 2026-12-17: a step's own camera
-            if self.swapped and not (mods & QtC.Qt.ShiftModifier):
+        if step is not None and button in (QtC.Qt.LeftButton, QtC.Qt.RightButton, QtC.Qt.MiddleButton):  # 2026-12-17: a
+            if self.swapped and button != QtC.Qt.MiddleButton and not (mods & QtC.Qt.ShiftModifier):  # step's own camera
                 rot = button == QtC.Qt.RightButton
             zoom = button == QtC.Qt.RightButton and bool(mods & QtC.Qt.ControlModifier)
             gui_steps.press(self, step, "zoom" if zoom else "turn" if rot else "pan", pos)
@@ -265,8 +265,14 @@ class Navigator:
                 kind = "closeup_zoom"
             elif self.refuse_zoom():
                 return True
+        if kind == "pan" and self.closeup_here() is not None:  # 2026-12-17: a pan in a close-up (or a Hold going on
+            cu = self.closeup_here()                            # with it) moves the close-up, not the main view
+            if edits.view_locked(cu):
+                self.win.say("The view of this close-up is locked. Untick its lock in the Movie step first.", "err")
+                return True
+            kind = "closeup_pan"
         depth = None
-        if kind == "pan" and f is not None:  # pan speed matches the mouse at the depth of the point grabbed
+        if kind in ("pan", "closeup_pan") and f is not None:  # pan speed matches the mouse at the depth of the point grabbed
             ren = self.win.st.ren; P, _ = ren.point_under(*f, fast=True); cpos, _, _, _, d = ren.camera_frame(); depth = float((P - cpos) @ d)
         self.drag = dict(kind=kind, button=button, start=pos, last=pos, f=f, moved=False, depth=depth, pushed=False)
         self.last_turn = kind == "rotate"
@@ -300,6 +306,13 @@ class Navigator:
         elif d["kind"] == "pan":
             dl = pos - d["last"]
             self.apply(self.pan_by(self.view(), dl.x() / img[0], dl.y() / img[1], d["depth"]))
+        elif d["kind"] == "closeup_pan":
+            cu = self.closeup_here()
+            if cu is not None:
+                dl = pos - d["last"]; ren = self.win.st.ren; _, foc, right, up, dd = ren.camera_frame()
+                cpos = ren.camera_frame()[0]; D = float((foc - cpos) @ dd) if d["depth"] is None else d["depth"]
+                wph = ren.world_per_height(D); W, H = ren.shown_size
+                gt.pan_closeup(self.win, cu, -right * dl.x() / img[0] * (W / H) * wph + up * dl.y() / img[1] * wph)
         elif d["kind"] == "closeup_zoom":
             cu = self.closeup_here()
             if cu is not None:
@@ -318,7 +331,7 @@ class Navigator:
             from .gui_models import turn_done
             turn_done(self.win, d); return
         if d["kind"].startswith("step_") and d["moved"]:
-            self.win.schedule(0); self.win.editor.record_pending()
+            self.win.req = {"at": {"part": d["pid"], "u": 0.0}}; self.win.schedule(0); self.win.editor.record_pending()
             return
         self.last_turn = d["kind"] == "rotate" and d["moved"]  # (the box outline fades after a turn only)
         if d["moved"]:

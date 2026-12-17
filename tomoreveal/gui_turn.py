@@ -228,7 +228,13 @@ def closeup_part(win):
     plan = win.timeline.canvas.plan if hasattr(win, "timeline") else None  # (the close-up itself at the playhead, not a
     if plan is None or not (0 <= win.frame < len(plan.frames)):           # hold after it: that turns the main view)
         return None
-    return part if plan.frames[win.frame].get("part") == part["id"] else None
+    here = plan.frames[win.frame].get("part")
+    if here == part["id"]:
+        return part
+    held = next((p for p in win.spec["shots"] if p["id"] == here), None)  # 2026-12-17: a Hold that goes on with the
+    from .storyboard import held_after                                    # close-up's picture turns the close-up
+    return part if held is not None and held["type"] == "hold" and here in held_after(win.spec["shots"], part["id"]) \
+        and not held.get("step_camera") else None
 
 
 def closeup_view(win, part):
@@ -262,6 +268,15 @@ def zoom_closeup(win, part, factor):
     if abs(z - float(part.get("zoom", 1.0))) < 1e-6:
         return
     part["zoom"] = round(z, 4); win.parts_panel.refresh_line(part["id"])
+    win.req = {"frame": win.frame}; win.do_preview(quick=True); win.editor.changed()
+
+
+def pan_closeup(win, part, delta):
+    """A pan (middle or right drag) in a close-up, or in a Hold that goes on with it (2026-12-17): the close-up itself
+    moves sideways by delta (voxels); the main view, which the picture used to jump back to, is left alone."""
+    vw = dict(part.get("view") or {})
+    vw["pan"] = [round(float(a + b), 4) for a, b in zip(vw.get("pan") or [0.0, 0.0, 0.0], delta)]
+    part["view"] = vw
     win.req = {"frame": win.frame}; win.do_preview(quick=True); win.editor.changed()
 
 

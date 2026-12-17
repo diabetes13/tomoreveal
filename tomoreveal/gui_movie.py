@@ -1324,7 +1324,8 @@ class PartsPanel(QtW.QWidget):
             from .gui_models import swap_rows
             swap_rows(self, pid, p, form)
         if t not in ("card", "clip"):  # 2026-12-16: chains of a model hidden in this part only; one model into another
-            from .gui_models import morph_rows, part_chain_rows
+            from .gui_models import morph_rows, part_chain_rows, part_form_rows
+            part_form_rows(self, pid, p, form)
             part_chain_rows(self, pid, p, form)
             morph_rows(self, pid, p, form)
         if t in ("focus", "overview", "hold"):  # PLAN-3.7 Phase 11

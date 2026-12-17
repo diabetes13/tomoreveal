@@ -2,6 +2,10 @@
 
 ## Not released yet (after 3.14.0)
 
+- **A model drawn its own way in each part (2026-12-17)**: a part's settings have a row per model, **… as**: as set for the model, as from afar, fine surface, cartoon (ribbons), atoms as sticks or atoms as balls, at any size. Between two parts drawn differently (a cartoon, then sticks) the picture changes smoothly from one to the other; in a step it changes over the whole **Change takes**, with the camera. A Hold right after a part keeps its form, and **Next step** copies it.
+- **The middle mouse button no longer jumps (2026-12-17)**: moving the view with the middle button (or a right drag) in a close-up, or in the Hold after it, changed the movie's main view, so the picture jumped back and tilted to the overview's angle. It now moves the close-up itself. In a step, the middle button moves the step's own camera, and the first drag on a new step shows the step's picture, not its change.
+- **Rounder atoms, sticks and ribbons close up (2026-12-17)**: balls, sticks and cartoon ribbons get more sides when a model is small enough to draw them quickly, so a zoomed-in model no longer looks faceted.
+
 - **Steps (2026-12-17, stage 1)**: **Next step** (beside **Split**, key **N**, or **Edit ▸ Next step from the selected part**) adds a step after the selected part that starts exactly where it ends, with the same things shown and hidden. While the step is on screen, turning, moving or zooming the view sets the step's own camera, and the movie moves there smoothly over **Change takes** (1.5 s), then holds. The close-up's greying and the model stay. Stage 2 (moving the model per step) and stage 3 (chains and looks per step) follow.
 
 - **Peel away the objects you click (2026-12-17)**: **+ Add a part ▸ Peel away…** offers **Objects I click…**: click the objects (Shift-click: a whole structure), press Esc, and they fade away slowly during the part, showing what is behind them, and stay gone afterwards. Any part's **Move an object** has the same **fade away (peel)** choice, with **Come back at the end**.

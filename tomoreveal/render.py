@@ -240,8 +240,10 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             own = ds.make_surface(kk, lvl) if lvl is not None else None
             mesh = own if own is not None else ds.meshes.get(kk)
             if self._cam_now is not None and kk in (getattr(ds, "model_info", None) or {}):  # 2026-12-13: a model seen
-                mesh = self._model_close(spec, kk) or mesh                                    # from close up
-                gk = ds.classes[kk]["key"]
+                gk = ds.classes[kk]["key"]                                                    # from close up
+                form = (getattr(self, "_forms_now", None) or {}).get(gk)  # 2026-12-17: the part's own form wins
+                if form != "far":
+                    mesh = self._model_close(spec, kk, form) or mesh
                 hid = sorted(set((getattr(self, "_mch_now", None) or {}).get(gk) or []) | set((getattr(self, "_mfx_now", None) or {}).get(gk) or {}))
                 self.__dict__.setdefault("_chain_src", {})[kk] = mesh  # (the moving chains are cut from it)
                 if hid and mesh is not None:
@@ -259,15 +261,19 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                     self.pl.remove_actor(c, render=False)
         self._soften_now = now
 
-    def _model_close(self, spec, kk):
+    def _model_close(self, spec, kk, form=None):
         """A model's close-up mesh (model_detail) when it fills look["close_at"] of the picture, else None. In the window
-        a mesh not made yet is asked for (model_pending) and the far one drawn meanwhile; in a movie it is made at once."""
+        a mesh not made yet is asked for (model_pending) and the far one drawn meanwhile; in a movie it is made at once.
+        form (2026-12-17): the part's own form (surface / cartoon / sticks / balls), drawn at any size."""
         from . import model_detail as D, models as M
         settings, vox = self.ds.model_info[kk]
         if not settings or not vox:
             return None
         cur = M.find(spec, str(settings.get("id"))) or settings
-        how, at = D.close_of(cur.get("look"), settings.get("kind", "atoms"))
+        if form is not None:
+            how = form if settings.get("kind", "atoms") == "atoms" else "full" if settings.get("kind") == "mesh" else "same"
+        else:
+            how, at = D.close_of(cur.get("look"), settings.get("kind", "atoms"))
         if how == "same":
             return None
         b = self.ds.bbox.get(kk)
@@ -275,7 +281,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             return None
         lo = [b[2].start, b[1].start, b[0].start]; hi = [b[2].stop, b[1].stop, b[0].stop]
         pos, _foc, _up, angle, scale = self._cam_now
-        if D.share_of_picture(lo, hi, pos, angle, scale) < at:
+        if form is None and D.share_of_picture(lo, hi, pos, angle, scale) < at:
             return None
         now = cur.get("look") or {}  # (look keys that change no surface are read from the settings now: 2026-12-16)
         base = {k: v for k, v in (settings.get("look") or {}).items() if k not in M.DRAWN_ONLY}
@@ -511,6 +517,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self._mfx_now = s.get("mfx") if isinstance(s.get("mfx"), dict) else {}  # ... and chains moving (chain_moves)
         self._crop_now = s.get("crop") if isinstance(s.get("crop"), dict) else None  # 10.5 D2
         self._cam_now = pose_camera(self._framer(spec, size), s["pose"]) if getattr(ds, "model_info", None) else None
+        self._forms_now = own.get("models") if isinstance(own.get("models"), dict) else {}  # 2026-12-17: a model's form here
         self._use_surfaces(spec, own.get("soften"))
         bg = style.get("bg", "#000000"); bgkey = (bg, L35["background"] == "gradient")
         if bgkey != self.bg:

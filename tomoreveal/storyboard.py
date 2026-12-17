@@ -213,6 +213,17 @@ def same_camera(fr, a, b, tol=1e-3):
             and abs(va - vb) < 1e-6 and abs(float(a["scale"]) - float(b["scale"])) < tol * max(1.0, float(a["scale"])))
 
 
+def closeup_pan(part):
+    """A close-up moved sideways with the mouse (2026-12-17): its view's pan [x, y, z] in voxels, or None."""
+    v = part.get("view") if isinstance(part.get("view"), dict) else {}
+    p = v.get("pan")
+    try:
+        p = np.asarray(p, float) if p is not None else None
+    except (TypeError, ValueError):
+        return None
+    return p if p is not None and p.shape == (3,) and np.all(np.isfinite(p)) and np.any(np.abs(p) > 1e-9) else None
+
+
 def held_after(shots, pid):
     """The Hold parts right after the part `pid` (without a view of their own): they go on showing its last picture."""
     out = []
@@ -858,7 +869,9 @@ def build_plan(spec, ds):
             else:
                 steady = None
 
-            def fp(d=0.0, blo=blo, bhi=bhi, ft=ft, fz=fz, steady=steady, faz=faz, frot=frot, ccen=ccen):
+            fpan = closeup_pan(part)  # 2026-12-17: moved sideways with the mouse (missing: centred, as before)
+
+            def fp(d=0.0, blo=blo, bhi=bhi, ft=ft, fz=fz, steady=steady, faz=faz, frot=frot, ccen=ccen, fpan=fpan):
                 if frot is None:
                     p = fr.fit(blo, bhi, ft, faz + d, 1.0, ccen)
                 else:
@@ -870,6 +883,10 @@ def build_plan(spec, ds):
                 p = zoomed(p, fz, deep=True, box=(blo, bhi))
                 if frot is not None:
                     p["pos"] = p["c"] + p["dist"] * p["wdir"]
+                if fpan is not None:
+                    p["c"] = np.asarray(p["c"], float) + fpan
+                    if p.get("pos") is not None:
+                        p["pos"] = np.asarray(p["pos"], float) + fpan
                 return p
 
             tpose = None  # Phase 9: u -> pose of the move (None: the older keys, drawn as before)

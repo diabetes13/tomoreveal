@@ -70,6 +70,11 @@ def remove(win, mid):
                 p[name] = {k: v for k, v in p[name].items() if k != key}
                 if not p[name]:
                     p.pop(name)
+        lk = p.get("look")  # (2026-12-17: its own form in a part)
+        if isinstance(lk, dict) and isinstance(lk.get("models"), dict) and key in lk["models"]:
+            lk["models"] = {k: v for k, v in lk["models"].items() if k != key}
+            if not lk["models"]:
+                lk.pop("models")
         mo = p.get("morph")
         if isinstance(mo, dict) and key in (mo.get("from"), mo.get("to")):  # (2026-12-16 stress test: a morph to a removed model)
             p.pop("morph")
@@ -1649,6 +1654,45 @@ def set_assembly(win, pid, key, kind):
         if need > float(p.get("seconds", 5)):
             msg += f" The part is {float(p.get('seconds', 5)):.1f} s long: make it longer to see it all."
         win.say(msg, "ok")
+
+
+def set_model_form(win, pid, key, how):
+    """How model `key` is drawn in part pid (2026-12-17): None = as set for the model; one undo step."""
+    from .frame_passes import MODELS, part_look
+    p = win.parts_panel.part(pid)
+    if p is None or win.editor.is_locked(pid):
+        return
+    cur = part_look(p); forms = dict(cur.get(MODELS) or {})
+    if how is None:
+        forms.pop(key, None)
+    else:
+        forms[key] = how
+    if forms:
+        cur[MODELS] = forms
+    else:
+        cur.pop(MODELS, None)
+    win.parts_panel.set(pid, "look", cur or None)
+
+
+def part_form_rows(panel, pid, p, form):
+    """A part's own form of each model (cartoon, sticks ...): the change between two parts is a smooth dissolve."""
+    from .frame_passes import MODEL_FORMS, model_forms_of
+    from .storyboard import hidden_in
+    win = panel.win; gone = hidden_in(p); own = model_forms_of(p); win._part_form_cbs = {}
+    for m in M.models_of(win.spec):
+        key = M.key_of(m)
+        if key in gone or key in set(win.spec.get("removed") or []) or m.get("kind") == "map":
+            continue
+        cb = QtW.QComboBox(); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        offered = MODEL_FORMS if m.get("kind", "atoms") == "atoms" else (MODEL_FORMS[0], MODEL_FORMS[1], ("full detail", "surface"))
+        for t, v in offered:
+            cb.addItem(t, v)
+        cb.setCurrentIndex(max(0, cb.findData(own.get(key))) if own.get(key) else 0)
+        cb.setToolTip(f"How {m.get('name') or 'the model'} is drawn in this part only (cartoon, sticks ...). Between two "
+                      "parts drawn differently the picture changes smoothly from one to the other.")
+        cb.activated.connect(lambda j, key=key, cb=cb: set_model_form(win, pid, key, cb.itemData(j)))
+        win._part_form_cbs[key] = cb
+        form.addRow(f"{m.get('name') or 'Model'} as", cb)
 
 
 def part_chain_rows(panel, pid, p, form):

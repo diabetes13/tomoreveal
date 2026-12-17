@@ -600,7 +600,8 @@ def drawn(mf, look=None):
     if how == "balls":
         every = max(1, int(np.ceil(len(mf.atoms) / MANY_ATOMS)))
         pts = pv.PolyData(mf.atoms[::every]); pts.point_data["chain"] = mf.chain[::every]
-        ball = pv.Sphere(radius=1.6, theta_resolution=8, phi_resolution=6)
+        from .model_detail import sphere_res  # (2026-12-17: rounder balls when there are few)
+        th_, ph_ = sphere_res(len(pts.points)); ball = pv.Sphere(radius=1.6, theta_resolution=max(8, th_), phi_resolution=max(6, ph_))
         g = pts.glyph(geom=ball, scale=False, orient=False)
         g.point_data["chain"] = np.repeat(mf.chain[::every], ball.n_points).astype(np.int32)
         return g.triangulate()

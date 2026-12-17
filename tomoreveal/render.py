@@ -945,14 +945,15 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                round(float(L["fill"]), 3), round(float(L["ssao_radius"]), 4), round(float(L["ssao_strength"]), 3),
                bool(lk["shadows"]["real"]["on"] and self.real_shadows_ok), round(float(lk["shadows"]["real"]["strength"]), 3),
                bool(getattr(self, "_l35", {}).get("lighting")), bool(getattr(self, "_rough_now", False)),
-               self._ssao_scale())
+               self._ssao_scale(), getattr(self, "_l35", {}).get("light_from", "front"))
         if key == self._light_key:
             return
         pv = self.pv; pl = self.pl
         pl.remove_all_lights()
         want_ssao = pre in ("soft", "full") and not key[11]  # (no screen-space shadows in a rough picture, 3.7 4.1)
         if pre == "default" and key[10]:  # 3.5 looks: a head light (70 %) and a fill light from the upper left (30 %)
-            for pos, amount in (((0.0, 0.0, 1.0), 0.7), ((-1.0, 1.0, 1.0), 0.3)):
+            from .look import LOOK_LIGHTS  # (PLAN-looks 3: or mostly from the upper left; camera lights either way)
+            for pos, amount in LOOK_LIGHTS.get(key[13], LOOK_LIGHTS["front"]):
                 lt = pv.Light(position=pos, focal_point=(0, 0, 0), light_type="camera light", intensity=amount); lt.positional = False
                 pl.add_light(lt)
         elif pre == "default":

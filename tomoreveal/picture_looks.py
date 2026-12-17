@@ -21,7 +21,7 @@ class PictureLooks:
     def _apply_baked_shadows(self, spec, L35):
         """Soft shadows baked into the vertex colours (the colour each actor has now, times the shadow factor)."""
         from .look import SHADOW_DARKEST, BakedShadows
-        from .shading import vertex_colours
+        from .shading import stepped_shadow, vertex_colours
         on = L35["shadow"] != "none"
         acts = [(kk, act, act._shown_mesh if getattr(act, "_rest", False) else self.mesh_of(kk)) for kk, act in self.actors.items()]
         acts += [(kk, act, act._shown_mesh) for (kk, _), act in self.comp_actors.items() if act is not None]  # objects in focus
@@ -73,6 +73,7 @@ class PictureLooks:
                 # surface a cut took away entirely, 2026-12-13)
                 act.mapper.ScalarVisibilityOff(); continue
             f = factor(mesh) if weights else self._ao.factor(mesh, dark)
+            f = stepped_shadow(f, dark, L35.get("shadow_steps", 0))  # PLAN-looks 3: shadows in flat steps (0: smooth)
             col = np.array(act.GetProperty().GetColor(), np.float32)
             cb = getattr(act, "_cb_rgb", None)  # PLAN-3.7 12: colours from a measurement, per point
             if cb is not None and len(cb) != len(f):

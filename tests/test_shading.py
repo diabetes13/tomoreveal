@@ -59,7 +59,7 @@ def test_the_new_settings_default_to_todays_look():
         assert k in lk.BG_COLOURS
     assert ("a dark shade of the background", "paper") in lk.OUTLINE_COLOURS
     assert sh.shader_code(lk.style35({})) is None  # nothing replaced in any existing look
-    for _, name in lk.LOOKS:
+    for name in ("classic", "soft", "dark", "ceramic", "ceramic_glass", "glass", "illustration", "tomogram"):  # (before Phase 3)
         assert sh.shader_code(lk.style35(lk.apply_look({}, name))) is None
 
 

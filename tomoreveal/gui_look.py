@@ -484,6 +484,10 @@ class Look35Controls(QtC.QObject):
                             "the camera, so they never flicker. Clip boxes and cuts do not change them.")
         self.reach = combo(lk.REACHES, "reach", "How far the soft shadows reach")
         f.addRow("Amount", self.shadow); f.addRow("Reach", self.reach)
+        self.shadow_steps = QtW.QCheckBox("In two flat steps")  # PLAN-looks 3 (Cel shading)
+        self.shadow_steps.setToolTip("The soft shadows drawn as one flat darker shade instead of a smooth fade, like an "
+                                     "animated film")
+        self.shadow_steps.toggled.connect(lambda v: self.set(shadow_steps=2 if v else 0)); f.addRow(self.shadow_steps)
         # outlines
         g, f = secs["outlines"]
         self.outline = combo(lk.OUTLINES, "outline", "Dark outlines around every structure (the same width in the preview and the movie)")
@@ -500,6 +504,8 @@ class Look35Controls(QtC.QObject):
         self.material = combo(lk.MATERIALS, "material", "Ceramic: bright and matte with a broad soft sheen, like a porcelain "
                                                         "model", 10)
         f.addRow("Surface", self.material)
+        from .gui_looks35 import ShadingRows  # PLAN-looks: the new look settings (light in steps, light from)
+        self.depth_form = f; self.shading = ShadingRows(self, f)
         self.pastel = QtW.QCheckBox("Paler colours")
         self.pastel.setToolTip("Colours mixed a little towards white, as on a ceramic model")
         self.pastel.toggled.connect(lambda v: self.set(pastel=bool(v)))
@@ -589,6 +595,8 @@ class Look35Controls(QtC.QObject):
             _quiet(cb, lambda cb=cb, v=v: cb.setCurrentIndex(max(0, cb.findData(v))))
         for cb, v in ((self.between, L["between"]), (self.pastel, L["pastel"]), (self.richer, L["richer"]), (self.matte, L["lighting"])):
             _quiet(cb, lambda cb=cb, v=v: cb.setChecked(bool(v)))
+        _quiet(self.shadow_steps, lambda: self.shadow_steps.setChecked(int(L.get("shadow_steps", 0)) >= 2))
+        self.shadow_steps.setEnabled(L["shadow"] != "none"); self.shading.sync(L)
         _setv(self.glass_op, 100 * float(L["glass_opacity"])); self.mem_form.setRowVisible(self.glass_op, bool(L["glass"]))
         _setv(self.bright, 100 * float(L.get("brightness", 1.0))); _setv(self.strength, 100 * float(L.get("colour_strength", 1.0)))
         mode = lk.membrane_look(L); self.mem_col.setVisible(mode != "own")

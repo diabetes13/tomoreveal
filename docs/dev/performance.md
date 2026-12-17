@@ -508,3 +508,11 @@ Same spin as Phase 0 (`benchmarks/looks_spin.py`, `fili_5_seg`, RTX 4070 SUPER v
 after the one colour composer (`shading.vertex_colours`) and the shader hook: Soft 127.2 → 128.2 ms, Ceramic
 43.1 → 42.6 ms, Classic 11.4 → 11.4 ms (allowed: 5 % or 3 ms). Light in steps by shader replacement costs about
 1 ms on the card and nothing measurable in software; see `looks-survey.md`, "Phase 2.3 trial".
+
+## PLAN-looks Phase 3: Cel shading (2026-12-17)
+
+Same spin (`benchmarks/looks_spin.py --looks soft,cel`, `fili_5_seg`, 60 frames at 1920 × 1080, SSAA), three runs on
+the RTX 4070 SUPER (EGL), mean per frame: Soft 133.1 / 135.7 / 134.2 ms, Cel shading 168.7 / 168.6 / 166.7 ms: about
+**+34 ms**, inside the 40 ms allowance. The light in steps itself costs about 1 ms (Phase 2 trial); the rest is probably the
+medium outline drawn 1.6 times thicker round the outside (wider dilation in the NumPy outline pass; not measured apart) and outlines
+between touching structures. Software (llvmpipe): Soft 2.39 s, Cel shading 2.41 s.

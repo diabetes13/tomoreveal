@@ -188,7 +188,7 @@ def vignette_weight(W, H, cx, cy, size, softness, shape="round"):
 # ---------------------------------------------------------------------------------------------------------------
 LOOKS = (("Classic", "classic"), ("Soft", "soft"), ("Soft on black", "dark"), ("Ceramic", "ceramic"),
          ("Ceramic with see-through membranes", "ceramic_glass"), ("Glass membranes", "glass"), ("Illustration", "illustration"),
-         ("On the tomogram", "tomogram"))
+         ("Cel shading", "cel"), ("On the tomogram", "tomogram"))
 LOOK_NOTES = {
     "classic": "As in earlier versions: lit colours on black.",
     "soft": "White background, soft shadows in creases, thin outlines.",
@@ -198,6 +198,7 @@ LOOK_NOTES = {
     "glass": "Soft, with pale see-through membranes outlined at their outer edge.",
     "illustration": "Thick black outlines and flat light, like a textbook drawing.",
     "tomogram": "The structures over the grey tomogram slice.",
+    "cel": "Like an animated film: each colour in two or three flat shades instead of a smooth fade, with dark outlines.",
 }
 GLASS_OUTLINES = (("all edges", "all"), ("outer edge only", "outer"), ("none", "none"))
 MATERIALS = (("normal", "normal"), ("ceramic (matte, soft sheen)", "ceramic"))  # (PLAN-looks 1: X-ray removed, without_xray)
@@ -225,11 +226,19 @@ STYLE35_DEFAULTS = dict(preset="classic", background=None, shadow="none", reach=
                         **{  # PLAN-looks 2.2 (each default draws as before)
                             "shading": "smooth", "bands": 3, "band_edge": 0.03, "band_dark": 0.6, "highlight": "none",
                             "palette": "own", "clay_colour": "#c9c5be", "in_colour": None, "matcap": "plastic",  # (in_colour: a list)
-                            "outline_outer": 1.0, "depth_tint": "none", "floor": False})
+                            "outline_outer": 1.0, "depth_tint": "none", "floor": False,
+                            # PLAN-looks 3: soft shadows in flat steps (0: smooth), where the look's light comes from
+                            "shadow_steps": 0, "light_from": "front"})
 SHADINGS = (("smooth", "smooth"), ("in steps", "bands"), ("flat", "flat"), ("shiny material", "matcap"))
 HIGHLIGHTS = (("none", "none"), ("a shiny spot", "spot"), ("a light rim", "rim"))
 PALETTES = (("their own", "own"), ("pastel", "pastel"), ("bright", "bright"), ("clay (grey)", "clay"))
 SHINY = (("plastic", "plastic"), ("jelly", "jelly"), ("pearl", "pearl"), ("metal", "metal"))
+LIGHT_FROM = (("the viewer", "front"), ("the upper left", "upper_left"))  # both turn with the camera
+# camera lights of the looks with matte lighting: (direction in camera space, intensity)
+LOOK_LIGHTS = {"front": (((0.0, 0.0, 1.0), 0.7), ((-1.0, 1.0, 1.0), 0.3)),  # a head light and a fill from the upper left
+               # (PLAN-looks 3, tuned on the reference sheet: from further to the side, walls facing down the
+               # picture were all in the darkest shade)
+               "upper_left": (((-0.35, 0.45, 0.82), 0.7), ((0.0, 0.0, 1.0), 0.3))}
 DEPTH_TINTS = (("none", "none"), ("towards the background", "paper"), ("towards a pale haze", "haze"))
 LOOK_PRESETS = {
     "classic": dict(background="black", shadow="none", outline="off", between=False, glass=False, depth_fade="off", lighting=False, richer=False),
@@ -248,6 +257,9 @@ LOOK_PRESETS = {
                          depth_fade="light", lighting=True, richer=True, glass_outline="outer"),
     "tomogram": dict(background="tomogram", shadow="medium", outline="thin", outline_colour="dark", between=True, glass=False,
                      depth_fade="off", lighting=True, richer=False),
+    "cel": dict(background="white", shading="bands", bands=3, band_edge=0.03, band_dark=0.55, highlight="none", palette="own",
+                richer=True, outline="medium", outline_colour="shade", outline_outer=1.6, shadow="light", shadow_steps=2,
+                between=True, glass=False, depth_fade="off", lighting=True, light_from="upper_left"),
 }
 MEMBRANE_WORDS = ("membrane", "er", "envelope", "vesicle")
 

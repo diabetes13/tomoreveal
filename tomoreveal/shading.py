@@ -158,6 +158,29 @@ def apply(actors, L35):
             act._shade_code = code
 
 
+_STEPPED = {}  # (id(f), darkest, steps) -> (f, stepped): the same factor gives the same array (nothing re-sent)
+
+
+def stepped_shadow(f, darkest, steps):
+    """PLAN-looks 3: baked shadow factors (darkest..1) in `steps` flat levels from `darkest` to 1, split evenly; 0 or 1
+    = `f` as it is (smooth shadows)."""
+    steps = int(steps or 0)
+    if steps < 2 or not len(f):
+        return f
+    key = (id(f), round(float(darkest), 4), steps)
+    hit = _STEPPED.get(key)
+    if hit is not None and hit[0] is f:
+        return hit[1]
+    span = max(1e-6, 1.0 - float(darkest))
+    u = np.clip((np.asarray(f, np.float32) - darkest) / span, 0.0, 1.0)  # 0 deepest .. 1 open
+    k = np.minimum(np.floor(u * steps), steps - 1) / (steps - 1)
+    out = (darkest + k * span).astype(np.float32)
+    if len(_STEPPED) > 256:
+        _STEPPED.clear()
+    _STEPPED[key] = (f, out)
+    return out
+
+
 _EMPTY = []
 
 

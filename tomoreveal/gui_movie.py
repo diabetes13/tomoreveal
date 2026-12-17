@@ -1340,7 +1340,7 @@ class PartsPanel(QtW.QWidget):
         self._transition_rows(pid, p, form)
 
     EFFECT_ROWS = (("Look", "style"), ("Soft shadows", "shadow"), ("Outlines", "outline"), ("Depth fade", "depth_fade"), ("Membranes", "membranes"),
-                   ("Smoother membranes", "soften"), ("Shadows on the slice", "tomo_shadow"))
+                   ("Smoother membranes", "soften"), ("Shadows on the slice", "tomo_shadow"), ("In colour here", "in_colour"))
 
     def _effects_rows(self, pid, p, form):
         """Effects in this part only (3.5): shadows, outlines, depth fade, membranes. "As in the Look step" = the whole movie."""
@@ -1384,6 +1384,8 @@ class PartsPanel(QtW.QWidget):
                           "Thin parts are kept. The first time, the smoother surfaces take a few seconds to make. 'Flat sheet' "
                           "draws each membrane as a sheet of even thickness (its own flat settings in the Structures step); "
                           "on large data this can take a minute or more, and the movie waits for it" if name == "soften" else
+                          "With the look Clay with colour: what keeps its colour in this part: the structures the close-up "
+                          "is about, the structures ticked 'Keep in colour' in the Look step, or both" if name == "in_colour" else
                           f"{label} in this part: as in the Look step (the whole movie), or its own choice")
             fd.form.addRow(label, cb)
             if name == "outline":

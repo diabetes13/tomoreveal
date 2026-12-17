@@ -23,7 +23,8 @@ TILE_NAMES = {"ceramic_glass": "Ceramic and glass"}
 TILE_LINES = {"classic": "Lit colours on black", "soft": "White, soft shadows", "dark": "Soft shadows on black",
               "ceramic": "Matte, like porcelain", "ceramic_glass": "See-through membranes", "glass": "Pale see-through membranes",
               "illustration": "Thick outlines, flat light", "tomogram": "Over the tomogram slice",
-              "cel": "Light in flat steps, dark outlines", "cartoon": "Bright and flat, bold outlines"}
+              "cel": "Light in flat steps, dark outlines", "cartoon": "Bright and flat, bold outlines",
+              "clay": "Grey clay, your pick in colour"}
 BACKGROUNDS = (("Black", "black"), ("White", "white"), ("Light grey", "lightgrey"), ("Dark grey", "darkgrey"),
                ("Gradient (light grey to white)", "gradient"), ("The tomogram slice", "tomogram"), ("Sky blue", "sky"),
                ("Cream paper", "paper"), ("Warm grey", "clay"))

@@ -522,3 +522,9 @@ between touching structures. Software (llvmpipe): Soft 2.39 s, Cel shading 2.41 
 Same spin (`--looks soft,cartoon`), three runs on the RTX 4070 SUPER, mean per frame: Soft 138.0 / 137.5 / 139.3 ms,
 Cartoon 147.2 / 149.7 / 141.6 ms: **+4 to +12 ms** (no soft shadows to bake; thick outline, wider round the outside).
 Software: Soft 2.42 s, Cartoon 2.31 s.
+
+## PLAN-looks Phase 5: Clay with colour (2026-12-17)
+
+Same spin (`--looks soft,clay`), three runs on the RTX 4070 SUPER, mean per frame: Soft 128.0 / 129.0 / 128.6 ms, Clay
+with colour 73.7 / 74.5 / 73.9 ms: **about 55 ms faster** than Soft (no outline pass; the floor shadow is made once and
+kept). Software: Soft 2.45 s, Clay 1.76 s.

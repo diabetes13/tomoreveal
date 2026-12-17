@@ -57,6 +57,9 @@ PART_LOOK = {  # setting -> choices (the first is "as in the Look step", stored 
     "depth_fade": (("as in the Look step", None), ("off", "off"), ("light", "light"), ("medium", "medium"), ("strong", "strong")),
     "membranes": (("as in the Look step", None), ("their own colour", "own"), ("see-through (glass)", "glass"), ("solid colour", "cream")),
     "tomo_shadow": (("as in the Look step", None), ("on", True), ("off", False)),
+    # PLAN-looks 5 (Clay with colour): what keeps its colour in this part
+    "in_colour": (("as in the Look step", None), ("the structures in focus", "focus"), ("the ticked ones", "ticked"),
+                  ("both", "both")),
     # smoother membrane surfaces in this part (structures ticked "Treat as membrane"); the levels of volumes.SOFTEN, and
     # 3.7 3.3 (R10): volumes.FLAT, a flat sheet of even thickness (each structure's own flat settings, or the defaults)
     "soften": (("as in the Structures step", None), ("off", 0), ("a little", 1), ("more", 2), ("much", 3), ("flat sheet", 4)),

@@ -22,6 +22,18 @@ class ShadingRows:
                              "like an animated film, or each structure in its own colour with no light and shade")
         self.kind.activated.connect(lambda j: look35.set(shading=self.kind.itemData(j)))
         form.addRow("Light", self.kind)
+        self.palette = QtW.QComboBox(); self.palette.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.palette.setMinimumContentsLength(10)
+        for t, d in lk.PALETTES:
+            self.palette.addItem(t, d)
+        self.palette.setToolTip("The structures' colours in this look: their own, paler, brighter, or grey clay with the "
+                                "structures you choose kept in colour")
+        self.palette.activated.connect(lambda j: look35.set(palette=self.palette.itemData(j)))
+        form.addRow("Colours", self.palette)
+        self.keep = QtW.QPushButton("Keep in colour"); self.keep.setMenu(QtW.QMenu(self.keep))  # PLAN-looks 5 (Clay)
+        self.keep.setToolTip("Keep in colour: the structures that keep their own colour while the rest are grey clay, "
+                             "and whether what a close-up is about comes into colour")
+        form.addRow("In colour", self.keep)
         self.steps = QtW.QSpinBox(); self.steps.setRange(2, 4); self.steps.setSuffix(" shades")
         self.steps.setToolTip("How many flat shades each colour has, from the darkest to the full colour")
         self.steps.valueChanged.connect(lambda v: look35.set(bands=int(v)))
@@ -57,6 +69,37 @@ class ShadingRows:
         self.round_off.toggled.connect(self.set_round_off)
         form.addRow(self.round_off)
 
+    def _toggle_keep(self, what, on):
+        w = self.look35.win
+        if w.spec is None:
+            return
+        cur = set(lk.style35(w.spec).get("in_colour") or [])
+        cur = cur | {what} if on else cur - {what}
+        order = [k for k in self._keys() if k in cur] + [k for k in sorted(cur) if k not in self._keys() and k != "focus"]
+        self.look35.set(in_colour=order + (["focus"] if "focus" in cur else []))
+
+    def _fill_keep(self, L):
+        """The menu of the In colour button: what a close-up is about, then each structure; ticked = kept in colour."""
+        w = self.look35.win; cur = set(L.get("in_colour") or []); menu = self.keep.menu(); keys = self._keys()
+        n = len(cur)
+        self.keep.setText(f"Keep in colour ({n} chosen)" if n else "Keep in colour")
+        names = {c["key"]: (w.spec["classes"].get(c["key"]) or {}).get("name", c.get("name", c["key"]))
+                 for c in (w.info or {}).get("structures", [])}
+        sig = [(k, names.get(k, k)) for k in keys]
+        if getattr(self, "_keep_for", None) == sig:  # the same structures: only the ticks (the menu may be open)
+            for a in menu.actions():
+                if a.isCheckable():
+                    _quiet(a, lambda a=a: a.setChecked(a.data() in cur))
+            return
+        self._keep_for = sig; menu.clear()
+        a = menu.addAction("What a close-up is about"); a.setData("focus"); a.setCheckable(True); a.setChecked("focus" in cur)
+        a.setToolTip("In a close-up, the structures it is about come into colour as the camera moves in")
+        a.toggled.connect(lambda on: self._toggle_keep("focus", on))
+        menu.addSeparator()
+        for k in keys:
+            a = menu.addAction(names.get(k, k)); a.setData(k); a.setCheckable(True); a.setChecked(k in cur)
+            a.toggled.connect(lambda on, k=k: self._toggle_keep(k, on))
+
     def _keys(self):
         w = self.look35.win
         return [c["key"] for c in (w.info or {}).get("structures", [])]
@@ -79,6 +122,8 @@ class ShadingRows:
         _quiet(self.steps, lambda: self.steps.setValue(int(L.get("bands", 3))))
         _setv(self.softness, 100 * float(L.get("band_edge", 0.03))); _setv(self.darkest, 100 * float(L.get("band_dark", 0.6)))
         _quiet(self.light_from, lambda: self.light_from.setCurrentIndex(max(0, self.light_from.findData(L.get("light_from", "front")))))
+        _quiet(self.palette, lambda: self.palette.setCurrentIndex(max(0, self.palette.findData(L.get("palette", "own")))))
+        self._fill_keep(L); self.form.setRowVisible(self.keep, L.get("palette") == "clay")
         steps = kind == "bands"
         for w in (self.steps, self.softness, self.darkest):
             self.form.setRowVisible(w, steps)

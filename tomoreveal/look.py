@@ -189,7 +189,8 @@ def vignette_weight(W, H, cx, cy, size, softness, shape="round"):
 # ---------------------------------------------------------------------------------------------------------------
 LOOKS = (("Classic", "classic"), ("Soft", "soft"), ("Soft on black", "dark"), ("Ceramic", "ceramic"),
          ("Ceramic with see-through membranes", "ceramic_glass"), ("Glass membranes", "glass"), ("Illustration", "illustration"),
-         ("Cel shading", "cel"), ("Cartoon", "cartoon"), ("On the tomogram", "tomogram"))
+         ("Cel shading", "cel"), ("Cartoon", "cartoon"), ("Clay with colour", "clay"),
+         ("On the tomogram", "tomogram"))
 LOOK_NOTES = {
     "classic": "As in earlier versions: lit colours on black.",
     "soft": "White background, soft shadows in creases, thin outlines.",
@@ -200,6 +201,7 @@ LOOK_NOTES = {
     "illustration": "Thick black outlines and flat light, like a textbook drawing.",
     "tomogram": "The structures over the grey tomogram slice.",
     "cartoon": "Like a children's book: bright flat colours, one shiny spot and bold outlines, thicker round the outside.",
+    "clay": "Everything in matte grey clay with deep soft shadows, so the structures you choose stand out in colour.",
     "cel": "Like an animated film: each colour in two or three flat shades instead of a smooth fade, with dark outlines.",
 }
 GLASS_OUTLINES = (("all edges", "all"), ("outer edge only", "outer"), ("none", "none"))
@@ -265,6 +267,9 @@ LOOK_PRESETS = {
     "cartoon": dict(background="sky", shading="bands", bands=2, band_edge=0.0, band_dark=0.75, highlight="spot", palette="bright",
                     richer=False, outline="thick", outline_colour="black", outline_outer=2.2, shadow="none", between=True,
                     glass=False, depth_fade="off", lighting=True),
+    "clay": dict(background="clay", palette="clay", clay_colour="#c9c5be", in_colour=["focus"], shading="smooth", material="ceramic",
+                 shadow="strong", reach="long", outline="off", floor=True, depth_fade="light", glass=False, lighting=True,
+                 pastel=False, richer=True, between=False),
 }
 MEMBRANE_WORDS = ("membrane", "er", "envelope", "vesicle")
 
@@ -284,9 +289,15 @@ def part_style35(spec, own):
     L35 = style35(spec)
     if not own:
         return L35
+    ticked = [k for k in (L35.get("in_colour") or []) if k != "focus"]  # (Clay: the structures ticked in the Look step)
     if own.get("style") in LOOK_PRESETS:
         L35 = {**STYLE35_DEFAULTS, **LOOK_PRESETS[own["style"]], "background": L35["background"], "preset": own["style"]}
+        if L35.get("in_colour") is not None:  # a whole look for the part keeps the ticked structures in colour
+            L35["in_colour"] = ticked + [k for k in L35["in_colour"] if k not in ticked]
     L35 = dict(L35, **{k: v for k, v in own.items() if k in ("shadow", "outline", "depth_fade")})
+    how = own.get("in_colour")  # PLAN-looks 5: in colour in this part: the structures in focus, the ticked ones, both
+    if how in IN_COLOUR_HERE:
+        L35["in_colour"] = (ticked if how in ("ticked", "both") else []) + (["focus"] if how in ("focus", "both") else [])
     if "membranes" in own:
         L35.update(glass=own["membranes"] == "glass", membrane_colour=solid_colour(spec) if own["membranes"] == "cream" else None)
     return L35
@@ -314,7 +325,8 @@ def apply_look(spec, name):
     """Choose a look preset: it sets several settings at once (each can still be changed; the look then shows Custom).
     The colour chosen for solid membranes is remembered for the next time "solid colour" is chosen."""
     st = spec.setdefault("look", {}).setdefault("style35", {}); keep = st.get("solid_colour")
-    st.clear(); st.update(STYLE35_DEFAULTS); st.update(LOOK_PRESETS[name]); st["preset"] = name
+    import copy  # (a preset's lists, Clay's in_colour, must not be shared with the project)
+    st.clear(); st.update(STYLE35_DEFAULTS); st.update(copy.deepcopy(LOOK_PRESETS[name])); st["preset"] = name
     if keep:
         st["solid_colour"] = keep
     set_background(spec, st["background"])
@@ -459,6 +471,7 @@ def appearance(spec, ds, L35, s, k, component=None):
 
 
 CLAY = "#c9c5be"
+IN_COLOUR_HERE = ("focus", "ticked", "both")  # PLAN-looks 5: part["look"]["in_colour"]
 PASTEL_POSTER = 0.45
 HAZE = "#dfe7ef"  # far things mix towards this pale haze (depth_tint "haze")
 

@@ -202,6 +202,16 @@ def swap_of(part):
     return {"out": out, "in": inn, "at": (a, b), "style": style}
 
 
+def held_after(shots, pid):
+    """The Hold parts right after the part `pid` (without a view of their own): they go on showing its last picture."""
+    out = []
+    for p in shots[[s["id"] for s in shots].index(pid) + 1:] if any(s["id"] == pid for s in shots) else []:
+        if p.get("type") != "hold" or p.get("view"):
+            break
+        out.append(p)
+    return out
+
+
 def part_visibility(spec, frames, fps):
     """3.6: frames get "vis" = {structure key: 0..1 hidden} when some part other than a close-up hides structures.
     Each structure fades over HIDE_FADE s around the change (half before, half after); card frames keep the value
@@ -258,6 +268,12 @@ def part_visibility(spec, frames, fps):
                 r = min(1.0, max(0.0, (u - mid) / max(1e-6, a1 - mid)))  # ... and sharpens in the second half
                 if r < 1.0:
                     sharp.setdefault(i, {}).update({k: round(float(r * r * (3 - 2 * r)), 4) for k in w["in"]})
+        for h in held_after(shots, p["id"]):  # (2026-12-17: a Hold after the zoom-in keeps the model, not the segmentation)
+            for i, f in enumerate(frames):
+                if f.get("part") == h["id"]:
+                    target[i, outs] = np.maximum(target[i, outs], most)
+                    for j, k in zip(ins, w["in"]):
+                        target[i, j] = 1.0 if k in own[h["id"]] else 0.0
     target = ramp(target, max(1, int(round(HIDE_FADE * fps))))  # a linear ramp of n frames centred on each change
     for i, f in enumerate(frames):
         v = {k: round(float(q * q * (3 - 2 * q)), 4) for k, q in zip(keys, target[i]) if q > 1e-6}
@@ -898,6 +914,8 @@ def build_plan(spec, ds):
             start_fade(part, fade=0)  # the fly-in already faded the tomogram
             emit_main(n, anim, label, m2, ep)
             pose[0] = fp() if tpose is None else frames[-1]["pose"] if mv["kind"] == "turn" and frames else tpose(0.0)
+            if frames and frames[-1].get("part") == part["id"] and (fx_settings(part)["push"] or {}).get("on"):
+                pose[0] = dict(frames[-1]["pose"])  # (2026-12-17, the user: a Hold after a push-in zoomed back out)
         elif typ == "hold":
             vw = part.get("view") or None; A = []
             if vw:  # a view of its own (3.5): the camera flies there first

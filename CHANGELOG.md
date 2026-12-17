@@ -2,6 +2,8 @@
 
 ## Not released yet (after 3.14.0)
 
+- **A Hold keeps a zoomed-in close-up (2026-12-17)**: a **Hold** right after a close-up now goes on with its last picture. After a push-in (as in **Zoom in to a model**) it zoomed back out, and after a zoom-in that turns the segmentation into a model the segmentation came back. The scale bar shown in the close-up stays too, unless the Hold chooses otherwise.
+
 - **Window looks, checked step by step (2026-12-17)**:
   - Text buttons such as **+ Add a part**, **+ Add cut**, the **Draw** tools, **Layout boxes** and **Compact** now have the same rounded look as the other buttons, in light and dark. The menu arrow no longer covers "cut", and buttons that had a "▾" in their text no longer show two arrows.
   - On the dark window, tick boxes and round choice buttons were almost invisible when not ticked. They are now drawn clearly in both themes, also in lists and tables (the model's chains).

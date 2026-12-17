@@ -34,7 +34,7 @@ def named(ds, name):
 
 
 def shading(ren, k):
-    return np.asarray(ren.actors[k].mapper.GetInput().point_data["ao_rgb"], float)  # every point of the structure
+    return np.asarray(ren.actors[k].mapper.GetInput().point_data["shade_rgb"], float)  # every point of the structure
 
 
 def smooth_shadows(shade):

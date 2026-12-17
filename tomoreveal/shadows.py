@@ -34,7 +34,10 @@ def _shadow_selftest():
     out = vtk.vtkFileOutputWindow(); out.SetFileName(log); vtk.vtkOutputWindow.SetInstance(out)
     pl = pv.Plotter(off_screen=True, window_size=[200, 200], lighting=None)
     pl.add_mesh(pv.Plane(i_size=10, j_size=10), color="white")
-    pl.add_mesh(pv.Sphere(radius=1.5, center=(0, 0, 2)), color="white")
+    ball = pl.add_mesh(pv.Sphere(radius=1.5, center=(0, 0, 2)), color="white")
+    from .shading import shader_code  # light in steps (Looks): its shader must build with shadow maps too
+    ball.GetShaderProperty().AddFragmentShaderReplacement("//VTK::Light::Impl", True,
+                                                          shader_code({"shading": "bands", "highlight": "spot"}), False)
     grey = pv.Plane(center=(0, 0, -0.5), i_size=12, j_size=12); grey.point_data["I"] = np.linspace(0, 255, grey.n_points)
     pl.add_mesh(grey, scalars="I", cmap="gray", clim=(0, 255), lighting=False, show_scalar_bar=False)  # drawn like the slice
     lt = pv.Light(position=(0, 0, 10), focal_point=(0, 0, 0), light_type="scene light"); lt.positional = False

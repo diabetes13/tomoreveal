@@ -20,6 +20,16 @@ def _lookup(cache, key, owner):
     return hit[1] if hit is not None and hit[0] is owner else None
 
 
+def _set_cb(act, rgb, mesh):
+    """act._cb_rgb = rgb for `mesh`, keeping the earlier array when the colours are the same (PLAN-looks 2.1: then the
+    composer sends nothing to the graphics card again)."""
+    old = getattr(act, "_cb_rgb", None)
+    if old is not None and getattr(act, "_cb_for", None) is mesh and old.shape == rgb.shape and old.dtype == rgb.dtype \
+            and np.array_equal(old, rgb):
+        return
+    act._cb_rgb = rgb; act._cb_for = mesh
+
+
 class MeshStyles:
     def _styles_reset(self):
         """Each frame, before the styles: no structure coloured yet (the key lists what this frame colours)."""
@@ -78,7 +88,7 @@ class MeshStyles:
             col = np.asarray(act.GetProperty().GetColor(), np.float32); d = float(np.linalg.norm(col - own))
             if d > 1e-3:
                 t = min(1.0, d / 0.3); rgb = (1 - t) * rgb + t * col[None, :]
-            act._cb_rgb = rgb; act._cb_for = mesh; return
+            _set_cb(act, rgb, mesh); return
         if cb is None or mesh is None or mesh.n_points == 0:
             act._cb_rgb = None; return
         try:
@@ -90,7 +100,7 @@ class MeshStyles:
         col = np.asarray(act.GetProperty().GetColor(), np.float32); d = float(np.linalg.norm(col - own))
         if d > 1e-3:  # greyed or tinted in this part: towards that colour, smoothly with the change
             t = min(1.0, d / 0.3); rgb = (1 - t) * rgb + t * col[None, :]
-        act._cb_rgb = rgb; act._cb_for = mesh
+        _set_cb(act, rgb, mesh)
         ds = self.ds; key = ds.classes[kk]["key"]
         if key not in self._cb_keys:
             names = {c["key"]: c.get("name", c["key"]) for c in ds.classes.values()}
@@ -109,13 +119,8 @@ class MeshStyles:
             m = getattr(act, "_cb_for", None)
             if m is None or m.n_points != len(cb):
                 continue
-            if getattr(act, "_cb_shown", None) is not cb or getattr(act, "_cb_mesh", None) is not m or \
-                    getattr(act, "_cb_arr", None) is not m.GetPointData().GetArray("cb_rgb"):  # (another renderer may
-                m.point_data["cb_rgb"] = np.clip(cb * 255.0, 0, 255).astype(np.uint8)   # have coloured the same surface)
-                act._cb_shown, act._cb_mesh, act._cb_arr = cb, m, m.GetPointData().GetArray("cb_rgb")
-                act.mapper.SetInputData(m)
-            act.mapper.SetScalarModeToUsePointFieldData(); act.mapper.SelectColorArray("cb_rgb")
-            act.mapper.SetColorModeToDirectScalars(); act.mapper.ScalarVisibilityOn()
+            from .shading import vertex_colours
+            vertex_colours(act, m, None, None, cb)  # PLAN-looks 2.1: the same composer as the shadows
 
     # ---- mesh styles
     def _lines_of(self, kk, mesh, kind, spacing):

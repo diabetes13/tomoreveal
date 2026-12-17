@@ -24,7 +24,8 @@ TILE_LINES = {"classic": "Lit colours on black", "soft": "White, soft shadows", 
               "ceramic": "Matte, like porcelain", "ceramic_glass": "See-through membranes", "glass": "Pale see-through membranes",
               "illustration": "Thick outlines, flat light", "tomogram": "Over the tomogram slice"}
 BACKGROUNDS = (("Black", "black"), ("White", "white"), ("Light grey", "lightgrey"), ("Dark grey", "darkgrey"),
-               ("Gradient (light grey to white)", "gradient"), ("The tomogram slice", "tomogram"))
+               ("Gradient (light grey to white)", "gradient"), ("The tomogram slice", "tomogram"), ("Sky blue", "sky"),
+               ("Cream paper", "paper"), ("Warm grey", "clay"))
 
 
 def saved_presets():

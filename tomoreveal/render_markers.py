@@ -255,15 +255,18 @@ class ChainMoves:
                 if own:  # (2026-12-16: its own colour in this part)
                     from .common import hex2rgb
                     a.mapper.ScalarVisibilityOff(); a.GetProperty().SetColor(*hex2rgb(own))
-                elif "model_rgb" in mesh.point_data:
-                    a.mapper.SetScalarModeToUsePointFieldData(); a.mapper.SelectColorArray("model_rgb")
-                    a.mapper.SetColorModeToDirectScalars(); a.mapper.ScalarVisibilityOn()
+                elif "model_rgb" in mesh.point_data:  # PLAN-looks 2.1: through the composer (uint8 as they are)
+                    from .shading import vertex_colours
+                    src = mesh.GetPointData().GetArray("model_rgb")
+                    vertex_colours(a, mesh, None, None, lambda m=mesh: np.asarray(m.point_data["model_rgb"]), cb_src=src)
                 else:
                     a.mapper.ScalarVisibilityOff(); a.GetProperty().SetColor(*act.GetProperty().GetColor())
                 M4, op = placement(how, q, centre, cc, size)
                 self._set_matrix(a, M4)
                 set_opacity(a, base * op); a.SetVisibility(base * op > 0.002)
                 translucent |= 0.002 < base * op < 0.999
+                from . import shading  # (PLAN-looks 2.3: the look's light, like the model's own actor)
+                shading.apply([a], getattr(self, "_l35", {}))
         return translucent
 
 
@@ -319,6 +322,8 @@ class ModelMorph:
         a.mapper.SetClippingPlanes(A.mapper.GetClippingPlanes())
         a.GetProperty().SetColor(*((1 - u) * ca + u * cb)); op = (1 - u) * oa + u * ob
         set_opacity(a, op); a.SetVisibility(op > 0.002)
+        from . import shading  # (PLAN-looks 2.3: the look's light, like the models' own actors)
+        shading.apply([a], getattr(self, "_l35", {}))
         # (2026-12-16 real models: the blend is sampled coarsely, so a detailed model turned into a smooth blob at
         # once. Over the first and last MORPH_EDGE of the change the model itself fades out of / into the blend, which
         # rests on it meanwhile.)

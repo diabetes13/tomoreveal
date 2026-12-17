@@ -1,0 +1,207 @@
+"""PLAN-looks: shared shading code (no Qt).
+
+Phase 2.1: one colour composer. The colour each surface point is drawn with is made here, in one place, and written into
+one point array, "shade_rgb": the structure's colour (or its colours from a measurement or a model's chains) times the
+baked soft shadow. It is sent to the graphics card only when one of its inputs changed (about 60 ms at 9 M triangles)."""
+import numpy as np
+
+ARRAY = "shade_rgb"
+
+
+def vertex_colours(act, mesh, col=None, factor=None, cb=None, cb_src=None):
+    """Show `mesh` on actor `act` coloured per point, through the array "shade_rgb":
+    col: the actor's colour (r, g, b in 0..1), used when there are no colours per point;
+    factor: baked soft shadow per point (0..1), or None;
+    cb: colours per point, (n, 3) floats in 0..1 (a measurement), or uint8 already in 0..255 (a model's chains), or a
+        function giving them (made only when needed); cb_src: what stands for cb when checking for a change (default cb).
+    Returns True when the colours were made and sent again (an input changed), False when the ones there were kept."""
+    src = cb if cb_src is None else cb_src
+    ctup = None if col is None else tuple(np.round(np.asarray(col, np.float32), 4))
+    key = (id(mesh), ctup, id(factor), id(src))
+    # the identity checks matter: an id() is reused once its object is let go (3.7 1.1, R24), and a mesh may have been
+    # coloured by another actor or renderer since (its "shade_rgb" is checked too)
+    fresh = getattr(act, "_sh_key", None) != key or getattr(act, "_sh_mesh", None) is not mesh or \
+        getattr(act, "_sh_f", None) is not factor or getattr(act, "_sh_src", None) is not src or \
+        getattr(act, "_sh_arr", None) is not mesh.GetPointData().GetArray(ARRAY)
+    if fresh:
+        c = cb() if callable(cb) else cb
+        if c is not None and c.dtype == np.uint8 and factor is None:
+            rgb = np.ascontiguousarray(c[:, :3])
+        else:
+            base = (np.asarray(col, np.float32)[None, :] if c is None else c)
+            if c is not None and c.dtype == np.uint8:
+                base = c[:, :3].astype(np.float32) / 255.0
+            rgb = np.clip((base if factor is None else factor[:, None] * base) * 255.0, 0, 255).astype(np.uint8)
+            if rgb.shape[0] != mesh.n_points:
+                rgb = np.broadcast_to(rgb, (mesh.n_points, 3)).copy()
+        mesh.point_data[ARRAY] = rgb
+        act._sh_key, act._sh_mesh, act._sh_f, act._sh_src = key, mesh, factor, src
+        act._sh_arr = mesh.GetPointData().GetArray(ARRAY)
+        act.mapper.SetInputData(mesh)
+    m = act.mapper
+    m.SetScalarModeToUsePointFieldData(); m.SelectColorArray(ARRAY); m.SetColorModeToDirectScalars(); m.ScalarVisibilityOn()
+    return fresh
+
+
+def forget(act):
+    """Drop what vertex_colours remembers about an actor (Renderer.reset_frame_state)."""
+    act._sh_key = act._sh_mesh = act._sh_f = act._sh_src = act._sh_arr = None
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 2.3: how light falls, drawn on the graphics card by a fragment shader replacement (way (A) of the trial,
+# docs/dev/looks-survey.md). VTK applies custom replacements to its shader template, before it fills in its own code,
+# so only its "//VTK::" tags can be matched; the code goes after the light step and keeps the tag.
+# ---------------------------------------------------------------------------------------------------------------
+TAG = "//VTK::Light::Impl"
+# a light from the upper left, a little towards the viewer, in view space (x right, y up, z towards the viewer)
+KEY_LIGHT = np.array([-0.45, 0.55, 0.70]) / np.linalg.norm([-0.45, 0.55, 0.70])
+HALF = (KEY_LIGHT + np.array([0.0, 0.0, 1.0])) / np.linalg.norm(KEY_LIGHT + np.array([0.0, 0.0, 1.0]))
+# shiny materials (PLAN-looks 2.3 / Phase 7), made here from a few numbers, never from pictures:
+# (base light, light from the key light, highlight, highlight power, rim, rim power)
+MATCAPS = {"plastic": (0.30, 0.75, 0.55, 48.0, 0.12, 3.0), "jelly": (0.45, 0.55, 0.75, 96.0, 0.40, 2.0),
+           "pearl": (0.55, 0.45, 0.30, 16.0, 0.35, 2.5), "metal": (0.15, 0.25, 0.85, 28.0, 0.10, 4.0)}
+PEARL_A, PEARL_B = (1.0, 0.86, 0.92), (0.82, 0.92, 1.0)
+
+
+def matcap_colour(own, n, kind):
+    """Colour (N, 3, 0..1) of a shiny material for surface colours `own` (N, 3) and view-space normals `n` (N, 3).
+    The same formula as the shader (shader_code), so the gallery, tests and pictures agree."""
+    own = np.asarray(own, float); n = np.asarray(n, float); n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+    b, kd, ks, p, kr, rp = MATCAPS.get(kind, MATCAPS["plastic"])
+    d = np.maximum(n @ KEY_LIGHT, 0.0)[:, None]; s = np.maximum(n @ HALF, 0.0)[:, None] ** p
+    r = (1.0 - np.maximum(n[:, 2], 0.0))[:, None] ** rp
+    if kind == "jelly":
+        col = own * (b + kd * d) + ks * s + kr * r * (own * 0.5 + 0.5)
+    elif kind == "pearl":
+        t = (0.5 + 0.5 * n[:, 0])[:, None]; tint = np.asarray(PEARL_A) * (1 - t) + np.asarray(PEARL_B) * t
+        col = (own * 0.6 + 0.4 * tint) * (b + kd * d) + ks * s + kr * r * tint
+    elif kind == "metal":
+        env = (0.5 + 0.5 * n[:, 1])[:, None]
+        col = own * (b + 0.65 * env * env + kd * d) + ks * s * (own * 0.4 + 0.6) + kr * r
+    else:
+        col = own * (b + kd * d) + ks * s + kr * r
+    return np.clip(col, 0.0, 1.0)
+
+
+def _v3(v):
+    return "vec3(%.6f, %.6f, %.6f)" % tuple(float(x) for x in v)
+
+
+def _matcap_glsl(kind):
+    b, kd, ks, p, kr, rp = MATCAPS.get(kind, MATCAPS["plastic"])
+    head = (f"    float d = max(dot(n, {_v3(KEY_LIGHT)}), 0.0);\n"
+            f"    float s = pow(max(dot(n, {_v3(HALF)}), 0.0), {p:.4f});\n"
+            f"    float r = pow(1.0 - max(n.z, 0.0), {rp:.4f});\n")
+    if kind == "jelly":
+        body = f"    vec3 col = own * ({b:.4f} + {kd:.4f} * d) + {ks:.4f} * s + {kr:.4f} * r * (own * 0.5 + 0.5);\n"
+    elif kind == "pearl":
+        body = (f"    vec3 tint = mix({_v3(PEARL_A)}, {_v3(PEARL_B)}, 0.5 + 0.5 * n.x);\n"
+                f"    vec3 col = (own * 0.6 + 0.4 * tint) * ({b:.4f} + {kd:.4f} * d) + {ks:.4f} * s + {kr:.4f} * r * tint;\n")
+    elif kind == "metal":
+        body = (f"    float env = 0.5 + 0.5 * n.y;\n"
+                f"    vec3 col = own * ({b:.4f} + 0.65 * env * env + {kd:.4f} * d) + {ks:.4f} * s * (own * 0.4 + 0.6) + {kr:.4f} * r;\n")
+    else:
+        body = f"    vec3 col = own * ({b:.4f} + {kd:.4f} * d) + {ks:.4f} * s + {kr:.4f} * r;\n"
+    return head + body + "    fragOutput0.rgb = clamp(col, 0.0, 1.0);\n"
+
+
+def shader_code(L35, lit=True):
+    """The code put after VTK's light step for these look settings, or None (today's smooth light: nothing replaced).
+    lit: the actor is drawn with light (its shader has a normal); without, only steps and flat colour are possible."""
+    kind = L35.get("shading", "smooth"); hl = L35.get("highlight", "none")
+    if kind not in ("bands", "flat", "matcap") and (hl == "none" or not lit):
+        return None
+    out = [TAG, "  if (diffuseIntensity > 1e-4) {  // TomoReveal looks (shading.shader_code)",
+           "    vec3 own = diffuseColor / diffuseIntensity;  // the surface's colour, with its baked shadow"]
+    if lit:
+        out.append("    vec3 n = normalize(normalVCVSOutput);")
+    if kind == "matcap" and lit:
+        out.append(_matcap_glsl(L35.get("matcap", "plastic")))
+    elif kind == "flat":
+        out.append("    fragOutput0.rgb = own;")
+    elif kind == "bands" or kind == "matcap":  # (a shiny material on an unlit surface: steps of nothing = its colour)
+        nb = float(max(2, min(4, int(L35.get("bands", 3))))) if kind == "bands" else 1.0
+        w = max(1e-4, float(L35.get("band_edge", 0.03)) * nb); dark = float(L35.get("band_dark", 0.6))
+        if kind == "bands":
+            # the light is read back from the colour VTK made (specular is off for these looks), so it works with any
+            # number of lights, and in a shader without light (there: fully lit)
+            out += ["    float base = max(dot(diffuseColor, vec3(1.0)), 1e-4);",
+                    "    float lit = clamp(dot(fragOutput0.rgb - ambientColor, vec3(1.0)) / base, 0.0, 0.9999);",
+                    f"    float y = lit * {nb:.1f};",
+                    f"    float k = min(floor(y) + smoothstep(1.0 - {w:.4f}, 1.0, fract(y)), {nb - 1:.1f});",
+                    f"    fragOutput0.rgb = own * mix({dark:.4f}, 1.0, k / {nb - 1:.1f});"]
+        else:
+            out.append("    fragOutput0.rgb = own;")
+    if lit and hl == "spot":  # a hard white spot where the surface faces the light
+        out.append(f"    fragOutput0.rgb = mix(fragOutput0.rgb, vec3(0.97), 0.9 * smoothstep(0.955, 0.97, dot(n, {_v3(HALF)})));")
+    elif lit and hl == "rim":  # a light rim round the edge
+        out.append("    fragOutput0.rgb = mix(fragOutput0.rgb, own * 0.4 + 0.6, 0.6 * smoothstep(0.55, 0.8, 1.0 - max(n.z, 0.0)));")
+    out.append("  }")
+    return "\n".join(out) + "\n"
+
+
+def apply(actors, L35):
+    """Put the look's light into every actor's shader (or take it out). Called at the end of Renderer._apply_styles.
+    The code is kept on the actor (`_shade_code`): VTK builds a shader again only when it changes."""
+    for act in actors:
+        if act is None:
+            continue
+        pr = act.GetProperty(); lit = bool(pr.GetLighting()) and pr.GetInterpolation() != 3  # (3: PBR, other code)
+        code = shader_code(L35, lit)
+        if code is not None and L35.get("shading", "smooth") == "bands":
+            pr.SetSpecular(0.0)  # the steps read the light back from the colour: no highlight in it
+        if getattr(act, "_shade_code", None) != code:
+            sp = act.GetShaderProperty(); sp.ClearAllFragmentShaderReplacements()
+            if code is not None:
+                sp.AddFragmentShaderReplacement(TAG, True, code, False)
+            act._shade_code = code
+
+
+_EMPTY = []
+
+
+def for_id_pass(act):
+    """Before the id pass: the actor without its look's shader code (the id picture stays flat with every look).
+    Returns the shader property to put back afterwards, or None when nothing was changed."""
+    own = act.GetShaderProperty()
+    if own is None or not own.GetNumberOfShaderReplacements():
+        return None
+    if not _EMPTY:
+        from vtkmodules.vtkRenderingOpenGL2 import vtkOpenGLShaderProperty
+        _EMPTY.append(vtkOpenGLShaderProperty())
+    act.SetShaderProperty(_EMPTY[0])
+    return own
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 2.3: a soft shadow on a floor under the scene
+# ---------------------------------------------------------------------------------------------------------------
+FLOOR_LIGHT = np.array([-0.35, 0.45, 1.0]) / np.linalg.norm([-0.35, 0.45, 1.0])  # from the scene towards the light
+FLOOR_DARK = 0.45      # how dark the shadow is where it is deepest
+FLOOR_MARGIN = 0.6     # the floor reaches this share of the shown box beyond it on each side
+FLOOR_CELLS = 256      # along its longer side
+FLOOR_MAX_POINTS = 400_000
+
+
+def floor_shadow(points_list, z, lo, hi, light_to=FLOOR_LIGHT, cells=FLOOR_CELLS):
+    """(shadow 0..1 (ny, nx), origin (x, y), cell size): what the surfaces' points cast on the plane at height z, along
+    the light, on a grid over the box (lo, hi) (x and y) widened by FLOOR_MARGIN, blurred softly."""
+    from scipy import ndimage
+    lo = np.asarray(lo, float)[:2]; hi = np.asarray(hi, float)[:2]; span = np.maximum(hi - lo, 1.0)
+    lo = lo - FLOOR_MARGIN * span; hi = hi + FLOOR_MARGIN * span; size = hi - lo
+    cell = float(max(size) / cells); nx, ny = int(np.ceil(size[0] / cell)) + 1, int(np.ceil(size[1] / cell)) + 1
+    L = np.asarray(light_to, float); lz = max(0.2, L[2]); hits = np.zeros(nx * ny, np.float32)
+    total = sum(len(p) for p in points_list); step = max(1, total // FLOOR_MAX_POINTS)
+    for pts in points_list:
+        p = np.asarray(pts, np.float32)[::step]
+        p = p[p[:, 2] > z]
+        if not len(p):
+            continue
+        t = (p[:, 2] - z) / lz
+        x = (p[:, 0] - L[0] * t - lo[0]) / cell; y = (p[:, 1] - L[1] * t - lo[1]) / cell
+        ok = (x >= 0) & (x < nx) & (y >= 0) & (y < ny)
+        hits += np.bincount(y[ok].astype(np.int64) * nx + x[ok].astype(np.int64), minlength=nx * ny).astype(np.float32)
+    m = ndimage.binary_closing(hits.reshape(ny, nx) > 0, iterations=2).astype(np.float32)
+    m = ndimage.gaussian_filter(m, max(1.5, 0.012 * cells))
+    return np.clip(m * 1.6, 0.0, 1.0), lo, cell

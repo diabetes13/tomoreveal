@@ -43,7 +43,7 @@ def state(ren):
     for kk, act in ren.actors.items():
         m = act.mapper.GetInput()
         out[kk] = (bool(act.GetVisibility()), bool(act.mapper.GetScalarVisibility()),
-                   None if m is None or "ao_rgb" not in m.point_data else np.asarray(m.point_data["ao_rgb"]).copy())
+                   None if m is None or "shade_rgb" not in m.point_data else np.asarray(m.point_data["shade_rgb"]).copy())
     out["slice"] = np.asarray(ren.img.point_data["I"]).copy()
     return out
 
@@ -110,7 +110,7 @@ def test_reset_frame_state_clears_the_caches(setup):
     ren.draw(plan.frames[0], spec, SIZE)
     ren.reset_frame_state()
     assert ren._shadow_key is None and ren._light_key is None and ren._soften_now == {}
-    assert all(getattr(act, "_ao_key", None) is None for act in ren.actors.values())
+    assert all(getattr(act, "_sh_key", None) is None for act in ren.actors.values())
     check(ren, Renderer(ds, headless=True), samples(plan, spec), spec)
 
 

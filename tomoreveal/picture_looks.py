@@ -5,6 +5,8 @@ import contextlib
 
 import numpy as np
 
+from .shading import FLOOR_DARK
+
 from .common import hex2rgb
 from .storyboard import class_spec
 
@@ -19,6 +21,7 @@ class PictureLooks:
     def _apply_baked_shadows(self, spec, L35):
         """Soft shadows baked into the vertex colours (the colour each actor has now, times the shadow factor)."""
         from .look import SHADOW_DARKEST, BakedShadows
+        from .shading import vertex_colours
         on = L35["shadow"] != "none"
         acts = [(kk, act, act._shown_mesh if getattr(act, "_rest", False) else self.mesh_of(kk)) for kk, act in self.actors.items()]
         acts += [(kk, act, act._shown_mesh) for (kk, _), act in self.comp_actors.items() if act is not None]  # objects in focus
@@ -74,17 +77,40 @@ class PictureLooks:
             cb = getattr(act, "_cb_rgb", None)  # PLAN-3.7 12: colours from a measurement, per point
             if cb is not None and len(cb) != len(f):
                 cb = None
-            key = (id(mesh), tuple(np.round(col, 4)), id(f), id(cb))
-            # the identity checks matter: an id() is reused once its object is let go (3.7 1.1, R24), and a mesh may
-            # have been coloured by another actor or renderer since (its "ao_rgb" is checked too)
-            if getattr(act, "_ao_key", None) != key or getattr(act, "_ao_mesh", None) is not mesh or \
-                    getattr(act, "_ao_f", None) is not f or getattr(act, "_ao_rgb", None) is not mesh.GetPointData().GetArray("ao_rgb"):
-                rgb = np.clip(f[:, None] * (col[None, :] if cb is None else cb) * 255.0, 0, 255).astype(np.uint8)
-                mesh.point_data["ao_rgb"] = rgb; act._ao_key = key; act._ao_mesh = mesh; act._ao_f = f
-                act._ao_rgb = mesh.GetPointData().GetArray("ao_rgb")
-                m = act.mapper; m.SetInputData(mesh); m.SetScalarModeToUsePointFieldData(); m.SelectColorArray("ao_rgb")
-                m.SetColorModeToDirectScalars()
-            act.mapper.ScalarVisibilityOn()
+            vertex_colours(act, mesh, col, f, cb)  # PLAN-looks 2.1: one composer, one array ("shade_rgb")
+
+    def _apply_floor(self, spec, L35, transparent, box):
+        """PLAN-looks 2.3: a soft shadow on a floor under the lowest point of the shown box, from a light above the
+        scene: one unlit square in the background's colour, darker where the structures' shadow falls. Never in
+        transparent pictures (nor layer movies), and only on a plain background colour."""
+        import pyvista as pv
+        from .shading import floor_shadow
+        bg = spec.get("style", {}).get("bg", "#000000")
+        want = bool(L35.get("floor")) and not transparent and L35.get("background") not in ("gradient", "tomogram")
+        act = getattr(self, "floor_actor", None)
+        if not want:
+            if act is not None:
+                act.SetVisibility(False)
+            return
+        nz, ny, nx = self.shape  # (the clip box's faces may stand far outside the grid when nothing is clipped)
+        x0, y0, z0, x1, y1, z1 = box
+        x0, y0, z0 = max(float(x0), -0.5), max(float(y0), -0.5), max(float(z0), -0.5)
+        x1, y1 = min(float(x1), nx - 0.5), min(float(y1), ny - 0.5)
+        vis = self._visible_points(); zf = float(z0) - 0.5
+        key = (zf, x0, y0, x1, y1, bg, tuple((kk, id(m)) for kk, m in vis))
+        if getattr(self, "_floor_key", None) != key or not all(a is b for a, b in zip(getattr(self, "_floor_src", []), [m for _, m in vis])):
+            m, (ox, oy), cell = floor_shadow([mm.points for _, mm in vis], zf, (x0, y0), (x1, y1))
+            gy, gx = m.shape
+            grid = pv.ImageData(dimensions=(gx, gy, 1), spacing=(cell, cell, 1.0), origin=(ox, oy, zf)).extract_surface(algorithm=None)
+            rgb = np.asarray(hex2rgb(bg), np.float32)[None, :] * (1.0 - FLOOR_DARK * m.ravel()[:, None])
+            grid.point_data["floor_rgb"] = np.clip(rgb * 255.0, 0, 255).astype(np.uint8)
+            if act is None:
+                act = self.floor_actor = self.pl.add_mesh(grid, scalars="floor_rgb", rgb=True, lighting=False, pickable=False,
+                                                          reset_camera=False, render=False, show_scalar_bar=False)
+            else:
+                act.mapper.SetInputData(grid)
+            self._floor_key, self._floor_src = key, [m for _, m in vis]
+        act.SetVisibility(True)
 
     def _slice_depth(self, W, H):
         """Distance from the camera (along its view direction) of the tomogram slice at every pixel (rows from the top),
@@ -178,6 +204,7 @@ class PictureLooks:
         """Draw every shown structure in a flat colour of its own, opaque, without the slice: (RGB image, depth buffer
         (rows from the top), {id colour: structure id}). For outlines between touching structures and of see-through ones."""
         from vtkmodules.util.numpy_support import vtk_to_numpy
+        from . import shading
         self.scene_depth()  # kept before this pass draws over it
         saved = []; W, H = size; ids = {}; self._id_actors = {}
         objs = [(kk, a) for kk, a in self.actors.items() if a.GetVisibility() and kk not in skip] + \
@@ -190,7 +217,7 @@ class PictureLooks:
                   getattr(self, "crop_actor", None), *getattr(self, "line_actors", {}).values(),
                   *[a for t in getattr(self, "marker_actors", {}).values() for a in t],
                   *getattr(self, "blur_actors", {}).values(), *getattr(self, "chain_actors", {}).values(),
-                  getattr(self, "morph_actor", None)]
+                  getattr(self, "morph_actor", None), getattr(self, "floor_actor", None)]
         # (10.4: the structure's own actor stands for its inside here; 12: mesh lines get no outline)
         for a in others + hidden:
             if a is not None:
@@ -201,6 +228,9 @@ class PictureLooks:
             m, pr = self._id_look(a)
             pr.SetColor(c[0] / 255, c[1] / 255, c[2] / 255)
             saved.append(("look", a, (a.GetMapper(), a.GetProperty()))); a.SetMapper(m); a.SetProperty(pr)
+            own_sp = shading.for_id_pass(a)  # PLAN-looks 2.3: the look's shader code never reaches the id picture
+            if own_sp is not None:
+                saved.append(("shader", a, own_sp))
         peel = self.peeling; self._set_peeling(False)
         self.pl.set_background((0, 0, 0)); self.bg = None  # set again by the next frame
         # Plain drawing for this pass (_flat_pass): real shadows with these unlit flat colours gave "Could not set shader
@@ -215,6 +245,8 @@ class PictureLooks:
             for kind, a, v in saved:
                 if kind == "vis":
                     a.SetVisibility(v)
+                elif kind == "shader":
+                    a.SetShaderProperty(v)
                 else:
                     a.SetMapper(v[0]); a.SetProperty(v[1])
             self._set_peeling(peel)
@@ -260,6 +292,12 @@ class PictureLooks:
                 t = fade_of(lin, fg)
             m = t > 0.002
             to = xp.asarray([255.0, 255.0, 255.0]) if L35["background"] == "tomogram" else bgc
+            tint = L35.get("depth_tint", "none")  # PLAN-looks 2.3: towards the background itself, or a pale haze
+            if tint == "haze":
+                from .look import HAZE
+                to = xp.asarray(hex2rgb(HAZE)) * 255
+            elif tint == "paper":
+                to = bgc
             out[..., :3][m] = out[..., :3][m] * (1 - t[m][:, None]) + to * t[m][:, None]
         if L35["outline"] != "off":
             going = {kk: w for kk, w in getattr(self, "_presence", {}).items()}
@@ -296,7 +334,13 @@ class PictureLooks:
                 edge &= ~xp.isin(code, xp.asarray(plain))
             w = OUTLINE_PX[L35["outline"]] * H / 1080.0
             it = int(max(0, round((w - 1.0) / 2)))
-            if it:
+            outer = float(L35.get("outline_outer", 1.0) or 1.0)
+            if outer > 1.0:  # PLAN-looks 2.3: silhouettes (next to the background) thicker than the edges inside
+                sil = edge & nd.binary_dilation(bg, iterations=1, **bf)
+                it_o = int(max(0, round((w * outer - 1.0) / 2)))
+                edge = (nd.binary_dilation(edge, iterations=it, **bf) if it else edge) | \
+                    (nd.binary_dilation(sil, iterations=it_o, **bf) if it_o else sil)
+            elif it:
                 edge = nd.binary_dilation(edge, iterations=it, **bf)
             if L35["glass"] and L35["glass_outline"] != "all":  # see-through membranes: only their outer edge, or none
                 key0 = idimg[..., 0].astype(xp.int64) * 65536 + idimg[..., 1].astype(xp.int64) * 256 + idimg[..., 2]
@@ -310,6 +354,8 @@ class PictureLooks:
             alpha = xp.clip(nd.gaussian_filter(edge.astype(xp.float32), 0.5) * 1.6, 0, 1) * 0.9
             glow = L35["outline_colour"] == "glow"
             col = xp.zeros((H, W, 3), xp.float32) + {"black": 0.0, "glow": 190.0}.get(L35["outline_colour"], 40.0)
+            if L35["outline_colour"] == "paper":  # PLAN-looks 2.3: a dark shade of the background
+                col = col * 0 + xp.asarray(hex2rgb(spec.get("style", {}).get("bg", "#000000")), xp.float32) * 255 * 0.35
             if L35["outline_colour"] in ("shade", "glow") or L35["glass"]:
                 key = idimg[..., 0].astype(xp.int64) * 65536 + idimg[..., 1].astype(xp.int64) * 256 + idimg[..., 2]
                 lut = {c[0] * 65536 + c[1] * 256 + c[2]: kk for c, kk in ids.items()}

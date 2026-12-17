@@ -204,8 +204,9 @@ MATERIALS = (("normal", "normal"), ("ceramic (matte, soft sheen)", "ceramic"))  
 MEMBRANE_LOOKS = (("their own colour", "own"), ("see-through (glass)", "glass"), ("solid colour (ceramic)", "cream"))
 CREAM = "#efe7d4"
 BACKGROUNDS = (("black", "black"), ("white", "white"), ("light grey", "lightgrey"), ("gradient (light grey to white)", "gradient"),
-               ("the tomogram slice", "tomogram"))
-BG_COLOURS = {"black": "#000000", "white": "#ffffff", "lightgrey": "#e6e7ea", "darkgrey": "#1c1f26", "gradient": "#ffffff", "tomogram": "#ffffff"}
+               ("the tomogram slice", "tomogram"), ("sky blue", "sky"), ("cream paper", "paper"), ("warm grey", "clay"))
+BG_COLOURS = {"black": "#000000", "white": "#ffffff", "lightgrey": "#e6e7ea", "darkgrey": "#1c1f26", "gradient": "#ffffff", "tomogram": "#ffffff",
+              "sky": "#dcecf7", "paper": "#f6efdf", "clay": "#e9e7e3"}  # (PLAN-looks 2.2: sky, paper, clay)
 GRADIENT_TOP = "#d4d7dc"
 SHADOW_LEVELS = (("none", "none"), ("light", "light"), ("medium", "medium"), ("strong", "strong"))
 SHADOW_DARKEST = {"none": 1.0, "light": 0.6, "medium": 0.3, "strong": 0.15}  # brightness in the deepest creases
@@ -214,13 +215,22 @@ REACH_SCALE = {"short": 0.6, "normal": 1.0, "long": 1.8}
 OUTLINES = (("off", "off"), ("thin", "thin"), ("medium", "medium"), ("thick", "thick"))
 OUTLINE_PX = {"off": 0.0, "thin": 1.5, "medium": 2.5, "thick": 3.5}  # at 1080 lines, scaled with the frame height
 OUTLINE_COLOURS = (("dark", "dark"), ("black", "black"), ("darker shade of each colour", "shade"),
-                   ("glowing, in each colour", "glow"))
+                   ("glowing, in each colour", "glow"), ("a dark shade of the background", "paper"))
 FADES = (("off", "off"), ("light", "light"), ("medium", "medium"), ("strong", "strong"))
 FADE_AMOUNT = {"off": 0.0, "light": 0.25, "medium": 0.5, "strong": 0.7}
 STYLE35_DEFAULTS = dict(preset="classic", background=None, shadow="none", reach="normal", outline="off", outline_colour="dark",
                         between=False, glass=False, glass_opacity=0.3, glass_colour="#e6dcc4", depth_fade="off", lighting=False,
                         richer=False, glass_outline="all", material="normal", pastel=False, membrane_colour=None,
-                        brightness=1.0, colour_strength=1.0)  # (2026-12-13: 1 = the colours as they are)
+                        brightness=1.0, colour_strength=1.0,  # (2026-12-13: 1 = the colours as they are)
+                        **{  # PLAN-looks 2.2 (each default draws as before)
+                            "shading": "smooth", "bands": 3, "band_edge": 0.03, "band_dark": 0.6, "highlight": "none",
+                            "palette": "own", "clay_colour": "#c9c5be", "in_colour": None, "matcap": "plastic",  # (in_colour: a list)
+                            "outline_outer": 1.0, "depth_tint": "none", "floor": False})
+SHADINGS = (("smooth", "smooth"), ("in steps", "bands"), ("flat", "flat"), ("shiny material", "matcap"))
+HIGHLIGHTS = (("none", "none"), ("a shiny spot", "spot"), ("a light rim", "rim"))
+PALETTES = (("their own", "own"), ("pastel", "pastel"), ("bright", "bright"), ("clay (grey)", "clay"))
+SHINY = (("plastic", "plastic"), ("jelly", "jelly"), ("pearl", "pearl"), ("metal", "metal"))
+DEPTH_TINTS = (("none", "none"), ("towards the background", "paper"), ("towards a pale haze", "haze"))
 LOOK_PRESETS = {
     "classic": dict(background="black", shadow="none", outline="off", between=False, glass=False, depth_fade="off", lighting=False, richer=False),
     "soft": dict(background="white", shadow="medium", outline="thin", outline_colour="dark", between=True, glass=False, depth_fade="medium",
@@ -376,7 +386,7 @@ def presence(s, key):
     return max(0.0, min(1.0, w))
 
 
-def look_appearance(spec, ds, L35, k):
+def look_appearance(spec, ds, L35, k, unclay=False):
     """(colour, opacity) of structure k as the look draws it, before any close-up: its own colour and opacity, all
     structures' opacity, glass or cream membranes, richer colours on light backgrounds, pastel."""
     from .common import hex2rgb
@@ -393,6 +403,13 @@ def look_appearance(spec, ds, L35, k):
         col = richer(col)
     if L35["pastel"] and not mem:
         col = pastel(col)
+    pal = L35.get("palette", "own")  # PLAN-looks 2.3: how the look changes the colours
+    if pal == "pastel":
+        col = pastel(col, PASTEL_POSTER)
+    elif pal == "bright":
+        col = bright(col)
+    elif pal == "clay" and not unclay and not in_colour(L35, ds.classes[k]["key"]):
+        col = hex2rgb(L35.get("clay_colour") or CLAY)
     col = tuned(col, L35.get("brightness", 1.0), L35.get("colour_strength", 1.0))
     return col, op
 
@@ -414,10 +431,31 @@ def appearance(spec, ds, L35, s, k, component=None):
         else:
             to = (0.27, 0.27, 0.27) if ocol == "grey" else tuple(v * 0.3 for v in col) if ocol == "darken" else col
         col = tuple(a + (b - a) * e for a, b in zip(col, to))
+    if e > 0 and focus and L35.get("palette") == "clay" and "focus" in (L35.get("in_colour") or []) \
+            and not in_colour(L35, key):  # PLAN-looks 2.3: Clay: what the close-up is about comes into colour
+        own = look_appearance(spec, ds, L35, k, unclay=True)[0]
+        col = tuple(a + (b - a) * e for a, b in zip(col, own))
     if e > 0 and not legacy and (mode.get("each") or {}).get(key) == "glass":  # see-through in this close-up
         col = tuple(a + (b - a) * e for a, b in zip(col, hex2rgb(L35["glass_colour"])))
         op *= 1.0 - e * (1.0 - float(L35["glass_opacity"]))
     return col, op * closeup_factor(dict(s, target={"items": [{"structure": kk, "component": c} for kk, c in items]}), key, component)
+
+
+CLAY = "#c9c5be"
+PASTEL_POSTER = 0.45
+HAZE = "#dfe7ef"  # far things mix towards this pale haze (depth_tint "haze")
+
+
+def in_colour(L35, key):
+    """Clay: whether structure `key` keeps its own colour (ticked; "focus" is handled per frame in `appearance`)."""
+    return key in (L35.get("in_colour") or [])
+
+
+def bright(rgb):
+    """Brighter colours for the Cartoon look: more saturated and lighter, the hue kept, dark colours lifted."""
+    import colorsys
+    h, s, v = colorsys.rgb_to_hsv(*[min(1.0, max(0.0, float(c))) for c in rgb])
+    return colorsys.hsv_to_rgb(h, min(1.0, s * 1.3), 0.35 + 0.65 * v)
 
 
 def pastel(rgb, amount=0.3):

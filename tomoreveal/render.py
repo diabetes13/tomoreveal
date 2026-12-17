@@ -206,6 +206,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         shadows, the lights, a part's own surfaces, objects in focus, the vignette, depth peeling. The next frame is
         then drawn as by a fresh renderer. Called when a movie starts and when the preview takes the renderer back
         after other pictures (thumbnails, estimates, Explore)."""
+        from .shading import forget
         ds = self.ds
         self._shadow_key, self._shadow_src, self._slice_key, self._slice_src = None, [], None, None
         self._light_key, self._soften_now, self._vig, self.bg, self._card_cache = None, {}, None, None, {}
@@ -214,7 +215,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             if m is not None:  # (a style may have put a thinned-out copy in, see _apply_styles)
                 act.mapper.SetInputData(m)
             self._shown[k] = m; act._shown_mesh = m; act._rest = False
-            act._ao_key = act._ao_mesh = act._ao_f = act._ao_rgb = None
+            forget(act)
         for a in self.comp_actors.values():
             if a is not None:
                 self.pl.remove_actor(a, render=False)
@@ -641,6 +642,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self._show_path(s, spec, preview)
         self._apply_lighting(lk)
         self._apply_slice_texture(s, spec, lk, show_slice and flat_z, cb)
+        self._apply_floor(spec, L35, transparent, (x0, y0, z0, x1, y1, z1))  # PLAN-looks 2.3
         self._vig = self._vignette_state(s, spec, lk, size)
         if rough and self._vig is not None:
             self._vig = dict(self._vig, blur=0.0)  # (the background blur waits for the full picture)
@@ -1056,6 +1058,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             self._colour_by(spec, kk, act, st, self._drawn_mesh(kk, act))  # PLAN-3.7 12: colour by a measurement
             glass |= self._mesh_style(spec, kk, act, st, getattr(self, "_style_size", self.size))  # 12: mesh styles
             pr.SetFrontfaceCulling(pr.GetOpacity() < 0.999)  # see-through: one layer per wall (see set_opacity)
+        from . import shading  # PLAN-looks 2.3: how light falls (steps, flat, shiny), on the graphics card
+        shading.apply([act for _, act, _ in objs], getattr(self, "_l35", {}))
         return glass
 
     def _dots_mesh(self, k, mesh, size):

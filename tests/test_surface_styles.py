@@ -134,7 +134,7 @@ def test_mesh_styles_have_no_shadows_or_outlines_and_colours_go_under_shadows(st
     assert kv not in idmap.values() and km in idmap.values()
     am = ren.actors[km]
     assert am.mapper.GetScalarVisibility()
-    arr = ren._drawn_mesh(km, am).point_data["ao_rgb"].astype(float)  # shadows times the height colours
+    arr = ren._drawn_mesh(km, am).point_data["shade_rgb"].astype(float)  # shadows times the height colours
     cb = am._cb_rgb * 255
     assert np.all(arr <= cb + 1.0) and np.corrcoef(arr[:, 2], cb[:, 2])[0, 1] > 0.5
     spec["classes"][keys["vesicles"]]["style"] = {}; spec["classes"][keys["membrane"]]["style"] = {}

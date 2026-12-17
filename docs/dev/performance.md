@@ -501,3 +501,10 @@ warm-up frame. Branch `release-looks` (= `free-rotation` 2aeeb1c). Mean per fram
 
 The budget for a new look is Soft + 40 ms = **170 ms** on the card. Soft costs about 85 ms more than Soft on black
 there: that is the outline pass (id pass + NumPy edges), which movies run with NumPy, not CuPy.
+
+## PLAN-looks Phase 2: shared shading code (2026-12-17)
+
+Same spin as Phase 0 (`benchmarks/looks_spin.py`, `fili_5_seg`, RTX 4070 SUPER via EGL), median of 3 runs, before →
+after the one colour composer (`shading.vertex_colours`) and the shader hook: Soft 127.2 → 128.2 ms, Ceramic
+43.1 → 42.6 ms, Classic 11.4 → 11.4 ms (allowed: 5 % or 3 ms). Light in steps by shader replacement costs about
+1 ms on the card and nothing measurable in software; see `looks-survey.md`, "Phase 2.3 trial".

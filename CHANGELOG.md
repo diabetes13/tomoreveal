@@ -2,6 +2,9 @@
 
 ## Not released yet (after 3.14.0)
 
+- **Peel away the objects you click (2026-12-17)**: **+ Add a part ▸ Peel away…** offers **Objects I click…**: click the objects (Shift-click: a whole structure), press Esc, and they fade away slowly during the part, showing what is behind them, and stay gone afterwards. Any part's **Move an object** has the same **fade away (peel)** choice, with **Come back at the end**.
+- **New close-ups hold still (2026-12-17)**: a close-up added in the window no longer orbits; choose orbit, rock or wiggle in its settings when you want motion. Older projects and the command line are unchanged.
+
 - **A Hold keeps a zoomed-in close-up (2026-12-17)**: a **Hold** right after a close-up now goes on with its last picture. After a push-in (as in **Zoom in to a model**) it zoomed back out, and after a zoom-in that turns the segmentation into a model the segmentation came back. The scale bar shown in the close-up stays too, unless the Hold chooses otherwise.
 
 - **Window looks, checked step by step (2026-12-17)**:

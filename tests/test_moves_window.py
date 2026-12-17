@@ -68,6 +68,8 @@ def test_close_up_spin_around_x_and_a_clicked_centre(window):
     key = win.st.ds.key_of(next(iter(win.st.ds.meshes)))
     part = sb.focus_shot({"class": key}, "c"); win.editor.insert(part, None); pump(app)
     pid = part["id"]
+    assert win.parts_panel.part(pid)["motion"] == "none"  # (2026-12-17: new close-ups hold still)
+    win.parts_panel.part(pid)["motion"] = "orbit"; win.editor.commit(); pump(app)
     r = rows(app, win, pid)
     assert r["Camera movement"].currentData() == "spin" and r["Axis"].currentData() == "z"  # an orbit, read as a spin around Z
     choose(app, r["Axis"], "x")

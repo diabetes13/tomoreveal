@@ -620,6 +620,8 @@ def window_part_defaults(part, has_tomogram):
     the close-up of a slice) keeps it; the command line and old movies are not touched."""
     if has_tomogram and part.get("type") in WINDOW_TOMOGRAM_PARTS and shot_tomogram(part).get("mode", "default") == "default":
         part["tomogram"] = tomogram_setting("hidden")
+    if part.get("type") == "focus" and part.get("motion") == "orbit" and "move" not in part:
+        part["motion"] = "none"  # 2026-12-17, the user: every new part holds still (no orbit or wiggle) until asked
     if part.get("type") == "path" and (part.get("source") or {}).get("kind") == "points" and not part.get("waypoints") \
             and part.get("zoom_all") is None:
         part["zoom_all"] = WINDOW_PATH_ZOOM  # 2026-12-15: the user's wish, a wider view along a new path

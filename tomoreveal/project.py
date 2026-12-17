@@ -94,6 +94,10 @@ FEATURES = {
                      lambda spec: any(isinstance(p, dict) and isinstance(p.get("object_move"), dict)
                                       and ((p["object_move"].get("move") or {}).get("kind") in ("lift", "explode"))
                                       for p in spec.get("shots") or [])),
+    "object_fade": ("objects that fade away on their own",  # 2026-12-17 (peel away clicked objects): an older version
+                    lambda spec: any(isinstance(p, dict) and isinstance(p.get("object_move"), dict)  # would spin them
+                                     and ((p["object_move"].get("move") or {}).get("kind") == "fade")
+                                     for p in spec.get("shots") or [])),
     "object_moves": ("objects that turn on their own",  # PLAN-3.7 11.1: an older version would leave them still
                      lambda spec: any(isinstance(p, dict) and isinstance(p.get("object_move"), dict) and p["object_move"].get("items")
                                       for p in spec.get("shots") or [])),

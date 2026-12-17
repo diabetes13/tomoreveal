@@ -41,12 +41,19 @@ def object_rows(panel, pid, p, form):
     kind = _combo([(ob.KIND_WORDS[k], k) for k in ob.KINDS], m["move"]["kind"], "How the objects move during this part. "
                   "Turn: by the angle, and they stay turned in the parts after it. Spin: whole turns. Rock: back and forth. "
                   "Lift out: they rise out of the tomogram, turn, and come back. Explode: each object moves away from "
-                  "the middle of them all, and back.")
+                  "the middle of them all, and back. Fade away: they peel away, showing what is behind them.")
     kind.activated.connect(lambda i: change(lambda o: o.setdefault("move", {}).__setitem__("kind", kind.itemData(i)), True))
     axis = _combo([("around Z", "z"), ("around X", "x"), ("around Y", "y")], m["move"]["axis"] if m["move"]["axis"] in ("x", "y", "z") else "z",
                   "The axis they turn around, through their middle")
     axis.activated.connect(lambda i: change(lambda o: o.setdefault("move", {}).__setitem__("axis", axis.itemData(i))))
     k0 = m["move"]["kind"]
+    if k0 == "fade":  # 2026-12-17: peel away the objects clicked
+        form.addRow("Move", kind)
+        back = QtW.QCheckBox("Come back at the end"); back.setChecked(m["back"])
+        back.setToolTip("Off: they fade away over the whole part and stay gone in the parts after it, until another part "
+                        "moves them. On: they fade out, then come back before the part ends.")
+        back.toggled.connect(lambda on: change(lambda o: o.__setitem__("back", bool(on))))
+        form.addRow("", back); return
     if k0 in ("lift", "explode"):  # after PLAN-3.7 (11.5)
         _lift_rows(m, kind, change, form); _note(form); return
     ws = [kind, axis]

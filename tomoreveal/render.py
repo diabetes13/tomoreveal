@@ -1312,6 +1312,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         R, c, n = np.asarray(om["R"], float), np.asarray(om["c"], float), om.get("cut")
         M = matrix(R, c, t=om.get("t"))  # (11.5: a lift moves them up too)
         ex = om.get("ex")  # 11.5: explode, each object its own way
+        gone = min(1.0, max(0.0, float(om.get("fade") or 0.0)))  # 2026-12-17: objects peeling away
         byk = {}
         for key, comp in om["items"]:
             k = ds.id_of(key)
@@ -1326,6 +1327,13 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 if m is not getattr(sa, "_shown_mesh", None):  # (an actor not drawn from a surface of its own yet has none)
                     sa.mapper.SetInputData(m); sa._shown_mesh = m
                 sa._rest = True; sa._moving = True
+                continue
+            if gone > 0.0 and any(cid is None for cid in comps):  # the whole structure peels away
+                set_opacity(sa, sa.GetProperty().GetOpacity() * (1.0 - gone)); sa.SetVisibility(gone < 0.999)
+                sil = getattr(self, "sil_actors", {}).get(k)
+                if sil is not None and gone >= 0.999:
+                    sil.SetVisibility(False)
+                translucent |= gone < 0.999
                 continue
             if any(cid is None for cid in comps):  # the whole structure turns
                 if n is not None:
@@ -1349,8 +1357,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                     act.mapper.SetInputData(m); act._shown_mesh = m
                 act._om_cut = n is not None
                 col, op = appearance(spec, ds, L35, s, k, cid)
-                op = min(op, sa.GetProperty().GetOpacity())
-                act.SetVisibility(True); act.GetProperty().SetColor(*col); set_opacity(act, op)
+                op = min(op, sa.GetProperty().GetOpacity()) * (1.0 - gone)
+                act.SetVisibility(gone < 0.999); act.GetProperty().SetColor(*col); set_opacity(act, op)
                 translucent |= op < 0.999
                 Mi = M
                 if ex is not None:  # 11.5: this object moves away from the middle

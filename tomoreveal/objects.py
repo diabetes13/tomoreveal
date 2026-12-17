@@ -15,6 +15,9 @@ and come down again when "back"; "shadow": a soft shadow on the slice below them
 distance from it, and back when "back") adds "ex" = {"a": 0..1, "far"}. Without "back" they stay up / apart, as a Turn
 stays turned.
 
+2026-12-17: kind "fade" (Peel away ▸ objects I click) adds "fade" = 0..1 gone to "om"; they stay gone after the part
+unless "back" (default off for a fade).
+
 part["go"] = "fade" (missing: as always) / "shrink" / "sink" / "pop": how the structures the part hides go (and come
 back); frames get "vgo" = {key: style} where a structure is on its way, only when some part chooses other than fade.
 """
@@ -22,10 +25,10 @@ import math
 
 import numpy as np
 
-KINDS = ("turn", "spin", "rock", "wobble", "lift", "explode")
+KINDS = ("turn", "spin", "rock", "wobble", "lift", "explode", "fade")
 KIND_WORDS = {"turn": "turn (and stay turned)", "spin": "spin (whole turns)", "rock": "rock (back and forth)",
-              "wobble": "wobble", "lift": "lift out", "explode": "explode (move apart)"}
-DEFAULT_ANGLE = {"turn": 90.0, "rock": 30.0, "wobble": 15.0, "spin": 360.0, "lift": 180.0, "explode": 0.0}
+              "wobble": "wobble", "lift": "lift out", "explode": "explode (move apart)", "fade": "fade away (peel)"}
+DEFAULT_ANGLE = {"turn": 90.0, "rock": 30.0, "wobble": 15.0, "spin": 360.0, "lift": 180.0, "explode": 0.0, "fade": 0.0}
 STAYS = ("turn",)  # kinds that keep their end after the part (lift / explode too when they don't go back)
 GO_STYLES = (("fade", "fade"), ("shrink", "shrink"), ("sink into the slice", "sink"), ("pop", "pop"))
 
@@ -44,13 +47,24 @@ def move_of(part):
     mv.setdefault("axis", "z"); mv.setdefault("turns", 1.0); mv.setdefault("cycles", 1.0)
     ang = om.get("angle"); ang = DEFAULT_ANGLE[mv["kind"]] if ang is None else float(ang)
     return dict(items=items, move=mv, angle=ang, centre=om.get("centre"), cut=om.get("cut"), ease=om.get("ease", "gentle"),
-                height=float(om.get("height", 1.5)), back=bool(om.get("back", True)), shadow=bool(om.get("shadow", True)),
+                height=float(om.get("height", 1.5)), back=bool(om.get("back", mv["kind"] != "fade")), shadow=bool(om.get("shadow", True)),
                 far=float(om.get("far", 0.6)))
 
 
 def stays(om):
     """Whether the objects keep the end of this move after the part."""
-    return om["move"]["kind"] in STAYS or (om["move"]["kind"] in ("lift", "explode") and not om["back"])
+    return om["move"]["kind"] in STAYS or (om["move"]["kind"] in ("lift", "explode", "fade") and not om["back"])
+
+
+def faded(om, u):
+    """2026-12-17 "peel away the objects I click": 0..1 of the way gone, u of the way through the part. Without "back"
+    they fade over the whole part (as a structure peels away) and stay gone; with it out over the first 40 %, back
+    over the last 30 %."""
+    from .transitions import smooth01
+    u = min(1.0, max(0.0, float(u)))
+    if not om["back"]:
+        return smooth01(u)
+    return smooth01(min(1.0, u / 0.4)) * (1.0 - smooth01(min(1.0, max(0.0, (u - 0.7) / 0.3))))
 
 
 def lift_explode(om, u):
@@ -94,7 +108,7 @@ def rotation(om):
     """u (0..1 over the part's main frames) -> 3x3 rotation of the objects."""
     from .moves import rotation_fn
     from .transitions import smooth01
-    if om["move"]["kind"] == "explode":
+    if om["move"]["kind"] in ("explode", "fade"):
         return lambda u: np.eye(3)
     if om["move"]["kind"] == "lift":  # a turn about Z while up
         turn = rotation_fn({"kind": "turn", "axis": "z"}, om["angle"], np.array([0, 0, 1.0]))
@@ -144,6 +158,8 @@ def frame_moves(spec, ds, frames):
                     f["shadow"] = round(up, 4)
             elif kind == "explode":
                 f["ex"] = {"a": round(lift_explode(om, u)[0], 5), "far": om["far"]}
+            elif kind == "fade":
+                f["fade"] = round(faded(om, u), 5)
         part, L = by_id[pid], len(m)  # (a piece of a split part plays its stretch of the move, review 2026-12-09)
         u0, u1 = span_u(part, 0, L), span_u(part, L - 1, L)
         for i in idx:

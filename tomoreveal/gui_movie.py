@@ -84,6 +84,9 @@ def ask_flythrough(win):
     return out
 
 
+CLICK_OBJECTS = "__click__"  # Peel away: objects clicked in the picture, not a whole structure
+
+
 def ask_cut_open(win, structures=None, peel=False):
     """PLAN-3.7 10.3: what to cut open (or peel away) and how: {"key", "kind", "opens"} or None for Cancel.
     structures: [(key, name)] to choose from (None: the part's own target, no choice). Tests replace this."""
@@ -92,9 +95,12 @@ def ask_cut_open(win, structures=None, peel=False):
     sc = None
     if structures:
         sc = QtW.QComboBox()
+        if peel:  # 2026-12-17: single objects too
+            sc.addItem("Objects I click…", CLICK_OBJECTS)
         for k, n in structures:
             sc.addItem(n, k)
-        sc.setToolTip("The structure that fades away, leaving what is inside it" if peel else
+        sc.setToolTip("The structure that fades away, leaving what is inside it. Objects I click: after Add, click the "
+                      "objects that should fade (Esc when done)" if peel else
                       "The structure to open, for example the outer membrane. Everything else stays whole.")
         form.addRow("Structure", sc)
     kind = opens = None
@@ -506,6 +512,13 @@ class MovieEditor(QtC.QObject):
         got = me.ask_cut_open(self.win, self._structure_choices(), peel=True)
         if not got or got.get("key") is None:
             return
+        if got["key"] == me.CLICK_OBJECTS:  # 2026-12-17: the objects clicked fade away, the rest stays
+            from . import gui_clicks as clk
+            from . import objects as ob
+            part = sb.new_part("overview", motion="none", seconds=4.0, caption="")
+            part["object_move"] = dict(ob.new_move([], kind="fade"), back=False)
+            self.insert(part, after)
+            self.win.clicks.start(clk.MoveObjects(part["id"], fade=True)); return
         key = got["key"]; name = self.win.parts_panel._name(key)
         part = sb.new_part("overview", motion="none", seconds=4.0, caption="")
         part["each"] = {key: "hide"}; part["peel"] = True

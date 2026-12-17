@@ -72,6 +72,30 @@ MODEL_FORMS = (("as set for the model", None), ("as from afar", "far"), ("fine s
                ("cartoon (ribbons)", "cartoon"), ("atoms as sticks", "sticks"), ("atoms as balls", "balls"))
 
 
+COLOURS_KEY = "model_colours"  # part["look"]["model_colours"] = {model key: {"colour": scheme, "chains": [...]}}
+
+
+def model_colours_of(part):
+    """{model key: {"colour": a models.COLOURS / MESH_COLOURS value, "chains": [highlighted chain ids]}} of a part
+    (2026-12-17: a model coloured its own way in this part), checked."""
+    from .models import COLOURS, MESH_COLOURS
+    ok = {v for _t, v in COLOURS + MESH_COLOURS}
+    own = (part or {}).get("look") if isinstance((part or {}).get("look"), dict) else {}
+    got = own.get(COLOURS_KEY); out = {}
+    for k, v in (got.items() if isinstance(got, dict) else ()):
+        if not isinstance(k, str) or not isinstance(v, dict):
+            continue
+        e = {}
+        if v.get("colour") in ok:
+            e["colour"] = v["colour"]
+        ch = v.get("chains")
+        if isinstance(ch, list) and ch and all(isinstance(c, str) for c in ch):
+            e["chains"] = sorted(set(ch))
+        if e:
+            out[k] = e
+    return out
+
+
 def model_forms_of(part):
     """{model key: how it is drawn in this part} (how: one of MODEL_FORMS, never None), from part["look"]["models"]."""
     own = (part or {}).get("look") if isinstance((part or {}).get("look"), dict) else {}
@@ -91,6 +115,9 @@ def part_look(part):
     forms = model_forms_of(part)  # 2026-12-17: how each model is drawn in this part (cartoon, sticks ...)
     if forms:
         out[MODELS] = forms
+    cols = model_colours_of(part)
+    if cols:
+        out[COLOURS_KEY] = cols
     sty = own.get("styles")  # PLAN-3.7 12: {structure key: its style in this part} (look.style_of)
     if isinstance(sty, dict):
         sty = {k: v for k, v in sty.items() if isinstance(k, str) and isinstance(v, dict) and v}
@@ -103,11 +130,12 @@ def part_looks(spec, frames, fps):
     """Each frame gets "lk" (its part's own look settings); the first frames after a change also get "lkfrom" (the
     settings before) and "lkq" (0..1), so the picture blends smoothly from one look into the next."""
     own = {p.get("id"): part_look(p) for p in spec.get("shots", [])}
-    prev_p = None  # 2026-12-17: a Hold that goes on with the picture before it keeps that part's model forms
+    prev_p = None  # 2026-12-17: a Hold that goes on with the picture before it keeps that part's model forms and colours
     for p in [q for q in spec.get("shots", []) if q.get("on", True)]:
-        if prev_p is not None and p.get("type") == "hold" and not isinstance(p.get("step"), dict) and not p.get("view") \
-                and MODELS not in own.get(p.get("id"), {}) and own.get(prev_p.get("id"), {}).get(MODELS):
-            own[p["id"]] = dict(own.get(p["id"]) or {}, **{MODELS: own[prev_p["id"]][MODELS]})
+        if prev_p is not None and p.get("type") == "hold" and not isinstance(p.get("step"), dict) and not p.get("view"):
+            for name in (MODELS, COLOURS_KEY):
+                if name not in own.get(p.get("id"), {}) and own.get(prev_p.get("id"), {}).get(name):
+                    own[p["id"]] = dict(own.get(p["id"]) or {}, **{name: own[prev_p["id"]][name]})
         prev_p = p
     steps = {p.get("id") for p in spec.get("shots", []) if isinstance(p.get("step"), dict)}
     n0 = max(1, int(round(LOOK_BLEND * fps))); prev, since, start, n = None, None, 0, n0

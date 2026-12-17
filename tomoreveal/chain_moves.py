@@ -82,6 +82,40 @@ def assembly_seconds(a):
     return a["gap"] * (len(a["order"]) - 1) + a["each"]
 
 
+def change_seconds(part):
+    """How long a chain's own look takes to change at the start of a part: a step's Change takes, else GO_SECONDS."""
+    st = part.get("step") if isinstance(part.get("step"), dict) else None
+    ch = st.get("change") if st else None
+    return max(1e-3, float(ch)) if isinstance(ch, (int, float)) and not isinstance(ch, bool) and ch > 0 else GO_SECONDS
+
+
+def _mix_hex(a, b, u):
+    from .common import hex2rgb
+    x, y = np.asarray(hex2rgb(a)), np.asarray(hex2rgb(b)); m = (1 - u) * x + u * y
+    return "#" + "".join(f"{int(round(v * 255)):02x}" for v in m)
+
+
+def look_entry(before, now, u):
+    """The "mfx" entry of a chain whose look goes from `before` to `now` ({opacity, colour}; {} = as usual), u of the way:
+    ["fade", 1 - opacity, colour, share of that colour] or None when it is drawn as usual."""
+    op = (1 - u) * before.get("opacity", 1.0) + u * now.get("opacity", 1.0)
+    cb, cn = before.get("colour"), now.get("colour")
+    if cb and cn:
+        col, mix = (cn if cb == cn or u >= 1.0 else _mix_hex(cb, cn, u)), 1.0
+    elif cn or cb:
+        col, mix = cn or cb, (u if cn else 1.0 - u)
+    else:
+        col, mix = None, 0.0
+    if op >= 0.9995 and (col is None or mix <= 1e-4):
+        return None
+    v = ["fade", round(1.0 - op, 4)]
+    if col is not None and mix > 1e-4:
+        v.append(col)
+        if mix < 0.9999:
+            v.append(round(mix, 4))
+    return v
+
+
 def chain_frames(spec, frames, fps):
     """Fill "mch" and "mfx" in frames (see the module's text)."""
     shots = [p for p in spec.get("shots", []) if p.get("on", True)]
@@ -127,14 +161,16 @@ def chain_frames(spec, frames, fps):
                     x = ease((ta - j * a["gap"]) / a["each"])
                     q = 1.0 - x if a["kind"] == "assemble" else x
                     mfx.setdefault(key, {})[c] = [a["how"], round(q, 4)]
-            for key, d in looks.get(pid, {}).items():  # see-through or own colour in this part (on their own actors)
-                for c, e in d.items():
+            lb = looks.get(prev_of.get(pid), {}) if prev_of.get(pid) else looks.get(pid, {})  # (the first part: no change)
+            u = ease(t / change_seconds(p)) if lb != looks.get(pid, {}) else 1.0  # 2026-12-17: blended, not a jump
+            ln = looks.get(pid, {})
+            for key in set(ln) | (set(lb) if u < 1.0 else set()):  # see-through or own colour (on their own actors)
+                for c in set(ln.get(key, {})) | (set(lb.get(key, {})) if u < 1.0 else set()):
                     if c in set(mch.get(key, [])) or c in mfx.get(key, {}):
                         continue
-                    v = ["fade", round(1.0 - e.get("opacity", 1.0), 4)]
-                    if e.get("colour"):
-                        v.append(e["colour"])
-                    mfx.setdefault(key, {})[c] = v
+                    v = look_entry(lb.get(key, {}).get(c, {}), ln.get(key, {}).get(c, {}), u)
+                    if v is not None:
+                        mfx.setdefault(key, {})[c] = v
             for key, d in mfx.items():  # (a chain moving is drawn by itself, not with the model)
                 for c in d:
                     if c in mch.get(key, []):

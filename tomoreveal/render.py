@@ -244,6 +244,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 form = (getattr(self, "_forms_now", None) or {}).get(gk)  # 2026-12-17: the part's own form wins
                 if form != "far":
                     mesh = self._model_close(spec, kk, form) or mesh
+                cols = (getattr(self, "_colours_now", None) or {}).get(gk)
+                if cols and mesh is not None:
+                    mesh = self._recoloured(kk, mesh, cols)
                 hid = sorted(set((getattr(self, "_mch_now", None) or {}).get(gk) or []) | set((getattr(self, "_mfx_now", None) or {}).get(gk) or {}))
                 self.__dict__.setdefault("_chain_src", {})[kk] = mesh  # (the moving chains are cut from it)
                 if hid and mesh is not None:
@@ -295,6 +298,23 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             except (M.UserError, OSError):
                 return None
         return got
+
+    def _recoloured(self, kk, mesh, cols):
+        """A model's mesh in a part's own colours (2026-12-17), kept per mesh and colours."""
+        from . import models as M
+        key = (kk, id(mesh), json.dumps(cols, sort_keys=True)); cache = self.__dict__.setdefault("_recolour_cache", {})
+        hit = cache.get(key)
+        if hit is not None and hit[0] is mesh:
+            return hit[1]
+        settings, vox = self.ds.model_info[kk]
+        try:
+            mf = M.read(settings["path"]); out = M.recolour(mesh, mf, settings.get("place"), vox, cols)
+        except (M.UserError, OSError, KeyError, TypeError, ValueError):
+            return mesh
+        if len(cache) > 16:
+            cache.clear()
+        cache[key] = (mesh, out)
+        return out
 
     def _without_chains(self, kk, mesh, ids):
         """A model's mesh without the chains a part hides (2026-12-16), kept per mesh and set of chains."""
@@ -518,6 +538,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self._crop_now = s.get("crop") if isinstance(s.get("crop"), dict) else None  # 10.5 D2
         self._cam_now = pose_camera(self._framer(spec, size), s["pose"]) if getattr(ds, "model_info", None) else None
         self._forms_now = own.get("models") if isinstance(own.get("models"), dict) else {}  # 2026-12-17: a model's form here
+        self._colours_now = own.get("model_colours") if isinstance(own.get("model_colours"), dict) else {}  # ... colours
         self._use_surfaces(spec, own.get("soften"))
         bg = style.get("bg", "#000000"); bgkey = (bg, L35["background"] == "gradient")
         if bgkey != self.bg:

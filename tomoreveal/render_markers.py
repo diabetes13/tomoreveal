@@ -220,6 +220,21 @@ class ChainMoves:
         cache[key] = (src, out, np.asarray(out.points, float).mean(0) if out is not None and out.n_points else None)
         return out
 
+    def _mixed_chain(self, mesh, rgb, mix):
+        """A chain's mesh with point colours "mix_rgb" part way from its usual colours to rgb (kept per 1/50)."""
+        mix = round(float(mix) * 50) / 50
+        cache = self.__dict__.setdefault("_chain_mix_cache", {}); key = (id(mesh), tuple(np.round(rgb, 3)), mix)
+        hit = cache.get(key)
+        if hit is not None and hit[0] is mesh:
+            return hit[1]
+        out = mesh.copy()
+        base = np.asarray(mesh.point_data["model_rgb"], np.float32)
+        out.point_data["mix_rgb"] = np.clip((1 - mix) * base + mix * np.asarray(rgb, np.float32) * 255, 0, 255).astype(np.uint8)
+        if len(cache) > 120:
+            cache.clear()
+        cache[key] = (mesh, out)
+        return out
+
     def _apply_chain_moves(self, s, spec):
         from .chain_moves import placement
         from .render import set_opacity
@@ -239,6 +254,7 @@ class ChainMoves:
             base = float(act.GetProperty().GetOpacity())
             for cid, entry in chains.items():
                 how, q = entry[0], entry[1]; own = entry[2] if len(entry) > 2 else None
+                mix = float(entry[3]) if len(entry) > 3 else 1.0  # (2026-12-17: its own colour coming in or going)
                 mesh = self._chain_mesh(kk, src, cid)
                 if mesh is None or not mesh.n_points:
                     continue
@@ -252,9 +268,18 @@ class ChainMoves:
                 if getattr(a, "_src", None) is not mesh:
                     a.mapper.SetInputData(mesh); a._src = mesh
                 a.mapper.SetClippingPlanes(act.mapper.GetClippingPlanes())
-                if own:  # (2026-12-16: its own colour in this part)
+                if own and mix < 0.9999 and "model_rgb" in mesh.point_data:  # part way to its own colour
                     from .common import hex2rgb
-                    a.mapper.ScalarVisibilityOff(); a.GetProperty().SetColor(*hex2rgb(own))
+                    mixed = self._mixed_chain(mesh, hex2rgb(own), mix)
+                    if a._src is not mixed:
+                        a.mapper.SetInputData(mixed); a._src = mixed
+                    a.mapper.SetScalarModeToUsePointFieldData(); a.mapper.SelectColorArray("mix_rgb")
+                    a.mapper.SetColorModeToDirectScalars(); a.mapper.ScalarVisibilityOn()
+                elif own:  # (2026-12-16: its own colour in this part)
+                    from .common import hex2rgb
+                    base_c = np.asarray(act.GetProperty().GetColor(), float) if mix < 0.9999 else None
+                    rgb = hex2rgb(own) if base_c is None else tuple((1 - mix) * base_c + mix * np.asarray(hex2rgb(own)))
+                    a.mapper.ScalarVisibilityOff(); a.GetProperty().SetColor(*rgb)
                 elif "model_rgb" in mesh.point_data:
                     a.mapper.SetScalarModeToUsePointFieldData(); a.mapper.SelectColorArray("model_rgb")
                     a.mapper.SetColorModeToDirectScalars(); a.mapper.ScalarVisibilityOn()

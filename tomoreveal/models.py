@@ -733,6 +733,24 @@ def pv_empty():
     return pv.PolyData()
 
 
+def recolour(mesh, mf, place, vox, look):
+    """A placed mesh (grid) coloured another way (2026-12-17: a part's own colours): look {colour, chains}; chains not
+    highlighted are greyed (never hidden: the surface stays the same). A new mesh; the original is left alone."""
+    import pyvista as pv
+    tmp = pv.PolyData(from_grid(np.asarray(mesh.points), mf, place, vox))
+    if "chain" in mesh.point_data:
+        tmp.point_data["chain"] = np.asarray(mesh.point_data["chain"])
+    lk = {"colour": look.get("colour") or ("file" if mf.kind == "mesh" else "one"), "chains": look.get("chains") or [],
+          "others": "grey"}
+    tmp = colour_mesh(tmp, mf, lk)
+    out = mesh.copy()
+    for name in ("model_rgb", "model_dim"):
+        out.point_data.pop(name, None)
+        if name in tmp.point_data:
+            out.point_data[name] = np.asarray(tmp.point_data[name])
+    return out
+
+
 def colour_mesh(mesh, mf, look):
     """2026-12-15: point data for the renderer on a drawn mesh (Å frame): "model_rgb" (uint8) from look["colour"] and
     "model_dim" (0..1 towards grey) for chains not highlighted; chains "hide" removes them. Returns the mesh."""

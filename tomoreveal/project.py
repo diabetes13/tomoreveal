@@ -94,9 +94,10 @@ FEATURES = {
                      lambda spec: any(isinstance(p, dict) and isinstance(p.get("object_move"), dict)
                                       and ((p["object_move"].get("move") or {}).get("kind") in ("lift", "explode"))
                                       for p in spec.get("shots") or [])),
-    "model_forms": ("a model drawn its own way in some parts (cartoon, sticks ...)",  # 2026-12-17: an older version
-                    lambda spec: any(isinstance(p, dict) and isinstance(p.get("look"), dict)    # draws it as everywhere
-                                     and p["look"].get("models") for p in spec.get("shots") or [])),
+    "model_forms": ("a model drawn or coloured its own way in some parts (cartoon, sticks, by element ...)",  # 2026-12-17:
+                    lambda spec: any(isinstance(p, dict) and isinstance(p.get("look"), dict)  # an older version draws it
+                                     and (p["look"].get("models") or p["look"].get("model_colours"))  # as everywhere
+                                     for p in spec.get("shots") or [])),
     "steps": ("steps that move to a camera of their own",  # 2026-12-17: an older version would hold still
               lambda spec: any(isinstance(p, dict) and p.get("type") == "hold" and p.get("step_camera")
                                for p in spec.get("shots") or [])),

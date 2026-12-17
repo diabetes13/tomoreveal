@@ -1674,6 +1674,29 @@ def set_model_form(win, pid, key, how):
     win.parts_panel.set(pid, "look", cur or None)
 
 
+def set_model_colour(win, pid, key, colour):
+    """The colours of model `key` in part pid (2026-12-17): None = as set for the model; one undo step."""
+    from .frame_passes import COLOURS_KEY, part_look
+    p = win.parts_panel.part(pid)
+    if p is None or win.editor.is_locked(pid):
+        return
+    cur = part_look(p); cols = {k: dict(v) for k, v in (cur.get(COLOURS_KEY) or {}).items()}
+    e = cols.get(key, {})
+    if colour is None:
+        e.pop("colour", None)
+    else:
+        e["colour"] = colour
+    if e:
+        cols[key] = e
+    else:
+        cols.pop(key, None)
+    if cols:
+        cur[COLOURS_KEY] = cols
+    else:
+        cur.pop(COLOURS_KEY, None)
+    win.parts_panel.set(pid, "look", cur or None)
+
+
 def part_form_rows(panel, pid, p, form):
     """A part's own form of each model (cartoon, sticks ...): the change between two parts is a smooth dissolve."""
     from .frame_passes import MODEL_FORMS, model_forms_of
@@ -1692,7 +1715,19 @@ def part_form_rows(panel, pid, p, form):
                       "parts drawn differently the picture changes smoothly from one to the other.")
         cb.activated.connect(lambda j, key=key, cb=cb: set_model_form(win, pid, key, cb.itemData(j)))
         win._part_form_cbs[key] = cb
-        form.addRow(f"{m.get('name') or 'Model'} as", cb)
+        from .frame_passes import model_colours_of
+        cc = QtW.QComboBox(); cc.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        cc.addItem("as set for the model", None)
+        for t, v in (M.COLOURS if m.get("kind", "atoms") == "atoms" else M.MESH_COLOURS):
+            cc.addItem(t, v)
+        mine = model_colours_of(p).get(key, {}).get("colour")
+        cc.setCurrentIndex(max(0, cc.findData(mine)) if mine else 0)
+        cc.setToolTip(f"The colours of {m.get('name') or 'the model'} in this part only (by chain, by element ...). "
+                      "Between two parts coloured differently the colours change smoothly.")
+        cc.activated.connect(lambda j, key=key, cc=cc: set_model_colour(win, pid, key, cc.itemData(j)))
+        win.__dict__.setdefault("_part_colour_cbs", {})[key] = cc
+        from .gui_widgets import flow_row
+        form.addRow(f"{m.get('name') or 'Model'} as", flow_row(cb, QtW.QLabel("coloured"), cc))
 
 
 def part_chain_rows(panel, pid, p, form):

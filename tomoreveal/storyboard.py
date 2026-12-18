@@ -376,6 +376,8 @@ def build_plan(spec, ds):
     """Settings -> Plan. Parts may come in any order; each starts where the previous one ended, and a transition is
     inserted when the camera, the slice or the close-up emphasis must change first."""
     migrate_spec(spec)
+    from .groups import with_speeds
+    spec = with_speeds(spec)  # 2026-12-18: groups of parts played faster or slower (a scaled copy; spec itself unchanged)
     out = spec.get("output", {}); fps = int(out.get("fps", 30)); w, h = out.get("size", [1920, 1080])
     style, v = spec.get("style", {}), spec.get("view", {})
     shape = ds.shape; nz, ny, nx = shape
@@ -958,7 +960,16 @@ def build_plan(spec, ds):
                 emit(nc, step_fn, "transition", None)
             pose[0] = cam
             st["caption"] = part.get("caption", "")
-            emit(n, lambda u: {}, "main", _mark_label(part))
+            smv = moves.step_move(part)  # 2026-12-18 (the user): a step may rock or spin around what it looks at
+            if smv is None:
+                emit(n, lambda u: {}, "main", _mark_label(part))
+            else:
+                ax = moves.axis_vector(smv["axis"], cam["wdir"], cam["up"])
+                rot = moves.rotation_fn(smv, moves.angle_of(part, smv["kind"]), ax)
+                ez = smooth01 if smv["kind"] == "turn" else (lambda u: u)
+                emit(n, lambda u, cam=cam, rot=rot, ez=ez: dict(pose=moves.turned_step(fr, cam, rot(ez(u)))), "main", _mark_label(part))
+                if moves.ends_turned(smv):
+                    pose[0] = moves.turned_step(fr, cam, rot(1.0))
         elif typ == "hold":
             vw = part.get("view") or None; A = []
             if vw:  # a view of its own (3.5): the camera flies there first

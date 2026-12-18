@@ -100,6 +100,8 @@ FEATURES = {
                                      for p in spec.get("shots") or [])),
     "model_steps": ("a model moved, turned or resized in some parts",  # 2026-12-17: an older version keeps it in place
                     lambda spec: any(isinstance(p, dict) and p.get("model_place") for p in spec.get("shots") or [])),
+    "part_groups": ("groups of parts played faster or slower",  # 2026-12-18: an older version plays them as set
+                    lambda spec: any(isinstance(g, dict) and g.get("speed", 1) != 1 for g in spec.get("part_groups") or [])),
     "steps": ("steps that move to a camera of their own",  # 2026-12-17: an older version would hold still
               lambda spec: any(isinstance(p, dict) and p.get("type") == "hold" and p.get("step_camera")
                                for p in spec.get("shots") or [])),

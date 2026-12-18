@@ -182,6 +182,31 @@ def look_at(win, v):
 
 def shown_middle(win):
     """The middle of the structures drawn now (inside the clip box), or of the clip box / tomogram without any."""
+    lo, hi = shown_box(win)
+    return (lo + hi) / 2
+
+
+def drag_centre(win, default):
+    """What a mouse turn goes around (2026-12-18, the user: hard to turn when zoomed in; like ChimeraX's "front
+    centre"): while what is shown fits in the picture, default (its middle); once zoomed in so it does not, the
+    point on the surface at the middle of the picture (else default)."""
+    ren = getattr(win.st, "ren", None)
+    if ren is None:
+        return default
+    try:
+        lo, hi = shown_box(win)
+        corners = [np.array([(lo, hi)[i][0], (lo, hi)[j][1], (lo, hi)[k][2]]) for i in (0, 1) for j in (0, 1) for k in (0, 1)]
+        seen = [ren.project(c) for c in corners]
+        if all(ok and -0.02 <= x <= 1.02 and -0.02 <= y <= 1.02 for (x, y), ok in seen):
+            return default
+        p = ren.pick_point(0.5, 0.5, fast=True)
+    except Exception:  # (no frame drawn yet: the usual centre)
+        return default
+    return default if p is None else np.asarray(p, float)
+
+
+def shown_box(win):
+    """(lo, hi) voxels x y z of what shown_middle takes the middle of."""
     from .storyboard import class_spec, clip_box
     ds, spec = win.st.ds, win.spec_for(); nz, ny, nx = ds.shape
     cb = clip_box(spec, ds.shape)
@@ -195,8 +220,8 @@ def shown_middle(win):
     if los:
         lo, hi = np.maximum(np.min(los, 0), blo), np.minimum(np.max(his, 0), bhi)
         if np.all(hi >= lo):
-            return (lo + hi) / 2
-    return (blo + bhi) / 2
+            return lo.astype(float), hi.astype(float)
+    return blo, bhi
 
 
 def set_point(v):

@@ -40,7 +40,10 @@ KYTE_DOOLITTLE = {"ILE": 4.5, "VAL": 4.2, "LEU": 3.8, "PHE": 2.8, "CYS": 2.5, "M
                   "THR": -0.7, "SER": -0.8, "TRP": -0.9, "TYR": -1.3, "PRO": -1.6, "HIS": -3.2, "GLU": -3.5, "GLN": -3.5,
                   "ASP": -3.5, "ASN": -3.5, "LYS": -3.9, "ARG": -4.5}
 AXES = ("z", "x", "y")
-RESOLUTION = 8.0           # Å: the molecular surface of an atomic model
+RESOLUTION = 8.0           # Å: the molecular surface of an atomic model (models made before 2026-12-18)
+NEW_RESOLUTION = 2.0       # Å: new models (2026-12-18, the user); from afar the surface is made only as fine as the
+#                            picture can show (far_resolution), and at 2 Å only where it is seen close up (model_detail.tiles)
+FAR_CELLS = 160            # the surface from afar: at most about this many grid steps along the model's longest side
 GRID_STEP = 2.0            # Å: the grid the molecular surface is made on (finer for small resolutions)
 MANY_ATOMS = 200_000       # atoms as balls: a warning above this, and every n-th atom drawn
 BIG_MAP = 1 << 30          # bytes: a map larger than this is read at half size (every 2nd voxel)
@@ -83,7 +86,7 @@ def new_model(path, name=None):
         raise UserError(f"{os.path.basename(path)} is not a model file TomoReveal can open (PDB, mmCIF, a map or a mesh)")
     colour = "file" if str(path).lower().endswith(GLTF_EXTS) else "one"
     return dict(id=new_id(), name=name or os.path.splitext(os.path.basename(str(path)).replace(".gz", ""))[0], path=os.path.abspath(path),
-                kind=k, look=dict(draw="surface", resolution=RESOLUTION, colour=colour, contour=None), place=None,
+                kind=k, look=dict(draw="surface", resolution=NEW_RESOLUTION, colour=colour, contour=None), place=None,
                 marker="box")
 
 
@@ -500,11 +503,29 @@ def default_contour(mf):
 _FIELDS = {}
 
 
+def wanted_resolution(look):
+    """The resolution set for a model's molecular surface (Å)."""
+    try:
+        return max(0.5, float((look or {}).get("resolution") or RESOLUTION))
+    except (TypeError, ValueError):
+        return RESOLUTION
+
+
+def far_resolution(mf, look):
+    """The resolution the whole surface is made at (2026-12-18): the one set, or coarser for a long model (at most
+    FAR_CELLS grid steps along it, never coarser than RESOLUTION); the finer detail is made where it is seen."""
+    res = wanted_resolution(look)
+    if mf.kind != "atoms" or not len(mf.atoms):
+        return res
+    ext = float(np.ptp(mf.atoms, 0).max())
+    return max(res, min(RESOLUTION, 3.0 * ext / FAR_CELLS))
+
+
 def field(mf, look=None):
     """(grid z, y, x float32, origin xyz Å, step Å, level): the model is where grid >= level."""
     look = look or {}
     if mf.kind == "atoms":
-        res = float(look.get("resolution") or RESOLUTION); key = (id(mf), "atoms", res)
+        res = far_resolution(mf, look); key = (id(mf), "atoms", res)
     elif mf.kind == "map":
         key = (id(mf), "map", look.get("contour"))
     else:
@@ -538,14 +559,15 @@ def field(mf, look=None):
     return out
 
 
-def _contour(g, lo, step, level):
+def _contour(g, lo, step, level, edges_fixed=False):
+    """The surface at level; edges_fixed: its open edges are not smoothed (pieces that must meet their neighbours)."""
     import pyvista as pv
     img = pv.ImageData(dimensions=g.shape[::-1], spacing=tuple(float(s) for s in step), origin=tuple(float(v) for v in lo))
     img.point_data["d"] = np.ascontiguousarray(g, np.float32).ravel(order="C")
     m = img.contour([float(level)], scalars="d")
     if m.n_points == 0:
         return None
-    return m.smooth_taubin(n_iter=15, pass_band=0.1)
+    return m.smooth_taubin(n_iter=15, pass_band=0.1, boundary_smoothing=not edges_fixed)
 
 
 def lighter(mf, most):

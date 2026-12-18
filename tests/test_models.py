@@ -123,7 +123,7 @@ def studio_with_model(demo, pdb, needs_3d):
     st = tr.Studio(headless=True); st.add_files([demo["tomogram"], demo["labels"]], log=lambda *a: None, make_renderer=False)
     ds = st.ds; mem = next(k for k in ds.classes if ds.classes[k]["name"] == "membrane")
     mesh = ds.meshes[mem]; P = np.asarray(mesh.points); pt = P[np.argmin(np.linalg.norm(P - [63, 150, 22], axis=1))]
-    m = M.new_model(pdb); mf = M.read(pdb)
+    m = M.new_model(pdb); mf = M.read(pdb); m["look"]["resolution"] = M.RESOLUTION  # (the made-up helices: 8 Å, as written for)
     m["place"] = M.stand_on(mf, m["look"], pt, M.normal_at(mesh, pt), ds.vox, structure=ds.classes[mem]["key"])
     st.set_models([m], ds.vox, log=lambda *a: None)
     return st, m

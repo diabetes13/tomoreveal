@@ -73,11 +73,16 @@ def _rot(axis, deg):
     return np.eye(3) + np.sin(t) * K + (1 - np.cos(t)) * K @ K
 
 
-def turned(cam, dx, dy, per_px=0.4):
-    """The camera turned around what it looks at: sideways by dx pixels, up and down by dy."""
+def turned(cam, dx, dy, per_px=0.4, about=None):
+    """The camera turned around what it looks at (or the point `about`: then what it looks at turns around it too):
+    sideways by dx pixels, up and down by dy."""
     c, pos, d, up, right = _axes(cam)
     R = _rot(right, -dy * per_px) @ _rot(up, -dx * per_px)
-    return dict(cam, pos=[float(v) for v in c + R @ (pos - c)], up=[float(v) for v in R @ up])
+    P = c if about is None else np.asarray(about, float)
+    out = dict(cam, pos=[float(v) for v in P + R @ (pos - P)], up=[float(v) for v in R @ up])
+    if about is not None:
+        out["c"] = [float(v) for v in P + R @ (c - P)]
+    return out
 
 
 def panned(cam, dfx, dfy, world_per_height, aspect):
@@ -105,8 +110,10 @@ def press(nav, part, kind, pos):
     win = nav.win; plan = win.editor.plan
     if plan is not None and 0 <= win.frame < len(plan.frames) and plan.frames[win.frame].get("phase") != "main":
         show_main(win, part["id"])
+    from .gui_turn import drag_centre
     nav.drag = dict(kind="step_" + kind, button=None, start=pos, last=pos, f=None, moved=False, depth=None, pushed=True,
-                    pid=part["id"], cam0=dict(part["step_camera"]))
+                    pid=part["id"], cam0=dict(part["step_camera"]),
+                    about=drag_centre(win, None) if kind == "turn" else None)  # (2026-12-18: like ChimeraX, zoomed in)
 
 
 def move(nav, d, pos):
@@ -115,7 +122,7 @@ def move(nav, d, pos):
         return
     dx, dy = pos.x() - d["start"].x(), pos.y() - d["start"].y()
     if d["kind"] == "step_turn":
-        put(win, part, turned(d["cam0"], dx, dy))
+        put(win, part, turned(d["cam0"], dx, dy, about=d.get("about")))
     elif d["kind"] == "step_pan":
         img = win.prev.image_px() or (1, 1); ren = win.st.ren
         dist = float(np.linalg.norm(np.asarray(d["cam0"]["pos"], float) - np.asarray(d["cam0"]["c"], float)))
@@ -123,6 +130,25 @@ def move(nav, d, pos):
         put(win, part, panned(d["cam0"], dx / img[0], dy / img[1], ren.world_per_height(dist), W / H))
     else:
         put(win, part, zoomed(d["cam0"], 1.01 ** (-dy)))
+
+
+def key_turned(cam, dx=0.0, dy=0.0, roll=0.0):
+    """The view cube's arrows (2026-12-18): the step's camera turned as gui_turn.key_turn turns a view (dx, dy
+    degrees, right and down positive; or roll, counter-clockwise positive), around what it looks at."""
+    from . import orient
+    c, pos, d, up, right = _axes(cam); back = -d
+    M = orient.rotation(back, -roll) if roll else orient.rotation(up, -dx) @ orient.rotation(right, dy)
+    dist = float(np.linalg.norm(pos - c))
+    return dict(cam, pos=[float(v) for v in c + dist * (M @ back)], up=[float(v) for v in M @ up])
+
+
+def looking_along(cam, back):
+    """The view cube's faces (2026-12-18): the step's camera looking from direction back (what it looks at -> camera)."""
+    from . import orient
+    c, pos, d, up, _right = _axes(cam); b = np.asarray(back, float); b = b / (np.linalg.norm(b) or 1.0)
+    new_up = up - b * float(up @ b) if abs(b[2]) > 0.99 else np.asarray(orient.upright(b, [0, 0, 1.0]), float)
+    new_up = new_up / (np.linalg.norm(new_up) or 1.0)
+    return dict(cam, pos=[float(v) for v in c + float(np.linalg.norm(pos - c)) * b], up=[float(v) for v in new_up])
 
 
 def wheel(win, part, factor):

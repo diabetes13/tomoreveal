@@ -1640,7 +1640,7 @@ def ask_assembly(win, chains, cur, kind):
 
 def set_assembly(win, pid, key, kind):
     """Put together / Take apart in part pid's settings: asks the order, then one Undo step."""
-    from .chain_moves import assembly_of, assembly_seconds
+    from .chain_moves import ASSEMBLE_REST, assembly_of, assembly_seconds
     p = win.parts_panel.part(pid); m = next((x for x in M.models_of(win.spec) if M.key_of(x) == key), None)
     if p is None or m is None or win.editor.is_locked(pid):
         return
@@ -1653,13 +1653,16 @@ def set_assembly(win, pid, key, kind):
         own[key] = got
     else:
         own.pop(key, None)
-    win.parts_panel.set(pid, "assemble", own or None, rebuild=True)
-    if got["order"]:
-        a = assembly_of(win.parts_panel.part(pid)).get(key); need = assembly_seconds(a)
-        msg = ("The chains come together" if kind == "assemble" else "The chains leave") + f" over {need:.1f} s."
-        if need > float(p.get("seconds", 5)):
-            msg += f" The part is {float(p.get('seconds', 5)):.1f} s long: make it longer to see it all."
-        win.say(msg, "ok")
+    change = {"assemble": own or None}
+    a = assembly_of({"assemble": own}).get(key) if got["order"] else None
+    need = assembly_seconds(a) + ASSEMBLE_REST if a else 0.0
+    secs = float(p.get("seconds", 5))
+    if a and need > secs:  # 2026-12-18 (the user): the part lasts as long as its chains take, and a little more
+        change["seconds"] = round(need, 2)
+    win.parts_panel.set_many(pid, change, rebuild=True)
+    if a:
+        msg = ("The chains come together" if kind == "assemble" else "The chains leave") + f" over {assembly_seconds(a):.1f} s"
+        win.say(msg + (f"; the part is now {need:.1f} s long so all of it shows." if "seconds" in change else "."), "ok")
 
 
 def set_model_form(win, pid, key, how):
@@ -1791,25 +1794,29 @@ def part_chain_rows(panel, pid, p, form):
             cb.activated.connect(lambda j, key=key, cb=cb: set_go(win, pid, key, cb.itemData(j)))
             win._chains_go_cb = cb
             form.addRow("Chains go", cb)
-        from .chain_moves import assembly_of
+        from .chain_moves import assembly_of, assembly_seconds
         a = assembly_of(p).get(key)
-        put = QtW.QPushButton("Put together…"); put.setToolTip("The chains come into place one after another in this "
-                                                                 "part, in an order you choose (like a suit assembling)")
-        put.clicked.connect(lambda _=False, key=key: set_assembly(win, pid, key, "assemble"))
-        apart = QtW.QPushButton("Take apart…"); apart.setToolTip("The chains leave one after another in this part, in "
-                                                                 "an order you choose")
-        apart.clicked.connect(lambda _=False, key=key: set_assembly(win, pid, key, "disassemble"))
-        row = [put, apart]
+        # 2026-12-18 (the user): Put together, Take apart and Stop are one Assembly menu
+        btn = QtW.QPushButton("Assembly"); menu = QtW.QMenu(btn); btn.setMenu(menu)
+        btn.setToolTip("The chains come into place (or leave) one after another in this part, in an order you choose")
+        acts = [menu.addAction("Put together…"), menu.addAction("Take apart…")]
+        acts[0].setToolTip("The chains come into place one after another in this part (like a suit assembling)")
+        acts[1].setToolTip("The chains leave one after another in this part")
+        acts[0].triggered.connect(lambda _=False, key=key: set_assembly(win, pid, key, "assemble"))
+        acts[1].triggered.connect(lambda _=False, key=key: set_assembly(win, pid, key, "disassemble"))
         if a is not None:
-            names = dict(chains); words = QtW.QLabel(("Put together: " if a["kind"] == "assemble" else "Taken apart: ")
-                                                     + ", ".join(str(names.get(c, c)) for c in a["order"]))
-            words.setWordWrap(True); words.setToolTip("The order the chains come in (or leave in); click the button to change it")
-            stop = QtW.QPushButton("Stop"); stop.setToolTip("No assembling in this part: the model is shown whole")
-            stop.clicked.connect(lambda _=False, key=key: win.parts_panel.set(
+            stop = menu.addAction("Stop"); stop.setToolTip("No assembling in this part: the model is shown whole")
+            stop.triggered.connect(lambda _=False, key=key: win.parts_panel.set(
                 pid, "assemble", {k: v for k, v in (win.parts_panel.part(pid).get("assemble") or {}).items() if k != key} or None, rebuild=True))
-            row = [put, apart, stop]; form.addRow("", words)
-        win._assembly_btns = row
-        form.addRow("", flow_row(*row))
+            acts.append(stop)
+        win._assembly_btn = btn; win._assembly_acts = acts
+        form.addRow("Assembly", btn)
+        if a is not None:
+            names = dict(chains)
+            words = QtW.QLabel(("Put together: " if a["kind"] == "assemble" else "Taken apart: ")
+                               + ", ".join(str(names.get(c, c)) for c in a["order"]) + f" ({assembly_seconds(a):.1f} s)")
+            words.setWordWrap(True); words.setToolTip("The order the chains come in (or leave in); Assembly ▸ Put together… changes it")
+            form.addRow("", words)
 
 
 def set_morph(win, pid, frm, to):

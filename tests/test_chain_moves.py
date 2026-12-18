@@ -132,11 +132,15 @@ def test_hiding_a_chain_asks_how_and_put_together(window, pdb, monkeypatch):
     assert win._chains_go_cb.currentData() == "fly"
     # put together, in the order chosen
     monkeypatch.setattr(gm, "ask_assembly", lambda w, chains, cur, kind: dict(kind=kind, order=["B", "A"], gap=0.5, each=1.0, how="fly"))
-    win._assembly_btns[0].click(); pump(app)
+    pb["seconds"] = 1.0; win.editor.commit(); win.parts_panel.fill_details(pb["id"]); pump(app)
+    win._assembly_acts[0].trigger(); pump(app)
     a = win.parts_panel.part(pb["id"])["assemble"][key]
     assert a["order"] == ["B", "A"] and a["kind"] == "assemble"
-    assert [b.text() for b in win._assembly_btns] == ["Put together…", "Take apart…", "Stop"] and all(b.toolTip() for b in win._assembly_btns)
-    win._assembly_btns[2].click(); pump(app)
+    from tomoreveal.chain_moves import ASSEMBLE_REST
+    assert win.parts_panel.part(pb["id"])["seconds"] == pytest.approx(0.5 + 1.0 + ASSEMBLE_REST)  # (the part fits it)
+    assert win._assembly_btn.text() == "Assembly" and win._assembly_btn.toolTip()
+    assert [b.text() for b in win._assembly_acts] == ["Put together…", "Take apart…", "Stop"] and all(b.toolTip() for b in win._assembly_acts)
+    win._assembly_acts[2].trigger(); pump(app)
     assert "assemble" not in win.parts_panel.part(pb["id"])
     assert not errs, errs
 

@@ -62,7 +62,7 @@ def test_outline_reset_and_return_to_overview(window):
     panel = win.parts_panel; pid = win.spec["shots"][0]["id"]; r = panel.rows[pid]
     assert "arrow" not in r and r["num"].text() == "1" and r["on"].isChecked()
     names = [a.text() for a in panel.row_menu(pid).actions() if a.text()]
-    assert names == ["Lock", "Duplicate", "Move up", "Move down", "Delete"]  # (Lock: PLAN-3.7 Phase 6)
+    assert names == ["Lock", "Duplicate", "Move up", "Move down", "Group parts…", "Delete"]  # (Lock: PLAN-3.7 Phase 6; groups 2026-12-18)
     page = win.steps.widget(win.STEP_MOVIE)
     assert page.isAncestorOf(win.rto_cb) and page.isAncestorOf(win.movie_more)
     win.editor.add("hold"); pump(app); n = len(win.spec["shots"])

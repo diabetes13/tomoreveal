@@ -18,6 +18,7 @@ HOW_KEYS = tuple(k for _t, k in HOWS)
 GO_SECONDS = 1.2          # a chain leaving or coming back at a part change
 ASSEMBLE_GAP = 0.6        # s between two chains' starts
 ASSEMBLE_EACH = 1.4       # s of one chain's flight
+ASSEMBLE_REST = 0.6       # s the whole model stays in view after the last chain (the part is made at least this long)
 
 
 def _dict(part, name):

@@ -58,7 +58,11 @@ def set_move(panel, pid, extra=None, **change):
         mv["axis"] = "z"
     if mv["axis"] == "object" and p.get("type") != "focus":
         mv["axis"] = "z"
-    up = moves.stored(p, mv)
+    if p.get("step_camera") and moves.step_move(p) is None:
+        old_kind = "none"
+        if "axis" not in change and mv["kind"] != "bank":  # (a step's first move turns around the screen's up-down
+            mv["axis"] = "screen"                             # line, like ChimeraX's "turn y")
+    up = moves.stored_step(mv) if p.get("step_camera") else moves.stored(p, mv)  # (2026-12-18: a step's own move)
     if mv["kind"] != old_kind and mv["kind"] in ("turn", "rock", "bank", "wobble"):
         up["angle"] = moves.default_angle(p, mv["kind"])
     if mv["kind"] == "turn" and old_kind != "turn":
@@ -72,8 +76,9 @@ def set_move(panel, pid, extra=None, **change):
 def move_rows(panel, pid, p, form):
     """Camera movement, Axis (with a direction of one's own), Centre, How far and How many of an overview or a
     close-up. The rows shown follow the kind."""
-    win = panel.win; focus = p.get("type") == "focus"
-    mv = moves.move_of(p); kind = mv["kind"]
+    win = panel.win; focus = p.get("type") == "focus"; step = bool(p.get("step_camera"))
+    mv = moves.move_of(p) if not step else (moves.step_move(p) or dict(moves.move_of({}), kind="none"))
+    kind = mv["kind"]
     kinds = [k for k in (KINDS_CLOSEUP if focus else KINDS_OVERVIEW) if k[1] != "bank" or kind == "bank"]  # Bank:
     form.addRow("Camera movement", _combo(kinds, kind,  # rock around the viewing direction does the same (kept for old parts)
                                           lambda v: set_move(panel, pid, kind=v),
@@ -114,26 +119,27 @@ def move_rows(panel, pid, p, form):
             two.toggled.connect(lambda on: win.clicks.start(AxisPoints(pid)) if on else win.clicks.end())
             from .gui_movie import _hrow
             form.addRow("", _hrow(*boxes, two))
-    centres = CENTRES_CLOSEUP if focus else CENTRES_OVERVIEW
-    c = p.get("centre")
-    cur = "point" if moves.centre_point(c) is not None else (c if c in ("shown",) and not focus else ("object" if focus else "volume"))
+    if not step:  # (a step turns around what its own camera looks at)
+        centres = CENTRES_CLOSEUP if focus else CENTRES_OVERVIEW
+        c = p.get("centre")
+        cur = "point" if moves.centre_point(c) is not None else (c if c in ("shown",) and not focus else ("object" if focus else "volume"))
 
-    def pick_centre(v):
-        if v == "point":
-            win.clicks.start(TurnCentre(pid)); return
-        panel.set_many(pid, {"centre": None if v in ("volume", "object") else v})
-    form.addRow("Centre", _combo(centres, cur, pick_centre,
-                                 "The point the camera turns around. If it is far from what is shown, things seem to circle "
-                                 "around an empty point. 'A point I click' asks for a click on a structure or the slice."))
-    pt = moves.centre_point(c)
-    if pt is not None:
-        lbl = QtW.QLabel(f"x {pt[0]:.0f}, y {pt[1]:.0f}, z {pt[2]:.0f}")
-        again = QtW.QPushButton("Click a point"); again.setCheckable(True)
-        again.setToolTip("Click a structure or the slice in the preview: the camera turns around that point. Esc cancels.")
-        win.clicks.follow(again, lambda m: isinstance(m, TurnCentre) and m.part == pid)
-        again.toggled.connect(lambda on: win.clicks.start(TurnCentre(pid)) if on else win.clicks.end())
-        from .gui_movie import _hrow
-        form.addRow("", _hrow(lbl, again))
+        def pick_centre(v):
+            if v == "point":
+                win.clicks.start(TurnCentre(pid)); return
+            panel.set_many(pid, {"centre": None if v in ("volume", "object") else v})
+        form.addRow("Centre", _combo(centres, cur, pick_centre,
+                                     "The point the camera turns around. If it is far from what is shown, things seem to circle "
+                                     "around an empty point. 'A point I click' asks for a click on a structure or the slice."))
+        pt = moves.centre_point(c)
+        if pt is not None:
+            lbl = QtW.QLabel(f"x {pt[0]:.0f}, y {pt[1]:.0f}, z {pt[2]:.0f}")
+            again = QtW.QPushButton("Click a point"); again.setCheckable(True)
+            again.setToolTip("Click a structure or the slice in the preview: the camera turns around that point. Esc cancels.")
+            win.clicks.follow(again, lambda m: isinstance(m, TurnCentre) and m.part == pid)
+            again.toggled.connect(lambda on: win.clicks.start(TurnCentre(pid)) if on else win.clicks.end())
+            from .gui_movie import _hrow
+            form.addRow("", _hrow(lbl, again))
     if kind in ("turn", "rock", "bank", "wobble"):
         hi = {"turn": 360, "rock": 180, "bank": 90, "wobble": 45}[kind]
         tips = {"turn": "How far the camera turns before it stops.", "rock": "How far the camera swings to each side.",

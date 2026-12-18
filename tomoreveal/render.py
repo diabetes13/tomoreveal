@@ -277,6 +277,11 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             how = form if settings.get("kind", "atoms") == "atoms" else "full" if settings.get("kind") == "mesh" else "same"
         else:
             how, at = D.close_of(cur.get("look"), settings.get("kind", "atoms"))
+        tiles = None
+        if settings.get("kind", "atoms") == "atoms" and how in ("same", "surface"):  # 2026-12-18: 2 Å where seen
+            tiles = self._fine_tiles(kk, settings, vox, fine=how == "surface")
+            if tiles is not None:
+                how = ("tiles",) + tiles
         if how == "same":
             return None
         b = self.ds.bbox.get(kk)
@@ -284,20 +289,67 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             return None
         lo = [b[2].start, b[1].start, b[0].start]; hi = [b[2].stop, b[1].stop, b[0].stop]
         pos, _foc, _up, angle, scale = self._cam_now
-        if form is None and D.share_of_picture(lo, hi, pos, angle, scale) < at:
+        if form is None and tiles is None and D.share_of_picture(lo, hi, pos, angle, scale) < at:
             return None
         now = cur.get("look") or {}  # (look keys that change no surface are read from the settings now: 2026-12-16)
         base = {k: v for k, v in (settings.get("look") or {}).items() if k not in M.DRAWN_ONLY}
         m = dict(settings, look={**base, **{k: now[k] for k in M.DRAWN_ONLY if k in now}, "close": how})
         got = D.ready(m, vox, how)
+        if got is not None and tiles is not None:
+            self.__dict__.setdefault("_last_fine", {})[kk] = (D.key_of(m, vox, "tiles"), got)
         if got is None and self.surface_async:
-            self.model_pending[(kk, how)] = (m, vox, how); return None
+            self.model_pending[(kk, "tiles" if tiles else how)] = (m, vox, how)
+            if tiles is not None:  # (meanwhile the pieces made for the picture before, if it is the same model)
+                last = (getattr(self, "_last_fine", None) or {}).get(kk)
+                try:
+                    if last is not None and last[0] == D.key_of(m, vox, "tiles"):
+                        return last[1]
+                except OSError:
+                    pass
+            return None
         if got is None:
             try:
                 got = D.detail(m, vox, how)
             except (M.UserError, OSError):
                 return None
         return got
+
+    def _fine_tiles(self, kk, settings, vox, fine=False):
+        """(resolution, pieces) of model kk's fine surface this frame's camera needs (model_detail.seen_tiles), or None.
+        The camera is taken into the model's own frame (through a part's own place and a mouse turn, if any)."""
+        from . import model_detail as D, models as M
+        try:
+            mf = M.read(settings["path"])
+        except (M.UserError, OSError, KeyError, TypeError):
+            return None
+        if mf.kind != "atoms":
+            return None
+        pos, foc, up, angle, scale = self._cam_now
+        pos, foc, up = (np.asarray(v, float) for v in (pos, foc, up))
+        gk = self.ds.classes[kk]["key"]; own = (getattr(self, "_mpl_raw", None) or {}).get(gk)
+        Mm = None
+        try:
+            Mm = np.asarray(own, float).reshape(4, 4) if own is not None else None
+        except (TypeError, ValueError):
+            Mm = None
+        live = (self.model_live or {}).get(kk)
+        if live is not None:
+            Mm = np.asarray(live, float) if Mm is None else np.asarray(live, float) @ Mm
+        pts = np.array([pos, foc, foc + up])
+        if Mm is not None:
+            pts = (np.c_[pts, np.ones(3)] @ np.linalg.inv(Mm).T)[:, :3]
+        place = settings.get("place") or {}
+        try:
+            a = M.from_grid(pts, mf, place, vox)
+        except (TypeError, ValueError):
+            return None
+        d = a[1] - a[0]; dist = float(np.linalg.norm(d))
+        if dist < 1e-9:
+            return None
+        d /= dist; u = a[2] - a[1]
+        sc = None if scale is None else float(scale) * float(vox) / M.scale_of(place)
+        H = float((getattr(self, "size", None) or (1920, 1080))[1])
+        return D.seen_tiles(mf, settings.get("look") or {}, a[0], d, u, angle, sc, H, fine=fine)
 
     def _recoloured(self, kk, mesh, cols):
         """A model's mesh in a part's own colours (2026-12-17), kept per mesh and colours."""
@@ -532,11 +584,12 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         if "tomo_shadow" in own:
             lk["shadows"]["slice"]["on"] = bool(own["tomo_shadow"])
         self._l35 = L35
-        self._cuts_now = cutm.active(spec, s, self.shape)  # PLAN-3.7 10.1
+        self._cuts_now = cutm.active(spec, s, self.shape, cutm.reach_of(spec, self.ds, s) if s.get("cutq") else None)  # PLAN-3.7 10.1
         self._mch_now = s.get("mch") if isinstance(s.get("mch"), dict) else {}  # 2026-12-16: chains hidden in this part
         self._mfx_now = s.get("mfx") if isinstance(s.get("mfx"), dict) else {}  # ... and chains moving (chain_moves)
         self._crop_now = s.get("crop") if isinstance(s.get("crop"), dict) else None  # 10.5 D2
         self._cam_now = pose_camera(self._framer(spec, size), s["pose"]) if getattr(ds, "model_info", None) else None
+        self._mpl_raw = s.get("mpl") if isinstance(s.get("mpl"), dict) else {}  # (2026-12-18: read by _fine_tiles)
         self._forms_now = own.get("models") if isinstance(own.get("models"), dict) else {}  # 2026-12-17: a model's form here
         self._colours_now = own.get("model_colours") if isinstance(own.get("model_colours"), dict) else {}  # ... colours
         self._use_surfaces(spec, own.get("soften"))

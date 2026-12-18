@@ -10,7 +10,7 @@ import time
 import numpy as np
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
-from . import edits, gui_turn as gt, orient, storyboard as sb
+from . import edits, gui_steps as gs, gui_turn as gt, orient, storyboard as sb
 
 CLICK_PX = 4          # a right press that moves less than this is a click (menu), more is a drag (move the view)
 HISTORY = 20          # view changes kept for nav.undo (3.7: the window's Undo is the one history of every change)
@@ -520,18 +520,37 @@ class Navigator:
 
     def turn_by(self, dx=0.0, dy=0.0, roll=0.0):
         """Turn the view on screen as a drag of dx, dy degrees would (or roll, counter-clockwise positive), gliding."""
-        if not self.ready():
+        if not self.ready() or self._turn_own(lambda fr, v: gt.key_turn(fr, v, dx, dy, roll, view_mode="free" if roll else gt.mode(self.win.spec)),
+                                              lambda cam: gs.key_turned(cam, dx, dy, roll)):
             return
         v = self.target_view(); fr = gt.framer(self.win)
         self.push(force=True)
         self.glide(self.around(v, gt.key_turn(fr, v, dx, dy, roll, view_mode="free" if roll else gt.mode(self.win.spec))), GLIDE)
 
+    def _turn_own(self, closeup_turn, step_turn):
+        """2026-12-18 (the user: the view cube turned the whole movie): on a step or a close-up the view cube turns
+        that part's own view (one Undo step), as a drag does. True when it did."""
+        win = self.win
+        st = gs.here(win)
+        if st is not None:
+            gs.put(win, st, step_turn(dict(st["step_camera"]))); win.editor.record_pending(); return True
+        cu = gt.closeup_part(win) if win.view_part() is None else None
+        if cu is not None:
+            v = closeup_turn(gt.framer(win), gt.closeup_view(win, cu))
+            gt.set_closeup_view(cu, v); win.parts_panel.refresh_line(cu["id"]); win.editor.changed(); win.editor.record_pending()
+            win.req = {"frame": win.frame}; win.do_preview(quick=True); win.parts_panel.sync(); return True
+        return False
+
     def look_along(self, back):
         """Look from the direction back (centre -> camera); a view from the top or bottom keeps its turn in the picture."""
-        if not self.ready():
-            return
         from . import orient
-        v = self.target_view(); fr = gt.framer(self.win); b = np.asarray(back, float); b = b / np.linalg.norm(b)
+        b = np.asarray(back, float); b = b / np.linalg.norm(b)
+        def own(fr, v):
+            u = orient.axes(gt.rot_of(fr, v))[1] if abs(b[2]) > 0.99 else orient.upright(b, [0, 0, 1.0])
+            return gt.free_view(fr, v, orient.from_axes(b, u))
+        if not self.ready() or self._turn_own(own, lambda cam: gs.looking_along(cam, b)):
+            return
+        v = self.target_view(); fr = gt.framer(self.win)
         up = orient.axes(gt.rot_of(fr, v))[1] if abs(b[2]) > 0.99 else orient.upright(b, [0, 0, 1.0])
         self.push(force=True); self.glide(self.around(v, gt.free_view(fr, v, orient.from_axes(b, up))), GLIDE)
 

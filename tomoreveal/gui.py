@@ -2109,7 +2109,7 @@ def build_gui(args):
             self.st.ren.preview_part = self.selected_part
             state, dspec = self._held(frames[i], i), spec; self._shown_i = i
             from . import cuts as _cuts
-            self._shown_cuts = _cuts.active(dspec, state, self.st.ds.shape)  # (the cut outlines drawn over this frame)
+            self._shown_cuts = _cuts.active(dspec, state, self.st.ds.shape, _cuts.reach_of(dspec, self.st.ds, state))  # (the cut outlines drawn over this frame)
             if self.top_edit is not None:  # 3.6: the path being edited, seen from above (the settings are unchanged)
                 from . import gui_topview
                 if self.parts_panel.part(self.top_edit["pid"]) is None:
@@ -2122,7 +2122,7 @@ def build_gui(args):
                     state, dspec = gui_topview.draw_state(self, spec, frames, i, size)
             if self.fresh is not None:  # 2026-12-13: drawing something new on a fresh scene, not on the part shown
                 from . import gui_fresh
-                state = gui_fresh.state(self, dspec, frames[i]); self._shown_cuts = _cuts.active(dspec, state, self.st.ds.shape)
+                state = gui_fresh.state(self, dspec, frames[i]); self._shown_cuts = _cuts.active(dspec, state, self.st.ds.shape, _cuts.reach_of(dspec, self.st.ds, state))
             mode, after, _ = self.preview_prefs()
             look = mode if quick and (rough is None or rough) and mode != "full" else None
             from .gui_framestore import adopt, frame_key, shown_state
@@ -2485,17 +2485,26 @@ def build_gui(args):
                 return
             from . import gui_turn as gt
             if self._drag0 is None and self.view_part() is None and gt.closeup_part(self) is not None:
-                cu = gt.closeup_part(self); self._drag0 = ("closeup", cu["id"], gt.closeup_view(self, cu))
+                cu = gt.closeup_part(self); _pos, foc, *_r = self.st.ren.camera_frame()
+                self._drag0 = ("closeup", cu["id"], gt.closeup_view(self, cu), np.asarray(foc, float),
+                               gt.drag_centre(self, None), list((cu.get("view") or {}).get("pan") or [0.0, 0.0, 0.0]))
             if self._drag0 is not None and self._drag0[0] == "closeup":  # 2026-12-16: a close-up turns its own angle
                 cu = self.parts_panel.part(self._drag0[1])
                 if cu is None:
                     return
-                v = gt.turned(gt.framer(self), self._drag0[2], how, dx, dy, roll, gt.ctrl_held(), gt.mode(self.spec))
-                gt.set_closeup_view(cu, v); self.parts_panel.refresh_line(cu["id"]); self.editor.changed()
+                v0, foc, P, pan0 = self._drag0[2:]
+                v = gt.turned(gt.framer(self), v0, how, dx, dy, roll, gt.ctrl_held(), gt.mode(self.spec))
+                gt.set_closeup_view(cu, v)
+                if P is not None:  # 2026-12-18: zoomed in, it turns around the surface at the middle (moved sideways)
+                    from . import orient
+                    fr = gt.framer(self); R = orient.matrix(gt.rot_of(fr, v)) @ orient.matrix(gt.rot_of(fr, v0)).T
+                    cu["view"]["pan"] = [round(float(a + b), 4) for a, b in zip(pan0, (np.eye(3) - R) @ (P - foc))]
+                self.parts_panel.refresh_line(cu["id"]); self.editor.changed()
                 self.req = {"frame": self.frame}; self.do_preview(quick=True); return
             if self._drag0 is None:  # the view it changes is taken when it starts, and the point it turns around
                 part = self.view_part(); v0 = dict(part["view"] if part else self.spec["view"]); self.hold_view(part)
-                self._drag0 = (part["id"] if part else None, v0, gt.pivot_of(self, v0))
+                P = gt.pivot_of(self, v0)  # (2026-12-18: zoomed in, around the surface at the middle, like ChimeraX)
+                self._drag0 = (part["id"] if part else None, v0, P if gt.set_point(v0) is not None else gt.drag_centre(self, P))
             from .gui_fresh import part_of
             pid, v0, P = self._drag0; part = part_of(self, pid)
             if pid and part is None:

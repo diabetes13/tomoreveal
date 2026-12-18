@@ -76,6 +76,43 @@ def move_of(part):
     return dict(kind=kind, axis=axis if axis in OLD_AXES else "z", turns=1.0, cycles=1.0)
 
 
+def step_move(part):
+    """A step's own camera move after its change (2026-12-18, the user: rock and spin in a step), or None. Only the
+    "move" key counts (a Hold's old "motion" never moved a step)."""
+    if not isinstance((part or {}).get("move"), dict):
+        return None
+    mv = move_of(part)
+    return mv if mv["kind"] in ("turn", "spin", "rock", "wobble", "bank") else None
+
+
+def stored_step(move):
+    """{key: value} for a step's move: always the "move" key (see step_move)."""
+    kind = move.get("kind", "none")
+    if kind not in ("turn", "spin", "rock", "wobble", "bank"):
+        return {"move": None}
+    return {"move": _plain_move(move)}
+
+
+def _plain_move(move):
+    kind, axis = move.get("kind"), move.get("axis", "z")
+    mv = dict(kind=kind, axis="view" if kind == "bank" else (list(axis) if isinstance(axis, (list, tuple)) else axis))
+    turns, cycles = _num(move.get("turns", 1), 1.0) or 1.0, max(0.5, _num(move.get("cycles", 1), 1.0))
+    if kind == "spin" and turns != 1:
+        mv["turns"] = turns
+    if kind in ("rock", "wobble", "bank") and cycles != 1:
+        mv["cycles"] = cycles
+    return mv
+
+
+def turned_step(fr, cam, R):
+    """A step's camera pose (parts.step_camera) turned by R around what it looks at."""
+    from . import orient
+    c = np.asarray(cam["c"], float); pos = c + R @ (np.asarray(cam["pos"], float) - c); up = R @ np.asarray(cam["up"], float)
+    back = (pos - c) / (np.linalg.norm(pos - c) or 1.0)
+    t, a = orient.to_tilt_az(fr, orient.from_axes(back, up))
+    return dict(cam, pos=pos, up=up, tilt=t, az=a, wdir=back)
+
+
 def is_new(part):
     """True when the part has a Phase 9 move (drawn by this module); False for the older keys."""
     mv = (part or {}).get("move")

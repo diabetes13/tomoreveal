@@ -1372,7 +1372,8 @@ def turn_drag(win, d, dx, dy):
     _pos, _foc, right, up, _d = ren.camera_frame()
     from . import orient
     R = orient.rotation(np.asarray(up, float), 0.5 * dx) @ orient.rotation(np.asarray(right, float), 0.5 * dy)
-    c = np.asarray((m.get("place") or {}).get("centre") or [0, 0, 0], float)
+    from .gui_boxdrag import target_place
+    c = np.asarray((target_place(win, m)[0] or {}).get("centre") or [0, 0, 0], float)
     T = np.eye(4); T[:3, :3] = R; T[:3, 3] = c - R @ c
     d["model_R"] = R; ren.model_live = {k: T}; win.schedule(0, rough=True)
 
@@ -1385,8 +1386,13 @@ def turn_done(win, d):
     if R is None or m is None:
         win.schedule(0); return
     from . import orient
-    p = dict(m.get("place") or {}); p["rot"] = [round(float(v), 6) for v in orient.from_matrix(R @ M.rot_of(p))]
+    from .gui_boxdrag import target_place
+    here_p, step = target_place(win, m)  # (2026-12-17: in a step, the step's own place)
+    p = dict(here_p or {}); p["rot"] = [round(float(v), 6) for v in orient.from_matrix(R @ M.rot_of(p))]
     p.pop("on", None)
+    if step is not None:
+        from . import gui_steps
+        gui_steps.put_place(win, step, m, p); return
     if p.get("fit"):
         p["fit"] = {**p["fit"], "moved": True}
     m["place"] = p; win.editor.commit()

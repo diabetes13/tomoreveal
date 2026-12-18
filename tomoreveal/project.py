@@ -98,6 +98,8 @@ FEATURES = {
                     lambda spec: any(isinstance(p, dict) and isinstance(p.get("look"), dict)  # an older version draws it
                                      and (p["look"].get("models") or p["look"].get("model_colours"))  # as everywhere
                                      for p in spec.get("shots") or [])),
+    "model_steps": ("a model moved, turned or resized in some parts",  # 2026-12-17: an older version keeps it in place
+                    lambda spec: any(isinstance(p, dict) and p.get("model_place") for p in spec.get("shots") or [])),
     "steps": ("steps that move to a camera of their own",  # 2026-12-17: an older version would hold still
               lambda spec: any(isinstance(p, dict) and p.get("type") == "hold" and p.get("step_camera")
                                for p in spec.get("shots") or [])),

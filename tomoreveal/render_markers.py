@@ -101,8 +101,8 @@ class ModelMarkers:
             if shape is None:
                 continue
             corners, centre, half = shape
-            T = (getattr(self, "model_live", None) or {}).get(kk)
-            if T is not None:  # 2026-12-16: a box being moved or resized with the mouse
+            T = self.model_matrix(kk)
+            if T is not None:  # 2026-12-16: a box being moved or resized with the mouse (2026-12-17: or a part's place)
                 corners = corners @ T[:3, :3].T + T[:3, 3]; centre = T[:3, :3] @ centre + T[:3, 3]
                 half = half * float(np.cbrt(abs(np.linalg.det(T[:3, :3]))))
             col = (getattr(self, "_legend_col", {}) or {}).get(kk) or self.actors[kk].GetProperty().GetColor()
@@ -286,7 +286,8 @@ class ChainMoves:
                 else:
                     a.mapper.ScalarVisibilityOff(); a.GetProperty().SetColor(*act.GetProperty().GetColor())
                 M4, op = placement(how, q, centre, cc, size)
-                self._set_matrix(a, M4)
+                Mm = self.model_matrix(kk)  # (2026-12-17: the model placed its own way in this part)
+                self._set_matrix(a, M4 if Mm is None else Mm @ M4)
                 set_opacity(a, base * op); a.SetVisibility(base * op > 0.002)
                 translucent |= 0.002 < base * op < 0.999
         return translucent

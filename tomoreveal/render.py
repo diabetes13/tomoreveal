@@ -645,9 +645,21 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                     act.SetVisibility(True); act.GetProperty().SetColor(*col); set_opacity(act, op)
                     translucent |= op < 0.999 and act.GetVisibility()
         translucent |= self._apply_object_moves(s, spec, L35)  # PLAN-3.7 Phase 11: objects turning, coming and going
-        for kk, M4 in self.model_live.items():  # 2026-12-13: a model being turned by the mouse
-            if kk in self.actors:
-                self._set_matrix(self.actors[kk], M4); self.actors[kk]._moving = True
+        self._mpl_now = {}  # 2026-12-17 Steps stage 2: a model placed its own way in this part (frames "mpl")
+        for gk, Ml in (s.get("mpl") or {}).items():
+            kk = ds.id_of(gk)
+            if kk is not None and kk in self.actors:
+                try:
+                    self._mpl_now[kk] = np.asarray(Ml, float).reshape(4, 4)
+                except (TypeError, ValueError):
+                    pass
+        for kk in set(self.model_live) | set(self._mpl_now):  # 2026-12-13: a model being turned by the mouse
+            M4 = self.model_matrix(kk)
+            if kk in self.actors and M4 is not None:
+                for a in [self.actors[kk], getattr(self, "sil_actors", {}).get(kk)] + \
+                        [c for key, c in self.comp_actors.items() if key[0] == kk and c is not None]:
+                    if a is not None:
+                        self._set_matrix(a, M4); a._moving = True
         self._own_styles = own.get("styles"); self._style_size = size; self._styles_reset()  # PLAN-3.7 12
         translucent |= self._apply_styles(spec, lk, all_op)
         self._apply_baked_shadows(spec, L35)
@@ -1275,6 +1287,13 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self._own_planes(self.slice_actor, b, n=4)
 
     # ---- PLAN-3.7 Phase 11: objects that turn, come and go
+    def model_matrix(self, kk):
+        """The 4 x 4 matrix on model kk's actors now: a mouse drag (model_live) after the part's own place (mpl)."""
+        live = (self.model_live or {}).get(kk); own = (getattr(self, "_mpl_now", None) or {}).get(kk)
+        if live is None:
+            return own
+        return np.asarray(live, float) if own is None else np.asarray(live, float) @ own
+
     def _set_matrix(self, act, M):
         if act is None:
             return

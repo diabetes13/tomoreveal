@@ -1,0 +1,118 @@
+"""Steps, stage 2 (2026-12-17, handoff/model-steps-plan.md): a model placed its own way in a part (no Qt).
+
+`part["model_place"]` = {model key: place} (the same keys as a model's own place: centre in voxels as shown, rot
+quaternion [w, x, y, z], scale). Parts without one show the model at the movie's own place; a Hold that goes on with
+the part before keeps that part's place, and Next step copies it. At the start of a part the model moves, turns and
+grows smoothly from where it was (over a step's Change takes, else about a second).
+
+Frames get "mpl" = {model key: 4 x 4 matrix (nested lists) from the movie's place to this frame's}; only when some part
+has a place of its own and the model is not at the movie's place. The renderer puts it on the model's actors."""
+import math
+
+import numpy as np
+
+from . import models as M, orient
+
+PLACE_KEY = "model_place"
+
+
+def _vec(v, n):
+    try:
+        a = np.asarray(v, float)
+    except (TypeError, ValueError):
+        return None
+    return a if a.shape == (n,) and np.all(np.isfinite(a)) else None
+
+
+def place_ok(p):
+    """A place with a usable centre (rot and scale checked too), else None."""
+    if not isinstance(p, dict) or _vec(p.get("centre"), 3) is None:
+        return None
+    out = {"centre": [float(x) for x in p["centre"]]}
+    q = _vec(p.get("rot"), 4)
+    if q is not None and np.linalg.norm(q) > 1e-9:
+        out["rot"] = [float(x) for x in q / np.linalg.norm(q)]
+    if p.get("scale") is not None:
+        out["scale"] = M.scale_of(p)
+    return out
+
+
+def places_of(part):
+    """{model key: place} of a part, checked (bad entries are left out)."""
+    got = (part or {}).get(PLACE_KEY) if isinstance(part, dict) else None
+    out = {}
+    for k, p in (got.items() if isinstance(got, dict) else ()):
+        p = place_ok(p)
+        if isinstance(k, str) and p is not None:
+            out[k] = p
+    return out
+
+
+def movie_place(spec, key, shape):
+    """The movie's own place of model `key` (a follower: its leader's), as the Studio places it."""
+    mid = key.split(":", 1)[1].split("#")[0] if isinstance(key, str) and key.startswith("model:") else None
+    m = M.find(spec, mid) if mid else None
+    if m is None:
+        return None
+    lead = M.leader_of(M.models_of(spec), m)
+    p = (lead or m).get("place") or dict(centre=[(n - 1) / 2 for n in shape[::-1]], rot=[1.0, 0.0, 0.0, 0.0])
+    return place_ok(p)
+
+
+def transform(p0, p1):
+    """4 x 4 matrix taking the model at place p0 to place p1 (grid voxels)."""
+    k = M.scale_of(p1) / M.scale_of(p0); R = M.rot_of(p1) @ M.rot_of(p0).T
+    T = np.eye(4); T[:3, :3] = k * R; T[:3, 3] = np.asarray(p1["centre"], float) - k * R @ np.asarray(p0["centre"], float)
+    return T
+
+
+def between(a, b, u):
+    """A place u of the way from a to b: the centre straight, the turn the short way, the size evenly."""
+    u = min(1.0, max(0.0, float(u)))
+    qa, qb = a.get("rot") or [1.0, 0, 0, 0], b.get("rot") or [1.0, 0, 0, 0]
+    sa, sb = M.scale_of(a), M.scale_of(b)
+    return {"centre": [float((1 - u) * x + u * y) for x, y in zip(a["centre"], b["centre"])],
+            "rot": [float(v) for v in orient.slerp(qa, qb, u)], "scale": float(math.exp((1 - u) * math.log(sa) + u * math.log(sb)))}
+
+
+def same(a, b, tol=1e-4):
+    return float(np.max(np.abs(transform(a, b) - np.eye(4)))) < tol
+
+
+def model_frames(spec, frames, fps, shape):
+    """Fill "mpl" in frames (see the module's text)."""
+    from .chain_moves import change_seconds, ease
+    shots = [p for p in spec.get("shots", []) if p.get("on", True)]
+    own = {p["id"]: places_of(p) for p in shots}
+    if not any(own.values()):
+        return
+    prev = None
+    for p in shots:  # a Hold that goes on with the part before keeps its places
+        if prev is not None and p.get("type") == "hold" and not isinstance(p.get("step"), dict) and not p.get("view"):
+            own[p["id"]] = {**own.get(prev["id"], {}), **own[p["id"]]}
+        prev = p
+    keys = sorted(set().union(*own.values()))
+    movie = {k: movie_place(spec, k, shape) for k in keys}
+    keys = [k for k in keys if movie[k] is not None]
+    by_id = {p["id"]: p for p in shots}
+    fps = float(fps) or 1.0
+    shown = dict(movie); start = {}; cur_pid = None; last = None
+    for i, f in enumerate(frames):
+        pid = f.get("part")
+        if f.get("card") or pid not in by_id:
+            if last:
+                f["mpl"] = last
+            continue
+        if pid != cur_pid:
+            cur_pid = pid; start = {k: (dict(shown[k]), i) for k in keys}
+        p = by_id[pid]; dur = change_seconds(p); out = {}
+        for k in keys:
+            goal = own.get(pid, {}).get(k) or movie[k]
+            a, i0 = start[k]
+            place = goal if same(a, goal) else between(a, goal, ease((i - i0) / fps / dur))
+            shown[k] = place
+            if not same(movie[k], place):
+                out[k] = [[round(float(x), 6) for x in row] for row in transform(movie[k], place)]
+        if out:
+            f["mpl"] = out
+        last = out or None

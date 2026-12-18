@@ -1060,7 +1060,9 @@ def build_plan(spec, ds):
         caption_fades(frames, max(1, int(round(cap_fade * fps))))
     if any(isinstance(p.get("look"), dict) and p["look"] for p in spec.get("shots", [])):
         part_looks(spec, frames, fps)  # effects only in some parts (3.5)
-    part_visibility(spec, frames, fps); part_opacity(spec, frames, fps, HIDE_FADE); chain_frames(spec, frames, fps); morph_frames(spec, frames, fps)  # hidden (3.6) / see-through in some parts
+    part_visibility(spec, frames, fps); part_opacity(spec, frames, fps, HIDE_FADE); chain_frames(spec, frames, fps); morph_frames(spec, frames, fps)
+    from .model_steps import model_frames
+    model_frames(spec, frames, fps, shape)  # 2026-12-17 Steps stage 2: a model placed its own way in some parts  # hidden (3.6) / see-through in some parts
     from .cuts import frame_cuts
     frame_cuts(spec, frames)  # PLAN-3.7 10.1: the cuts that are on in each part (only when the movie has cuts)
     from .parts import thickness_of
@@ -1119,7 +1121,7 @@ def main_range(plan, part_id):
 DOLLY_MAX = 4.0  # 2026-12-16: a zoom above this narrows the field of view instead of moving the camera closer
 CLOSEUP_ZOOM_MAX = 50.0
 
-JSON_KEYS = ("om", "vgo", "crop", "cutq", "vis", "pop", "swq", "mch", "mfx", "mor")
+JSON_KEYS = ("om", "vgo", "crop", "cutq", "vis", "pop", "swq", "mch", "mfx", "mor", "mpl")
 
 
 def state_key(s):

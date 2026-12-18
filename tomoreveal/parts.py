@@ -247,6 +247,9 @@ def flip_spec(spec, shape, axes):
             sc["c"], sc["pos"] = pt(sc["c"]), pt(sc["pos"])
             if sc.get("up") is not None:
                 sc["up"] = offset(sc["up"])
+        if isinstance(p.get("model_place"), dict):  # 2026-12-17 Steps stage 2: a model's place in this part
+            from .models import flip_place
+            p["model_place"] = {k: flip_place(v, axes, shape) if isinstance(v, dict) else v for k, v in p["model_place"].items()}
         cam = p.get("camera")  # beside a path: still beside the same thing (z does not change which side is left)
         if isinstance(cam, dict) and cam.get("side") in ("left", "right") and ("x" in axes) != ("y" in axes):
             cam["side"] = "right" if cam["side"] == "left" else "left"
@@ -336,6 +339,9 @@ def rescale_spec(spec, to_point, to_length, to_index, shape=None):
             sc["c"], sc["pos"] = pt(sc["c"]), pt(sc["pos"])
             if isinstance(sc.get("scale"), (int, float)):
                 sc["scale"] = to_length(sc["scale"])
+        if isinstance(p.get("model_place"), dict):  # 2026-12-17 Steps stage 2
+            from .models import rescale_place
+            p["model_place"] = {k: rescale_place(v, to_point) if isinstance(v, dict) else v for k, v in p["model_place"].items()}
         cam = p.get("camera")
         if p.get("type") == "path" and isinstance(cam, dict) and cam.get("distance") is not None:
             cam["distance"] = to_length(cam["distance"])  # in units of 60 voxels: the same distance in nm
@@ -626,7 +632,7 @@ WINDOW_PATH_ZOOM = 0.5  # a new path through points made in the window: its zoom
 
 STEP_CHANGE = 1.5  # 2026-12-17 Steps: seconds the change from the part before takes (then the step holds)
 STEP_HOLD = 2.5    # seconds a new step holds after its change
-STEP_KEEP = ("each", "opacity", "chains_hidden", "chain_look", "overlays", "tomogram", "look", "cuts")  # carried on
+STEP_KEEP = ("each", "opacity", "chains_hidden", "chain_look", "overlays", "tomogram", "look", "cuts", "model_place")  # carried on
 
 
 def step_of(part):

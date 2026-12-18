@@ -38,15 +38,26 @@ def next_step(win, pid=None):
     return step["id"]
 
 
+def settled(win, pid):
+    """The share of the step's own picture where its change is over (2026-12-17, stage 2: without a camera flight
+    the model's move and the looks change during the step's own picture, so its first frame is not the new one)."""
+    part = win.parts_panel.part(pid) if win.spec is not None else None
+    st = parts.step_of(part) if part is not None else None
+    if st is None:
+        return 0.0
+    secs = float(part.get("seconds") or parts.STEP_HOLD)
+    return min(0.999, (float(st.get("change") or 0.0) + 0.05) / max(secs, 1e-3))
+
+
 def show_main(win, pid):
-    """The playhead at the first frame of the step's own picture (after its change)."""
+    """The playhead at the step's own picture, once its change is over."""
     plan = win.editor.plan
     if plan is None:
         return
-    for i, f in enumerate(plan.frames):
-        if f.get("part") == pid and f.get("phase") == "main":
-            win.timeline.set_frame(i); win.frame = i; win.req = {"frame": i}; win.do_preview(quick=True)
-            return
+    idx = [i for i, f in enumerate(plan.frames) if f.get("part") == pid and f.get("phase") == "main"]
+    if idx:
+        i = idx[min(len(idx) - 1, int(settled(win, pid) * len(idx)))]
+        win.timeline.set_frame(i); win.frame = i; win.req = {"frame": i}; win.do_preview(quick=True)
 
 
 def _axes(cam):
@@ -85,7 +96,7 @@ def zoomed(cam, factor):
 def put(win, part, cam):
     """The step's camera changed (a drag or the wheel): drawn at once; one Undo step per drag (Navigator.release)."""
     part["step_camera"] = {k: ([round(float(x), 4) for x in v] if isinstance(v, list) else v) for k, v in cam.items()}
-    win.req = {"at": {"part": part["id"], "u": 0.0}}  # (the first drag adds the change before it: the frame numbers
+    win.req = {"at": {"part": part["id"], "u": settled(win, part["id"])}}  # (the first drag adds the change before it: the frame numbers
     win.do_preview(quick=True); win.editor.changed()   # move, so the step's own picture is asked for, not a number)
 
 
@@ -116,3 +127,29 @@ def move(nav, d, pos):
 
 def wheel(win, part, factor):
     put(win, part, zoomed(part["step_camera"], factor)); win.editor.record_pending()
+
+
+# ---- stage 2 (2026-12-17): the model moved, turned or resized in the step on screen
+
+def model_step(win):
+    """The step on screen whose model place the box drag and turning write into, or None (then the movie's place)."""
+    from .edits import part_locked
+    st = here(win)
+    return st if st is not None and not part_locked(st) else None
+
+
+def place_in(win, step, m):
+    """Model m's place in the step (its own, else the movie's)."""
+    from . import models as M, model_steps as ms
+    return ms.places_of(step).get(M.key_of(m)) or ms.movie_place(win.spec, M.key_of(m), win.st.ds.shape)
+
+
+def put_place(win, step, m, place):
+    """Model m's place in the step, as one edit."""
+    from . import models as M, model_steps as ms
+    p = ms.place_ok(place)
+    if p is None:
+        return
+    d = dict(step.get("model_place") or {}); d[M.key_of(m)] = p
+    win.parts_panel.set(step["id"], "model_place", d)
+    win.req = {"at": {"part": step["id"], "u": settled(win, step["id"])}}; win.schedule(0)

@@ -331,7 +331,9 @@ class Navigator:
             from .gui_models import turn_done
             turn_done(self.win, d); return
         if d["kind"].startswith("step_") and d["moved"]:
-            self.win.req = {"at": {"part": d["pid"], "u": 0.0}}; self.win.schedule(0); self.win.editor.record_pending()
+            from .gui_steps import settled
+            self.win.req = {"at": {"part": d["pid"], "u": settled(self.win, d["pid"])}}; self.win.schedule(0)
+            self.win.editor.record_pending()
             return
         self.last_turn = d["kind"] == "rotate" and d["moved"]  # (the box outline fades after a turn only)
         if d["moved"]:

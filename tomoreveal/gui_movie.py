@@ -979,6 +979,11 @@ class MovieEditor(QtC.QObject):
             from . import gui_clips  # PLAN-3.7 15
             ex = m.addAction("Export as a clip\u2026", lambda: gui_clips.export(self.win, pid))
             ex.setToolTip("Save this part (or a stretch of parts) as a movie file, to use as a clip in another movie")
+            from . import gui_chimerax  # 2026-12-18: carry on in ChimeraX, bring the movie back as a clip
+            cx = m.addAction("Continue in ChimeraX…", lambda: gui_chimerax.continue_in(self.win, pid))
+            cx.setToolTip("Write a ChimeraX command file that shows this picture (the playhead's, or this part's end) "
+                          "from the same camera, to record a movie there and add it back as a clip")
+            cx.setEnabled(part.get("type") not in ("card", "clip"))
             from . import gui_trparts  # PLAN-3.7 15 (.trparts)
             et = m.addAction("Export parts\u2026", lambda: gui_trparts.export(self.win, pid))
             et.setToolTip("Save this part (or a stretch of parts) with its arrows, text and cuts, to import into another project")
@@ -1189,6 +1194,9 @@ class PartsPanel(QtW.QWidget):
         if p["type"] == "focus" and len(sb.target_items(p.get("target"))) > 1:
             menu.addAction("Make a close-up for each", lambda: self.win.editor.split_closeup(pid))
         from . import groups as G  # 2026-12-18
+        if p["type"] not in ("card", "clip"):
+            from . import gui_chimerax
+            menu.addAction("Continue in ChimeraX…", lambda: gui_chimerax.continue_in(self.win, pid))
         g = G.group_of(self.win.spec, pid)
         if g is None:
             menu.addAction("Group parts…", lambda: self.win.editor.group(pid))

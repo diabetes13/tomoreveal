@@ -43,8 +43,10 @@ def object_rows(panel, pid, p, form):
                   "Lift out: they rise out of the tomogram, turn, and come back. Explode: each object moves away from "
                   "the middle of them all, and back. Fade away: they peel away, showing what is behind them.")
     kind.activated.connect(lambda i: change(lambda o: o.setdefault("move", {}).__setitem__("kind", kind.itemData(i)), True))
-    axis = _combo([("around Z", "z"), ("around X", "x"), ("around Y", "y")], m["move"]["axis"] if m["move"]["axis"] in ("x", "y", "z") else "z",
-                  "The axis they turn around, through their middle")
+    axis = _combo([("around Z", "z"), ("around X", "x"), ("around Y", "y"), ("around its own long axis", "own")],
+                  m["move"]["axis"] if m["move"]["axis"] in ("x", "y", "z", "own") else "z",
+                  "The axis they turn around, through their middle. Its own long axis: a model's long axis as it is "
+                  "placed, else the longest direction of the first object")
     axis.activated.connect(lambda i: change(lambda o: o.setdefault("move", {}).__setitem__("axis", axis.itemData(i))))
     k0 = m["move"]["kind"]
     if k0 == "fade":  # 2026-12-17: peel away the objects clicked

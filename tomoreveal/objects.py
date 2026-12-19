@@ -2,7 +2,7 @@
 optionally cut by a plane fixed to it; structures come and go by fading, shrinking, sinking into the slice or popping.
 
 part["object_move"] = {"items": [{"structure": key, "component": int or None}],
-                       "move": {"kind": turn / spin / rock / wobble, "axis": "z" / "x" / "y" / [x, y, z], "turns", "cycles"},
+                       "move": {"kind": turn / spin / rock / wobble, "axis": "z" / "x" / "y" / [x, y, z] / "own", "turns", "cycles"},
                        "angle": degrees (turn, rock, wobble), "centre": None (the objects' middle) or [x, y, z],
                        "cut": None or {"normal": [x, y, z]} (a plane through the centre, fixed to the objects; what lies
                               on the side the normal points to stays), "ease": "gentle" / "steady"}
@@ -95,6 +95,26 @@ def axis_of(axis):
     return {"x": np.array([1.0, 0, 0]), "y": np.array([0, 1.0, 0])}.get(axis, np.array([0, 0, 1.0]))
 
 
+def own_axis(spec, ds, items):
+    """2026-12-19: axis "own" = the first object's own long axis in the grid: a model's long axis as placed, else the
+    main direction of the object's surface (or the whole structure's)."""
+    from . import models as M
+    key, comp = items[0]
+    if str(key).startswith("model:"):
+        mid = str(key)[len("model:"):].split("#")[0]; m = M.find(spec, mid)
+        if m is not None:
+            try:
+                return M.own_axis(m, M.models_of(spec))
+            except (M.UserError, OSError, ValueError, KeyError):
+                pass
+    k = ds.id_of(key)
+    mesh = None if k is None else (ds.comp_mesh(k, int(comp)) if comp is not None else ds.meshes.get(k))
+    if mesh is None or not mesh.n_points:
+        return np.array([0.0, 0.0, 1.0])
+    p = np.asarray(mesh.points, float); w, v = np.linalg.eigh(np.cov((p - p.mean(0)).T))
+    return v[:, int(np.argmax(w))]
+
+
 def centre_of(om, ds):
     from .moves import centre_point
     c = centre_point(om.get("centre"))
@@ -137,6 +157,8 @@ def frame_moves(spec, ds, frames):
             continue
         try:
             c = centre_of(om, ds)
+            if om["move"].get("axis") == "own":  # (2026-12-19: about the object's own long axis)
+                om["move"] = dict(om["move"], axis=[float(v) for v in own_axis(spec, ds, om["items"])])
         except (KeyError, ValueError, IndexError):
             continue
         rot = rotation(om); a, b = m[0], m[-1]

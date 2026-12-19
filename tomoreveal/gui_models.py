@@ -1023,7 +1023,35 @@ def model_rows(win, form, key):
         mouse.setToolTip("While this is on, a left drag on the picture turns the model itself (not the view), about its "
                          "middle, as in ChimeraX. Right drag and the wheel still move the view. Esc or a second click ends it.")
         mouse.toggled.connect(lambda on: set_mouse_turn(win, mid if on else None)); win._model_turn_btn = mouse
-        form.addRow("Rotation", flow_row(*rot)); form.addRow("", mouse)
+        form.addRow("Rotation", flow_row(*rot))
+        by = QtW.QDoubleSpinBox(); by.setRange(-180, 180); by.setDecimals(0); by.setSingleStep(15); by.setValue(90.0)
+        by.setSuffix(" °"); by.setToolTip("How far one press turns the model about its own long axis")
+        own = QtW.QPushButton("Turn about its own axis")
+        own.setToolTip("Turn the model about its own long axis (the line along its longest direction), through its "
+                       "middle, by the angle beside it")
+
+        def own_turn():  # 2026-12-19 (the user: "rotate the model through its axis")
+            mm = M.find(win.spec, mid)
+            if mm is not None:
+                try:
+                    put_place(M.turned_about_own_axis(mm, by.value(), M.models_of(win.spec)))
+                except (M.UserError, OSError) as exc:
+                    win.say(f"The model could not be turned: {exc}", "err")
+        own.clicked.connect(lambda _=False: own_turn()); win._own_turn_btn = own; win._own_turn_by = by
+        spin = QtW.QPushButton("Spin it in this part")
+        spin.setToolTip("The selected part spins the model once about its own long axis (change the move in the "
+                        "part's settings: turn, rock, how many turns)")
+
+        def own_spin():  # 2026-12-19: the part's object move, about the model's own axis
+            from . import objects as ob
+            pid = win.selected_part; part = win.parts_panel.part(pid) if pid else None
+            if part is None or part.get("type") in ("card", "clip"):
+                win.say("Select the part that should spin the model first (on the timeline).", "err")
+                return
+            win.parts_panel.set(pid, "object_move", ob.new_move([(key, None)], kind="spin", axis="own"), rebuild=True)
+            win.say("This part now spins the model about its own axis. Its settings say how.", "ok")
+        spin.clicked.connect(lambda _=False: own_spin()); win._own_spin_btn = spin
+        form.addRow("Own axis", flow_row(own, by)); form.addRow("", spin); form.addRow("", mouse)
     form.addRow(PartsChecks(win, key))  # 3.13: only some parts of the movie (2026-12-13: a list you can see)
     marker_row(win, form, mid)  # 2026-12-15
     rm = QtW.QPushButton("Remove model"); rm.setToolTip("Remove this model from the project (the file is not touched)")

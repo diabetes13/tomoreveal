@@ -1086,6 +1086,28 @@ def long_axis(mf, look=None):
     return ax / np.linalg.norm(ax), ext
 
 
+def own_axis(m, models=None):
+    """2026-12-19 (the user: "rotate the model through its axis"): the model's own long axis in the grid (unit vector)
+    as it is placed: its long axis (`long_axis`, its own frame) turned by its place (a follower: its leader's)."""
+    lead = leader_of(models or [m], m) or m
+    mf = read(m["path"]); a, _ext = long_axis(mf, m.get("look") or {})
+    d = rot_of(lead.get("place") or {}) @ np.asarray(a, float)
+    return d / (np.linalg.norm(d) or 1.0)
+
+
+def turned_about_own_axis(m, deg, models=None):
+    """The model's place turned deg degrees about its own long axis, about its middle (a new dict)."""
+    from . import orient
+    place = dict(m.get("place") or {})
+    a, _ext = long_axis(read(m["path"]), m.get("look") or {})
+    R = rot_of(place) @ orient.rotation(np.asarray(a, float), float(deg))
+    place["rot"] = [round(float(v), 6) for v in orient.from_matrix(R)]
+    place.pop("on", None)  # (no longer stood on a structure)
+    if place.get("fit"):
+        place["fit"] = {**place["fit"], "moved": True}
+    return place
+
+
 def filament_at(mesh, point, reach):
     """(middle, direction) of a filament-like structure near point (voxels): the mean and main direction of its surface
     points within `reach` voxels. None when too few points are there."""

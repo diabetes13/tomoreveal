@@ -109,6 +109,10 @@ FEATURES = {
                     lambda spec: any(isinstance(p, dict) and isinstance(p.get("object_move"), dict)  # would spin them
                                      and ((p["object_move"].get("move") or {}).get("kind") == "fade")
                                      for p in spec.get("shots") or [])),
+    "own_axis": ("objects that turn about their own long axis",  # 2026-12-19: an older version would turn them about Z
+                 lambda spec: any(isinstance(p, dict) and isinstance(p.get("object_move"), dict)
+                                  and (p["object_move"].get("move") or {}).get("axis") == "own"
+                                  for p in spec.get("shots") or [])),
     "object_moves": ("objects that turn on their own",  # PLAN-3.7 11.1: an older version would leave them still
                      lambda spec: any(isinstance(p, dict) and isinstance(p.get("object_move"), dict) and p["object_move"].get("items")
                                       for p in spec.get("shots") or [])),

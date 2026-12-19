@@ -48,6 +48,15 @@ def blur_towards(s, nxt):
     return (nxt.get("part") == s.get("part") or nxt.get("phase") == "transition") and moving(s, nxt)
 
 
+def _opaque(img):
+    """An RGB picture (or a layer dict's base) with a full alpha channel added; RGBA left as it is."""
+    if isinstance(img, dict):
+        return dict(img, base=_opaque(img["base"]))
+    if img.shape[2] == 4:
+        return img
+    return np.dstack([img, np.full(img.shape[:2], 255, img.dtype)])
+
+
 def motion_blurred(ren, s, nxt, spec, size, aa, transparent, split=False):
     """The average of BLUR_SAMPLES pictures with the camera between this frame and the next (3.5); split: as layers."""
     from .storyboard import Framer
@@ -114,6 +123,8 @@ class MovieJob:
                                 f"this one has {len(self.frames)} frames. Choose an empty folder, or remove the old frames.")
         formats = encode.output_settings(o)
         self.alpha = any(encode.FORMATS[f][2] for f in formats)  # a transparent MOV: frames are drawn with alpha
+        # PLAN-looks 11: Keep the background: the see-through movie keeps the paper, sky, floor shadow (opaque frames)
+        self.keep_bg = self.alpha and bool(o.get("keep_background"))
         from . import layers as lay
         self.layers = lay.wanted(spec) if o.get("layers") == "separate" else []  # 3.6: separate transparent layer movies
         for n in self.layers:
@@ -168,7 +179,7 @@ class MovieJob:
         i, s = self.i, self.frames[self.i]
         key = (state_key(s), s.get("part"), s.get("bar_nm"), s.get("card"), round(float(s.get("card_fade", 1)), 4),
                round(float(s.get("dissolve", 0) or 0), 4)) + ((s["clip_t"],) if s.get("clip_t") is not None else ())  # overlays may differ per part
-        tr = self.alpha or (self.transparent and bool(self.frames_dir))
+        tr = (self.alpha and not self.keep_bg) or (self.transparent and bool(self.frames_dir))
         nxt = self.frames[i + 1] if (self.blur and i + 1 < len(self.frames)) else None
         split = bool(self.layers)
         if nxt is not None and blur_towards(s, nxt):
@@ -182,6 +193,10 @@ class MovieJob:
                 b = self.frame["base"]
                 self.img = composite(encode.composite(b, self.writer.bg) if b.shape[2] == 4 else b,
                                      [self.frame[n] for n in ("labels", "arrows")])
+        if self.keep_bg:  # (drawn opaque; the pipe takes RGBA)
+            self.frame = _opaque(self.frame)
+            if split:
+                self.img = _opaque(self.img)
         if not split:
             self.img = self.frame
         base = self.frame["base"] if split else self.img

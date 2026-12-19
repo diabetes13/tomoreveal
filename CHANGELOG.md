@@ -2,6 +2,33 @@
 
 ## Not released yet (after 3.14.0)
 
+### New looks, stage A (PLAN-looks, branch `release-looks`)
+
+**What older projects notice:**
+
+- Projects that used the **X-ray** look open in **Soft on black**, with a short note that says so. A custom look with the X-ray material keeps its other settings.
+- The per-structure style **Cartoon** is now called **Outlined** (the look called Cartoon is new). Projects store the same value, so nothing changes in them.
+- Nothing else changes: every other look and movie draws as before (golden frames unchanged).
+
+**New:**
+
+- **Five new looks** in the gallery, now grouped under **Lit**, **Drawn** and **Classic**:
+  - **Cel shading**: each colour in two or three flat shades, dark outlines in a darker shade of each colour, light from the upper left of the picture whichever way the camera turns.
+  - **Cartoon**: bright flat colours in two shades, one shiny spot, bold black outlines thicker round the outside, on sky blue.
+  - **Clay with colour**: everything grey clay with deep soft shadows and a soft floor shadow; the structures you tick keep their colour, and what a close-up is about fades into colour. A part can choose what is in colour in it. The methods text says which structures kept their colour.
+  - **Pastel poster**: pastel colours in two soft shades, soft outlines in a cool dark ink, far things fading into cream paper.
+  - **Shiny**: plastic, jelly (see-through), pearl or metal, a fixed studio reflection; the fastest look (about a third of Soft's time per frame on the graphics card). The materials are drawn by TomoReveal itself.
+- **New settings in the Look step**, usable with any look: **Light** (smooth, in flat steps, flat colour, shiny material) with **Steps**, **Softness**, **Darkest step**, **Light from**, **Shiny spot**; **Colours** (their own, pastel, bright, clay) with **Paleness** and **Keep in colour**; **Round the outside** (outlines thicker round the outside); **Soft shadows ▸ In two flat steps**; **Paper colour**; **Round off every structure**. New backgrounds: sky blue, cream paper, warm grey. The outline colour "a dark shade of the background" is a cool ink.
+- **A structure's own shiny material** (Structures step ▸ Style ▸ Shiny material), used with the Shiny look.
+- **Make movie ▸ Keep the background**: with a Transparent MOV, keeps the background colour and the floor shadow in it.
+- Parts can take any of the new looks as their own look; the change blends over like the others.
+
+**Fixed:**
+
+- A window warned about a missing font that only another project (opened earlier in the same session) used. It now names only fonts the open project uses.
+
+**Speed** (spin of 60 full HD frames on a 9-million-triangle segmentation, NVIDIA RTX 4070 SUPER, Soft about 128 ms per frame): Cel shading about +34 ms, Cartoon +4 to +12 ms, Pastel poster +34 ms, Clay with colour 74 ms, Shiny 43 ms. Software drawing: every new look is as fast as Soft or faster.
+
 - **Window looks, checked step by step (2026-12-17)**:
   - Text buttons such as **+ Add a part**, **+ Add cut**, the **Draw** tools, **Layout boxes** and **Compact** now have the same rounded look as the other buttons, in light and dark. The menu arrow no longer covers "cut", and buttons that had a "▾" in their text no longer show two arrows.
   - On the dark window, tick boxes and round choice buttons were almost invisible when not ticked. They are now drawn clearly in both themes, also in lists and tables (the model's chains).

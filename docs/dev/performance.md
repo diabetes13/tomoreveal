@@ -541,3 +541,10 @@ outline pass with touching structures (`between`) and the thicker silhouettes. S
 Same spin (`--looks soft,shiny`), three runs on the RTX 4070 SUPER, median per frame: Soft 127.0 / 126.8 / 127.4 ms,
 Shiny 43.3 / 43.4 / 43.6 ms: **about 84 ms faster** than Soft (no outline pass, no screen-space shadows; the material
 is a few lines in the fragment shader, no texture). Software: Soft 2.42 s, Shiny 1.71 s.
+
+## PLAN-looks Phase 11, stage A: filling the Look gallery (2026-12-19)
+
+fili_5_seg, window offscreen, the gallery's pictures drawn one per timer tick (twice each): 3.14 (`main` ceb572b),
+9 looks: 15.6 / 15.7 s (1.75 s per look); stage A, 13 looks: 23.3 / 23.4 s (1.80 s per look). The plan's limit is the
+3.14 time plus 50 % (23.55 s): just inside. Each further look adds about 1.8 s; stage B must draw the slow looks last
+and only the tiles on screen first (done: `_draw_next` takes a visible tile first).

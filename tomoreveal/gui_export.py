@@ -58,6 +58,12 @@ class ExportControls(QtC.QObject):
         self.size_cb.activated.connect(lambda j: self.set_output(file_size=self.size_cb.itemData(j)))
         self.codec_cb.activated.connect(lambda j: self.set_output(codec=self.codec_cb.itemData(j)))
         form.addRow("File size", self.size_cb); form.addRow("Codec", self.codec_cb)
+        self.form = form
+        self.keep_bg = QtW.QCheckBox("Keep the background")  # PLAN-looks 11
+        self.keep_bg.setToolTip("Keep the background in the see-through .mov: its colour (paper, sky...) and the floor "
+                                "shadow stay in the movie instead of being left see-through")
+        self.keep_bg.toggled.connect(lambda v: self.set_output(keep_background=bool(v)))
+        form.addRow("", self.keep_bg)
         self.note = QtW.QLabel(""); self.note.setStyleSheet(DIM); self.note.setWordWrap(True); form.addRow(self.note)
         self.est_lbl = QtW.QLabel(PENDING); self.est_lbl.setWordWrap(True); self.est_lbl.setTextFormat(QtC.Qt.RichText)
         self.est_lbl.setToolTip("Estimated from a few frames of this movie; real sizes differ a little")
@@ -168,6 +174,8 @@ class ExportControls(QtC.QObject):
             notes.append(H265_NOTE)
         if "mov-transparent" in formats:
             notes.append(TRANSPARENT_NOTE)
+        self.keep_bg.blockSignals(True); self.keep_bg.setChecked(bool(o.get("keep_background"))); self.keep_bg.blockSignals(False)
+        self.form.setRowVisible(self.keep_bg, "mov-transparent" in formats)
         if any(f in ("mov-transparent", "mov-prores") for f in formats):
             notes.append(PRORES_NOTE)
         if o.get("layers") == "separate":

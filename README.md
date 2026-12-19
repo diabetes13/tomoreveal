@@ -254,7 +254,7 @@ The **Structures** step lists the structures with the names and colours that are
 - **Click a row** for the structure's settings on the right: its **Name** (the legend uses it), its **colour**, and **Add close-up**; then
   - **Appearance**: **Opacity** (100 % is solid; lower values let you see through it) and **Threshold** (easymode and Ais structures only: the surface is drawn where the score of the network is above it. It is saved with the movie, and Undo brings it back. A close-up of one object then shows the whole structure, because the objects change with the threshold).
   - **Surface**: **Smoother surface**: off, a little, more or much takes away the bumps a segmentation leaves (**Smoothing steps**, folded under it, sets how round it is; 0 shows the raw voxel steps). **Flat sheet, even thickness** draws a membrane as a smooth sheet of the thickness measured in the segmentation (or one you type), with holes and breaks up to the **Fill gaps** size bridged. It is a model of the membrane, not the segmentation as it is: use the other levels to show what was segmented. A flat sheet takes a while on large membranes: the settings show its progress, the time so far and **Cancel**, and you can keep working meanwhile. If it may need more memory than your computer has free, TomoReveal offers to make it at half size first. **Flatness: less** keeps membranes that run 2 to 4 voxels apart as two sheets. **Remove specks smaller than** a number of voxels leaves out small separate bits of a noisy segmentation. **Detail**: full, or half (about 4 times fewer triangles, so large structures draw much faster).
-  - **Style**: Normal, Cartoon (flat colour with dark outlines), Dots, or Glossy (shiny, metallic or glass). **Apply to all** gives every structure this style.
+  - **Style**: Normal, Outlined (flat colour with dark outlines; called Cartoon in earlier versions), Dots, Glossy (shiny, metallic or glass), the mesh styles, or **Shiny material** (its own plastic, jelly, pearl or metal, with the Shiny look). **Apply to all** gives every structure this style.
     - **Mesh** draws the surface's triangles as lines, so you see what is inside; **Mesh over surface** puts the lines over a see-through surface; **Square mesh** draws lines where the surface crosses evenly spaced planes along X, Y and Z. Set the line width, the line colour and the spacing (**auto** is about a twelfth of a typical object). Lines on the far side, and on the inner wall of hollow objects such as vesicles, are left out, so a mesh still reads as a solid shape. Mesh styles have no soft shadows and no outline.
     - **Colour by** a measurement: **height** (Z), **distance to** another structure (within a number of nm, measured to its nearest surface), **curvature**, or the **size of each object** (diameter or volume). Choose the colour ramp (viridis, cividis or magma) and reverse it if you like. A **colour key** (Labels step) shows what the colours mean, with units, and the methods file says it too.
     - A part can give a structure a style of its own (a part's settings ▸ **Look and effects in this part** ▸ **Style of**), for example a mesh in one close-up only; it blends in at the part's start.
@@ -541,15 +541,33 @@ Each part of the movie has its own **Tomogram** choice in its settings:
 
 In the **Look** step, click one of the pictures: each is a look, drawn from your own data at the playhead. The look in use is marked.
 
-- **Classic**: as in earlier versions. **Soft**: white background, soft shadows in creases, thin outlines, far things paler (new projects start with Soft). **Soft on black**, **Ceramic** (matte, like porcelain), **Ceramic and glass**, **Glass membranes** (pale, see-through membranes), **Illustration** (thick black outlines), **On the tomogram** (the structures over the grey slice) and **X-ray** (everything see-through, glowing edges).
+The looks come in three groups:
+
+- **Lit**: **Soft** (white background, soft shadows in creases, thin outlines, far things paler; new projects start with Soft), **Soft on black**, **Ceramic** (matte, like porcelain), **Ceramic and glass**, **Glass membranes** (pale, see-through membranes), **Clay with colour** and **Shiny**.
+- **Drawn**: **Illustration** (thick black outlines), **Cel shading**, **Cartoon** and **Pastel poster**.
+- **Classic**: **On the tomogram** (the structures over the grey slice) and **Classic** (as in earlier versions).
+
+The five newest:
+
+- **Cel shading**: like an animated film. Each colour in two or three flat shades instead of a smooth fade, with dark outlines in a darker shade of each colour. The light always comes from the upper left of the picture, also while the camera turns. **Light ▸ in flat steps** with **Steps**, **Softness**, **Darkest step** and **Light from**; **Soft shadows ▸ In two flat steps**.
+- **Cartoon**: like a children's book. Bright flat colours in two shades, one shiny spot, bold black outlines thicker round the outside (**Round the outside**), on sky blue. **Round off every structure** makes every surface as smooth as it can be.
+- **Clay with colour**: everything in matte grey clay with deep soft shadows and a soft shadow on the floor, so the structures you choose stand out in their own colour: **Colours ▸ clay (grey)** and **Keep in colour**, where you tick structures and **What a close-up is about** (it fades into colour as the camera moves in). A part can choose its own (**In colour here**: the structures in focus, the ticked ones, or both). The methods text says which structures kept their colour.
+- **Pastel poster**: pastel colours in two soft shades, soft dark outlines in a cool ink, far things fading into cream paper. **Paleness**, **Paper colour** (a colour of your own) and, on paper, **Fade into the paper**.
+- **Shiny**: shiny surfaces with a fixed studio reflection, quick to draw: **Shiny material** plastic, jelly (see-through, so you see inside), pearl or metal. A structure can have a material of its own (Structures step ▸ **Style ▸ Shiny material**). The materials are drawn by TomoReveal itself:
+
+![The four shiny materials, drawn by TomoReveal](docs/images/39-shiny-materials.png)
+
+![The five newest looks on the demo data](docs/images/40-looks-stage-a.png)
+
+The X-ray look was removed: projects that used it open in **Soft on black**, with a short note.
 - **My looks**: **Save this look...** keeps the look as it is now, under a name, for every project. Right-click one to delete it (it asks first).
-- **Background**: the row of swatches under the looks: black, white, light grey, dark grey, a gradient, or the tomogram slice.
+- **Background**: the row of swatches under the looks: black, white, light grey, dark grey, a gradient, the tomogram slice, sky blue, cream paper or warm grey.
 
 The settings of the look are on the right, in sections: **Membranes**, **Shadows** (soft shadows; on the tomogram slice; between structures), **Outlines**, **Lighting**, **Depth and colour**, **Vignette**, **Tomogram slice** and **Preview quality**. Change any of them and the look is your own:
 
 ![The Look step: the looks drawn from the data, and their settings](docs/images/06-look.png)
 
-- You can change **Soft shadows** (strength and reach; they are part of the surfaces, so they never flicker in movies), **Outlines** (thin, medium, thick; dark, black or a darker shade; also between touching structures), **See-through membranes** (which structures count as membranes: **Treat as membrane** in a structure's settings, Structures step), **Depth fade**, **Richer colours on white backgrounds** and **Matte lighting**. The look is then your own: **Save this look...** keeps it under **My looks**, for every project. **Background**, the row of swatches under the looks, offers black, white, light grey, dark grey, a gradient, or the tomogram slice.
+- You can change **Soft shadows** (strength and reach; they are part of the surfaces, so they never flicker in movies), **Outlines** (thin, medium, thick; dark, black or a darker shade; also between touching structures), **See-through membranes** (which structures count as membranes: **Treat as membrane** in a structure's settings, Structures step), **Depth fade**, **Richer colours on white backgrounds** and **Matte lighting**. The look is then your own: **Save this look...** keeps it under **My looks**, for every project. **Background**, the row of swatches under the looks, offers black, white, light grey, dark grey, a gradient, the tomogram slice, sky blue, cream paper or warm grey.
 - **Opacity** of a structure (Structures step) makes it see-through, and its outline fades with it.
 
 ![The five looks](docs/images/21-looks.png)
@@ -609,7 +627,7 @@ On the right:
 - **Quality details** (folded) has every choice:
 
 - **Quality**: Draft, HD, 4K, square or portrait.
-- **Save as**: tick any of **MP4** (plays everywhere), **MOV** (the same video in a QuickTime file), **Transparent MOV** (see-through background, for putting the movie over a coloured slide or another video; the tomogram slice stays opaque), and **Editing MOV** (large, high quality, for video editing programs). One render makes all ticked files: `name.mp4`, `name.mov`, `name_transparent.mov`, `name_prores.mov`.
+- **Save as**: tick any of **MP4** (plays everywhere), **MOV** (the same video in a QuickTime file), **Transparent MOV** (see-through background, for putting the movie over a coloured slide or another video; the tomogram slice stays opaque), and **Editing MOV** (large, high quality, for video editing programs). With a Transparent MOV, **Keep the background** keeps the background colour (paper, sky...) and the floor shadow in it instead of leaving them see-through. One render makes all ticked files: `name.mp4`, `name.mov`, `name_transparent.mov`, `name_prores.mov`.
 - **File size**: Balanced, Larger (best quality) or Smaller (about a quarter smaller at nearly the same quality). The resolution never changes.
 - **Codec**: H.264 plays everywhere. **H.265** gives about half the file size at the same quality; it plays on recent Macs, iPhones and in VLC, but Windows may need the HEVC extension and some PowerPoint versions cannot play it. Check before a talk.
 - Transparent backgrounds work in Keynote, Final Cut, Premiere and DaVinci Resolve. Check your presentation program before relying on it.

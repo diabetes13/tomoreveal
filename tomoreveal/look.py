@@ -188,10 +188,14 @@ def vignette_weight(W, H, cx, cy, size, softness, shape="round"):
 # ---------------------------------------------------------------------------------------------------------------
 # 3.5 phase 7: segmentation looks like ChimeraX and Amira (spec["look"]["style35"])
 # ---------------------------------------------------------------------------------------------------------------
-LOOKS = (("Classic", "classic"), ("Soft", "soft"), ("Soft on black", "dark"), ("Ceramic", "ceramic"),
-         ("Ceramic with see-through membranes", "ceramic_glass"), ("Glass membranes", "glass"), ("Illustration", "illustration"),
-         ("Cel shading", "cel"), ("Cartoon", "cartoon"), ("Clay with colour", "clay"), ("Pastel poster", "pastel_poster"), ("Shiny", "shiny"),
-         ("On the tomogram", "tomogram"))
+LOOKS = (("Soft", "soft"), ("Soft on black", "dark"), ("Ceramic", "ceramic"),  # (PLAN-looks 11: the gallery's order)
+         ("Ceramic with see-through membranes", "ceramic_glass"), ("Glass membranes", "glass"),
+         ("Clay with colour", "clay"), ("Shiny", "shiny"),
+         ("Illustration", "illustration"), ("Cel shading", "cel"), ("Cartoon", "cartoon"), ("Pastel poster", "pastel_poster"),
+         ("On the tomogram", "tomogram"), ("Classic", "classic"))
+LOOK_GROUPS = (("Lit", ("soft", "dark", "ceramic", "ceramic_glass", "glass", "clay", "shiny")),  # the gallery's headings
+               ("Drawn", ("illustration", "cel", "cartoon", "pastel_poster")),
+               ("Classic", ("tomogram", "classic")))
 LOOK_NOTES = {
     "classic": "As in earlier versions: lit colours on black.",
     "soft": "White background, soft shadows in creases, thin outlines.",

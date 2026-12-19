@@ -153,6 +153,9 @@ class PresetsPanel(QtC.QObject):
         self.now_lbl = QtW.QLabel(""); self.now_lbl.setStyleSheet(DIM); self.now_lbl.setWordWrap(True); layout.addWidget(self.now_lbl)
         self.box = QtW.QWidget(); self.grid = QtW.QGridLayout(self.box); self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setSpacing(6); layout.addWidget(self.box)
+        self.heads = {}  # PLAN-looks 11: a short heading over each group of looks
+        for g, _keys in lk.LOOK_GROUPS:
+            hl = QtW.QLabel(g); hl.setStyleSheet(DIM); self.heads[g] = hl
         for name, key in lk.LOOKS:
             t = self._card(TILE_NAMES.get(key, name), TILE_LINES.get(key, ""), f"{name}: {lk.LOOK_NOTES.get(key, '')}",
                            lambda _=False, key=key: self.use_builtin(key))
@@ -189,8 +192,27 @@ class PresetsPanel(QtC.QObject):
         for c in range(3):
             grid.setColumnStretch(c, 1 if c < self._cols else 0)
 
+    def _place_looks(self):
+        """The built-in looks in their groups, each under its heading (lk.LOOK_GROUPS); a look in no group goes last."""
+        g = self.grid
+        for w in list(self.heads.values()) + [t for k, t in self.cards.items() if k[0] == "look"]:
+            g.removeWidget(w)
+        row = 0; placed = set()
+        groups = list(lk.LOOK_GROUPS) + [("", tuple(k for _, k in lk.LOOKS if not any(k in ks for _, ks in lk.LOOK_GROUPS)))]
+        for name, keys in groups:
+            tiles = [self.cards[("look", k)] for k in keys if ("look", k) in self.cards and k not in placed]
+            if not tiles:
+                continue
+            if name:
+                g.addWidget(self.heads[name], row, 0, 1, self._cols); row += 1
+            for i, t in enumerate(tiles):
+                g.addWidget(t, row + i // self._cols, i % self._cols)
+            row += (len(tiles) + self._cols - 1) // self._cols; placed |= set(keys)
+        for c in range(3):
+            g.setColumnStretch(c, 1 if c < self._cols else 0)
+
     def _place_all(self):
-        self._place(self.grid, [t for k, t in self.cards.items() if k[0] == "look"])
+        self._place_looks()
         self._place(self.mine, [t for k, t in self.cards.items() if k[0] == "mine"])
 
     def eventFilter(self, obj, e):  # noqa: N802 (Qt name): two columns, three when the panel is 440 px or wider
@@ -318,7 +340,10 @@ class PresetsPanel(QtC.QObject):
             return
         if not self._todo or w.spec is None or w.st.ren is None:
             self.timer.stop(); return
-        which = self._todo.pop(0); b = self.cards.get(which)
+        # (PLAN-looks 11: tiles you can see first, the rest after)
+        seen = next((k for k in self._todo if self.cards.get(k) is not None and not self.cards[k].visibleRegion().isEmpty()), None)
+        which = seen if seen is not None else self._todo[0]
+        self._todo.remove(which); b = self.cards.get(which)
         if b is None:
             return
         sp = w.spec_for(); sp["style"].update(legend=False, slice_label=False, title="")

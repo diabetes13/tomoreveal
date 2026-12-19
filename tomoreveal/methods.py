@@ -184,6 +184,7 @@ def paragraph(spec, ds, srcs=None):
     s += _model_words(spec, ds)  # PLAN-3.7 14
     s += _clip_words(spec)  # PLAN-3.7 15
     s += _motion_words(spec)  # 2026-12-16
+    s += _look_words(spec, ds)  # PLAN-looks 12
     o = spec.get("output") or {}; size = o.get("size") or [None, None]
     w, h = (int(size[0]) // 2 * 2, int(size[1]) // 2 * 2) if size[0] and size[1] else (BLANK, BLANK)
     s.append(f"Movies were rendered at {w} × {h} pixels and {o.get('fps', BLANK)} frames per second and encoded as "
@@ -261,6 +262,25 @@ def _model_words(spec, ds):
         if abs(sc - 1.0) > 1e-6:  # 2026-12-16: resized on its box
             where += f", and shown at {sc:.3g} times its real size (not to scale)"
         out.append(what + where + ".")
+    return out
+
+
+def _look_words(spec, ds):
+    """PLAN-looks 12: a sentence when the look changes what the picture shows: Clay with colour draws every structure
+    but the chosen ones in one grey (in the whole movie, or in some parts)."""
+    from . import look as lk
+    from .parts import class_spec
+    L = lk.style35(spec); out = []
+    names = {c["key"]: class_spec(spec, ds, kk).get("name", c["name"]) for kk, c in (getattr(ds, "classes", None) or {}).items()}
+    if L.get("palette") == "clay":
+        kept = [names.get(k, k) for k in (L.get("in_colour") or []) if k != "focus"]
+        s = ("All structures except " + " and ".join(kept) + " were drawn in one grey" if kept
+             else "All structures were drawn in one grey")
+        s += "; in close-ups, the structures in focus came into their own colour" if "focus" in (L.get("in_colour") or []) else ""
+        out.append(s + ".")
+    elif any(lk.part_style35(spec, (p.get("look") or {})).get("palette") == "clay"
+             for p in spec.get("shots") or [] if isinstance(p, dict) and isinstance(p.get("look"), dict)):
+        out.append("In some parts, structures other than the ones chosen were drawn in one grey.")
     return out
 
 

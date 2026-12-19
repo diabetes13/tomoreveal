@@ -84,3 +84,16 @@ def test_a_movie_writes_its_settings_and_methods(studio, tmp_path):
     for i, s in zip(rec["inputs"], src):
         assert i["name"] == os.path.basename(s["path"]) and i["size"] == os.path.getsize(s["path"])
         assert i["fingerprint"] == pj.fingerprint(s["path"])
+
+
+def test_clay_says_which_structures_kept_their_colour(st):
+    """PLAN-looks 12: the look changes what the picture shows, so the paragraph says so (and nothing for other looks)."""
+    from tomoreveal import look as lk
+    spec = tr.default_spec(st.ds); lk.apply_look(spec, "cel")
+    assert "grey" not in methods.paragraph(spec, st.ds)
+    keys = [c["key"] for c in st.ds.classes.values()]; name = st.ds.classes[st.ds.id_of(keys[0])]["name"]
+    lk.apply_look(spec, "clay"); lk.set_look(spec, in_colour=[keys[0], "focus"])
+    assert (f"All structures except {name} were drawn in one grey; in close-ups, the structures in focus came into "
+            "their own colour.") in methods.paragraph(spec, st.ds)
+    lk.apply_look(spec, "soft"); spec["shots"][0]["look"] = {"style": "clay"}
+    assert "In some parts, structures other than the ones chosen were drawn in one grey." in methods.paragraph(spec, st.ds)

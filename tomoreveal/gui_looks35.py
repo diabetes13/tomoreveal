@@ -1,6 +1,7 @@
 """PLAN-looks: inspector rows of the new look settings (Look step, inspector page "look"). Phase 3: the light in flat
 steps (Cel shading) and where the look's light comes from. Every change goes through Look35Controls.set, so the look
 becomes your own ("Custom") unless the values still match a look."""
+from PySide6 import QtGui as QtG
 from PySide6 import QtWidgets as QtW
 
 from . import look as lk
@@ -34,6 +35,15 @@ class ShadingRows:
         self.keep.setToolTip("Keep in colour: the structures that keep their own colour while the rest are grey clay, "
                              "and whether what a close-up is about comes into colour")
         form.addRow("In colour", self.keep)
+        self.paleness = _slider(10, 90, lambda v: f"{v} %", lambda v: look35.set(paleness=v / 100))  # PLAN-looks 6
+        for w in (self.paleness, self.paleness.s):
+            w.setToolTip("Paleness: how far the pastel colours are mixed towards white (0 % = their own colour)")
+        form.addRow("Paleness", self.paleness)
+        self.paper = QtW.QPushButton(); self.paper.setFixedSize(32, 22)
+        self.paper.setToolTip("Paper colour: choose the colour of the paper behind the structures from a colour wheel "
+                              "(with the cream paper background)")
+        self.paper.clicked.connect(self.pick_paper)
+        form.addRow("Paper colour", self.paper)
         self.steps = QtW.QSpinBox(); self.steps.setRange(2, 4); self.steps.setSuffix(" shades")
         self.steps.setToolTip("How many flat shades each colour has, from the darkest to the full colour")
         self.steps.valueChanged.connect(lambda v: look35.set(bands=int(v)))
@@ -100,6 +110,21 @@ class ShadingRows:
             a = menu.addAction(names.get(k, k)); a.setData(k); a.setCheckable(True); a.setChecked(k in cur)
             a.toggled.connect(lambda on, k=k: self._toggle_keep(k, on))
 
+    def pick_paper(self):
+        w = self.look35.win
+        if w.spec is None:
+            return
+        c = ask_paper(w, lk.background_colour(w.spec, "paper"))
+        if c:
+            self.set_paper(c)
+
+    def set_paper(self, colour):
+        """The paper's own colour (the background becomes the paper if it was not)."""
+        w = self.look35.win
+        self.look35.set(paper_colour=colour, background="paper")
+        if hasattr(w, "presets"):
+            w.presets.sync()
+
     def _keys(self):
         w = self.look35.win
         return [c["key"] for c in (w.info or {}).get("structures", [])]
@@ -124,6 +149,12 @@ class ShadingRows:
         _quiet(self.light_from, lambda: self.light_from.setCurrentIndex(max(0, self.light_from.findData(L.get("light_from", "front")))))
         _quiet(self.palette, lambda: self.palette.setCurrentIndex(max(0, self.palette.findData(L.get("palette", "own")))))
         self._fill_keep(L); self.form.setRowVisible(self.keep, L.get("palette") == "clay")
+        _setv(self.paleness, 100 * float(L.get("paleness", lk.PASTEL_POSTER)))
+        self.form.setRowVisible(self.paleness, L.get("palette") == "pastel")
+        paper = L.get("background") == "paper"; self.form.setRowVisible(self.paper, paper)
+        col = lk.background_colour(self.look35.win.spec, "paper")
+        self.paper.setStyleSheet(f"background:{col}; border:1px solid palette(mid); border-radius:3px; "
+                                 "min-height: 0px; min-width: 0px; padding: 0px")
         steps = kind == "bands"
         for w in (self.steps, self.softness, self.darkest):
             self.form.setRowVisible(w, steps)
@@ -134,3 +165,9 @@ class ShadingRows:
         _quiet(self.round_off, lambda: self.round_off.setChecked(bool(keys) and all(
             (w.spec["classes"].get(k) or {}).get("soften") == 3 for k in keys)))
         self.round_off.setEnabled(bool(keys))
+
+
+def ask_paper(win, current):
+    """The colour wheel for the paper; tests replace it. Returns '#rrggbb' or None."""
+    c = QtW.QColorDialog.getColor(QtG.QColor(current), win, "Colour of the paper")
+    return c.name() if c.isValid() else None

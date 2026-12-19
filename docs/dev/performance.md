@@ -528,3 +528,10 @@ Software: Soft 2.42 s, Cartoon 2.31 s.
 Same spin (`--looks soft,clay`), three runs on the RTX 4070 SUPER, mean per frame: Soft 128.0 / 129.0 / 128.6 ms, Clay
 with colour 73.7 / 74.5 / 73.9 ms: **about 55 ms faster** than Soft (no outline pass; the floor shadow is made once and
 kept). Software: Soft 2.45 s, Clay 1.76 s.
+
+## PLAN-looks Phase 6: Pastel poster (2026-12-19)
+
+Same spin (`--looks soft,pastel_poster`), three runs on the RTX 4070 SUPER, median per frame: Soft 131.2 / 132.3 /
+135.0 ms, Pastel poster 169.2 / 164.8 / 166.6 ms: **about 34 ms over Soft** (budget 40 ms). The extra time is the
+outline pass with touching structures (`between`) and the thicker silhouettes. Software: Soft 2.54 s, Pastel poster
+2.44 s.

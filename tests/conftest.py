@@ -122,3 +122,5 @@ def private_data_dir(tmp_path_factory):
     import tomoreveal.gui_models as gmo  # 2026-12-16: the order of a model's chains (tests set their own answer)
     gmo.ask_assembly = lambda win, chains, cur, kind: None
     gmo.ask_colour = lambda win, start: None
+    import tomoreveal.gui_looks35 as gl35  # PLAN-looks 6: the paper's colour wheel
+    gl35.ask_paper = lambda win, current: None

@@ -24,7 +24,7 @@ TILE_LINES = {"classic": "Lit colours on black", "soft": "White, soft shadows", 
               "ceramic": "Matte, like porcelain", "ceramic_glass": "See-through membranes", "glass": "Pale see-through membranes",
               "illustration": "Thick outlines, flat light", "tomogram": "Over the tomogram slice",
               "cel": "Light in flat steps, dark outlines", "cartoon": "Bright and flat, bold outlines",
-              "clay": "Grey clay, your pick in colour"}
+              "clay": "Grey clay, your pick in colour", "pastel_poster": "Pastels, soft outlines, paper"}
 BACKGROUNDS = (("Black", "black"), ("White", "white"), ("Light grey", "lightgrey"), ("Dark grey", "darkgrey"),
                ("Gradient (light grey to white)", "gradient"), ("The tomogram slice", "tomogram"), ("Sky blue", "sky"),
                ("Cream paper", "paper"), ("Warm grey", "clay"))
@@ -91,8 +91,8 @@ def _same(a, b):
     return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
 
 
-def swatch(kind, size=22):
-    """A small square of a background."""
+def swatch(kind, size=22, colour=None):
+    """A small square of a background (colour: the paper's own colour)."""
     pm = QtG.QPixmap(size, size); pm.fill(QtC.Qt.transparent); p = QtG.QPainter(pm); p.setRenderHint(QtG.QPainter.Antialiasing)
     r = QtC.QRectF(0.5, 0.5, size - 1, size - 1)
     if kind == "gradient":
@@ -106,7 +106,7 @@ def swatch(kind, size=22):
                 img.setPixel(x, y, QtG.qRgb(v, v, v))
         brush = QtG.QBrush(img)
     else:
-        brush = QtG.QBrush(QtG.QColor(lk.BG_COLOURS[kind]))
+        brush = QtG.QBrush(QtG.QColor(colour or lk.BG_COLOURS[kind]))
     p.setBrush(brush); p.setPen(QtG.QPen(QtG.QColor("#8a8f98"), 1)); p.drawRoundedRect(r, 4, 4); p.end()
     return pm
 
@@ -251,6 +251,9 @@ class PresetsPanel(QtC.QObject):
             bg = w.spec.get("style", {}).get("bg", "#000000").lower()
             kind = next((k for k, c in lk.BG_COLOURS.items() if c == bg and k not in ("gradient", "tomogram")), "black")
         self.bg_row.show_kind(kind)
+        paper = L.get("paper_colour") or None  # PLAN-looks 6: the paper swatch shows the paper's own colour
+        if getattr(self.bg_row, "_paper", None) != paper and "paper" in self.bg_row.btns:
+            self.bg_row._paper = paper; self.bg_row.btns["paper"].setIcon(QtG.QIcon(swatch("paper", colour=paper)))
 
     # ---------- actions ----------
     def use_builtin(self, key):

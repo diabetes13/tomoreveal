@@ -191,9 +191,10 @@ def test_outlines_in_a_dark_shade_of_the_background(studio):
     d = np.abs(dark - paper).max(2) > 10
     assert d.sum() > 100
     bg = np.array([int(lk.BG_COLOURS["paper"][i:i + 2], 16) for i in (1, 3, 5)])
-    darkest = paper[d].min(0)  # the outline's own colour, where it is solid: a darker shade of the paper
-    ratio = darkest / bg
-    assert ratio.max() - ratio.min() < 0.12 and ratio.max() < 0.6
+    _, zb, _ = ren._id_pass(SIZE); over = d & (np.asarray(zb) >= 0.99999)  # outline over the paper: ink and paper only
+    px = paper[over]; darkest = px[np.argmin(px.sum(1))]  # the outline's own colour, where it is solid
+    ratio = darkest / bg  # (PLAN-looks 6: turned cool, blue-violet, like ink: lk.paper_ink)
+    assert ratio.max() < 0.8 and ratio[2] > ratio[0] > ratio[1]  # (thin at this size: mixed with the paper)
 
 
 def test_palettes():

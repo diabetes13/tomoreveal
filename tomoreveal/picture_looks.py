@@ -360,7 +360,8 @@ class PictureLooks:
             glow = L35["outline_colour"] == "glow"
             col = xp.zeros((H, W, 3), xp.float32) + {"black": 0.0, "glow": 190.0}.get(L35["outline_colour"], 40.0)
             if L35["outline_colour"] == "paper":  # PLAN-looks 2.3: a dark shade of the background
-                col = col * 0 + xp.asarray(hex2rgb(spec.get("style", {}).get("bg", "#000000")), xp.float32) * 255 * 0.35
+                from .look import paper_ink  # (PLAN-looks 6: turned cool, an ink line on the paper)
+                col = col * 0 + xp.asarray(hex2rgb(paper_ink(spec.get("style", {}).get("bg", "#000000"))), xp.float32) * 255
             if L35["outline_colour"] in ("shade", "glow") or L35["glass"]:
                 key = idimg[..., 0].astype(xp.int64) * 65536 + idimg[..., 1].astype(xp.int64) * 256 + idimg[..., 2]
                 lut = {c[0] * 65536 + c[1] * 256 + c[2]: kk for c, kk in ids.items()}

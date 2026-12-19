@@ -189,7 +189,7 @@ def vignette_weight(W, H, cx, cy, size, softness, shape="round"):
 # ---------------------------------------------------------------------------------------------------------------
 LOOKS = (("Classic", "classic"), ("Soft", "soft"), ("Soft on black", "dark"), ("Ceramic", "ceramic"),
          ("Ceramic with see-through membranes", "ceramic_glass"), ("Glass membranes", "glass"), ("Illustration", "illustration"),
-         ("Cel shading", "cel"), ("Cartoon", "cartoon"), ("Clay with colour", "clay"),
+         ("Cel shading", "cel"), ("Cartoon", "cartoon"), ("Clay with colour", "clay"), ("Pastel poster", "pastel_poster"),
          ("On the tomogram", "tomogram"))
 LOOK_NOTES = {
     "classic": "As in earlier versions: lit colours on black.",
@@ -202,6 +202,7 @@ LOOK_NOTES = {
     "tomogram": "The structures over the grey tomogram slice.",
     "cartoon": "Like a children's book: bright flat colours, one shiny spot and bold outlines, thicker round the outside.",
     "clay": "Everything in matte grey clay with deep soft shadows, so the structures you choose stand out in colour.",
+    "pastel_poster": "Like a painted poster: pastel colours with soft dark outlines, paler towards the back, on cream paper.",
     "cel": "Like an animated film: each colour in two or three flat shades instead of a smooth fade, with dark outlines.",
 }
 GLASS_OUTLINES = (("all edges", "all"), ("outer edge only", "outer"), ("none", "none"))
@@ -232,7 +233,9 @@ STYLE35_DEFAULTS = dict(preset="classic", background=None, shadow="none", reach=
                             "palette": "own", "clay_colour": "#c9c5be", "in_colour": None, "matcap": "plastic",  # (in_colour: a list)
                             "outline_outer": 1.0, "depth_tint": "none", "floor": False,
                             # PLAN-looks 3: soft shadows in flat steps (0: smooth), where the look's light comes from
-                            "shadow_steps": 0, "light_from": "front"})
+                            "shadow_steps": 0, "light_from": "front",
+                            # PLAN-looks 6: how pale the pastel colours are, the paper's own colour (None: cream)
+                            "paleness": 0.45, "paper_colour": None})
 SHADINGS = (("smooth", "smooth"), ("in steps", "bands"), ("flat", "flat"), ("shiny material", "matcap"))
 HIGHLIGHTS = (("none", "none"), ("a shiny spot", "spot"), ("a light rim", "rim"))
 PALETTES = (("their own", "own"), ("pastel", "pastel"), ("bright", "bright"), ("clay (grey)", "clay"))
@@ -270,6 +273,10 @@ LOOK_PRESETS = {
     "clay": dict(background="clay", palette="clay", clay_colour="#c9c5be", in_colour=["focus"], shading="smooth", material="ceramic",
                  shadow="strong", reach="long", outline="off", floor=True, depth_fade="light", glass=False, lighting=True,
                  pastel=False, richer=True, between=False),
+    "pastel_poster": dict(palette="pastel", paleness=0.45, shading="bands", bands=2, band_edge=0.12, band_dark=0.8,
+                          outline="thick", outline_colour="paper", outline_outer=1.4, depth_tint="paper", depth_fade="medium",
+                          shadow="light", background="paper", glass=False, membrane_colour=None, lighting=True,
+                          richer=False, pastel=False, between=True),
 }
 MEMBRANE_WORDS = ("membrane", "er", "envelope", "vesicle")
 
@@ -324,11 +331,13 @@ def solid_colour(spec):
 def apply_look(spec, name):
     """Choose a look preset: it sets several settings at once (each can still be changed; the look then shows Custom).
     The colour chosen for solid membranes is remembered for the next time "solid colour" is chosen."""
-    st = spec.setdefault("look", {}).setdefault("style35", {}); keep = st.get("solid_colour")
+    st = spec.setdefault("look", {}).setdefault("style35", {}); keep = st.get("solid_colour"); paper = st.get("paper_colour")
     import copy  # (a preset's lists, Clay's in_colour, must not be shared with the project)
     st.clear(); st.update(STYLE35_DEFAULTS); st.update(copy.deepcopy(LOOK_PRESETS[name])); st["preset"] = name
     if keep:
         st["solid_colour"] = keep
+    if paper:  # (PLAN-looks 6: a paper colour of your own is kept for the next look on paper)
+        st["paper_colour"] = paper
     set_background(spec, st["background"])
     return spec
 
@@ -357,18 +366,38 @@ def set_look(spec, **kw):
     """Change one look setting; the preset becomes "custom" unless the values still match it."""
     st = spec.setdefault("look", {}).setdefault("style35", dict(style35(spec)))
     st.update(kw)
-    if "background" in kw:
-        set_background(spec, kw["background"])
+    if "background" in kw or ("paper_colour" in kw and st.get("background") == "paper"):
+        set_background(spec, st.get("background"))
     p = st.get("preset", "classic")
     if p in LOOK_PRESETS and any(st.get(k) != v for k, v in LOOK_PRESETS[p].items()):
         st["preset"] = "custom"
     return spec
 
 
+def background_colour(spec, kind):
+    """The colour of background `kind`; cream paper may have a colour of its own (PLAN-looks 6: Paper colour)."""
+    if kind == "paper":
+        own = ((spec.get("look") or {}).get("style35") or {}).get("paper_colour")
+        if own:
+            return own
+    return BG_COLOURS[kind]
+
+
+INK_TINT = (0.86, 0.75, 1.18)  # PLAN-looks 6: the outline ink, a dark shade of the paper turned cool (#4a3f5c on cream)
+
+
+def paper_ink(bg):
+    """Outline colour "a dark shade of the background": the background at 35 %, turned cooler (blue-violet), as an ink
+    line on a painted poster. Black stays black."""
+    from .common import hex2rgb
+    c = [min(255, round(v * 255 * 0.35 * t)) for v, t in zip(hex2rgb(bg), INK_TINT)]
+    return "#%02x%02x%02x" % tuple(c)
+
+
 def set_background(spec, kind):
     style = spec.setdefault("style", {})
     if kind in BG_COLOURS:
-        style["bg"] = BG_COLOURS[kind]
+        style["bg"] = background_colour(spec, kind)
     if kind == "tomogram":
         style.setdefault("tomogram", {})["show"] = True
 
@@ -434,7 +463,7 @@ def look_appearance(spec, ds, L35, k, unclay=False):
         col = pastel(col)
     pal = L35.get("palette", "own")  # PLAN-looks 2.3: how the look changes the colours
     if pal == "pastel":
-        col = pastel(col, PASTEL_POSTER)
+        col = pastel(col, float(L35.get("paleness", PASTEL_POSTER)))
     elif pal == "bright":
         col = bright(col)
     elif pal == "clay" and not unclay and not in_colour(L35, ds.classes[k]["key"]):

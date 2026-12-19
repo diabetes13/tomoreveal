@@ -603,6 +603,9 @@ class Look35Controls(QtC.QObject):
         _quiet(self.shadow_steps, lambda: self.shadow_steps.setChecked(int(L.get("shadow_steps", 0)) >= 2))
         self.shadow_steps.setEnabled(L["shadow"] != "none"); self.shading.sync(L)
         _setv(self.outer, 100 * float(L.get("outline_outer", 1.0))); self.outer.setEnabled(L["outline"] != "off")
+        lab = self.depth_form.labelForField(self.fade)  # PLAN-looks 6: on paper, far things fade into the paper
+        if lab is not None:
+            lab.setText("Fade into the paper" if L["background"] == "paper" else "Depth fade")
         _setv(self.glass_op, 100 * float(L["glass_opacity"])); self.mem_form.setRowVisible(self.glass_op, bool(L["glass"]))
         _setv(self.bright, 100 * float(L.get("brightness", 1.0))); _setv(self.strength, 100 * float(L.get("colour_strength", 1.0)))
         mode = lk.membrane_look(L); self.mem_col.setVisible(mode != "own")

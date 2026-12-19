@@ -1541,7 +1541,9 @@ def build_gui(args):
         def font_note(self):
             """13.2: a font this project uses but this computer lacks: said once per font (TomoReveal's own font is used)."""
             from . import fonts
-            new = [f for f in fonts.missing() if f not in getattr(self, "_fonts_said", set())]
+            # (fonts.missing() is for the whole program: only the fonts this project uses are named here)
+            used = json.dumps(self.spec, default=str) if self.spec is not None else ""
+            new = [f for f in fonts.missing() if f not in getattr(self, "_fonts_said", set()) and json.dumps(f) in used]
             if new:
                 self._fonts_said = getattr(self, "_fonts_said", set()) | set(new)
                 self.say(f"The font {', '.join(new)} is not on this computer: TomoReveal's own font is used instead.", "warn")

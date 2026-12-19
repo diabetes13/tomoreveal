@@ -16,7 +16,8 @@ AA_PREVIEW = (("Off", "off"), ("Fast", "fxaa"))
 AA_MOVIE = (("Off", "off"), ("Fast", "fxaa"), ("Best", "ssaa"))  # older projects' "msaa" (Multisample) is drawn as Best
 STYLES = (("Normal", "normal"), ("Outlined", "cartoon"),  # (PLAN-looks 4: was "Cartoon"; the look has that name)
           ("Dots", "dots"), ("Glossy", "glossy"),
-          ("Mesh", "mesh"), ("Mesh over surface", "mesh_surface"), ("Square mesh", "square_mesh"))  # (the last three: PLAN-3.7 12)
+          ("Mesh", "mesh"), ("Mesh over surface", "mesh_surface"), ("Square mesh", "square_mesh"),  # (the last three: PLAN-3.7 12)
+          ("Shiny material", "matcap"))  # PLAN-looks 7: its own shiny material, with the Shiny look's light  # (the last three: PLAN-3.7 12)
 GLOSS = {"shiny": (0.0, 0.25, 1.0), "metallic": (0.8, 0.3, 1.0), "glass": (0.0, 0.05, 0.35)}  # metallic, roughness, opacity
 
 DEFAULTS = {
@@ -189,7 +190,7 @@ def vignette_weight(W, H, cx, cy, size, softness, shape="round"):
 # ---------------------------------------------------------------------------------------------------------------
 LOOKS = (("Classic", "classic"), ("Soft", "soft"), ("Soft on black", "dark"), ("Ceramic", "ceramic"),
          ("Ceramic with see-through membranes", "ceramic_glass"), ("Glass membranes", "glass"), ("Illustration", "illustration"),
-         ("Cel shading", "cel"), ("Cartoon", "cartoon"), ("Clay with colour", "clay"), ("Pastel poster", "pastel_poster"),
+         ("Cel shading", "cel"), ("Cartoon", "cartoon"), ("Clay with colour", "clay"), ("Pastel poster", "pastel_poster"), ("Shiny", "shiny"),
          ("On the tomogram", "tomogram"))
 LOOK_NOTES = {
     "classic": "As in earlier versions: lit colours on black.",
@@ -202,6 +203,7 @@ LOOK_NOTES = {
     "tomogram": "The structures over the grey tomogram slice.",
     "cartoon": "Like a children's book: bright flat colours, one shiny spot and bold outlines, thicker round the outside.",
     "clay": "Everything in matte grey clay with deep soft shadows, so the structures you choose stand out in colour.",
+    "shiny": "Shiny surfaces with a fixed studio reflection: choose plastic, jelly, pearl or metal. Quick to draw.",
     "pastel_poster": "Like a painted poster: pastel colours with soft dark outlines, paler towards the back, on cream paper.",
     "cel": "Like an animated film: each colour in two or three flat shades instead of a smooth fade, with dark outlines.",
 }
@@ -277,6 +279,8 @@ LOOK_PRESETS = {
                           outline="thick", outline_colour="paper", outline_outer=1.4, depth_tint="paper", depth_fade="medium",
                           shadow="light", background="paper", glass=False, membrane_colour=None, lighting=True,
                           richer=False, pastel=False, between=True),
+    "shiny": dict(shading="matcap", matcap="plastic", palette="own", richer=False, outline="off", shadow="light",
+                  background="darkgrey", depth_fade="light", glass=False, lighting=True, between=False, pastel=False),
 }
 MEMBRANE_WORDS = ("membrane", "er", "envelope", "vesicle")
 
@@ -469,6 +473,8 @@ def look_appearance(spec, ds, L35, k, unclay=False):
     elif pal == "clay" and not unclay and not in_colour(L35, ds.classes[k]["key"]):
         col = hex2rgb(L35.get("clay_colour") or CLAY)
     col = tuned(col, L35.get("brightness", 1.0), L35.get("colour_strength", 1.0))
+    if L35.get("shading") == "matcap" and material_look(L35, style_of(spec, ds.classes[k]["key"])).get("matcap") == "jelly":
+        op *= JELLY_OPACITY  # PLAN-looks 7: jelly is see-through (the glass path: peeling, one layer per wall)
     return col, op
 
 
@@ -497,6 +503,17 @@ def appearance(spec, ds, L35, s, k, component=None):
         col = tuple(a + (b - a) * e for a, b in zip(col, hex2rgb(L35["glass_colour"])))
         op *= 1.0 - e * (1.0 - float(L35["glass_opacity"]))
     return col, op * closeup_factor(dict(s, target={"items": [{"structure": kk, "component": c} for kk, c in items]}), key, component)
+
+
+JELLY_OPACITY = 0.7
+
+
+def material_look(L35, st):
+    """PLAN-looks 7: the look settings for one structure with style `st`: its own shiny material when it has one and the
+    look's light is the shiny material; otherwise the look's."""
+    if L35.get("shading") == "matcap" and st.get("kind") == "matcap" and st.get("matcap") in dict((d, t) for t, d in SHINY):
+        return dict(L35, matcap=st["matcap"])
+    return L35
 
 
 CLAY = "#c9c5be"

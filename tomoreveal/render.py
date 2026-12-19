@@ -1082,7 +1082,10 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             glass |= self._mesh_style(spec, kk, act, st, getattr(self, "_style_size", self.size))  # 12: mesh styles
             pr.SetFrontfaceCulling(pr.GetOpacity() < 0.999)  # see-through: one layer per wall (see set_opacity)
         from . import shading  # PLAN-looks 2.3: how light falls (steps, flat, shiny), on the graphics card
-        shading.apply([act for _, act, _ in objs], getattr(self, "_l35", {}))
+        from .look import material_look  # (PLAN-looks 7: a structure's own shiny material)
+        l35 = getattr(self, "_l35", {})
+        for kk, act, _ in objs:
+            shading.apply([act], material_look(l35, self.style_for(spec, kk)))
         return glass
 
     def _dots_mesh(self, k, mesh, size):

@@ -263,6 +263,7 @@ def test_steps_and_tint_on_the_card_and_with_numpy_agree(studio, needs_cuda):
         ren.effects_on = "gpu"; b = ren.show(f, spec, (320, 180), preview=True)
     finally:
         ren.effects_on = "cpu"
+        ren._shown_args = None  # (the shared renderer: later tests ask about their own last frame, not this shown one)
     assert np.abs(a.astype(int) - b.astype(int)).max() <= 2
 
 

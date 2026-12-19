@@ -264,3 +264,19 @@ def test_structure_names_take_italic_words(window):
     win.editor.undo(); pump(app)
     assert not win.spec["classes"][kv].get("name_runs")
     assert not errs, errs
+
+
+def test_the_window_names_only_missing_fonts_its_project_uses(window, monkeypatch):
+    """fonts.missing() is for the whole program: a font another project asked for is not named in this window."""
+    from test_tidy_panels import pump
+    app, win, errs = window
+    monkeypatch.setattr(fonts, "_MISSING", {"Font Of Another Project"})
+    win._fonts_said = set(); win.snack.label.setText(""); win.font_note(); pump(app)
+    assert "Font Of Another Project" not in win.snack.label.text()
+    win.spec.setdefault("style", {})["font"] = "Font Of Another Project"; win.font_note(); pump(app)
+    assert "Font Of Another Project" in win.snack.label.text()
+    win.spec["style"].pop("font")
+    assert not errs, errs
+
+
+from test_tidy_panels import window  # noqa: E402,F401 (fixture)

@@ -64,24 +64,86 @@ MATCAPS = {"plastic": (0.30, 0.75, 0.55, 48.0, 0.12, 3.0), "jelly": (0.45, 0.55,
 PEARL_A, PEARL_B = (1.0, 0.86, 0.92), (0.82, 0.92, 1.0)
 
 
+MATCAP_VERSION = 1  # change it when the materials change: pictures cached under data_dir()/matcaps are made again
+
+
+def matcap_layers(n, kind):
+    """The shiny material `kind` as two layers for view-space normals `n` (N, 3): (mul, add), each (N, 3) in 0..1. A
+    surface of colour `own` is drawn own * mul + add: mul is the light and shade (grey; it carries the colour), add
+    the highlight and rim, untinted white (pearl: its sheen is tinted). A normal facing away (seen only at a
+    silhouette) counts as facing the camera, as in a picture of a lit sphere looked up by the normal's x and y."""
+    n = np.array(n, float, ndmin=2); n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+    n[:, 2] = np.abs(n[:, 2])
+    b, kd, ks, p, kr, rp = MATCAPS.get(kind, MATCAPS["plastic"])
+    d = np.maximum(n @ KEY_LIGHT, 0.0)[:, None]; s = np.maximum(n @ HALF, 0.0)[:, None] ** p
+    r = (1.0 - n[:, 2])[:, None] ** rp; one = np.ones((len(n), 3))
+    if kind == "jelly":
+        mul = (b + kd * d + 0.5 * kr * r) * one; add = (ks * s + 0.5 * kr * r) * one
+    elif kind == "pearl":
+        t = (0.5 + 0.5 * n[:, 0])[:, None]; tint = np.asarray(PEARL_A) * (1 - t) + np.asarray(PEARL_B) * t
+        mul = 0.6 * (b + kd * d) * one; add = 0.4 * tint * (b + kd * d) + ks * s * one + kr * r * tint
+    elif kind == "metal":
+        env = (0.5 + 0.5 * n[:, 1])[:, None]
+        mul = (b + 0.65 * env * env + kd * d + 0.4 * ks * s) * one; add = (0.6 * ks * s + kr * r) * one
+    else:
+        mul = (b + kd * d) * one; add = (ks * s + kr * r) * one
+    return mul, add
+
+
 def matcap_colour(own, n, kind):
     """Colour (N, 3, 0..1) of a shiny material for surface colours `own` (N, 3) and view-space normals `n` (N, 3).
     The same formula as the shader (shader_code), so the gallery, tests and pictures agree."""
-    own = np.asarray(own, float); n = np.asarray(n, float); n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
-    b, kd, ks, p, kr, rp = MATCAPS.get(kind, MATCAPS["plastic"])
-    d = np.maximum(n @ KEY_LIGHT, 0.0)[:, None]; s = np.maximum(n @ HALF, 0.0)[:, None] ** p
-    r = (1.0 - np.maximum(n[:, 2], 0.0))[:, None] ** rp
-    if kind == "jelly":
-        col = own * (b + kd * d) + ks * s + kr * r * (own * 0.5 + 0.5)
-    elif kind == "pearl":
-        t = (0.5 + 0.5 * n[:, 0])[:, None]; tint = np.asarray(PEARL_A) * (1 - t) + np.asarray(PEARL_B) * t
-        col = (own * 0.6 + 0.4 * tint) * (b + kd * d) + ks * s + kr * r * tint
-    elif kind == "metal":
-        env = (0.5 + 0.5 * n[:, 1])[:, None]
-        col = own * (b + 0.65 * env * env + kd * d) + ks * s * (own * 0.4 + 0.6) + kr * r
-    else:
-        col = own * (b + kd * d) + ks * s + kr * r
-    return np.clip(col, 0.0, 1.0)
+    mul, add = matcap_layers(n, kind)
+    return np.clip(np.asarray(own, float) * mul + add, 0.0, 1.0)
+
+
+def make_matcap(kind, size=256):
+    """PLAN-looks 7: the picture of a shiny material, a lit sphere drawn here (never from a picture): (size, size, 6)
+    float32, mul (3) and add (3) per pixel, x to the right, y up. Cached under data_dir()/matcaps with MATCAP_VERSION
+    in the name. Used for the window's pictures of the materials and the README; the graphics card works the same
+    formula out per pixel (shader_code), which needs no texture."""
+    import os
+    from .project import data_dir
+    path = os.path.join(data_dir(), "matcaps", f"{kind}-v{MATCAP_VERSION}-{int(size)}.npz")
+    try:
+        with np.load(path) as z:
+            img = z["img"]
+        if img.shape == (size, size, 6):
+            return img
+    except (OSError, KeyError, ValueError):
+        pass
+    x = np.linspace(-1.0, 1.0, size); y = np.linspace(1.0, -1.0, size)
+    X, Y = np.meshgrid(x, y); r2 = X * X + Y * Y; out = r2 > 1.0
+    X[out] /= np.sqrt(r2[out]); Y[out] /= np.sqrt(r2[out])
+    n = np.stack([X, Y, np.sqrt(np.maximum(0.0, 1.0 - X * X - Y * Y))], -1).reshape(-1, 3)
+    mul, add = matcap_layers(n, kind)
+    img = np.concatenate([mul, add], 1).reshape(size, size, 6).astype(np.float32)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp.npz"; np.savez_compressed(tmp, img=img); os.replace(tmp, path)
+    except OSError:
+        pass  # (a folder that cannot be written: made again next time)
+    return img
+
+
+def matcap_lookup(img, n):
+    """(N, 6) layers of picture `img` (make_matcap) for view-space normals `n`, by their x and y (bilinear)."""
+    n = np.array(n, float, ndmin=2); n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+    size = img.shape[0]
+    fx = np.clip((n[:, 0] + 1.0) / 2.0 * (size - 1), 0, size - 1); fy = np.clip((1.0 - n[:, 1]) / 2.0 * (size - 1), 0, size - 1)
+    x0 = np.minimum(np.floor(fx).astype(int), size - 2); y0 = np.minimum(np.floor(fy).astype(int), size - 2)
+    tx = (fx - x0)[:, None]; ty = (fy - y0)[:, None]
+    return (img[y0, x0] * (1 - tx) * (1 - ty) + img[y0, x0 + 1] * tx * (1 - ty) + img[y0 + 1, x0] * (1 - tx) * ty
+            + img[y0 + 1, x0 + 1] * tx * ty)
+
+
+def matcap_picture(kind, colour, size=48):
+    """RGBA uint8 picture of a sphere of `colour` in material `kind` (the window's choices, the README)."""
+    img = make_matcap(kind, size)
+    x = np.linspace(-1.0, 1.0, size); X, Y = np.meshgrid(x, -x)
+    rgb = np.clip(np.asarray(colour, float) * img[..., :3] + img[..., 3:], 0, 1)
+    a = np.clip((1.0 - np.sqrt(X * X + Y * Y)) * size / 2.0 + 0.5, 0, 1)
+    return np.dstack([rgb * 255, a * 255]).round().astype(np.uint8)
 
 
 def _v3(v):
@@ -90,16 +152,18 @@ def _v3(v):
 
 def _matcap_glsl(kind):
     b, kd, ks, p, kr, rp = MATCAPS.get(kind, MATCAPS["plastic"])
-    head = (f"    float d = max(dot(n, {_v3(KEY_LIGHT)}), 0.0);\n"
-            f"    float s = pow(max(dot(n, {_v3(HALF)}), 0.0), {p:.4f});\n"
-            f"    float r = pow(1.0 - max(n.z, 0.0), {rp:.4f});\n")
+    # (m: the normal, facing away counted as facing the camera, as in matcap_layers)
+    head = (f"    vec3 m = vec3(n.xy, abs(n.z));\n"
+            f"    float d = max(dot(m, {_v3(KEY_LIGHT)}), 0.0);\n"
+            f"    float s = pow(max(dot(m, {_v3(HALF)}), 0.0), {p:.4f});\n"
+            f"    float r = pow(1.0 - m.z, {rp:.4f});\n")
     if kind == "jelly":
         body = f"    vec3 col = own * ({b:.4f} + {kd:.4f} * d) + {ks:.4f} * s + {kr:.4f} * r * (own * 0.5 + 0.5);\n"
     elif kind == "pearl":
-        body = (f"    vec3 tint = mix({_v3(PEARL_A)}, {_v3(PEARL_B)}, 0.5 + 0.5 * n.x);\n"
+        body = (f"    vec3 tint = mix({_v3(PEARL_A)}, {_v3(PEARL_B)}, 0.5 + 0.5 * m.x);\n"
                 f"    vec3 col = (own * 0.6 + 0.4 * tint) * ({b:.4f} + {kd:.4f} * d) + {ks:.4f} * s + {kr:.4f} * r * tint;\n")
     elif kind == "metal":
-        body = (f"    float env = 0.5 + 0.5 * n.y;\n"
+        body = (f"    float env = 0.5 + 0.5 * m.y;\n"
                 f"    vec3 col = own * ({b:.4f} + 0.65 * env * env + {kd:.4f} * d) + {ks:.4f} * s * (own * 0.4 + 0.6) + {kr:.4f} * r;\n")
     else:
         body = f"    vec3 col = own * ({b:.4f} + {kd:.4f} * d) + {ks:.4f} * s + {kr:.4f} * r;\n"

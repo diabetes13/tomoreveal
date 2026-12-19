@@ -277,7 +277,8 @@ def style_rows(win, form, key):
     kind.setToolTip("Normal: as before. Outlined: flat colour with dark outlines. Dots: the surface drawn as dots. "
                     "Glossy: shiny plastic, metal or glass. Mesh: the surface's triangles as lines (you see what is inside). "
                     "Mesh over surface: a see-through surface with its mesh on top. Square mesh: lines where the surface "
-                    "crosses evenly spaced planes along X, Y and Z. Mesh styles have no soft shadows and no outline.")
+                    "crosses evenly spaced planes along X, Y and Z. Mesh styles have no soft shadows and no outline. "
+                    "Shiny material: plastic, jelly, pearl or metal for this structure, with the Shiny look's light.")
     opts = QtW.QWidget(); h = FlowLayoutOf(opts)  # one flow per row (a flow inside a flow does not wrap): its first
     cbw = QtW.QWidget(); ch = FlowLayoutOf(cbw)   # item is the row's own combo, the rest are its options
 
@@ -317,6 +318,15 @@ def style_rows(win, form, key):
         elif s2["kind"] == "dots":
             ps = QtW.QSpinBox(); ps.setRange(1, 8); ps.setValue(int(s2["point_size"])); ps.setPrefix("dot size "); ps.setSuffix(" px")
             ps.setToolTip("Size of the dots"); ps.valueChanged.connect(lambda v: put(point_size=int(v))); h.addWidget(ps)
+        elif s2["kind"] == "matcap":  # PLAN-looks 7: its own shiny material (used with the look's shiny light)
+            from .gui_looks35 import material_combo
+            mc = material_combo(lambda d: put(matcap=d))
+            mc.setCurrentIndex(max(0, mc.findData(s2.get("matcap") or lk.style35(win.spec).get("matcap", "plastic"))))
+            h.addWidget(mc)
+            if lk.style35(win.spec).get("shading") != "matcap":
+                note = QtW.QLabel("with the Shiny look"); note.setStyleSheet(DIM)
+                note.setToolTip("Its shiny material shows when the look's Light is 'shiny material' (the Shiny look)")
+                h.addWidget(note)
         elif s2["kind"] == "glossy":
             gk = combo((("shiny", "shiny"), ("metallic", "metallic"), ("glass", "glass")), s2.get("gloss", "shiny"),
                        lambda d: put(gloss=d), "Shiny plastic, metal or glass", 6)

@@ -7,7 +7,30 @@ from PySide6 import QtWidgets as QtW
 from . import look as lk
 from .gui_look import _quiet, _setv, _slider
 
-KINDS = (("smooth", "smooth"), ("in flat steps", "bands"), ("flat colour", "flat"))  # (shiny materials: Phase 7)
+KINDS = (("smooth", "smooth"), ("in flat steps", "bands"), ("flat colour", "flat"), ("shiny material", "matcap"))
+PICTURE_COLOUR = (0.36, 0.56, 0.80)  # the spheres in the Shiny material choices
+
+
+def material_icon(kind, size=24):
+    """A small sphere in shiny material `kind` (shading.matcap_picture)."""
+    from PySide6 import QtCore as QtC
+    from . import shading
+    a = shading.matcap_picture(kind, PICTURE_COLOUR, size * 2)
+    img = QtG.QImage(a.tobytes(), a.shape[1], a.shape[0], 4 * a.shape[1], QtG.QImage.Format_RGBA8888).copy()
+    return QtG.QIcon(QtG.QPixmap.fromImage(img).scaled(size, size, QtC.Qt.KeepAspectRatio, QtC.Qt.SmoothTransformation))
+
+
+def material_combo(fn):
+    """The choice plastic / jelly / pearl / metal, each with its picture; fn(kind) on a choice."""
+    from PySide6 import QtCore as QtC
+    cb = QtW.QComboBox(); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    cb.setMinimumContentsLength(7); cb.setIconSize(QtC.QSize(20, 20))
+    for t, d in lk.SHINY:
+        cb.addItem(material_icon(d), t, d)
+    cb.setToolTip("Shiny material: plastic (glossy, solid), jelly (glossy and see-through), pearl (soft sheen with a "
+                  "faint tint) or metal (strong reflection)")
+    cb.activated.connect(lambda j: fn(cb.itemData(j)))
+    return cb
 
 
 class ShadingRows:
@@ -20,9 +43,12 @@ class ShadingRows:
         for t, d in KINDS:
             self.kind.addItem(t, d)
         self.kind.setToolTip("How the light falls on the structures: a smooth fade from light to dark, a few flat shades "
-                             "like an animated film, or each structure in its own colour with no light and shade")
+                             "like an animated film, each structure in its own colour with no light and shade, or a "
+                             "shiny material with a fixed studio reflection")
         self.kind.activated.connect(lambda j: look35.set(shading=self.kind.itemData(j)))
         form.addRow("Light", self.kind)
+        self.material = material_combo(lambda d: look35.set(matcap=d))  # PLAN-looks 7
+        form.addRow("Shiny material", self.material)
         self.palette = QtW.QComboBox(); self.palette.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.palette.setMinimumContentsLength(10)
         for t, d in lk.PALETTES:
@@ -156,6 +182,8 @@ class ShadingRows:
         self.paper.setStyleSheet(f"background:{col}; border:1px solid palette(mid); border-radius:3px; "
                                  "min-height: 0px; min-width: 0px; padding: 0px")
         steps = kind == "bands"
+        _quiet(self.material, lambda: self.material.setCurrentIndex(max(0, self.material.findData(L.get("matcap", "plastic")))))
+        self.form.setRowVisible(self.material, kind == "matcap")
         for w in (self.steps, self.softness, self.darkest):
             self.form.setRowVisible(w, steps)
         self.light_from.setEnabled(bool(L.get("lighting")))

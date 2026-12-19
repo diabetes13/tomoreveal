@@ -535,3 +535,9 @@ Same spin (`--looks soft,pastel_poster`), three runs on the RTX 4070 SUPER, medi
 135.0 ms, Pastel poster 169.2 / 164.8 / 166.6 ms: **about 34 ms over Soft** (budget 40 ms). The extra time is the
 outline pass with touching structures (`between`) and the thicker silhouettes. Software: Soft 2.54 s, Pastel poster
 2.44 s.
+
+## PLAN-looks Phase 7: Shiny (2026-12-19)
+
+Same spin (`--looks soft,shiny`), three runs on the RTX 4070 SUPER, median per frame: Soft 127.0 / 126.8 / 127.4 ms,
+Shiny 43.3 / 43.4 / 43.6 ms: **about 84 ms faster** than Soft (no outline pass, no screen-space shadows; the material
+is a few lines in the fragment shader, no texture). Software: Soft 2.42 s, Shiny 1.71 s.

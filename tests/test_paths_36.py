@@ -314,3 +314,34 @@ def test_a_new_points_path_is_laid_out_from_above_on_the_top_surface(window):
     assert win.top_edit is not None and win.top_edit["pid"] == fol["id"]
     assert win.parts_panel.part(fol["id"])["source"]["kind"] == "points"
     tv.stop(win); assert not errs, errs
+
+
+def test_the_view_from_above_ends_outside_its_path(window):
+    """2026-12-19 (the user: the plane and the camera picture stayed through all the scenes): the view from above
+    belongs to its path part; selecting another part, moving the playhead onto another part, playing the movie or
+    opening another step ends it."""
+    app, win, errs = window
+    from tomoreveal import gui_topview as tv
+    win.show_step(win.STEP_MOVIE); _draw(app, win)
+    other = win.spec["shots"][0]["id"]
+    win.editor.add_points_path(); _draw(app, win)
+    pid = win.selected_part; assert win.top_edit and win.top_edit["pid"] == pid
+    win.on_click(0.5, 0.5); win.on_click(0.6, 0.5); _draw(app, win)
+    win.select_part(pid); _draw(app, win)
+    assert win.top_edit is not None  # (its own part again: still on)
+    win.select_part(other); _draw(app, win)
+    assert win.top_edit is None and win._cam_inset is None
+    # the playhead on another part
+    tv.start(win, pid); _draw(app, win); assert win.top_edit is not None
+    a, b = sb.main_range(win.editor.plan, pid)
+    win.on_scrub(a + 1); _draw(app, win); assert win.top_edit is not None
+    o0, _ = sb.main_range(win.editor.plan, other)
+    win.on_scrub(o0); _draw(app, win); assert win.top_edit is None
+    # another step
+    tv.start(win, pid); _draw(app, win)
+    win.show_step(win.STEP_LOOK); _draw(app, win); assert win.top_edit is None
+    win.show_step(win.STEP_MOVIE); _draw(app, win)
+    # playing
+    tv.start(win, pid); _draw(app, win)
+    win.start_play(); win.stop_play(); _draw(app, win); assert win.top_edit is None
+    assert not errs, errs

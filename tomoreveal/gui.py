@@ -671,6 +671,8 @@ def build_gui(args):
             if self.right.currentIndex() == 2:  # the finished movie was shown: back to the picture
                 self.right.setCurrentIndex(0)
             self.steps_seen.add("movie")
+            from . import gui_topview
+            gui_topview.leave(self)  # (2026-12-19: the movie plays, not the view from above)
             spec = self.spec_for(); plan = self.st.plan_frame(spec, {"frame": self.timeline.frame})[0]
             if len(plan.frames) < 2:
                 return
@@ -799,6 +801,9 @@ def build_gui(args):
 
         def _tab_changed(self, i):
             """Another step was opened (3.7: the rail)."""
+            if i != self.STEP_MOVIE and getattr(self, "top_edit", None) is not None:  # (2026-12-19)
+                from . import gui_topview
+                gui_topview.leave(self)
             self.show_done(False); self.stop_play(); self._sync_stage_bars(); self.schedule(0)
             if i == self.STEP_MAKE:  # the check list follows what happens (surfaces, paths, files) once a second
                 self.purposes.sync(); self.preflight.refresh(); self.preflight.timer.start()
@@ -2296,6 +2301,8 @@ def build_gui(args):
         def select_part(self, pid):
             """A block clicked on the timeline: its line opens in the Movie step."""
             self.clicks.end_for(pid)  # clicks in the preview must never go on adding to a part that is not selected
+            from . import gui_topview
+            gui_topview.leave(self, pid)  # (2026-12-19: the view from above is the path part's only)
             if self.path_point and self.path_point[0] != pid:
                 self.point_panel.close_panel()
             if self.path_edit_paused != pid:
@@ -2427,6 +2434,9 @@ def build_gui(args):
                 self.right.setCurrentIndex(0)
             self.stop_play()  # any click or key on the timeline stops playback, first: then the frame it points at counts
             self.nav.finish()  # a glide ends at its end view, on the view it started on
+            if getattr(self, "top_edit", None) is not None:  # (2026-12-19: the playhead left the path seen from above)
+                from . import gui_topview, storyboard as sb
+                gui_topview.leave(self, sb.part_at_frame(self.editor.plan, int(v)) if self.editor.plan is not None else None)
             self.req = {"frame": int(v)}; self.schedule(40, rough=True)
 
         def view_source(self):

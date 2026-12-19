@@ -196,6 +196,14 @@ def stop(win):
     win.schedule(0)
 
 
+def leave(win, pid=None):
+    """2026-12-19 (the user: the plane and the camera picture stayed through all the scenes): the view from above
+    belongs to its path part; another part selected, the playhead on another part, playback or another step ends it."""
+    t = getattr(win, "top_edit", None)
+    if t is not None and (pid is None or pid != t["pid"]):
+        stop(win)
+
+
 def click(win, f):
     """A click in the top view: a point after the selected one, at the chosen height. True when handled."""
     pid = win.top_edit["pid"]; part = win.parts_panel.part(pid)

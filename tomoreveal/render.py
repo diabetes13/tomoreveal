@@ -127,6 +127,11 @@ def set_opacity(act, op):
 _WINDOW_ENV = os.environ.get("VTK_DEFAULT_OPENGL_WINDOW")  # as TomoReveal found it (3.6: put back for the graphics card)
 
 
+HEAVY_WHILE_MOVING = True  # 2026-12-20 (the user's window lagged with a 13.7 M triangle .glb): a mesh model's whole
+# mesh ("full", a close-up or a part's own form) is drawn only in still pictures; rough pictures while moving draw its
+# light far copy (0.2 s -> 0.05 s per picture on an RTX 4070 with the user's TD session)
+
+
 class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelSharpen, ChainMoves, ModelMorph):
     def __init__(self, ds, headless=False):
         if headless and software_rendering_available():
@@ -283,6 +288,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             if tiles is not None:
                 how = ("tiles",) + tiles
         if how == "same":
+            return None
+        if how == "full" and getattr(self, "_rough_now", False) and HEAVY_WHILE_MOVING:  # 2026-12-20: the light copy while moving
             return None
         b = self.ds.bbox.get(kk)
         if b is None:

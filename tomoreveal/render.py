@@ -583,6 +583,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self._angle_slice(s if tilted else None, show_slice, z0, con, inv)
         self._sync_cut_planes()  # PLAN-3.7 10.1: boxes of some structures tighten their own planes
         self._crop_outline(k, show_slice and flat_z)  # 10.5 D2
+        self._tone_slice(L35, bg)  # (after stage A) the slice in the look's colours, or hidden
         # structures
         e, tgt, mode = float(s["e"]), s["target"], s["others"]
         items = self._focus_items(tgt)
@@ -1107,6 +1108,31 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self.cplanes[0].SetNormal(*((0, 0, 1) if i == 0 else (1, 0, 0)))
         self.cplanes[2].SetNormal(*((0, 0, 1) if i == 1 else (0, 1, 0)))
         self._plane_axis = i
+
+    def _tone_slice(self, L35, bg):
+        """The grey slice (Z, side and angled sections) in the look's colours (look.slice_lut), or hidden. "none" puts
+        back each actor's own grey colour table, so the picture is exactly as before."""
+        from .look import slice_lut
+        tone = L35.get("slice_tone") or "none"
+        acts = [self.slice_actor] + list((getattr(self, "side_actors", None) or {}).values()) + \
+            ([self.angle_actor] if getattr(self, "angle_actor", None) is not None else [])
+        key = (tone, bg, L35.get("clay_colour")) if tone not in ("none", "hide") else tone
+        for act in acts:
+            if tone == "hide":
+                act.SetVisibility(False)
+            if getattr(act, "_tone", "none") == key:
+                continue
+            m = act.GetMapper()
+            if not hasattr(act, "_grey_lut"):
+                act._grey_lut = m.GetLookupTable()
+            if tone in ("none", "hide"):
+                m.SetLookupTable(act._grey_lut)
+            else:
+                lut = self.vtk.vtkLookupTable(); lut.SetNumberOfTableValues(256); lut.SetTableRange(0, 255)
+                for i, c in enumerate(slice_lut(tone, bg, L35.get("clay_colour"))):
+                    lut.SetTableValue(i, float(c[0]), float(c[1]), float(c[2]), 1.0)
+                lut.Build(); m.SetLookupTable(lut); m.SetScalarRange(0, 255)
+            act._tone = key
 
     def _side_slice(self, s, ax, show, lims, con, inv):
         """The grey section along X (a YZ picture at x = ak) or Y (XZ at y = ak), drawn instead of the Z slice."""

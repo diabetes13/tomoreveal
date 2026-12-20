@@ -273,7 +273,10 @@ def _look_words(spec, ds):
     L = lk.style35(spec); out = []
     names = {c["key"]: class_spec(spec, ds, kk).get("name", c["name"]) for kk, c in (getattr(ds, "classes", None) or {}).items()}
     if L.get("palette") == "clay":
-        kept = [names.get(k, k) for k in (L.get("in_colour") or []) if k != "focus"]
+        chosen = [k for k in (L.get("in_colour") or []) if k not in ("focus", "auto")]
+        if not chosen and "auto" in (L.get("in_colour") or []) and getattr(ds, "classes", None):  # (after stage A)
+            auto = lk.clay_auto(spec, ds); chosen = [c["key"] for c in ds.classes.values() if c["key"] in auto]
+        kept = [names.get(k, k) for k in chosen]
         s = ("All structures except " + " and ".join(kept) + " were drawn in one grey" if kept
              else "All structures were drawn in one grey")
         s += "; in close-ups, the structures in focus came into their own colour" if "focus" in (L.get("in_colour") or []) else ""

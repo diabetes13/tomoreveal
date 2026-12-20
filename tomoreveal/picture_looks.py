@@ -10,6 +10,28 @@ from .shading import FLOOR_DARK
 from .common import hex2rgb
 from .storyboard import class_spec
 
+INK_SHADE = (0.36, 0.34, 0.42)  # (after stage A) "ink" outlines: the colour as drawn, darker and a little cooler
+
+
+def square(a, r, op):
+    """A bool picture eroded (op = logical_and) or dilated (logical_or) by a (2r+1) square: shifted copies along each
+    axis (far faster than SciPy's min / max filters on bool pictures; works with NumPy and CuPy). Edges repeat."""
+    for ax in (0, 1):
+        b = a.copy(); n = a.shape[ax]
+        for d in range(1, min(r, n - 1) + 1):
+            lo = [slice(None)] * 2; hi = [slice(None)] * 2
+            lo[ax] = slice(0, n - d); hi[ax] = slice(d, n)
+            op(b[tuple(lo)], a[tuple(hi)], out=b[tuple(lo)]); op(b[tuple(hi)], a[tuple(lo)], out=b[tuple(hi)])
+        a = b
+    return a
+
+
+def plus(a):
+    """A bool picture grown by one pixel up, down, left and right (NumPy or CuPy)."""
+    b = a.copy()
+    b[1:] |= a[:-1]; b[:-1] |= a[1:]; b[:, 1:] |= a[:, :-1]; b[:, :-1] |= a[:, 1:]
+    return b
+
 
 class PictureLooks:
     # ---------- 3.5 looks: baked soft shadows, see-through membranes, outlines, depth fade ----------
@@ -347,6 +369,16 @@ class PictureLooks:
                     ((nd.binary_dilation(sil, iterations=it_o, **bf) & bg) if it_o else sil)
             elif it:
                 edge = nd.binary_dilation(edge, iterations=it, **bf)
+            if L35.get("outline_small"):  # (after stage A) on objects too small for the outline: a ring round the outside
+                r = max(2, int(round(w * 1.5)))  # (an opening with a square, at half size for wide lines)
+                q = 2 if r >= 4 else 1
+                u = ~bg[::q, ::q]; rq = max(1, r // q)
+                wide = square(square(u, rq, xp.logical_and), rq, xp.logical_or)
+                if q > 1:
+                    wide = xp.repeat(xp.repeat(wide, q, axis=0), q, axis=1)[:bg.shape[0], :bg.shape[1]]
+                se = edge & ~(wide | bg)  # edges on small objects
+                if se.any():
+                    edge = (edge & ~se) | (plus(se) & bg)  # (a plus, not a square: round rings, not boxes)
             if L35["glass"] and L35["glass_outline"] != "all":  # see-through membranes: only their outer edge, or none
                 key0 = idimg[..., 0].astype(xp.int64) * 65536 + idimg[..., 1].astype(xp.int64) * 256 + idimg[..., 2]
                 glass_ids = [c[0] * 65536 + c[1] * 256 + c[2] for c, kk in ids.items() if self._membrane(spec, kk)]
@@ -362,7 +394,12 @@ class PictureLooks:
             if L35["outline_colour"] == "paper":  # PLAN-looks 2.3: a dark shade of the background
                 from .look import paper_ink  # (PLAN-looks 6: turned cool, an ink line on the paper)
                 col = col * 0 + xp.asarray(hex2rgb(paper_ink(spec.get("style", {}).get("bg", "#000000"))), xp.float32) * 255
-            if L35["outline_colour"] in ("shade", "glow") or L35["glass"]:
+            if L35["outline_colour"] == "ink" and not L35["glass"]:  # (after stage A) the colour under the line, darker
+                from .look import paper_ink  # and cooler; round the outside (over the background) the paper's own ink
+                m = alpha > 0.004; ink = xp.asarray(INK_SHADE, xp.float32)
+                paper = xp.asarray(hex2rgb(paper_ink(spec.get("style", {}).get("bg", "#000000"))), xp.float32) * 255
+                col[m] = xp.where(bg[m][:, None], paper, out[..., :3][m] * ink)
+            elif L35["outline_colour"] in ("shade", "glow", "ink") or L35["glass"]:
                 key = idimg[..., 0].astype(xp.int64) * 65536 + idimg[..., 1].astype(xp.int64) * 256 + idimg[..., 2]
                 lut = {c[0] * 65536 + c[1] * 256 + c[2]: kk for c, kk in ids.items()}
                 near_id = nd.grey_dilation(xp.where(bg, 0, key), size=3)  # the structure next to each outline pixel
@@ -372,6 +409,10 @@ class PictureLooks:
                         continue
                     if L35["glass"] and self._membrane(spec, kk):  # see-through membranes: a lighter, warm outline
                         alpha[m] *= 0.55; col[m] = xp.asarray((110.0, 100.0, 85.0), xp.float32)
+                    elif L35["outline_colour"] == "ink":  # (after stage A) a dark, slightly cool shade of the colour as drawn
+                        c = xp.asarray(getattr(self, "_legend_col", {}).get(kk) or hex2rgb(
+                            class_spec(spec, self.ds, kk).get("color", self.ds.classes[kk]["color"])), xp.float32)
+                        col[m] = c * xp.asarray(INK_SHADE, xp.float32) * 255
                     elif L35["outline_colour"] == "shade":
                         c = class_spec(spec, self.ds, kk).get("color", self.ds.classes[kk]["color"])
                         col[m] = xp.asarray(hex2rgb(c)) * 255 * 0.45

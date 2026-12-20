@@ -23,11 +23,21 @@
 - **Make movie ▸ Keep the background**: with a Transparent MOV, keeps the background colour and the floor shadow in it.
 - Parts can take any of the new looks as their own look; the change blends over like the others.
 
+**After the first check on real sessions (the looks were too alike):**
+
+- **The tomogram slice takes part in the look** (Look step ▸ Tomogram slice ▸ **In this look**): as it is, faintly in the background's colour, in clay, darker, or hidden. Clay draws it in clay, Pastel poster and Cartoon in their background's colour, Shiny darker. The slice's own settings stay as they are.
+- **Clay with colour keeps the small structures in colour while none are ticked** (Keep in colour ▸ **Small structures, while none are ticked**): the smallest structures that are not membranes or walls, together at most a fifth of the shown volume; a single structure is always in colour. Before, an overview with nothing ticked was grey from edge to edge. The methods text names them.
+- **Grey structures get a colour** (Look step ▸ Depth and colour ▸ **Give grey structures a colour**): structures left grey, white or black in Dragonfly get a colour of their own, each a different one, in Cel shading, Cartoon, Clay, Pastel poster and Shiny. Structures with a colour keep theirs.
+- **Outlines keep small objects in colour** (Outlines ▸ **Keep small objects in colour**): on objects too small for the outline, such as ribosomes in an overview, the line goes round the outside only. On in the drawn looks.
+- **Cel shading** has stronger steps (darkest step 40 %, hard edges).
+- **Pastel poster**: less pale (30 %), medium outlines in an **ink line in each colour** (a dark, cool shade of the colour under the line), and far things fade less.
+- Older looks and projects draw exactly as before (golden frames unchanged).
+
 **Fixed:**
 
 - A window warned about a missing font that only another project (opened earlier in the same session) used. It now names only fonts the open project uses.
 
-**Speed** (spin of 60 full HD frames on a 9-million-triangle segmentation, NVIDIA RTX 4070 SUPER, Soft about 128 ms per frame): Cel shading about +34 ms, Cartoon +4 to +12 ms, Pastel poster +34 ms, Clay with colour 74 ms, Shiny 43 ms. Software drawing: every new look is as fast as Soft or faster.
+**Speed** (spin of 60 full HD frames on a 9-million-triangle segmentation, NVIDIA RTX 4070 SUPER, Soft about 128 ms per frame): Cel shading about +34 ms, Cartoon +4 to +12 ms, Pastel poster +34 ms, Clay with colour 74 ms, Shiny 43 ms. After the changes above, on montage_tomo (Soft 114 ms): Pastel poster +34 ms, Cel shading +39 ms, Cartoon +19 ms. Software drawing: every new look is as fast as Soft or faster.
 
 - **Window looks, checked step by step (2026-12-17)**:
   - Text buttons such as **+ Add a part**, **+ Add cut**, the **Draw** tools, **Layout boxes** and **Compact** now have the same rounded look as the other buttons, in light and dark. The menu arrow no longer covers "cut", and buttons that had a "▾" in their text no longer show two arrows.

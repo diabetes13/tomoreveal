@@ -36,7 +36,7 @@ def material_combo(fn):
 class ShadingRows:
     """Rows Light, Steps, Softness, Darkest step and Light from, in the section Depth and colour."""
 
-    def __init__(self, look35, form):
+    def __init__(self, look35, form, slice_form=None):
         self.look35 = look35; self.form = form
         self.kind = QtW.QComboBox(); self.kind.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.kind.setMinimumContentsLength(10)
@@ -57,6 +57,19 @@ class ShadingRows:
                                 "structures you choose kept in colour")
         self.palette.activated.connect(lambda j: look35.set(palette=self.palette.itemData(j)))
         form.addRow("Colours", self.palette)
+        self.grey = QtW.QCheckBox("Give grey structures a colour")  # (after stage A)
+        self.grey.setToolTip("Structures that are grey, white or black (as Dragonfly often leaves them) get a colour "
+                             "of their own in this look, each a different one. Structures with a colour keep theirs.")
+        self.grey.toggled.connect(lambda v: look35.set(grey_colours=bool(v)))
+        form.addRow(self.grey)
+        self.slice_tone = QtW.QComboBox(); self.slice_tone.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.slice_tone.setMinimumContentsLength(10)
+        for t, d in lk.SLICE_TONES:
+            self.slice_tone.addItem(t, d)
+        self.slice_tone.setToolTip("Tomogram slice in this look: grey as it is, drawn faintly in the background's colour, "
+                                   "in warm clay, darker, or hidden (the slice's own settings stay as they are)")
+        self.slice_tone.activated.connect(lambda j: look35.set(slice_tone=self.slice_tone.itemData(j)))
+        (slice_form or form).addRow("In this look", self.slice_tone)  # (the Tomogram slice section)
         self.keep = QtW.QPushButton("Keep in colour"); self.keep.setMenu(QtW.QMenu(self.keep))  # PLAN-looks 5 (Clay)
         self.keep.setToolTip("Keep in colour: the structures that keep their own colour while the rest are grey clay, "
                              "and whether what a close-up is about comes into colour")
@@ -111,13 +124,13 @@ class ShadingRows:
             return
         cur = set(lk.style35(w.spec).get("in_colour") or [])
         cur = cur | {what} if on else cur - {what}
-        order = [k for k in self._keys() if k in cur] + [k for k in sorted(cur) if k not in self._keys() and k != "focus"]
-        self.look35.set(in_colour=order + (["focus"] if "focus" in cur else []))
+        order = [k for k in self._keys() if k in cur] + [k for k in sorted(cur) if k not in self._keys() and k not in ("focus", "auto")]
+        self.look35.set(in_colour=order + [x for x in ("focus", "auto") if x in cur])
 
     def _fill_keep(self, L):
         """The menu of the In colour button: what a close-up is about, then each structure; ticked = kept in colour."""
         w = self.look35.win; cur = set(L.get("in_colour") or []); menu = self.keep.menu(); keys = self._keys()
-        n = len(cur)
+        n = len(cur - {"auto"})
         self.keep.setText(f"Keep in colour ({n} chosen)" if n else "Keep in colour")
         names = {c["key"]: (w.spec["classes"].get(c["key"]) or {}).get("name", c.get("name", c["key"]))
                  for c in (w.info or {}).get("structures", [])}
@@ -131,6 +144,11 @@ class ShadingRows:
         a = menu.addAction("What a close-up is about"); a.setData("focus"); a.setCheckable(True); a.setChecked("focus" in cur)
         a.setToolTip("In a close-up, the structures it is about come into colour as the camera moves in")
         a.toggled.connect(lambda on: self._toggle_keep("focus", on))
+        a = menu.addAction("Small structures, while none are ticked"); a.setData("auto"); a.setCheckable(True)
+        a.setChecked("auto" in cur)
+        a.setToolTip("While no structure is ticked below, the small ones stay in colour: everything but membranes and "
+                     "the biggest structures")
+        a.toggled.connect(lambda on: self._toggle_keep("auto", on))
         menu.addSeparator()
         for k in keys:
             a = menu.addAction(names.get(k, k)); a.setData(k); a.setCheckable(True); a.setChecked(k in cur)
@@ -174,6 +192,8 @@ class ShadingRows:
         _setv(self.softness, 100 * float(L.get("band_edge", 0.03))); _setv(self.darkest, 100 * float(L.get("band_dark", 0.6)))
         _quiet(self.light_from, lambda: self.light_from.setCurrentIndex(max(0, self.light_from.findData(L.get("light_from", "front")))))
         _quiet(self.palette, lambda: self.palette.setCurrentIndex(max(0, self.palette.findData(L.get("palette", "own")))))
+        _quiet(self.grey, lambda: self.grey.setChecked(bool(L.get("grey_colours"))))
+        _quiet(self.slice_tone, lambda: self.slice_tone.setCurrentIndex(max(0, self.slice_tone.findData(L.get("slice_tone", "none")))))
         self._fill_keep(L); self.form.setRowVisible(self.keep, L.get("palette") == "clay")
         _setv(self.paleness, 100 * float(L.get("paleness", lk.PASTEL_POSTER)))
         self.form.setRowVisible(self.paleness, L.get("palette") == "pastel")

@@ -10,8 +10,8 @@ from tomoreveal.common import hex2rgb
 from test_shading import SIZE, pixels_of
 from test_surface_styles import _frame, _ids
 
-POSTER = dict(palette="pastel", paleness=0.45, shading="bands", bands=2, band_edge=0.12, band_dark=0.8, outline="thick",
-              outline_colour="paper", outline_outer=1.4, depth_tint="paper", depth_fade="medium", shadow="light",
+POSTER = dict(palette="pastel", paleness=0.3, shading="bands", bands=2, band_edge=0.12, band_dark=0.8, outline="medium",
+              outline_colour="ink", outline_outer=1.4, depth_tint="paper", depth_fade="light", shadow="light",
               background="paper", glass=False, membrane_colour=None)
 
 
@@ -46,7 +46,7 @@ def test_colours_are_paler_than_their_own_and_paleness_sets_how_much(studio):
     for k in ds.classes:
         own = np.array(lk.look_appearance(spec, ds, dict(lk.style35(spec), palette="own"), k)[0])
         col = np.array(lk.look_appearance(spec, ds, lk.style35(spec), k)[0])
-        assert np.allclose(col, own + (1 - own) * 0.45) and col.min() >= own.min()
+        assert np.allclose(col, own + (1 - own) * 0.3) and col.min() >= own.min()
         paler = np.array(lk.look_appearance(spec, ds, dict(lk.style35(spec), paleness=0.8), k)[0])
         assert np.all(paler >= col - 1e-9) and np.allclose(paler, own + (1 - own) * 0.8)
 
@@ -85,7 +85,7 @@ def test_the_inspector_offers_paleness_paper_colour_and_fade_into_the_paper(wind
     assert L35.depth_form.labelForField(L35.fade).text() == "Depth fade"
     L35.choose("pastel_poster"); pump(app)
     assert rows.paleness.isVisibleTo(page) and rows.paper.isVisibleTo(page)
-    assert rows.paleness.s.value() == 45 and rows.paper.width() == 32
+    assert rows.paleness.s.value() == 30 and rows.paper.width() == 32
     assert L35.depth_form.labelForField(L35.fade).text() == "Fade into the paper"
     rows.paleness.s.setValue(60); pump(app)
     assert lk.style35(win.spec)["paleness"] == 0.6 and lk.style35(win.spec)["preset"] == "custom"

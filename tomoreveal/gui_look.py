@@ -502,7 +502,8 @@ class Look35Controls(QtC.QObject):
         g, f = secs["outlines"]
         self.outline = combo(lk.OUTLINES, "outline", "Dark outlines around every structure (the same width in the preview and the movie)")
         self.ocol = combo(lk.OUTLINE_COLOURS, "outline_colour", "Colour of the outlines. Glowing: each structure's own colour "
-                                                                  "with a soft halo (best on black)")
+                                                                  "with a soft halo (best on black). Ink line: a dark "
+                                                                  "shade of each colour as drawn")
         f.addRow("Outlines", self.outline); f.addRow("Colour", self.ocol)
         self.outer = _slider(100, 300, lambda v: f"{v} %", lambda v: self.set(outline_outer=v / 100))  # PLAN-looks 4
         for w in (self.outer, self.outer.s):
@@ -512,6 +513,10 @@ class Look35Controls(QtC.QObject):
         self.between = QtW.QCheckBox("Also between touching structures")
         self.between.setToolTip("Outlines where two structures touch at the same depth (draws each frame twice)")
         self.between.toggled.connect(lambda v: self.set(between=bool(v))); f.addRow(self.between)
+        self.outline_small = QtW.QCheckBox("Keep small objects in colour")  # (after stage A)
+        self.outline_small.setToolTip("On objects too small for the outline, such as ribosomes in an overview, the line "
+                                      "goes round the outside only, so the object keeps its own colour")
+        self.outline_small.toggled.connect(lambda v: self.set(outline_small=bool(v))); f.addRow(self.outline_small)
         # depth and colour
         g, f = secs["depth"]
         self.fade = combo(lk.FADES, "depth_fade", "Far things fade towards the background: gives depth")
@@ -520,7 +525,7 @@ class Look35Controls(QtC.QObject):
                                                         "model", 10)
         f.addRow("Surface", self.material)
         from .gui_looks35 import ShadingRows  # PLAN-looks: the new look settings (light in steps, light from)
-        self.depth_form = f; self.shading = ShadingRows(self, f)
+        self.depth_form = f; self.shading = ShadingRows(self, f, secs["tomogram"][1])
         self.pastel = QtW.QCheckBox("Paler colours")
         self.pastel.setToolTip("Colours mixed a little towards white, as on a ceramic model")
         self.pastel.toggled.connect(lambda v: self.set(pastel=bool(v)))
@@ -608,7 +613,7 @@ class Look35Controls(QtC.QObject):
                       (self.ocol, L["outline_colour"]), (self.fade, L["depth_fade"]),
                       (self.membranes, lk.membrane_look(L)), (self.glass_line, L["glass_outline"]), (self.material, L["material"])):
             _quiet(cb, lambda cb=cb, v=v: cb.setCurrentIndex(max(0, cb.findData(v))))
-        for cb, v in ((self.between, L["between"]), (self.pastel, L["pastel"]), (self.richer, L["richer"]), (self.matte, L["lighting"])):
+        for cb, v in ((self.outline_small, L.get("outline_small", False)), (self.between, L["between"]), (self.pastel, L["pastel"]), (self.richer, L["richer"]), (self.matte, L["lighting"])):
             _quiet(cb, lambda cb=cb, v=v: cb.setChecked(bool(v)))
         _quiet(self.shadow_steps, lambda: self.shadow_steps.setChecked(int(L.get("shadow_steps", 0)) >= 2))
         self.shadow_steps.setEnabled(L["shadow"] != "none"); self.shading.sync(L)
@@ -623,6 +628,7 @@ class Look35Controls(QtC.QObject):
         self.mem_col.setStyleSheet(f"background:{col}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px")
         self.mem_form.setRowVisible(self.glass_line, bool(L["glass"]))
         self.reach.setEnabled(L["shadow"] != "none"); self.ocol.setEnabled(L["outline"] != "off"); self.between.setEnabled(L["outline"] != "off")
+        self.outline_small.setEnabled(L["outline"] != "off")
 
 
 def _row(*ws):

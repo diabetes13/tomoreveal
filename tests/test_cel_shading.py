@@ -12,7 +12,7 @@ from tomoreveal.volumes import Dataset
 from test_shading import SIZE, pixels_of
 from test_surface_styles import _frame, _ids
 
-CEL = dict(shading="bands", bands=3, band_edge=0.03, band_dark=0.55, highlight="none", palette="own", richer=True,
+CEL = dict(shading="bands", bands=3, band_edge=0.01, band_dark=0.4, highlight="none", palette="own", richer=True,
            outline="medium", outline_colour="shade", outline_outer=1.6, shadow="light", shadow_steps=2, background="white",
            depth_fade="off", glass=False, lighting=True, light_from="upper_left")
 
@@ -54,7 +54,7 @@ def test_the_cel_look_draws_its_steps_and_shadows_in_steps(studio):
     ds, ren = studio.ds, studio.ren; kv = _ids(ds)["vesicles"]
     spec = tr.default_spec(ds); f = dict(_frame(spec, ds), slice=0.0); spec["style"].update(legend=False, slice_label=False)
     lk.apply_look(spec, "cel")
-    steps = np.array([0.55, 0.775, 1.0])
+    steps = np.array([0.4, 0.7, 1.0])
     plain = copy.deepcopy(spec); lk.set_look(plain, outline="off", shadow="none")
     r = light_on(ren, ren.draw(f, plain, SIZE), plain, ds, kv)
     assert near(r, steps).mean() > 0.9, near(r, steps).mean()
@@ -111,7 +111,7 @@ def steps_of(ds, ren, az):
     img = ren.draw(f, spec, SIZE, aa=False)
     key = next(iter(ds.meshes))
     r = light_on(ren, img, spec, ds, key); m = pixels_of(ren, SIZE, key)
-    out = np.full(m.shape, -1); out[m] = np.argmin(np.abs(r[:, None] - np.array([0.55, 0.775, 1.0])[None, :]), axis=1)
+    out = np.full(m.shape, -1); out[m] = np.argmin(np.abs(r[:, None] - np.array([0.4, 0.7, 1.0])[None, :]), axis=1)
     return out
 
 
@@ -146,7 +146,7 @@ def test_the_inspector_offers_the_steps(window):
     for w in (rows.kind, rows.steps, rows.softness, rows.darkest, rows.light_from):
         assert page.isAncestorOf(w) and w.isVisibleTo(page), w
     assert win.look35.shadow_steps.isChecked()
-    assert rows.steps.value() == 3 and rows.softness.s.value() == 3 and rows.darkest.s.value() == 55
+    assert rows.steps.value() == 3 and rows.softness.s.value() == 1 and rows.darkest.s.value() == 40
     rows.steps.setValue(2); pump(app)
     assert lk.style35(win.spec)["bands"] == 2 and lk.style35(win.spec)["preset"] == "custom"
     rows.darkest.s.setValue(70); pump(app)

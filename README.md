@@ -551,13 +551,19 @@ The five newest:
 
 - **Cel shading**: like an animated film. Each colour in two or three flat shades instead of a smooth fade, with dark outlines in a darker shade of each colour. The light always comes from the upper left of the picture, also while the camera turns. **Light ▸ in flat steps** with **Steps**, **Softness**, **Darkest step** and **Light from**; **Soft shadows ▸ In two flat steps**.
 - **Cartoon**: like a children's book. Bright flat colours in two shades, one shiny spot, bold black outlines thicker round the outside (**Round the outside**), on sky blue. **Round off every structure** makes every surface as smooth as it can be.
-- **Clay with colour**: everything in matte grey clay with deep soft shadows and a soft shadow on the floor, so the structures you choose stand out in their own colour: **Colours ▸ clay (grey)** and **Keep in colour**, where you tick structures and **What a close-up is about** (it fades into colour as the camera moves in). A part can choose its own (**In colour here**: the structures in focus, the ticked ones, or both). The methods text says which structures kept their colour.
-- **Pastel poster**: pastel colours in two soft shades, soft dark outlines in a cool ink, far things fading into cream paper. **Paleness**, **Paper colour** (a colour of your own) and, on paper, **Fade into the paper**.
+- **Clay with colour**: everything in matte grey clay with deep soft shadows and a soft shadow on the floor, so the structures you choose stand out in their own colour: **Colours ▸ clay (grey)** and **Keep in colour**, where you tick structures and **What a close-up is about** (it fades into colour as the camera moves in). While none are ticked, **Small structures, while none are ticked** keeps the smallest ones (not membranes or walls) in colour. A part can choose its own (**In colour here**: the structures in focus, the ticked ones, or both). The methods text says which structures kept their colour.
+- **Pastel poster**: pastel colours in two soft shades, outlines in a dark shade of each colour (**an ink line in each colour**), the slice drawn faintly on cream paper, far things fading into the paper. **Paleness**, **Paper colour** (a colour of your own) and, on paper, **Fade into the paper**.
 - **Shiny**: shiny surfaces with a fixed studio reflection, quick to draw: **Shiny material** plastic, jelly (see-through, so you see inside), pearl or metal. A structure can have a material of its own (Structures step ▸ **Style ▸ Shiny material**). The materials are drawn by TomoReveal itself:
 
 ![The four shiny materials, drawn by TomoReveal](docs/images/39-shiny-materials.png)
 
 ![The five newest looks on the demo data](docs/images/40-looks-stage-a.png)
+
+Three settings make the looks work on real segmentations, where the slice fills much of the picture, Dragonfly often leaves structures grey, and ribosomes are a few pixels across. Each new look sets them, and they can be used with any look:
+
+- **Tomogram slice ▸ In this look**: the slice as it is, faintly in the background's colour, in clay, darker, or hidden.
+- **Give grey structures a colour** (Depth and colour): each grey, white or black structure gets a colour of its own.
+- **Keep small objects in colour** (Outlines): on objects too small for the outline, the line goes round the outside only.
 
 The X-ray look was removed: projects that used it open in **Soft on black**, with a short note.
 - **My looks**: **Save this look...** keeps the look as it is now, under a name, for every project. Right-click one to delete it (it asks first).

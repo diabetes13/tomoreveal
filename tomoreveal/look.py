@@ -227,7 +227,8 @@ REACH_SCALE = {"short": 0.6, "normal": 1.0, "long": 1.8}
 OUTLINES = (("off", "off"), ("thin", "thin"), ("medium", "medium"), ("thick", "thick"))
 OUTLINE_PX = {"off": 0.0, "thin": 1.5, "medium": 2.5, "thick": 3.5}  # at 1080 lines, scaled with the frame height
 OUTLINE_COLOURS = (("dark", "dark"), ("black", "black"), ("darker shade of each colour", "shade"),
-                   ("glowing, in each colour", "glow"), ("a dark shade of the background", "paper"))
+                   ("glowing, in each colour", "glow"), ("a dark shade of the background", "paper"),
+                   ("an ink line in each colour", "ink"))
 FADES = (("off", "off"), ("light", "light"), ("medium", "medium"), ("strong", "strong"))
 FADE_AMOUNT = {"off": 0.0, "light": 0.25, "medium": 0.5, "strong": 0.7}
 STYLE35_DEFAULTS = dict(preset="classic", background=None, shadow="none", reach="normal", outline="off", outline_colour="dark",
@@ -241,7 +242,10 @@ STYLE35_DEFAULTS = dict(preset="classic", background=None, shadow="none", reach=
                             # PLAN-looks 3: soft shadows in flat steps (0: smooth), where the look's light comes from
                             "shadow_steps": 0, "light_from": "front",
                             # PLAN-looks 6: how pale the pastel colours are, the paper's own colour (None: cream)
-                            "paleness": 0.45, "paper_colour": None})
+                            "paleness": 0.45, "paper_colour": None,
+                            # after stage A (the user's check): the slice in the look, colours for grey structures,
+                            # outlines that never swallow small objects
+                            "slice_tone": "none", "grey_colours": False, "outline_small": False})
 SHADINGS = (("smooth", "smooth"), ("in steps", "bands"), ("flat", "flat"), ("shiny material", "matcap"))
 HIGHLIGHTS = (("none", "none"), ("a shiny spot", "spot"), ("a light rim", "rim"))
 PALETTES = (("their own", "own"), ("pastel", "pastel"), ("bright", "bright"), ("clay (grey)", "clay"))
@@ -252,6 +256,8 @@ LOOK_LIGHTS = {"front": (((0.0, 0.0, 1.0), 0.7), ((-1.0, 1.0, 1.0), 0.3)),  # a 
                # (PLAN-looks 3, tuned on the reference sheet: from further to the side, walls facing down the
                # picture were all in the darkest shade)
                "upper_left": (((-0.35, 0.45, 0.82), 0.7), ((0.0, 0.0, 1.0), 0.3))}
+SLICE_TONES = (("as it is", "none"), ("in the background colour", "background"), ("in clay", "clay"),
+               ("darker", "dim"), ("hidden", "hide"))
 DEPTH_TINTS = (("none", "none"), ("towards the background", "paper"), ("towards a pale haze", "haze"))
 LOOK_PRESETS = {
     "classic": dict(background="black", shadow="none", outline="off", between=False, glass=False, depth_fade="off", lighting=False, richer=False),
@@ -270,21 +276,25 @@ LOOK_PRESETS = {
                          depth_fade="light", lighting=True, richer=True, glass_outline="outer"),
     "tomogram": dict(background="tomogram", shadow="medium", outline="thin", outline_colour="dark", between=True, glass=False,
                      depth_fade="off", lighting=True, richer=False),
-    "cel": dict(background="white", shading="bands", bands=3, band_edge=0.03, band_dark=0.55, highlight="none", palette="own",
+    "cel": dict(background="white", shading="bands", bands=3, band_edge=0.01, band_dark=0.4, grey_colours=True, outline_small=True, highlight="none", palette="own",
                 richer=True, outline="medium", outline_colour="shade", outline_outer=1.6, shadow="light", shadow_steps=2,
                 between=True, glass=False, depth_fade="off", lighting=True, light_from="upper_left"),
     "cartoon": dict(background="sky", shading="bands", bands=2, band_edge=0.0, band_dark=0.75, highlight="spot", palette="bright",
                     richer=False, outline="thick", outline_colour="black", outline_outer=2.2, shadow="none", between=True,
-                    glass=False, depth_fade="off", lighting=True),
-    "clay": dict(background="clay", palette="clay", clay_colour="#c9c5be", in_colour=["focus"], shading="smooth", material="ceramic",
+                    glass=False, depth_fade="off", lighting=True, slice_tone="background", grey_colours=True,
+                    outline_small=True),
+    "clay": dict(background="clay", palette="clay", clay_colour="#c9c5be", in_colour=["focus", "auto"], slice_tone="clay",
+                 grey_colours=True, shading="smooth", material="ceramic",
                  shadow="strong", reach="long", outline="off", floor=True, depth_fade="light", glass=False, lighting=True,
                  pastel=False, richer=True, between=False),
-    "pastel_poster": dict(palette="pastel", paleness=0.45, shading="bands", bands=2, band_edge=0.12, band_dark=0.8,
-                          outline="thick", outline_colour="paper", outline_outer=1.4, depth_tint="paper", depth_fade="medium",
+    "pastel_poster": dict(palette="pastel", paleness=0.3, shading="bands", bands=2, band_edge=0.12, band_dark=0.8,
+                          outline="medium", outline_colour="ink", outline_outer=1.4, depth_tint="paper", depth_fade="light",
+                          slice_tone="background", grey_colours=True, outline_small=True,
                           shadow="light", background="paper", glass=False, membrane_colour=None, lighting=True,
                           richer=False, pastel=False, between=True),
     "shiny": dict(shading="matcap", matcap="plastic", palette="own", richer=False, outline="off", shadow="light",
-                  background="darkgrey", depth_fade="light", glass=False, lighting=True, between=False, pastel=False),
+                  background="darkgrey", depth_fade="light", glass=False, lighting=True, between=False, pastel=False,
+                  slice_tone="dim", grey_colours=True),
 }
 MEMBRANE_WORDS = ("membrane", "er", "envelope", "vesicle")
 
@@ -460,6 +470,8 @@ def look_appearance(spec, ds, L35, k, unclay=False):
     c = class_spec(spec, ds, k); style = spec.get("style", {})
     op = float(min(1.0, max(0.0, c.get("opacity", 1.0)))) * float(min(1.0, max(0.0, style.get("structures_opacity", 1.0))))
     col = hex2rgb(c.get("color", ds.classes[k]["color"]))
+    if L35.get("grey_colours"):  # (after stage A) a grey structure gets a colour of the look's own
+        col = grey_colour(spec, ds, k) or col
     mem = (L35["glass"] or L35["membrane_colour"]) and is_membrane(spec, ds.classes[k]["key"], c.get("name", ds.classes[k]["name"]))
     if L35["glass"] and mem:  # glass membranes (3.5): pale and see-through
         col = hex2rgb(L35["glass_colour"]); op *= float(L35["glass_opacity"])
@@ -474,7 +486,7 @@ def look_appearance(spec, ds, L35, k, unclay=False):
         col = pastel(col, float(L35.get("paleness", PASTEL_POSTER)))
     elif pal == "bright":
         col = bright(col)
-    elif pal == "clay" and not unclay and not in_colour(L35, ds.classes[k]["key"]):
+    elif pal == "clay" and not unclay and not in_colour(L35, ds.classes[k]["key"], spec, ds):
         col = hex2rgb(L35.get("clay_colour") or CLAY)
     col = tuned(col, L35.get("brightness", 1.0), L35.get("colour_strength", 1.0))
     if L35.get("shading") == "matcap" and material_look(L35, style_of(spec, ds.classes[k]["key"])).get("matcap") == "jelly":
@@ -500,7 +512,7 @@ def appearance(spec, ds, L35, s, k, component=None):
             to = (0.27, 0.27, 0.27) if ocol == "grey" else tuple(v * 0.3 for v in col) if ocol == "darken" else col
         col = tuple(a + (b - a) * e for a, b in zip(col, to))
     if e > 0 and focus and L35.get("palette") == "clay" and "focus" in (L35.get("in_colour") or []) \
-            and not in_colour(L35, key):  # PLAN-looks 2.3: Clay: what the close-up is about comes into colour
+            and not in_colour(L35, key, spec, ds):  # PLAN-looks 2.3: Clay: what the close-up is about comes into colour
         own = look_appearance(spec, ds, L35, k, unclay=True)[0]
         col = tuple(a + (b - a) * e for a, b in zip(col, own))
     if e > 0 and not legacy and (mode.get("each") or {}).get(key) == "glass":  # see-through in this close-up
@@ -526,9 +538,79 @@ PASTEL_POSTER = 0.45
 HAZE = "#dfe7ef"  # far things mix towards this pale haze (depth_tint "haze")
 
 
-def in_colour(L35, key):
-    """Clay: whether structure `key` keeps its own colour (ticked; "focus" is handled per frame in `appearance`)."""
-    return key in (L35.get("in_colour") or [])
+def in_colour(L35, key, spec=None, ds=None):
+    """Clay: whether structure `key` keeps its own colour (ticked; "focus" is handled per frame in `appearance`).
+    "auto" with nothing ticked (after stage A): the small structures, not membranes and not the biggest."""
+    chosen = L35.get("in_colour") or []
+    if key in chosen:
+        return True
+    if "auto" in chosen and ds is not None and not [k for k in chosen if k not in ("focus", "auto")]:
+        return key in clay_auto(spec, ds)
+    return False
+
+
+def slice_lut(tone, bg, clay=None):
+    """(256, 3) colours 0..1 for the grey values of the slice in a look (after stage A): "background" = a faint
+    drawing in a dark shade of the background on the background, "clay" = warm grey clay, "dim" = darker."""
+    from .common import hex2rgb
+    t = np.linspace(0.0, 1.0, 256)[:, None]
+    b = np.asarray(hex2rgb(bg or "#ffffff"), float)
+    if tone == "background":
+        ink = np.asarray(hex2rgb(paper_ink(bg or "#ffffff")), float)
+        lo, hi = b + (ink - b) * 0.55, b + (1.0 - b) * 0.35
+    elif tone == "clay":
+        c = np.asarray(hex2rgb(clay or CLAY), float); lo, hi = c * 0.5, c + (1.0 - c) * 0.55
+    elif tone == "dim":
+        lo, hi = np.zeros(3), np.full(3, 0.5)
+    else:
+        lo, hi = np.zeros(3), np.ones(3)
+    return lo + (hi - lo) * t
+
+
+AUTO_SHARE = 0.2  # Clay "auto": the smallest structures, together at most this share of the shown voxels, stay in colour
+AUTO_WALLS = ("layer", "wall", "envelope", "cortex")  # (also left in clay: sheets round things, like membranes)
+
+
+def clay_auto(spec, ds):
+    """Keys of the structures Clay keeps in colour when none are ticked: the smallest shown structures that are not
+    membranes (or walls), together at most AUTO_SHARE of the shown voxels; at least the smallest one. With a single
+    structure, that one."""
+    import re
+    from .parts import class_spec
+    shown = [k for k, c in ds.classes.items() if not c.get("background") and class_spec(spec, ds, k).get("show", True)]
+    size = {k: int(ds.classes[k].get("voxels") or 0) for k in shown}
+    total = float(sum(size.values())) or 1.0
+
+    def wall(k):
+        name = class_spec(spec, ds, k).get("name", ds.classes[k]["name"])
+        return is_membrane(spec, ds.classes[k]["key"], name) or any(w in AUTO_WALLS for w in re.findall(r"[a-z]+", (name or "").lower()))
+    rest = sorted((k for k in shown if not wall(k)), key=lambda k: size[k])
+    out, got = [], 0.0
+    for k in rest:
+        if out and got + size[k] > AUTO_SHARE * total:
+            break
+        out.append(k); got += size[k]
+    return {ds.classes[k]["key"] for k in out}
+
+
+GREY_SATURATION = 0.12  # (after stage A) colours paler than this count as grey
+GREY_SET = ("#4e79a7", "#e15759", "#59a14f", "#f28e2b", "#b07aa1", "#76b7b2", "#edc948", "#ff9da7", "#9c755f")
+
+
+def grey_colour(spec, ds, k):
+    """A colour for structure k when its own colour is grey (white, grey or black), else None: the n-th grey structure
+    gets the n-th colour of GREY_SET, so each one differs from the others."""
+    import colorsys
+    from .common import hex2rgb
+    from .parts import class_spec
+
+    def grey(kk):
+        r, g, b = hex2rgb(class_spec(spec, ds, kk).get("color", ds.classes[kk]["color"]))
+        return colorsys.rgb_to_hsv(r, g, b)[1] < GREY_SATURATION
+    if not grey(k):
+        return None
+    greys = [kk for kk in sorted(ds.classes, key=lambda x: (str(type(x)), x)) if not ds.classes[kk].get("background") and grey(kk)]
+    return hex2rgb(GREY_SET[greys.index(k) % len(GREY_SET)]) if k in greys else None
 
 
 def bright(rgb):

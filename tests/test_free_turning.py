@@ -131,6 +131,10 @@ def test_keys_roll_look_below_and_straighten(window):
     assert (pos - foc)[2] < 0  # from below
     QtTest.QTest.keyClick(win.prev, QtCore.Qt.Key_Up, QtCore.Qt.ShiftModifier); finish(app, win)
     assert orient.angle_between(view_q(win), orient.from_tilt_az(gt.framer(win), 180, 0)) == pytest.approx(15)
+    for k in (QtCore.Qt.Key_Shift, QtCore.Qt.Key_Control):  # (Qt keeps the last key's modifiers as held: a later
+        QtTest.QTest.keyRelease(win.prev, k)               # test's click was taken as a Shift-click)
+    from PySide6 import QtWidgets
+    assert QtWidgets.QApplication.keyboardModifiers() == QtCore.Qt.NoModifier
     assert not errors, errors
 
 

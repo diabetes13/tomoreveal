@@ -11,7 +11,7 @@ from tomoreveal.common import hex2rgb
 from test_shading import SIZE, pixels_of
 from test_surface_styles import _frame, _ids
 
-CLAY = dict(palette="clay", clay_colour="#c9c5be", in_colour=["focus"], shading="smooth", material="ceramic", shadow="strong",
+CLAY = dict(palette="clay", clay_colour="#c9c5be", in_colour=["focus", "auto"], shading="smooth", material="ceramic", shadow="strong",
             reach="long", outline="off", background="clay", floor=True, depth_fade="light", glass=False, lighting=True,
             pastel=False, richer=True)
 
@@ -75,7 +75,7 @@ def test_a_part_chooses_what_is_in_colour_in_it_only_and_blends_at_the_change(st
     assert lk.part_style35(spec, sb.part_look(b))["in_colour"] == ["focus"]
     assert lk.part_style35(spec, {"in_colour": "ticked"})["in_colour"] == [key]
     assert lk.part_style35(spec, {"in_colour": "both"})["in_colour"] == [key, "focus"]
-    assert lk.part_style35(spec, {"style": "clay"})["in_colour"] == [key, "focus"]  # a part's whole look keeps the ticks
+    assert lk.part_style35(spec, {"style": "clay"})["in_colour"] == [key, "focus", "auto"]  # a part's whole look keeps the ticks
     L = lk.part_style35(spec, sb.part_look(b))
     assert np.allclose(lk.look_appearance(spec, ds, L, kv)[0], hex2rgb(lk.CLAY))  # the vesicles are clay in that part only
     frames = sb.build_plan(spec, ds).frames
@@ -99,7 +99,7 @@ def test_the_inspector_offers_colours_and_what_stays_in_colour(window):
     acts[key].trigger(); pump(app)
     assert key in lk.style35(win.spec)["in_colour"] and "focus" in lk.style35(win.spec)["in_colour"]
     acts["focus"].trigger(); pump(app)
-    assert lk.style35(win.spec)["in_colour"] == [key]
+    assert lk.style35(win.spec)["in_colour"] == [key, "auto"]  # ("auto" waits while one is ticked)
     assert "1" in rows.keep.text()  # the button says how many are kept in colour
     rows.palette.setCurrentIndex(rows.palette.findData("pastel")); rows.palette.activated.emit(rows.palette.currentIndex()); pump(app)
     assert lk.style35(win.spec)["palette"] == "pastel" and not rows.keep.isVisibleTo(page)

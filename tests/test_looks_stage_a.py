@@ -13,7 +13,7 @@ from test_surface_styles import _frame
 
 NEW = ["cel", "cartoon", "clay", "pastel_poster", "shiny"]
 ORDER = ["soft", "dark", "ceramic", "ceramic_glass", "glass", "clay", "shiny",
-         "illustration", "cel", "cartoon", "pastel_poster", "tomogram", "classic"]
+         "illustration", "cel", "cartoon", "pastel_poster", "painted", "tomogram", "classic"]
 
 
 def test_the_gallery_order_and_short_tile_names():

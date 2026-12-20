@@ -178,6 +178,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         # effects_failed(reason): called once when the card fails and the effects go back to the processor
         self.effects_on, self.effects_failed = "cpu", None
         self.rough = None  # 3.7 4.1: "same" / "classic" while the window draws a rough picture (preview only)
+        self.clock = None  # PLAN-looks 8: seconds into the movie of the frame drawn (paint that flickers); None: 0
         self.pieces_pending = set()  # 3.7 1.2: (structure, objects, kind, level) of flat sheets, made by the window in a worker
         self.surfaces_failed = set()  # 3.7 3.3: (structure, level) the window could not make: the usual surface is drawn
         self.text_ref_h = None  # the window's preview: text sized for a picture this high, also in smaller quick frames (3.6)
@@ -404,12 +405,16 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
     def _effects_with(self, fr_img, s, spec, size, L35, transparent):
         from .gpu_effects import to_host
         blur_zb = self.scene_depth() if self._vig is not None and self._vig["blur"] > 0.001 else None
-        if L35["outline"] != "off" or L35["depth_fade"] != "off":  # 3.5 looks: outlines and depth fade, from the depth buffer
-            fr_img = self._outlines_and_fade(fr_img, s, spec, size, L35, transparent)
+        if L35["outline"] != "off" or L35["depth_fade"] != "off" or float(L35.get("edge_pool", 0.0) or 0.0) > 0:
+            fr_img = self._outlines_and_fade(fr_img, s, spec, size, L35, transparent)  # (3.5 looks; PLAN-looks 8 wet edges)
         if blur_zb is not None:
             fr_img = self._background_blur(fr_img, self._vig, blur_zb, size)
         if self._vig is not None and self._vig["a"] > 0.001:
             fr_img = self._apply_vignette(fr_img, self._vig, transparent)
+        if float(L35.get("paper", 0.0) or 0.0) > 0 and not transparent:  # PLAN-looks 8: paper grain, fixed to the picture
+            from .paint import apply_paper
+            xp, _ = self._fx_mods(); a = xp.asarray(fr_img).astype(xp.float32)
+            fr_img = xp.clip(xp.round(apply_paper(a, float(L35["paper"]), xp)), 0, 255).astype(xp.uint8)
         return to_host(fr_img)
 
     def draw_card(self, s, spec, size, aa=False, transparent=False, annotate=True):

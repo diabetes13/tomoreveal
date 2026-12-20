@@ -31,7 +31,8 @@ def vertex_colours(act, mesh, col=None, factor=None, cb=None, cb_src=None):
             base = (np.asarray(col, np.float32)[None, :] if c is None else c)
             if c is not None and c.dtype == np.uint8:
                 base = c[:, :3].astype(np.float32) / 255.0
-            rgb = np.clip((base if factor is None else factor[:, None] * base) * 255.0, 0, 255).astype(np.uint8)
+            fac = None if factor is None else (factor if factor.ndim == 2 else factor[:, None])  # (n,) or (n, 3)
+            rgb = np.clip((base if fac is None else fac * base) * 255.0, 0, 255).astype(np.uint8)
             if rgb.shape[0] != mesh.n_points:
                 rgb = np.broadcast_to(rgb, (mesh.n_points, 3)).copy()
         mesh.point_data[ARRAY] = rgb
@@ -62,6 +63,19 @@ HALF = (KEY_LIGHT + np.array([0.0, 0.0, 1.0])) / np.linalg.norm(KEY_LIGHT + np.a
 MATCAPS = {"plastic": (0.30, 0.75, 0.55, 48.0, 0.12, 3.0), "jelly": (0.45, 0.55, 0.75, 96.0, 0.40, 2.0),
            "pearl": (0.55, 0.45, 0.30, 16.0, 0.35, 2.5), "metal": (0.15, 0.25, 0.85, 28.0, 0.10, 4.0)}
 PEARL_A, PEARL_B = (1.0, 0.86, 0.92), (0.82, 0.92, 1.0)
+
+
+COOL, WARM = np.array([0.78, 0.86, 1.18]), np.array([1.06, 1.0, 0.90])  # PLAN-looks 8: shadow colour (times the colour)
+COOL_TO, WARM_TO = np.array([0.72, 0.80, 1.45]), np.array([1.12, 1.0, 0.80])  # blue-violet and warm light, as brightness x these
+COOL_SHARE, WARM_SHARE = 0.35, 0.12  # how far the dark / light step goes towards them at band_hue 1
+
+
+def cool_shadow(f, dark, hue):
+    """PLAN-looks 8: baked shadow factors (n,) turned into colour factors (n, 3): the darker, the cooler."""
+    if hue <= 0:
+        return f
+    t = np.clip((1.0 - f) / max(1e-6, 1.0 - dark), 0.0, 1.0)[:, None]
+    return (f[:, None] * (1.0 + (COOL[None, :] - 1.0) * (hue * COOL_SHARE) * t)).astype(np.float32)
 
 
 MATCAP_VERSION = 1  # change it when the materials change: pictures cached under data_dir()/matcaps are made again
@@ -195,6 +209,11 @@ def shader_code(L35, lit=True):
                     f"    float y = lit * {nb:.1f};",
                     f"    float k = min(floor(y) + smoothstep(1.0 - {w:.4f}, 1.0, fract(y)), {nb - 1:.1f});",
                     f"    fragOutput0.rgb = own * mix({dark:.4f}, 1.0, k / {nb - 1:.1f});"]
+            hue = float(L35.get("band_hue", 0.0) or 0.0)
+            if hue > 0:  # PLAN-looks 8: the dark step cooler (towards blue-violet), the light one a little warmer
+                out += ["    float lum = dot(fragOutput0.rgb, vec3(0.30, 0.59, 0.11));",
+                        f"    fragOutput0.rgb = mix(fragOutput0.rgb, lum * {_v3(COOL_TO)}, {hue * COOL_SHARE:.4f} * (1.0 - k / {nb - 1:.1f}));",
+                        f"    fragOutput0.rgb = mix(fragOutput0.rgb, lum * {_v3(WARM_TO)}, {hue * WARM_SHARE:.4f} * k / {nb - 1:.1f});"]
         else:
             out.append("    fragOutput0.rgb = own;")
     if lit and hl == "spot":  # a hard white spot where the surface faces the light

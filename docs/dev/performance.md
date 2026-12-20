@@ -548,3 +548,16 @@ fili_5_seg, window offscreen, the gallery's pictures drawn one per timer tick (t
 9 looks: 15.6 / 15.7 s (1.75 s per look); stage A, 13 looks: 23.3 / 23.4 s (1.80 s per look). The plan's limit is the
 3.14 time plus 50 % (23.55 s): just inside. Each further look adds about 1.8 s; stage B must draw the slow looks last
 and only the tiles on screen first (done: `_draw_next` takes a visible tile first).
+
+## PLAN-looks Phase 8: Painted (2026-12-21)
+
+montage_tomo, `benchmarks/looks_spin.py --looks soft,painted`, RTX 4070 SUPER, 1920 × 1080 (SSAA): Soft 127.8 ms,
+Painted first 218.7 ms (+91 ms, over the 40 ms budget). Each part switched off in turn: touching structures' outlines
+(`between`) 48 ms, darker paint at the edges 26 ms (a distance map at half size), paper grain 11 ms, wobble 2 ms.
+Changes: Painted draws no lines between touching structures (the darker edges mark them), and the darker edges are a
+blur of the edges at half size instead of a distance map. After: **Soft 127.5 ms, Painted 160.7 ms (+33 ms)**.
+Software (OSMesa): Soft 1.22 s, Painted 1.42 s.
+
+The paint texture is made once per surface (4.5 M points: a hashed lattice took 1.14 s, a 64³ table looked up takes
+0.46 s). Gallery (fili_5_seg, offscreen, twice): 14 looks 26.2 / 26.0 s, 1.85 s per look; the per-look cost did not
+change, the extra look did. Over the 23.55 s limit: making each tile cheaper is still to do.

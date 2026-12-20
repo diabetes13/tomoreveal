@@ -94,6 +94,11 @@ class MovieJob:
     interrupted movie with the same settings are kept and only the rest is rendered (see encode.py). plan: the plan of these
     settings, when it is there already."""
 
+    def _paint_seed(self):
+        from .look import style35
+        from .paint import flicker_seed
+        return flicker_seed(self.ren.clock, style35(self.spec).get("texture_motion", "stuck"))
+
     def __init__(self, ren, spec, out, frames_dir=None, transparent=False, poster=True, resume=False, chunk_frames=None, plan=None,
                  sources=None, reuse=None):
         self.sources = sources  # (the input files, for name_settings.json and name_methods.txt: methods.sources)
@@ -179,6 +184,8 @@ class MovieJob:
         i, s = self.i, self.frames[self.i]
         key = (state_key(s), s.get("part"), s.get("bar_nm"), s.get("card"), round(float(s.get("card_fade", 1)), 4),
                round(float(s.get("dissolve", 0) or 0), 4)) + ((s["clip_t"],) if s.get("clip_t") is not None else ())  # overlays may differ per part
+        self.ren.clock = i / float(self.fps)  # PLAN-looks 8: paint that flickers is painted afresh on the movie's clock
+        key += (self._paint_seed(),)
         tr = (self.alpha and not self.keep_bg) or (self.transparent and bool(self.frames_dir))
         nxt = self.frames[i + 1] if (self.blur and i + 1 < len(self.frames)) else None
         split = bool(self.layers)
@@ -214,6 +221,7 @@ class MovieJob:
         not where they were asked for (see ChunkedWriter.close)."""
         from .encode import free_new_name
         asked = next(iter(self.paths.values())); self.writer.close(); self.finished = self.closed = True
+        self.ren.clock = None  # (the poster and the window's next pictures: the texture at the start)
         self.paths = dict(self.writer.paths); notes = list(self.writer.notes); pp = poster_partial(self.out)
         first = next(iter(self.paths.values()))
         if self.layers:  # 3.6: the layer movies and how they go together
@@ -247,6 +255,7 @@ class MovieJob:
         poster stay, as a crash leaves them, so that it can be continued (resume=True). Returns how many frames are kept."""
         if self.closed:
             return 0
+        self.ren.clock = None
         w = self.writer; self.closed = True
         if self.reuse is not None:  # (finished pieces are in the store whatever happens: nothing else to keep)
             w.abort(); _discard(poster_partial(self.out)); return 0

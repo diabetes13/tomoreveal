@@ -2,6 +2,18 @@
 
 ## Not released yet (after 3.14.0)
 
+### New looks, stage B: Painted (PLAN-looks Phase 8, branch `release-looks`)
+
+**New:**
+
+- **Painted**, a new look in the **Drawn** group: watercolour washes (soft colours, dark ones lifted) in two shades, with **cool shadows** (the darker shade turns bluer, the lighter one a little warmer), **paint texture** that stays on the structures while the camera moves, **darker paint at the edges** of each shape, **ink outlines of uneven width**, and warm paper with a faint grain. Membranes are see-through.
+- **Colour families**: in Painted, the structures are put into families by their names (membranes; filaments; vesicles and organelles; models) and each family's colours are drawn towards one hue. Look step ▸ Depth and colour ▸ **Colour families ▸ Group automatically**; a structure's own family and the family's colour are in its settings (Structures step ▸ In the look ▸ **Colour family**). A family chosen by hand stays. The families are kept with the project; other looks do not use them.
+- **New settings in the Look step** (Depth and colour), shown with Painted and usable with any look once it has paint: **Paint texture**, **Darker at the edges**, **Ink wobble**, **Cool shadows** (with the light in flat steps), **Paper texture** (left out of transparent movies) and **Texture in movies**: the texture stays on the structures, or is painted afresh 8 times a second, which flickers like hand-drawn animation (in the movie, the preview and playback alike).
+- **New background**: warm paper. **Paper colour** works with both papers.
+- Older looks and projects draw exactly as before (golden frames unchanged).
+
+**Speed** (montage_tomo, 1920 × 1080, NVIDIA RTX 4070 SUPER): Soft 128 ms, Painted 161 ms (+33 ms). Software drawing: Soft 1.22 s, Painted 1.42 s. Filling the Look step's gallery on fili_5_seg now takes about 26 s for 14 looks (1.85 s a look), over the plan's 23.55 s.
+
 ### New looks, stage A (PLAN-looks, branch `release-looks`)
 
 **What older projects notice:**

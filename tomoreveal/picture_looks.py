@@ -47,6 +47,15 @@ class PictureLooks:
         on = L35["shadow"] != "none"
         acts = [(kk, act, act._shown_mesh if getattr(act, "_rest", False) else self.mesh_of(kk)) for kk, act in self.actors.items()]
         acts += [(kk, act, act._shown_mesh) for (kk, _), act in self.comp_actors.items() if act is not None]  # objects in focus
+        gran = float(L35.get("granulation", 0.0) or 0.0)
+        if not on and gran > 0:  # PLAN-looks 8: paint texture without soft shadows
+            for kk, act, mesh in acts:
+                if not act.GetVisibility() or mesh is None or mesh.n_points == 0 or getattr(act, "_shown_mesh", mesh) is not mesh:
+                    act.mapper.ScalarVisibilityOff(); continue
+                cb = getattr(act, "_cb_rgb", None)
+                vertex_colours(act, mesh, np.array(act.GetProperty().GetColor(), np.float32), self._speckle(mesh, L35),
+                               cb if cb is not None and len(cb) == mesh.n_points else None)
+            return
         if not on:
             for _, act, _ in acts:
                 if act.mapper.GetScalarVisibility():
@@ -96,11 +105,57 @@ class PictureLooks:
                 act.mapper.ScalarVisibilityOff(); continue
             f = factor(mesh) if weights else self._ao.factor(mesh, dark)
             f = stepped_shadow(f, dark, L35.get("shadow_steps", 0))  # PLAN-looks 3: shadows in flat steps (0: smooth)
+            f = self._painted_factor(f, mesh, dark, L35)  # PLAN-looks 8: cooler shadows, paint texture
             col = np.array(act.GetProperty().GetColor(), np.float32)
             cb = getattr(act, "_cb_rgb", None)  # PLAN-3.7 12: colours from a measurement, per point
             if cb is not None and len(cb) != len(f):
                 cb = None
             vertex_colours(act, mesh, col, f, cb)  # PLAN-looks 2.1: one composer, one array ("shade_rgb")
+
+    def _scene_middle(self, size):
+        """(x, y) pixels of the middle of the shown structures on screen (where the outline wobble is anchored)."""
+        bs = [a.GetBounds() for a in self.actors.values() if a.GetVisibility()]
+        if not bs:
+            return (0.0, 0.0)
+        b = np.array(bs, float)
+        c = ((b[:, 0].min() + b[:, 1].max()) / 2, (b[:, 2].min() + b[:, 3].max()) / 2, (b[:, 4].min() + b[:, 5].max()) / 2)
+        r = self.pl.renderer; r.SetWorldPoint(*c, 1.0); r.WorldToDisplay(); x, y, _ = r.GetDisplayPoint()
+        W, H = size; rw, rh = r.GetSize()
+        return (x * W / max(1, rw), (rh - y) * H / max(1, rh))
+
+    def _speckle(self, mesh, L35):
+        """PLAN-looks 8: the paint texture of a surface (paint.speckle from its own points), kept per surface and seed."""
+        from .paint import flicker_seed, speckle
+        gran = float(L35.get("granulation", 0.0) or 0.0)
+        seed = flicker_seed(getattr(self, "clock", None), L35.get("texture_motion", "stuck"))
+        cache = self.__dict__.setdefault("_speck", {}); key = (id(mesh), round(gran, 4), seed)
+        hit = cache.get(key)
+        if hit is not None and hit[0] is mesh:
+            return hit[1]
+        if len(cache) > 128:
+            cache.clear()
+        arr = speckle(np.asarray(mesh.points), gran, seed); cache[key] = (mesh, arr)
+        return arr
+
+    def _painted_factor(self, f, mesh, dark, L35):
+        """The baked shadow f with the look's shadow colour and paint texture (the same array again for the same
+        inputs, so nothing is sent to the card again)."""
+        from .shading import cool_shadow
+        hue = float(L35.get("band_hue", 0.0) or 0.0); gran = float(L35.get("granulation", 0.0) or 0.0)
+        if hue <= 0 and gran <= 0:
+            return f
+        sp = self._speckle(mesh, L35) if gran > 0 else None
+        cache = self.__dict__.setdefault("_paintf", {}); key = (id(f), id(sp), round(hue, 4), round(dark, 4))
+        hit = cache.get(key)
+        if hit is not None and hit[0] is f and hit[1] is sp:
+            return hit[2]
+        if len(cache) > 128:
+            cache.clear()
+        g = cool_shadow(f, dark, hue)
+        if sp is not None:
+            g = (g * (sp[:, None] if g.ndim == 2 else sp)).astype(np.float32)
+        cache[key] = (f, sp, g)
+        return g
 
     def _apply_floor(self, spec, L35, transparent, box):
         """PLAN-looks 2.3: a soft shadow on a floor under the lowest point of the shown box, from a light above the
@@ -324,6 +379,11 @@ class PictureLooks:
             elif tint == "paper":
                 to = bgc
             out[..., :3][m] = out[..., :3][m] * (1 - t[m][:, None]) + to * t[m][:, None]
+        idp = None
+        if float(L35.get("edge_pool", 0.0) or 0.0) > 0:  # PLAN-looks 8: darker paint along the inside of each edge
+            from .paint import wet_edge
+            idp = self._id_pass(size); idimg, zb = xp.asarray(idp[0]), xp.asarray(idp[1])
+            out = wet_edge(out, idimg, zb >= 0.99999, float(L35["edge_pool"]), H, xp, nd)
         if L35["outline"] != "off":
             going = {kk: w for kk, w in getattr(self, "_presence", {}).items()}
             if going:  # 3.7 1.4 (R20): the outlines with and without what is going, blended by how far it is there
@@ -332,16 +392,17 @@ class PictureLooks:
                 full = self._outlines(out, s, spec, size, L35, transparent, linear, f)
                 out = (1.0 - w) * without + w * full
             else:
-                out = self._outlines(out, s, spec, size, L35, transparent, linear, f)
+                out = self._outlines(out, s, spec, size, L35, transparent, linear, f, idp=idp)
         return xp.clip(xp.round(out), 0, 255).astype(xp.uint8)
 
-    def _outlines(self, out, s, spec, size, L35, transparent, linear, f, skip=()):
+    def _outlines(self, out, s, spec, size, L35, transparent, linear, f, skip=(), idp=None):
         """The outlines drawn over `out` (float, changed and returned); skip: structures left out of them."""
         xp, nd = self._fx_mods(); bf = {} if xp is np else {"brute_force": True}  # (CuPy: more than one iteration)
         from .look import OUTLINE_PX
         W, H = size
         if True:
-            idimg, zb, ids = self._id_pass(size, skip); idimg, zb = xp.asarray(idimg), xp.asarray(zb)
+            idimg, zb, ids = idp if idp is not None and not skip else self._id_pass(size, skip)
+            idimg, zb = xp.asarray(idimg), xp.asarray(zb)
             bg = zb >= 0.99999; lin = xp.where(bg, f * 4.0, linear(zb))
             thr = 0.012 if float(s.get("e", 0)) > 0.5 else 0.02
             from .look import outline_edges
@@ -379,6 +440,9 @@ class PictureLooks:
                 se = edge & ~(wide | bg)  # edges on small objects
                 if se.any():
                     edge = (edge & ~se) | (plus(se) & bg)  # (a plus, not a square: round rings, not boxes)
+            if float(L35.get("outline_wobble", 0.0) or 0.0) > 0:  # PLAN-looks 8: ink of uneven width
+                from .paint import wobble
+                edge = wobble(edge, float(L35["outline_wobble"]), self._scene_middle(size), xp)
             if L35["glass"] and L35["glass_outline"] != "all":  # see-through membranes: only their outer edge, or none
                 key0 = idimg[..., 0].astype(xp.int64) * 65536 + idimg[..., 1].astype(xp.int64) * 256 + idimg[..., 2]
                 glass_ids = [c[0] * 65536 + c[1] * 256 + c[2] for c, kk in ids.items() if self._membrane(spec, kk)]

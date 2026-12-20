@@ -192,9 +192,9 @@ LOOKS = (("Soft", "soft"), ("Soft on black", "dark"), ("Ceramic", "ceramic"),  #
          ("Ceramic with see-through membranes", "ceramic_glass"), ("Glass membranes", "glass"),
          ("Clay with colour", "clay"), ("Shiny", "shiny"),
          ("Illustration", "illustration"), ("Cel shading", "cel"), ("Cartoon", "cartoon"), ("Pastel poster", "pastel_poster"),
-         ("On the tomogram", "tomogram"), ("Classic", "classic"))
+         ("Painted", "painted"), ("On the tomogram", "tomogram"), ("Classic", "classic"))
 LOOK_GROUPS = (("Lit", ("soft", "dark", "ceramic", "ceramic_glass", "glass", "clay", "shiny")),  # the gallery's headings
-               ("Drawn", ("illustration", "cel", "cartoon", "pastel_poster")),
+               ("Drawn", ("illustration", "cel", "cartoon", "pastel_poster", "painted")),
                ("Classic", ("tomogram", "classic")))
 LOOK_NOTES = {
     "classic": "As in earlier versions: lit colours on black.",
@@ -209,6 +209,8 @@ LOOK_NOTES = {
     "clay": "Everything in matte grey clay with deep soft shadows, so the structures you choose stand out in colour.",
     "shiny": "Shiny surfaces with a fixed studio reflection: choose plastic, jelly, pearl or metal. Quick to draw.",
     "pastel_poster": "Like a painted poster: pastel colours with soft dark outlines, paler towards the back, on cream paper.",
+    "painted": "Soft washes of colour with darker, cooler shadows, ink outlines and a paper texture, like a hand-painted "
+               "picture of the inside of a cell.",
     "cel": "Like an animated film: each colour in two or three flat shades instead of a smooth fade, with dark outlines.",
 }
 GLASS_OUTLINES = (("all edges", "all"), ("outer edge only", "outer"), ("none", "none"))
@@ -216,9 +218,12 @@ MATERIALS = (("normal", "normal"), ("ceramic (matte, soft sheen)", "ceramic"))  
 MEMBRANE_LOOKS = (("their own colour", "own"), ("see-through (glass)", "glass"), ("solid colour (ceramic)", "cream"))
 CREAM = "#efe7d4"
 BACKGROUNDS = (("black", "black"), ("white", "white"), ("light grey", "lightgrey"), ("gradient (light grey to white)", "gradient"),
-               ("the tomogram slice", "tomogram"), ("sky blue", "sky"), ("cream paper", "paper"), ("warm grey", "clay"))
+               ("the tomogram slice", "tomogram"), ("sky blue", "sky"), ("cream paper", "paper"), ("warm grey", "clay"),
+               ("warm paper", "paper_warm"))
+PAPERS = ("paper", "paper_warm")  # backgrounds that are paper: Paper colour, Fade into the paper
 BG_COLOURS = {"black": "#000000", "white": "#ffffff", "lightgrey": "#e6e7ea", "darkgrey": "#1c1f26", "gradient": "#ffffff", "tomogram": "#ffffff",
-              "sky": "#dcecf7", "paper": "#f6efdf", "clay": "#e9e7e3"}  # (PLAN-looks 2.2: sky, paper, clay)
+              "sky": "#dcecf7", "paper": "#f6efdf", "clay": "#e9e7e3",
+              "paper_warm": "#f3ede0"}  # (PLAN-looks 2.2: sky, paper, clay)
 GRADIENT_TOP = "#d4d7dc"
 SHADOW_LEVELS = (("none", "none"), ("light", "light"), ("medium", "medium"), ("strong", "strong"))
 SHADOW_DARKEST = {"none": 1.0, "light": 0.6, "medium": 0.3, "strong": 0.15}  # brightness in the deepest creases
@@ -245,10 +250,16 @@ STYLE35_DEFAULTS = dict(preset="classic", background=None, shadow="none", reach=
                             "paleness": 0.45, "paper_colour": None,
                             # after stage A (the user's check): the slice in the look, colours for grey structures,
                             # outlines that never swallow small objects
-                            "slice_tone": "none", "grey_colours": False, "outline_small": False})
+                            "slice_tone": "none", "grey_colours": False, "outline_small": False,
+                            # PLAN-looks 8 (Painted): shadow colour, paint texture, darker paint at the edges, wobbly ink,
+                            # paper grain, the texture stuck or flickering, colour families {name: {hue, structures, hand}}
+                            "family_pull": 0.0, "band_hue": 0.0, "granulation": 0.0, "edge_pool": 0.0, "outline_wobble": 0.0, "paper": 0.0,
+                            "texture_motion": "stuck", "families": None})
 SHADINGS = (("smooth", "smooth"), ("in steps", "bands"), ("flat", "flat"), ("shiny material", "matcap"))
 HIGHLIGHTS = (("none", "none"), ("a shiny spot", "spot"), ("a light rim", "rim"))
-PALETTES = (("their own", "own"), ("pastel", "pastel"), ("bright", "bright"), ("clay (grey)", "clay"))
+PALETTES = (("their own", "own"), ("pastel", "pastel"), ("bright", "bright"), ("clay (grey)", "clay"),
+            ("watercolour", "watercolour"))
+TEXTURE_MOTIONS = (("stays on the structures", "stuck"), ("flickers like hand-drawn animation", "flicker"))
 SHINY = (("plastic", "plastic"), ("jelly", "jelly"), ("pearl", "pearl"), ("metal", "metal"))
 LIGHT_FROM = (("the viewer", "front"), ("the upper left", "upper_left"))  # both turn with the camera
 # camera lights of the looks with matte lighting: (direction in camera space, intensity)
@@ -292,6 +303,14 @@ LOOK_PRESETS = {
                           slice_tone="background", grey_colours=True, outline_small=True,
                           shadow="light", background="paper", glass=False, membrane_colour=None, lighting=True,
                           richer=False, pastel=False, between=True),
+    "painted": dict(shading="bands", bands=2, band_edge=0.10, band_dark=0.72, band_hue=0.6, highlight="none",
+                    palette="watercolour", grey_colours=True, outline="medium", outline_colour="shade", outline_outer=1.5,
+                    outline_wobble=0.4, outline_small=True, family_pull=0.6, edge_pool=0.5, granulation=0.35, paper=0.25,
+                    texture_motion="stuck", shadow="light", depth_fade="light", depth_tint="paper", glass=True,
+                    glass_outline="all", glass_opacity=0.55, glass_colour="#e9dcc0", background="paper_warm",
+                    lighting=True, richer=False, pastel=False, between=False, slice_tone="background"),
+    # (between: no ink lines where structures touch; the darker paint at the edges marks those, and the lines cost
+    # 48 ms a frame here)
     "shiny": dict(shading="matcap", matcap="plastic", palette="own", richer=False, outline="off", shadow="light",
                   background="darkgrey", depth_fade="light", glass=False, lighting=True, between=False, pastel=False,
                   slice_tone="dim", grey_colours=True),
@@ -350,12 +369,15 @@ def apply_look(spec, name):
     """Choose a look preset: it sets several settings at once (each can still be changed; the look then shows Custom).
     The colour chosen for solid membranes is remembered for the next time "solid colour" is chosen."""
     st = spec.setdefault("look", {}).setdefault("style35", {}); keep = st.get("solid_colour"); paper = st.get("paper_colour")
+    fams = st.get("families")
     import copy  # (a preset's lists, Clay's in_colour, must not be shared with the project)
     st.clear(); st.update(STYLE35_DEFAULTS); st.update(copy.deepcopy(LOOK_PRESETS[name])); st["preset"] = name
     if keep:
         st["solid_colour"] = keep
     if paper:  # (PLAN-looks 6: a paper colour of your own is kept for the next look on paper)
         st["paper_colour"] = paper
+    if fams:  # (PLAN-looks 8: the structures' colour families belong to the project, not to a look)
+        st["families"] = fams
     set_background(spec, st["background"])
     return spec
 
@@ -384,7 +406,7 @@ def set_look(spec, **kw):
     """Change one look setting; the preset becomes "custom" unless the values still match it."""
     st = spec.setdefault("look", {}).setdefault("style35", dict(style35(spec)))
     st.update(kw)
-    if "background" in kw or ("paper_colour" in kw and st.get("background") == "paper"):
+    if "background" in kw or ("paper_colour" in kw and st.get("background") in PAPERS):
         set_background(spec, st.get("background"))
     p = st.get("preset", "classic")
     if p in LOOK_PRESETS and any(st.get(k) != v for k, v in LOOK_PRESETS[p].items()):
@@ -394,7 +416,7 @@ def set_look(spec, **kw):
 
 def background_colour(spec, kind):
     """The colour of background `kind`; cream paper may have a colour of its own (PLAN-looks 6: Paper colour)."""
-    if kind == "paper":
+    if kind in PAPERS:
         own = ((spec.get("look") or {}).get("style35") or {}).get("paper_colour")
         if own:
             return own
@@ -486,6 +508,12 @@ def look_appearance(spec, ds, L35, k, unclay=False):
         col = pastel(col, float(L35.get("paleness", PASTEL_POSTER)))
     elif pal == "bright":
         col = bright(col)
+    elif pal == "watercolour":
+        col = watercolour(col)
+    fam = family_hue(L35, ds.classes[k]["key"])  # PLAN-looks 8: pulled towards the hue of its colour family
+    pull = float(L35.get("family_pull") or 0.0)  # (only in a look that asks for it: the families stay with the project)
+    if fam is not None and pull > 0:
+        col = towards_hue(col, fam, pull)
     elif pal == "clay" and not unclay and not in_colour(L35, ds.classes[k]["key"], spec, ds):
         col = hex2rgb(L35.get("clay_colour") or CLAY)
     col = tuned(col, L35.get("brightness", 1.0), L35.get("colour_strength", 1.0))
@@ -611,6 +639,118 @@ def grey_colour(spec, ds, k):
         return None
     greys = [kk for kk in sorted(ds.classes, key=lambda x: (str(type(x)), x)) if not ds.classes[kk].get("background") and grey(kk)]
     return hex2rgb(GREY_SET[greys.index(k) % len(GREY_SET)]) if k in greys else None
+
+
+def watercolour(rgb):
+    """PLAN-looks 8: a watercolour wash: the hue kept, saturation 55-70 %, lightness 60-80 % (dark colours lifted); grey
+    stays grey."""
+    import colorsys
+    h, l, s = colorsys.rgb_to_hls(*[min(1.0, max(0.0, float(c))) for c in rgb])
+    s2 = s if s < GREY_SATURATION else 0.55 + 0.15 * s
+    return colorsys.hls_to_rgb(h, 0.60 + 0.20 * l, s2)
+
+
+FAMILY_PULL = 0.6  # (the Painted look's family_pull) how far a structure's hue moves towards its family's hue
+
+
+def towards_hue(rgb, deg, pull=FAMILY_PULL):
+    """The colour with its hue moved `pull` of the way (the short way round) towards `deg`; grey stays grey."""
+    import colorsys
+    h, l, s = colorsys.rgb_to_hls(*[min(1.0, max(0.0, float(c))) for c in rgb])
+    if s < GREY_SATURATION:
+        return rgb
+    d = ((deg / 360.0 - h + 0.5) % 1.0) - 0.5
+    return colorsys.hls_to_rgb((h + pull * d) % 1.0, l, s)
+
+
+# PLAN-looks 8: colour families. Group automatically by name: (family, hue in degrees, name words / test)
+FAMILIES = (("membranes", 40.0), ("filaments", 200.0), ("vesicles and organelles", 290.0), ("models", 130.0))
+FILAMENT_WORDS = ("filament", "filaments", "fila", "actin", "microtubule", "microtubules", "mt", "mts", "tubulin", "fibre",
+                  "fiber", "flagellum", "flagella", "pilus", "pili")
+ORGANELLE_WORDS = ("vesicle", "vesicles", "ves", "granule", "granules", "organelle", "organelles", "mitochondria",
+                   "mitochondrion", "endosome", "lysosome", "er", "golgi", "lipid", "droplet", "storage", "capsid",
+                   "factory", "factories")
+
+
+def family_hue(L35, key):
+    """The hue (degrees) of the colour family structure `key` is in, or None."""
+    for f in (L35.get("families") or {}).values():
+        if key in (f.get("structures") or []):
+            return float(f.get("hue", 0.0))
+    return None
+
+
+def family_of(spec, key):
+    """The name of the colour family structure `key` is in, or None."""
+    for name, f in (style35(spec).get("families") or {}).items():
+        if key in (f.get("structures") or []):
+            return name
+    return None
+
+
+def _families(spec):
+    import copy
+    return copy.deepcopy(style35(spec).get("families") or {})
+
+
+def set_family(spec, key, name, hue=None):
+    """Put structure `key` in family `name` by hand (None: in none); a family that does not exist yet is made (hue:
+    given, else the Group automatically one, else 0). Group automatically leaves it there afterwards."""
+    fams = _families(spec)
+    for f in fams.values():
+        f["structures"] = [k for k in f.get("structures") or [] if k != key]
+        f["hand"] = [k for k in f.get("hand") or [] if k != key]
+    if name is not None:
+        f = fams.setdefault(name, {"hue": float(hue if hue is not None else dict(FAMILIES).get(name, 0.0)),
+                                   "structures": [], "hand": []})
+        f["structures"].append(key); f["hand"].append(key)
+    _put_families(spec, fams)
+
+
+def set_family_hue(spec, name, hue):
+    fams = _families(spec)
+    if name in fams:
+        fams[name]["hue"] = float(hue) % 360.0
+        _put_families(spec, fams)
+
+
+def _put_families(spec, fams):
+    st = spec.setdefault("look", {}).setdefault("style35", {})
+    st["families"] = fams or None  # (a structure's family is not part of a look: the look stays as it is)
+
+
+def auto_family(spec, ds, k):
+    """The family Group automatically gives structure id k by its name, or None."""
+    import re
+    from .parts import class_spec
+    key = ds.classes[k]["key"]; name = class_spec(spec, ds, k).get("name", ds.classes[k]["name"])
+    if str(key).startswith("model:"):
+        return "models"
+    if is_membrane(spec, key, name) and not re.search(r"vesic", (name or "").lower()):
+        return "membranes"
+    words = re.findall(r"[a-z]+", (name or "").lower())
+    if any(w in FILAMENT_WORDS for w in words):
+        return "filaments"
+    if any(w in ORGANELLE_WORDS or w.startswith("vesic") or w.startswith("granul") for w in words):
+        return "vesicles and organelles"
+    return None
+
+
+def group_families(spec, ds):
+    """Group automatically: every shown structure into a family by its name (membranes; filaments; vesicles, granules
+    and organelles; models). Structures put in a family by hand stay where they are; families keep their hue."""
+    fams = _families(spec)
+    hand = {k for f in fams.values() for k in f.get("hand") or []}
+    for f in fams.values():
+        f["structures"] = [k for k in f.get("structures") or [] if k in hand]
+    for k, c in ds.classes.items():
+        if c.get("background") or c["key"] in hand:
+            continue
+        name = auto_family(spec, ds, k)
+        if name is not None:
+            f = fams.setdefault(name, {"hue": dict(FAMILIES)[name], "structures": [], "hand": []})
+            f["structures"].append(c["key"])
+    _put_families(spec, {n: f for n, f in fams.items() if f["structures"] or f.get("hand")})
 
 
 def bright(rgb):

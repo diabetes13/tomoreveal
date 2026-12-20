@@ -158,16 +158,21 @@ class ShadingRows:
         w = self.look35.win
         if w.spec is None:
             return
-        c = ask_paper(w, lk.background_colour(w.spec, "paper"))
+        c = ask_paper(w, lk.background_colour(w.spec, self._paper_kind()))
         if c:
             self.set_paper(c)
 
     def set_paper(self, colour):
         """The paper's own colour (the background becomes the paper if it was not)."""
         w = self.look35.win
-        self.look35.set(paper_colour=colour, background="paper")
+        self.look35.set(paper_colour=colour, background=self._paper_kind())
         if hasattr(w, "presets"):
             w.presets.sync()
+
+    def _paper_kind(self):
+        """The paper behind the structures now (cream if the background is not paper)."""
+        bg = lk.style35(self.look35.win.spec).get("background")
+        return bg if bg in lk.PAPERS else "paper"
 
     def _keys(self):
         w = self.look35.win
@@ -197,8 +202,8 @@ class ShadingRows:
         self._fill_keep(L); self.form.setRowVisible(self.keep, L.get("palette") == "clay")
         _setv(self.paleness, 100 * float(L.get("paleness", lk.PASTEL_POSTER)))
         self.form.setRowVisible(self.paleness, L.get("palette") == "pastel")
-        paper = L.get("background") == "paper"; self.form.setRowVisible(self.paper, paper)
-        col = lk.background_colour(self.look35.win.spec, "paper")
+        paper = L.get("background") in lk.PAPERS; self.form.setRowVisible(self.paper, paper)
+        col = lk.background_colour(self.look35.win.spec, self._paper_kind())
         self.paper.setStyleSheet(f"background:{col}; border:1px solid palette(mid); border-radius:3px; "
                                  "min-height: 0px; min-width: 0px; padding: 0px")
         steps = kind == "bands"

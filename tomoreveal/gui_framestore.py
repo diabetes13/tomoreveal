@@ -24,6 +24,13 @@ def _part_ids(state, ids, out):
     return out
 
 
+def _paint_seed(spec, ren):
+    """PLAN-looks 8: which paint texture the picture has (0 unless it flickers on the movie clock)."""
+    from .look import style35
+    from .paint import flicker_seed
+    return flicker_seed(getattr(ren, "clock", None), style35(spec).get("texture_motion", "stuck"))
+
+
 def frame_key(spec, state, size, aa, preview, rough, ren, blur_cap=None):
     """A text key of one picture (see the module's note). blur_cap: playback's (renderer.blur_cap while it draws)."""
     shots = spec.get("shots") or []
@@ -35,7 +42,7 @@ def frame_key(spec, state, size, aa, preview, rough, ren, blur_cap=None):
     movie = {k: v for k, v in spec.items() if k != "shots"}
     parts = [p for p in shots if p.get("id") in used]
     text = json.dumps([movie, parts, state, [int(size[0]) // 2 * 2, int(size[1]) // 2 * 2], aa, bool(preview), rough, sel,
-                       ren.hide_overlay, ren.text_ref_h, blur_cap], sort_keys=True, default=repr)
+                       ren.hide_overlay, ren.text_ref_h, blur_cap, _paint_seed(spec, ren)], sort_keys=True, default=repr)
     return hashlib.sha1(text.encode("utf-8")).hexdigest()
 
 

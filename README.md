@@ -544,7 +544,7 @@ In the **Look** step, click one of the pictures: each is a look, drawn from your
 The looks come in three groups:
 
 - **Lit**: **Soft** (white background, soft shadows in creases, thin outlines, far things paler; new projects start with Soft), **Soft on black**, **Ceramic** (matte, like porcelain), **Ceramic and glass**, **Glass membranes** (pale, see-through membranes), **Clay with colour** and **Shiny**.
-- **Drawn**: **Illustration** (thick black outlines), **Cel shading**, **Cartoon** and **Pastel poster**.
+- **Drawn**: **Illustration** (thick black outlines), **Cel shading**, **Cartoon**, **Pastel poster** and **Painted**.
 - **Classic**: **On the tomogram** (the structures over the grey slice) and **Classic** (as in earlier versions).
 
 The five newest:
@@ -565,9 +565,13 @@ Three settings make the looks work on real segmentations, where the slice fills 
 - **Give grey structures a colour** (Depth and colour): each grey, white or black structure gets a colour of its own.
 - **Keep small objects in colour** (Outlines): on objects too small for the outline, the line goes round the outside only.
 
+**Painted** looks like a watercolour on warm paper: soft colours in two shades with cooler shadows, paint texture that stays on the structures while the camera moves, darker paint at the edges of each shape, ink outlines of uneven width and a faint paper grain. Its settings are in **Depth and colour**: **Paint texture**, **Darker at the edges**, **Ink wobble**, **Cool shadows**, **Paper texture** and **Texture in movies** (stays on the structures, or flickers like hand-drawn animation). Painted also draws **colour families** together: membranes, filaments, vesicles and organelles, and models each lean towards one colour. **Group automatically** sorts the structures by their names; choose a structure's own family, and the family's colour, in its settings (Structures step ▸ In the look ▸ **Colour family**).
+
+![Soft and Painted on the demo data](docs/images/41-painted.png)
+
 The X-ray look was removed: projects that used it open in **Soft on black**, with a short note.
 - **My looks**: **Save this look...** keeps the look as it is now, under a name, for every project. Right-click one to delete it (it asks first).
-- **Background**: the row of swatches under the looks: black, white, light grey, dark grey, a gradient, the tomogram slice, sky blue, cream paper or warm grey.
+- **Background**: the row of swatches under the looks: black, white, light grey, dark grey, a gradient, the tomogram slice, sky blue, cream paper, warm paper or warm grey.
 
 The settings of the look are on the right, in sections: **Membranes**, **Shadows** (soft shadows; on the tomogram slice; between structures), **Outlines**, **Lighting**, **Depth and colour**, **Vignette**, **Tomogram slice** and **Preview quality**. Change any of them and the look is your own:
 

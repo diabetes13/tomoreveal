@@ -526,6 +526,8 @@ class Look35Controls(QtC.QObject):
         f.addRow("Surface", self.material)
         from .gui_looks35 import ShadingRows  # PLAN-looks: the new look settings (light in steps, light from)
         self.depth_form = f; self.shading = ShadingRows(self, f, secs["tomogram"][1])
+        from .gui_paint import PaintRows  # PLAN-looks 8 (Painted)
+        self.paint = PaintRows(self, f)
         self.pastel = QtW.QCheckBox("Paler colours")
         self.pastel.setToolTip("Colours mixed a little towards white, as on a ceramic model")
         self.pastel.toggled.connect(lambda v: self.set(pastel=bool(v)))
@@ -571,7 +573,11 @@ class Look35Controls(QtC.QObject):
         w = self.win
         if w.spec is None or name not in lk.LOOK_PRESETS:
             self.sync(); return
-        lk.apply_look(w.spec, name); w.build_controls(); w.schedule()
+        lk.apply_look(w.spec, name)
+        L = lk.style35(w.spec); ds = getattr(w.st, "ds", None)
+        if float(L.get("family_pull") or 0) > 0 and not L.get("families") and ds is not None:
+            lk.group_families(w.spec, ds)  # (PLAN-looks 8: a look that draws families together starts grouped)
+        w.build_controls(); w.schedule()
 
     def set(self, **kw):
         w = self.win
@@ -616,11 +622,11 @@ class Look35Controls(QtC.QObject):
         for cb, v in ((self.outline_small, L.get("outline_small", False)), (self.between, L["between"]), (self.pastel, L["pastel"]), (self.richer, L["richer"]), (self.matte, L["lighting"])):
             _quiet(cb, lambda cb=cb, v=v: cb.setChecked(bool(v)))
         _quiet(self.shadow_steps, lambda: self.shadow_steps.setChecked(int(L.get("shadow_steps", 0)) >= 2))
-        self.shadow_steps.setEnabled(L["shadow"] != "none"); self.shading.sync(L)
+        self.shadow_steps.setEnabled(L["shadow"] != "none"); self.shading.sync(L); self.paint.sync(L)
         _setv(self.outer, 100 * float(L.get("outline_outer", 1.0))); self.outer.setEnabled(L["outline"] != "off")
         lab = self.depth_form.labelForField(self.fade)  # PLAN-looks 6: on paper, far things fade into the paper
         if lab is not None:
-            lab.setText("Fade into the paper" if L["background"] == "paper" else "Depth fade")
+            lab.setText("Fade into the paper" if L["background"] in lk.PAPERS else "Depth fade")
         _setv(self.glass_op, 100 * float(L["glass_opacity"])); self.mem_form.setRowVisible(self.glass_op, bool(L["glass"]))
         _setv(self.bright, 100 * float(L.get("brightness", 1.0))); _setv(self.strength, 100 * float(L.get("colour_strength", 1.0)))
         mode = lk.membrane_look(L); self.mem_col.setVisible(mode != "own")

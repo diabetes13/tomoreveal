@@ -25,10 +25,10 @@ TILE_LINES = {"classic": "Lit colours on black", "soft": "White, soft shadows", 
               "illustration": "Thick outlines, flat light", "tomogram": "Over the tomogram slice",
               "cel": "Light in flat steps, dark outlines", "cartoon": "Bright and flat, bold outlines",
               "clay": "Grey clay, your pick in colour", "pastel_poster": "Pastels, soft outlines, paper",
-              "shiny": "Glossy, like plastic or jelly"}
+              "shiny": "Glossy, like plastic or jelly", "painted": "Watercolour, ink lines, paper"}
 BACKGROUNDS = (("Black", "black"), ("White", "white"), ("Light grey", "lightgrey"), ("Dark grey", "darkgrey"),
                ("Gradient (light grey to white)", "gradient"), ("The tomogram slice", "tomogram"), ("Sky blue", "sky"),
-               ("Cream paper", "paper"), ("Warm grey", "clay"))
+               ("Cream paper", "paper"), ("Warm paper", "paper_warm"), ("Warm grey", "clay"))
 
 
 def saved_presets():
@@ -275,8 +275,11 @@ class PresetsPanel(QtC.QObject):
             kind = next((k for k, c in lk.BG_COLOURS.items() if c == bg and k not in ("gradient", "tomogram")), "black")
         self.bg_row.show_kind(kind)
         paper = L.get("paper_colour") or None  # PLAN-looks 6: the paper swatch shows the paper's own colour
-        if getattr(self.bg_row, "_paper", None) != paper and "paper" in self.bg_row.btns:
-            self.bg_row._paper = paper; self.bg_row.btns["paper"].setIcon(QtG.QIcon(swatch("paper", colour=paper)))
+        if getattr(self.bg_row, "_paper", None) != paper:
+            self.bg_row._paper = paper
+            for k in lk.PAPERS:
+                if k in self.bg_row.btns:
+                    self.bg_row.btns[k].setIcon(QtG.QIcon(swatch(k, colour=paper)))
 
     # ---------- actions ----------
     def use_builtin(self, key):

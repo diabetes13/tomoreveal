@@ -716,6 +716,7 @@ def build_gui(args):
             f = min(base + (f - base) // step * step, last) if not end else last
             if f != p["last"]:
                 t0 = time.monotonic(); self.st.ren.text_ref_h = self.st._psize(p["spec"])[1]
+                self.st.ren.clock = f / float(p["fps"])  # PLAN-looks 8: paint that flickers, as in the movie
                 self.st.ren.blur_cap = PLAY_BLUR  # 3.6: playback shows the background blur at the light level
                 try:
                     from .gui_framestore import adopt, frame_key, shown_state
@@ -732,6 +733,7 @@ def build_gui(args):
                     traceback.print_exc(); self.stop_play(); self.say(f"Playback stopped: {exc}", "err"); return
                 finally:
                     self.st.ren.text_ref_h = None; self.st.ren.blur_cap = None; self.st.ren.shadows_async = False
+                    self.st.ren.clock = None
                 self._make_part_surfaces()
                 dt = time.monotonic() - t0
                 p["avg"] = dt if p.get("avg") is None else 0.7 * p["avg"] + 0.3 * dt
@@ -1338,7 +1340,10 @@ def build_gui(args):
                 f.addRow("Detail", de)
             style_rows(self, section("Style", "struct_style"), k)
             from .gui_look import membrane_row
-            membrane_row(self, section("In the look", "struct_look"), k, self.spec["classes"].get(k, {}).get("name", c.get("name", "")), label="")
+            inlook = section("In the look", "struct_look")
+            membrane_row(self, inlook, k, self.spec["classes"].get(k, {}).get("name", c.get("name", "")), label="")
+            from .gui_paint import family_row
+            family_row(self, inlook, k)  # PLAN-looks 8: colour family (Painted)
             return w
 
         def flat_progress(self, key, text):
@@ -2129,6 +2134,7 @@ def build_gui(args):
             ren = self.st.ren; aa_full = look_settings(spec)["aa"]["preview"]; store = self.frame_store; full_key = None
             try:
                 ren.text_ref_h = h  # quick (2/3) frames: text as in the full one
+                ren.clock = i / float((spec.get("output") or {}).get("fps", 30) or 30)  # PLAN-looks 8 (flickering paint)
                 hit = None
                 if self.top_edit is None and store.limit > 0:  # 3.7 4.4: a frame drawn before is shown at once
                     full_key = frame_key(dspec, state, (w, h), aa_full, True, None, ren)
@@ -2159,6 +2165,7 @@ def build_gui(args):
             finally:
                 if self.st.ren is not None:
                     self.st.ren.text_ref_h = None; self.st.ren.rough = None; self.st.ren.shadows_async = False
+                    self.st.ren.clock = None
             self._gpu_retried = False  # drawn: a later error gets its own retry
             if not getattr(self, "_renderer_logged", False):  # 3.6: what draws the pictures, once, in the log
                 from .diagnose import in_plain_words, renderer_string

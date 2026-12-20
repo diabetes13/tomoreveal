@@ -124,3 +124,5 @@ def private_data_dir(tmp_path_factory):
     gmo.ask_colour = lambda win, start: None
     import tomoreveal.gui_looks35 as gl35  # PLAN-looks 6: the paper's colour wheel
     gl35.ask_paper = lambda win, current: None
+    import tomoreveal.gui_paint as gpaint  # PLAN-looks 8: a colour family's hue
+    gpaint.ask_hue = lambda win, hue: None

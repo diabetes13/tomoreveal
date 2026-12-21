@@ -32,7 +32,7 @@ def _fg(ren):
 def test_a_wash_shows_only_at_the_slice_never_above_it(studio):
     ds = studio.ds; ren = studio.ren; spec = _spec(ds); f = _slide_frame(spec, ds)
     a = ren.draw(f, spec, SIZE).astype(int); fg = _fg(ren)
-    spec["fills"] = [F.new_fill({"kind": "drawn", "polygon": "all", "z": [0, ds.shape[0] - 1]}, colour="#ff00ff", blend="paint")]
+    spec["fills"] = [F.new_fill({"kind": "drawn", "polygon": "all", "z": [0, ds.shape[0] - 1]}, colour="#ff00ff", blend="paint", in_3d="cut")]
     b = ren.draw(f, spec, SIZE).astype(int)
     diff = np.abs(a - b).max(-1) > 3
     assert diff.sum() > 500, "the wash shows as a flat face at the slice"
@@ -49,7 +49,7 @@ def test_an_uncut_vesicle_looks_the_same_with_its_fill(studio):
     f = sb.build_plan(copy.deepcopy(spec), ds).frames[5]
     key = next(c["key"] for c in ds.classes.values() if c["name"] == "vesicles")
     a = ren.draw(f, spec, SIZE)
-    spec["fills"] = [F.new_fill({"kind": "inside", "structures": [key], "objects": "all"})]
+    spec["fills"] = [F.new_fill({"kind": "inside", "structures": [key], "objects": "all"}, in_3d="cut")]
     b = ren.draw(f, spec, SIZE)
     assert np.array_equal(a, b)
 
@@ -60,7 +60,7 @@ def test_a_fill_shows_in_a_cross_section_and_goes_with_its_structure(studio):
     part, cut = sec.new_section(spec, ds.shape); part["look"] = {}; spec["shots"] = [part]
     f = [x for x in sb.build_plan(copy.deepcopy(spec), ds).frames if x.get("part") == part["id"] and x["phase"] == "main"][3]
     a = ren.draw(f, spec, SIZE).astype(int)
-    spec["fills"] = [F.new_fill({"kind": "inside", "structures": [key], "objects": "all"}, colour="#00ff00")]
+    spec["fills"] = [F.new_fill({"kind": "inside", "structures": [key], "objects": "all"}, colour="#00ff00", in_3d="cut", opacity=1.0)]
     b = ren.draw(f, spec, SIZE).astype(int)
     green = (b[..., 1] > 200) & (b[..., 0] < 60) & (b[..., 2] < 60)
     assert green.sum() > 100 and (np.abs(a - b).max(-1) > 3).sum() > 100
@@ -112,7 +112,7 @@ def test_a_cross_sections_far_face_shows_every_lumen_in_the_slab(studio):
     ds = studio.ds; ren = studio.ren; spec = _spec(ds)
     key = next(c["key"] for c in ds.classes.values() if c["name"] == "vesicles")
     part, cut = sec.new_section(spec, ds.shape); part["look"] = {}; spec["shots"] = [part]
-    fill = F.new_fill({"kind": "inside", "structures": [key], "objects": "all"})
+    fill = F.new_fill({"kind": "inside", "structures": [key], "objects": "all"}, in_3d="cut")
     spec["fills"] = [fill]
     fr = [f for f in sb.build_plan(copy.deepcopy(spec), ds).frames if f.get("part") == part["id"] and f["phase"] == "main"][3]
     ren.draw(fr, spec, SIZE)
@@ -133,7 +133,7 @@ def test_on_the_slice_a_fill_is_a_see_through_tint_with_soft_edges(studio):
     ds = studio.ds; ren = studio.ren; spec = _spec(ds); f = _slide_frame(spec, ds)
     a = ren.draw(f, spec, SIZE).astype(float); fg = _fg(ren)
     key = next(c["key"] for c in ds.classes.values() if c["name"] == "vesicles")
-    spec["fills"] = [F.new_fill({"kind": "drawn", "polygon": "all", "z": [0, ds.shape[0] - 1]}, colour="#00c0c0")]
+    spec["fills"] = [F.new_fill({"kind": "drawn", "polygon": "all", "z": [0, ds.shape[0] - 1]}, colour="#00c0c0", in_3d="cut")]
     assert spec["fills"][0].get("blend", "tint") == "tint"
     b = ren.draw(f, spec, SIZE).astype(float)
     from scipy import ndimage as nd
@@ -143,7 +143,7 @@ def test_on_the_slice_a_fill_is_a_see_through_tint_with_soft_edges(studio):
     assert np.corrcoef(la, lb)[0, 1] > 0.85, "the tomogram's density shows through the fill"
     assert (b[on][:, 1:].mean(-1) - b[on][:, 0]).mean() > 15, "tinted towards the fill's colour"
     # soft edge: around an object's fill there is a band of partly tinted pixels
-    spec["fills"] = [F.new_fill({"kind": "inside", "structures": [key], "objects": "all"}, colour="#00c0c0")]
+    spec["fills"] = [F.new_fill({"kind": "inside", "structures": [key], "objects": "all"}, colour="#00c0c0", in_3d="cut")]
     grey = ren._slice_grey_now()
     pic = ren._face_picture(spec, spec["fills"], 2, float(f["k"]) + 0.5, 1, grey=grey)
     if pic is not None:

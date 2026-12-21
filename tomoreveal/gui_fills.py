@@ -21,9 +21,9 @@ HOW_TIPS = ("Automatic: for each object, the first way that works, in the order 
             "Holes in each slice: holes closed in each slice (a vesicle cut open at the top and bottom of the lamella).\n"
             "Small gaps bridged: as each slice, after closing gaps up to the size below.\n"
             "Mostly surrounded: space with the object round it in almost every direction (open C-shapes).")
-IN_3D = (("cut", "Only where cut open"), ("always", "Always"), ("cloud", "Soft cloud"))
+IN_3D = (("cloud", "Soft cloud"), ("cut", "Only where cut open"), ("always", "Always"))
 CLOUD_TIP = ("Soft cloud: a see-through cloud in 3D, denser where there is more of it; the structures inside it stay "
-             "readable (as easymode shows the cytoplasm).")
+             "readable.")
 ALWAYS_TIP = "The fill is drawn as a solid shape in 3D. It may hide the structures around it."
 CUT_TIP = ("Only where cut open: the fill shows as a flat face where the slice, a cut with faces or a cross-section "
            "crosses it; never as a solid shape.")
@@ -168,8 +168,8 @@ def add_inside(win):
                                method=got.get("method", "auto"), bridge_nm=float(got.get("bridge_nm", 16.0))))
     w.spec.setdefault("fills", []).extend(made); w.editor.commit(); select_fill(w, made[-1]["id"])
     n = got.get("count")
-    w.say((f"Filled {n}." if n else "Filling ...") + " The fills show where the structures are cut open: at the slice, a "
-          "cut with faces or a cross-section.", "ok")
+    w.say((f"Filled {n}." if n else "Filling ...") + " Each is a soft see-through cloud; its strength, colour and how it shows "
+          "are in its settings.", "ok")
 
 
 def add_whole(win):
@@ -179,22 +179,23 @@ def add_whole(win):
     nz = w.st.ds.shape[0]; zr = w.spec.get("z_range") or [0, nz - 1]
     f = F.new_fill({"kind": "drawn", "polygon": "all", "z": [int(zr[0]), int(zr[1])]}, name="Whole segmented area",
                    colour="#ece6da")
-    _commit_new(w, f, "Added a wash over the whole segmented area. It shows only where the volume is cut open.")
+    _commit_new(w, f, "Added the whole segmented area, as a soft see-through cloud.")
 
 
-def add_cytoplasm(win):
-    """The cytoplasm as a soft cloud (2026-12-21, like easymode): a background label when there is one, else the free
+def add_around(win):
+    """The space around the structures as a soft cloud (2026-12-21, like easymode): a background label when there is one, else the free
     space; the insides of vesicles and organelles left out."""
     w = win
     if w.spec is None or w.st.ds is None:
         return
     if not w.st.ds.has_seg():
         w.say("Load a segmentation first (Data step).", "err"); return
-    f = F.new_cytoplasm(w.spec, w.st.ds)
+    f = F.new_around(w.spec, w.st.ds)
     frm = f["source"]["from"]
     where = (f"from the label \"{(w.spec['classes'].get(frm) or {}).get('name', frm)}\"" if frm
              else "from the space no structure takes")
-    _commit_new(w, f, f"Added the cytoplasm {where}, as a soft cloud. Its strength and colour are in its settings.")
+    _commit_new(w, f, f"Added the space around the structures {where}, as a soft cloud. Its strength and colour are in "
+                      "its settings.")
 
 
 class InsideDialog(QtW.QDialog):
@@ -204,8 +205,8 @@ class InsideDialog(QtW.QDialog):
         super().__init__(win); self.win = win; self.result_value = None; self._sig = None; self._counts = {}
         self.setWindowTitle("Fill the inside of ...")
         v = QtW.QVBoxLayout(self)
-        intro = QtW.QLabel("Fills are an illustration: a flat colour in the space inside each object, never on a "
-                           "structure. They are not part of the segmentation.")
+        intro = QtW.QLabel("Fills are an illustration: a soft see-through colour in the space inside each object, "
+                           "never on a structure. They are not part of the segmentation.")
         intro.setWordWrap(True); intro.setStyleSheet(DIM); v.addWidget(intro)
         self.ticks = {}
         box = QtW.QWidget(); bl = QtW.QVBoxLayout(box); bl.setContentsMargins(0, 0, 0, 0)
@@ -384,7 +385,7 @@ class FillRegion(Mode):
         nz = win.st.ds.shape[0]; zr = win.spec.get("z_range") or [0, nz - 1]
         n = sum(1 for x in F.fills_of(win.spec) if x["source"].get("kind") == "drawn") + 1
         f = F.new_fill({"kind": "drawn", "polygon": poly, "z": [int(zr[0]), int(zr[1])]}, name=f"Region {n}", colour="#ece6da")
-        win.clicks.end(); _commit_new(win, f, "Region filled. It shows only where the volume is cut open.")
+        win.clicks.end(); _commit_new(win, f, "Region filled, as a soft see-through cloud.")
         return False
 
 
@@ -476,7 +477,7 @@ class FillsPanel(QtW.QWidget):
         v = QtW.QVBoxLayout(self); v.setContentsMargins(0, 8, 0, 0); v.setSpacing(2)
         head = QtW.QHBoxLayout(); head.addWidget(QtW.QLabel("<b>Fills</b>")); head.addStretch(1)
         self.add_btn = QtW.QToolButton(); self.add_btn.setText("+ Add fill"); self.add_btn.setPopupMode(QtW.QToolButton.InstantPopup)
-        self.add_btn.setToolTip("Fill the space inside or between structures with a flat colour, for illustration. A fill "
+        self.add_btn.setToolTip("Fill the space inside or between structures with a soft see-through colour, for illustration. A fill "
                                 "never covers a structure and is not part of the segmentation.")
         menu = QtW.QMenu(self.add_btn); self.actions = {}
         self.actions["inside"] = menu.addAction("Fill the inside of...", lambda: add_inside(self.win))
@@ -484,12 +485,12 @@ class FillsPanel(QtW.QWidget):
         self.actions["between"] = menu.addAction("Fill between two objects", lambda: self.win.clicks.start(FillBetween()))
         self.actions["region"] = menu.addAction("Draw a region (seen from above)", lambda: self.win.clicks.start(FillRegion()))
         self.actions["whole"] = menu.addAction("Whole segmented area", lambda: add_whole(self.win))
-        self.actions["cytoplasm"] = menu.addAction("Cytoplasm (soft cloud)", lambda: add_cytoplasm(self.win))
-        self.actions["cytoplasm"].setToolTip("The space around the structures, as a see-through cloud in 3D; the insides "
+        self.actions["around"] = menu.addAction("Space around the structures", lambda: add_around(self.win))
+        self.actions["around"].setToolTip("The space around the structures, as a see-through cloud in 3D; the insides "
                                              "of vesicles and organelles left out")
         self.add_btn.setMenu(menu); head.addWidget(self.add_btn); v.addLayout(head)
-        self.note = QtW.QLabel("Fills show where the volume is cut open: at the slice, a cut with faces or a "
-                               "cross-section.")
+        self.note = QtW.QLabel("Fills are soft see-through clouds; each can instead show only where the volume is "
+                               "cut open (its Show in 3D).")
         self.note.setWordWrap(True); self.note.setStyleSheet(DIM); v.addWidget(self.note)
         self.box = QtW.QWidget(); self.lay = QtW.QVBoxLayout(self.box); self.lay.setContentsMargins(0, 0, 0, 0); self.lay.setSpacing(0)
         v.addWidget(self.box)
@@ -579,8 +580,8 @@ class FillSettings(QtW.QWidget):
             return
         kind = f["source"].get("kind")
         w.inspector.title("fill", f"Fill: {f.get('name') or 'Fill'}",
-                          "An illustration: a flat colour in empty space, never on a structure. It is not part of the "
-                          "segmentation.", F.colour_of(w.spec, f))
+                          "An illustration: a see-through colour in empty space, never on a structure. It is not part "
+                          "of the segmentation.", F.colour_of(w.spec, f))
         name = QtW.QLineEdit(f.get("name", "")); name.setToolTip("The fill's name, as the list shows it")
         name.textEdited.connect(lambda t: self.change(lambda f: f.__setitem__("name", t)))
         self.form.addRow("Name", name)
@@ -605,11 +606,10 @@ class FillSettings(QtW.QWidget):
         show = QtW.QComboBox(); show.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         for val, text in IN_3D:
             show.addItem(text, val)
-        show.setItemData(0, CUT_TIP, QtC.Qt.ToolTipRole); show.setItemData(1, ALWAYS_TIP, QtC.Qt.ToolTipRole)
-        show.setItemData(2, CLOUD_TIP, QtC.Qt.ToolTipRole)
+        for val, tip in (("cut", CUT_TIP), ("always", ALWAYS_TIP), ("cloud", CLOUD_TIP)):
+            show.setItemData(show.findData(val), tip, QtC.Qt.ToolTipRole)
         show.setCurrentIndex(max(0, show.findData(f.get("in_3d", "cut"))))
-        show.setToolTip(CUT_TIP + "\n" + "Always: " + ALWAYS_TIP + "\n" + CLOUD_TIP)
-        show.setEnabled(kind != "drawn")
+        show.setToolTip(CLOUD_TIP + "\n" + CUT_TIP + "\n" + "Always: " + ALWAYS_TIP)
         show.activated.connect(lambda i: self.change(lambda f: f.__setitem__("in_3d", show.itemData(i)), now=True))
         self.form.addRow("Show in 3D", show)
         if kind == "inside":
@@ -636,10 +636,10 @@ class FillSettings(QtW.QWidget):
             lines.clicked.connect(lambda: self._drop(f["id"], "lines"))
             self.form.addRow(QtW.QLabel(f"{n} point{'s' if n != 1 else ''} clicked, {m} closing line{'s' if m != 1 else ''}."))
             self.form.addRow(flow_row(edit, last, lines))
-        if kind == "cytoplasm":
+        if kind == "around":
             self.summary = QtW.QLabel(""); self.summary.setWordWrap(True); self.form.addRow(self.summary)
             rep = self._report()
-            self.summary.setText(F.summary(rep) + "." if rep is not None else "The cytoplasm is being worked out ...")
+            self.summary.setText(F.summary(rep) + "." if rep is not None else "Being worked out ...")
         if kind == "inside":
             self.summary = QtW.QLabel(""); self.summary.setWordWrap(True); self.form.addRow(self.summary)
             rep = self._report()

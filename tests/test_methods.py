@@ -109,13 +109,15 @@ def test_fills_get_one_sentence_word_for_word(st, tmp_path, monkeypatch):
     spec["fills"] = [F.new_fill({"kind": "inside", "structures": [key], "objects": "all"})]
     _, rep = F.compute(spec, st.ds, spec["fills"][0]); n = sum(rep.get(m, 0) for m in F.METHODS)
     assert n > 0
-    assert (f"The inside of {n} objects of vesicles was filled with a flat colour for illustration (closed shapes filled "
+    assert (f"The inside of {n} objects of vesicles was shown as a soft see-through cloud for illustration (closed shapes filled "
             "in 3D); fills are not part of the segmentation.") in methods.paragraph(spec, st.ds)
     spec["fills"].append(F.new_fill({"kind": "drawn", "polygon": "all", "z": [0, 10]}))
     assert ("for illustration (closed shapes filled in 3D), and other empty space was filled by hand; fills are not part "
             "of the segmentation.") in methods.paragraph(spec, st.ds)
     spec["fills"] = [F.new_fill({"kind": "drawn", "polygon": "all", "z": [0, 10]})]
-    assert ("Empty space was filled with a flat colour for illustration by hand; fills are not part of the "
+    assert ("Empty space was shown as a soft see-through cloud for illustration by hand; fills are not part of the "
             "segmentation.") in methods.paragraph(spec, st.ds)
+    spec["fills"][0]["in_3d"] = "cut"; spec["fills"][0]["blend"] = "paint"
+    assert "Empty space was filled with a flat colour for illustration by hand" in methods.paragraph(spec, st.ds)
     spec["fills"][0]["on"] = False
     assert "fill" not in methods.paragraph(spec, st.ds)

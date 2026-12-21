@@ -300,17 +300,17 @@ def _fill_words(spec, ds):
     fl = [f for f in F.fills_of(spec) if f.get("on", True) and F.usable(spec, f)]
     if not fl:
         return []
-    cyto = [f for f in fl if f["source"].get("kind") == "cytoplasm"]
+    cyto = [f for f in fl if f["source"].get("kind") == "around"]
     fl = [f for f in fl if f not in cyto]
     out = []
-    for f in cyto[:1]:  # 2026-12-21: the cytoplasm as a soft cloud
+    for f in cyto[:1]:  # 2026-12-21: the space around the structures (never called "cytoplasm": the user)
         src = f["source"]; frm = src.get("from"); kk = ds.id_of(frm) if frm and hasattr(ds, "id_of") else None
         where = (f"the label \"{class_spec(spec, ds, kk).get('name', frm)}\"" if kk is not None
                  else "the space not taken by any structure")
         n = len([k for k in src.get("leave_out") or [] if not hasattr(ds, "id_of") or ds.id_of(k) is not None])
         left = f", without the insides of {n} vesicle and organelle structure{'s' if n != 1 else ''}" if n else ""
         shown = "a soft see-through cloud" if f.get("in_3d") == "cloud" else "a flat colour"
-        out.append(f"The cytoplasm ({where}{left}) was shown as {shown} for illustration; it is not part of the "
+        out.append(f"The space around the structures ({where}{left}) was shown as {shown} for illustration; it is not part of the "
                    "segmentation.")
     inside = [f for f in fl if f["source"].get("kind") == "inside"]
     n = 0; used = {}; parents = []
@@ -330,11 +330,20 @@ def _fill_words(spec, ds):
     end = "; fills are not part of the segmentation."
     other = len(fl) > len(inside)
     if not n:
-        return out + (["Empty space was filled with a flat colour for illustration by hand" + end] if other else [])
+        rest = [f for f in fl if f not in inside]
+        return out + ([f"Empty space was {_fill_shown(rest)} for illustration by hand" + end] if other else [])
     how = "; ".join(FILL_HOW[m].format(nm=_num(used[m])) for m in F.METHODS if m in used)
-    s = (f"The inside of {n} object{'s' if n != 1 else ''} of {' and '.join(parents)} was filled with a flat colour for "
+    s = (f"The inside of {n} object{'s' if n != 1 else ''} of {' and '.join(parents)} was {_fill_shown(inside)} for "
          f"illustration ({how})")
     return out + [s + (", and other empty space was filled by hand" if other else "") + end]
+
+
+def _fill_shown(fl):
+    """How fills were drawn, in words: all as soft clouds (the default since 2026-12-21), all flat, or in colour."""
+    kinds = {"cloud" if f.get("in_3d", "cut") == "cloud" else "flat" if f.get("blend", "tint") == "paint"
+             and f.get("in_3d", "cut") == "cut" else "colour" for f in fl}
+    return {"cloud": "shown as a soft see-through cloud", "flat": "filled with a flat colour"}.get(
+        kinds.pop() if len(kinds) == 1 else "", "filled with colour")
 
 
 def _colour_words(spec, ds):

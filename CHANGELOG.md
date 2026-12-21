@@ -2,18 +2,20 @@
 
 ## Not released yet (after 3.14.0)
 
-### Stage B, after the user's check: the cytoplasm as a soft cloud, see-through fills
+### Stage B, after the user's check: every fill a soft cloud, see-through fills
 
 **New:**
 
-- **Cytoplasm (soft cloud)** (Structures step ▸ Fills ▸ + Add fill): the space around the structures shown as a
-  see-through cloud in 3D, denser where there is more of it, the structures inside still readable (as easymode shows the
-  cytoplasm). It is the session's background label when there is one (Dragonfly's "background" is the space around the
-  segmented structures), else the space no structure takes; the insides of vesicles, the ER and other organelles are
-  left out. Any fill can be shown this way: Show in 3D ▸ Soft cloud. Its strength is the fill's opacity; it has its own
-  legend row ("cytoplasm (illustration)") and a sentence in the methods text.
-- **Fills on the slice are a see-through tint** (new default): the slice keeps its density, coloured by the fill, with a
-  soft edge; the old flat colour stays for fills that have it set.
+- **Every fill is a soft cloud** (new default): a see-through cloud in 3D in the fill's colour, denser where there is more
+  of it, the structures inside still readable (as easymode shows its segmentations). Each cloud's density follows its
+  own thickness, so thin vesicle insides show as well as the whole slab; small insides get a finer grid. Show in 3D still
+  offers "Only where cut open" and "Always".
+- **Space around the structures** (Structures step ▸ Fills ▸ + Add fill): the session's background label when there is
+  one (Dragonfly's "background" is the space around the segmented structures), else the space no structure takes; the
+  insides of vesicles, the ER and other organelles left out. A sentence in the methods text says how it was made.
+- **Fills shown only where cut open are a see-through tint on the slice**: the slice keeps its density, coloured by the
+  fill, with a soft edge.
+- A fill of no structure gets its legend row at the end of the legend (when a legend name is typed).
 
 **Fixed:**
 

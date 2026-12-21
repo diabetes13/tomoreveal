@@ -17,9 +17,12 @@ LEGEND_INDENT = "    "  # a fill's legend row sits under its structure's, indent
 FACE_LIFT = 0.55  # voxels off the plane, towards the camera: the face lies just above the slice it colours
 SLICE_LIFT = 0.02  # a tint on the slice: just off it (and drawn in front of it by polygon offset)
 CLOUD_CELLS = 240   # a cloud's grid: at most this many cells along x and y (easymode's cytoplasm is coarse, ~50 A/px)
+CLOUD_KEEP = 0.5    # a finer grid until at least this share of the fill shows (small insides)
+CLOUD_MOST = 16_000_000  # cells at most (the card's memory)
 CLOUD_SMOOTH = 1.0  # cells: the cloud's soft edge (Gaussian sigma on its grid)
 CLOUD_MAX = 0.4     # opacity per unit distance at full strength and full cover
-CLOUD_UNIT = 60.0   # voxels: the unit distance (thicker cytoplasm looks denser, as in easymode's pictures)
+CLOUD_UNIT = 60.0   # voxels: the longest unit distance (a cloud's own thickness, see _cloud_unit)
+CLOUD_THIN = 6.0    # voxels: the shortest
 TINT_EDGE = 1.2   # pixels: the soft edge of a tint (Gaussian sigma of the mask)
 TINT_LIGHT = 0.3  # a tint's colour is first taken this far towards white, so dark colours keep the slice readable
 TINT_GAIN = 1.15  # and lifted a little: a tinted area keeps about the slice's own brightness
@@ -126,7 +129,7 @@ class FillFaces:
             acts = self.fill_surfaces = {}
         want = {}
         for f in F.fills_of(spec):
-            if not f.get("on", True) or f.get("in_3d", "cut") != "always" or f["source"].get("kind") == "drawn":
+            if not f.get("on", True) or f.get("in_3d", "cut") != "always":
                 continue
             share = self._fill_share(spec, f) * float(f.get("opacity", 1.0))
             if share <= 0.002:
@@ -325,19 +328,33 @@ class FillFaces:
             self._cloud_look(v, F.tint_colour(spec, f), share); v.SetVisibility(True)
 
     def _cloud_grid(self, m):
-        """(point grid of the cover 0..1, binned and smoothed) of a mask (z, y, x) in voxel coordinates."""
+        """(point grid of the cover 0..1, binned and smoothed) of a mask (z, y, x) in voxel coordinates. The grid is as
+        coarse as CLOUD_CELLS allows while it keeps CLOUD_KEEP of the fill (small insides, vesicles, need a finer one),
+        and never more than CLOUD_MOST cells."""
+        from scipy import ndimage as nd
+        nz, ny, nx = m.shape; total = max(1, int(m.sum()))
+        coarse = max(1, int(np.ceil(max(nx, ny) / CLOUD_CELLS)))
+        least = max(1, int(np.ceil((nx * ny * nz / CLOUD_MOST) ** (1 / 3))))
+        for bxy in range(coarse, least - 1, -1):
+            g, kept = self._binned(m, bxy)
+            if kept >= CLOUD_KEEP * total or bxy <= least:
+                return g
+        return g
+
+    def _binned(self, m, bxy):
         from scipy import ndimage as nd
         nz, ny, nx = m.shape
-        bxy = max(1, int(np.ceil(max(nx, ny) / CLOUD_CELLS))); bz = max(1, min(bxy, int(np.ceil(nz / 32))))
+        bz = max(1, min(bxy, int(np.ceil(nz / 32))))
         pz, py, px = (-nz) % bz, (-ny) % bxy, (-nx) % bxy
         mm = np.pad(m, ((0, pz), (0, py), (0, px))) if (pz or py or px) else m
         Z, Y, X = mm.shape[0] // bz, mm.shape[1] // bxy, mm.shape[2] // bxy
         c = mm.reshape(Z, bz, Y, bxy, X, bxy).mean((1, 3, 5), dtype=np.float32)
         c = nd.gaussian_filter(c, CLOUD_SMOOTH, mode="constant")  # (the cloud fades at the box's edges too)
+        kept = float((c >= 0.4).sum()) * bxy * bxy * bz
         g = self.pv.ImageData(dimensions=(X, Y, Z), spacing=(bxy, bxy, bz),
                               origin=((bxy - 1) / 2.0, (bxy - 1) / 2.0, (bz - 1) / 2.0))
         g.point_data["cover"] = np.ascontiguousarray(c.transpose(2, 1, 0)).ravel(order="F")
-        return g
+        return g, kept
 
     def _cloud_actor(self, m):
         import vtk
@@ -348,10 +365,18 @@ class FillFaces:
         for p in self.cplanes:
             mapper.AddClippingPlane(p)
         prop = vtk.vtkVolumeProperty(); prop.SetInterpolationTypeToLinear(); prop.ShadeOff()
-        prop.SetScalarOpacityUnitDistance(CLOUD_UNIT)
+        prop.SetScalarOpacityUnitDistance(self._cloud_unit(m))
         v = vtk.vtkVolume(); v.SetMapper(mapper); v.SetProperty(prop); v.SetPickable(False)
         self.pl.renderer.AddVolume(v)
         return v
+
+    @staticmethod
+    def _cloud_unit(m):
+        """The opacity unit distance of a cloud: its own mean thickness (voxels along z where it is), so thin insides
+        show as strongly as the whole slab; between CLOUD_THIN and CLOUD_UNIT."""
+        area = int(m.any(0).sum())
+        depth = float(m.sum()) / area if area else CLOUD_UNIT
+        return float(np.clip(depth, CLOUD_THIN, CLOUD_UNIT))
 
     def _cloud_look(self, v, colour, share):
         import vtk

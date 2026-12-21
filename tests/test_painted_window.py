@@ -38,3 +38,21 @@ def test_the_painted_rows_and_colour_families(window, monkeypatch):
     win.show_step(win.STEP_STRUCTURES); win.select_structure(key); pump(app)
     assert not win._family_cb[key][0].isVisible()
     assert not errs
+
+
+def test_add_a_painted_cross_section_and_change_its_depth(window):
+    from test_tidy_panels import pump
+    from tomoreveal import cuts as cm, section as sec
+    app, win, errs = window
+    win.show_step(win.STEP_MOVIE); pump(app)
+    n0 = len(win.spec["shots"])
+    win.editor.add_section(); pump(app)
+    parts = [p for p in win.spec["shots"] if sec.section_of(p)]
+    assert len(win.spec["shots"]) == n0 + 1 and len(parts) == 1
+    part = parts[0]; cut = cm.find(win.spec, part["section"]["cut"]); assert cut is not None
+    win.select_part(part["id"]); pump(app)
+    row = win.parts_panel._section_depth; row.s.setValue(12); pump(app)
+    assert sec.depth_of(part) == 12 and cut["width"] == 12
+    win.editor.record_pending(); win.editor.undo(); win.editor.undo(); pump(app)
+    assert not any(sec.section_of(p) for p in win.spec["shots"]) and cm.find(win.spec, cut["id"]) is None
+    assert not errs

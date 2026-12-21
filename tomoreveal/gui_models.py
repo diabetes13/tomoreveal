@@ -834,7 +834,15 @@ def model_rows(win, form, key):
         res.setValue(float(look.get("resolution") or M.RESOLUTION))
         res.setToolTip("The resolution of the molecular surface: 8 Å shows domains; 15–20 Å looks like a tomogram's density")
         res.editingFinished.connect(lambda: put_look(resolution=float(res.value())))
-        form.addRow("Draw as", flow_row(dr, res))
+        from .gui_paint import PAINTED_RESOLUTION, painted_anywhere
+        paint_res = None
+        if painted_anywhere(win.spec) and look.get("draw", "surface") == "surface":  # PLAN-looks 8.6
+            paint_res = QtW.QPushButton(f"{PAINTED_RESOLUTION:.0f} Å for Painted")
+            paint_res.setToolTip("In the Painted look a molecule reads best as a soft shape: a molecular surface at "
+                                 f"{PAINTED_RESOLUTION:.0f} Å (10–15 Å keeps its outline without small bumps)")
+            paint_res.clicked.connect(lambda: (res.setValue(PAINTED_RESOLUTION), put_look(resolution=PAINTED_RESOLUTION)))
+            win._paint_res = paint_res
+        form.addRow("Draw as", flow_row(dr, res, *([paint_res] if paint_res is not None else [])))
         cl = QtW.QComboBox()
         for t, d in M.COLOURS:
             cl.addItem(t, d)

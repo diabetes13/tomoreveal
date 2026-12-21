@@ -512,6 +512,11 @@ class MovieEditor(QtC.QObject):
         self.insert(part, after)
         self.win.say(f"{name} fades away during this part and stays hidden while later parts hide it too.", "ok")
 
+    def add_section(self, after=None):
+        """+ Add part ▸ Painted cross-section (PLAN-looks 8.4)."""
+        from . import gui_section
+        gui_section.add(self, after)
+
     def part_of(self, pid):
         return next((p for p in self.spec.get("shots", []) if p.get("id") == pid), None)
 
@@ -1291,6 +1296,9 @@ class PartsPanel(QtW.QWidget):
             from .gui_models import morph_rows, part_chain_rows
             part_chain_rows(self, pid, p, form)
             morph_rows(self, pid, p, form)
+        if t == "hold":  # PLAN-looks 8.4: a painted cross-section's depth
+            from .gui_section import section_rows
+            section_rows(self, pid, p, form)
         if t in ("focus", "overview", "hold"):  # PLAN-3.7 Phase 11
             from .gui_objects import object_rows
             object_rows(self, pid, p, form)

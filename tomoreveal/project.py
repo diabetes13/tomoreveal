@@ -39,6 +39,9 @@ FEATURES = {
                      lambda spec: any(isinstance(c, dict) and isinstance(c.get("tilted"), dict) for c in spec.get("cuts") or [])),
     "solid_caps": ("solid cut faces",  # after PLAN-3.7 (10.4.2): an older version would leave the cut open
                    lambda spec: any(isinstance(c, dict) and c.get("cap") == "solid" for c in spec.get("cuts") or [])),
+    "section": ("painted cross-sections",  # PLAN-looks 8.4: an older version would show the part as an ordinary still
+                lambda spec: any(isinstance(p, dict) and isinstance(p.get("section"), dict) and p["section"].get("on")
+                                 for p in spec.get("shots") or [])),
     "removed_structures": ("structures removed from the project",  # 5.3: an older version would bring them back
                            lambda spec: bool(spec.get("removed"))),
     "structure_order": ("an order of the structures",  # 5.1: the legend would be in another order

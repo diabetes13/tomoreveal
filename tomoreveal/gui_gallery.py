@@ -190,6 +190,7 @@ PART_TILES = (("slide_up", "Slide up", "Through the slices"),
               ("model", "Zoom into a model", "The model fades in as you come close"),
               ("pick", "Close-up of what I click", "Click a structure in the preview"),
               ("peel", "Peel away\u2026", "A structure fades, showing what is inside"),
+              ("section", "Painted cross-section", "Cut across, seen face on, painted"),
               ("view", "View from here", "A still view, as the camera is now"),
               ("slice_close", "One slice, zoomed in", "Draw the area on the slice"),
               ("path", "Camera path", "Along a structure, or through points"),
@@ -212,6 +213,9 @@ class PartGallery(QtW.QWidget):
             "pick": "Then click a structure, or one object of it, in the preview. Esc cancels.",
             "peel": "A part of its own in which a structure you choose (for example the outer membrane) fades away slowly, "
                     "leaving what is inside it",
+            "section": "The volume cut across and seen from above, nearly flat, in the Painted look: each cut structure "
+                       "shows as a painted face with an ink outline, and what lies just behind the cut fades away, like a "
+                       "textbook cross-section. The cut can sweep through the volume",
             "view": "A still view with its own camera position; drag in the preview to change it. Two in a row make "
                     "the camera fly from one to the other.",
             "slice_close": "One slice on its own, zoomed in: draw a frame around the area on the slice (shown from the "
@@ -256,7 +260,7 @@ class PartGallery(QtW.QWidget):
         no_t, no_s = "needs a tomogram", "needs a segmentation"
         need = {"slide_up": no_t if not has_t else "", "reveal": no_s if not has_s else "", "slice_close": no_t if not has_t else "",
                 "closeup": no_s if not has_s else "", "pick": no_s if not has_s else "", "path": "",
-                "peel": no_s if not has_s else "",
+                "peel": no_s if not has_s else "", "section": no_s if not has_s else "",
                 "model": "" if _models_of(self.win.spec or {}) else "add a model first",
                 "overview": "", "view": "", "hold": "", "card": "", "clip": ""}
         for kind, a in self.entries.items():
@@ -284,6 +288,8 @@ class PartGallery(QtW.QWidget):
     def _add(self, kind):
         if self.win.spec is not None and kind == "peel":  # 2026-12-15: a part of its own, no longer under Close-up
             self.win.editor.peel_away()
+        elif self.win.spec is not None and kind == "section":  # PLAN-looks 8.4
+            self.win.editor.add_section()
         elif self.win.spec is not None and kind == "clip":  # PLAN-3.7 15
             from . import gui_clips
             gui_clips.add(self.win)

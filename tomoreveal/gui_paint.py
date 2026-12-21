@@ -9,6 +9,17 @@ from . import look as lk
 from .gui_look import _quiet, _setv, _slider
 
 PAINT_KEYS = ("granulation", "edge_pool", "outline_wobble", "paper")
+PAINTED_RESOLUTION = 12.0  # Å: models' molecular surface in the Painted look (PLAN-looks 8.6: 10-15 Å)
+MOLECULES_HINT = "To fill the scene with molecules, add models (Data ▸ Models), for example from a particle list."
+
+
+def painted_anywhere(spec):
+    """Does the movie, or one of its parts, use a painted look?"""
+    if spec is None:
+        return False
+    from .frame_passes import part_look
+    from .look import part_style35
+    return any(painted(part_style35(spec, part_look(p))) for p in (spec.get("shots") or []) + [{}])
 
 
 def painted(L):
@@ -53,7 +64,10 @@ class PaintRows:
                               "A structure's own family is in its settings (Structures step, In the look)")
         self.group.clicked.connect(self.group_now)
         form.addRow("Colour families", self.group)
-        self.rows = (self.texture, self.wet, self.wobble, self.cool, self.grain, self.motion, self.group)
+        from .gui_theme import DIM
+        self.hint = QtW.QLabel(MOLECULES_HINT); self.hint.setWordWrap(True); self.hint.setStyleSheet(DIM)
+        form.addRow(self.hint)  # PLAN-looks 8.6 (no molecules are made up: only models the user adds)
+        self.rows = (self.texture, self.wet, self.wobble, self.cool, self.grain, self.motion, self.group, self.hint)
 
     def group_now(self):
         w = self.look35.win

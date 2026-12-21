@@ -326,6 +326,8 @@ def rescale_spec(spec, to_point, to_length, to_index, shape=None):
         om = p.get("object_move")  # Phase 11 (its axis and cut direction stay)
         if isinstance(om, dict) and isinstance(om.get("centre"), list) and len(om["centre"]) == 3:
             om["centre"] = pt(om["centre"])
+        if isinstance(p.get("section"), dict) and p["section"].get("depth") is not None:  # PLAN-looks 8.4 (voxels)
+            p["section"]["depth"] = to_length(p["section"]["depth"])
         cam = p.get("camera")
         if p.get("type") == "path" and isinstance(cam, dict) and cam.get("distance") is not None:
             cam["distance"] = to_length(cam["distance"])  # in units of 60 voxels: the same distance in nm

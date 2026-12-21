@@ -994,6 +994,8 @@ def build_plan(spec, ds):
     from .look import part_style35
     if any(part_style35(spec, part_look(p))["depth_fade"] != "off" for p in shots + [{}]):  # in the movie, or in one part
         depth_ranges(spec, ds, frames, segments, fr, main_box(spec, shape), ov())
+    from .section import section_frames
+    section_frames(spec, ds, frames, fr)  # PLAN-looks 8.4: painted cross-sections (only parts that have one)
     cap_fade = float(((spec.get("overlays") or {}).get("caption") or {}).get("fade") or 0.0)
     if cap_fade > 0:  # captions fade in and out (3.5)
         caption_fades(frames, max(1, int(round(cap_fade * fps))))

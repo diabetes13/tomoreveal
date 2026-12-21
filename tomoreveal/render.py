@@ -1475,6 +1475,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
     # ---- PLAN-3.7 10.4: pale inner faces
     CAP_WHITE = 0.6  # how far the inner face's colour goes towards white
     CAP_SOLID = 0.72  # after PLAN-3.7 (10.4.2): a solid face is the structure's colour this much as bright
+    CAP_PAINTED = 0.18  # PLAN-looks 8.4: a cross-section's cut face, the structure's colour this far towards white
 
     def _capped(self, k):
         """Whether a cut that asks for pale or solid faces cuts structure k in this frame."""
@@ -1485,7 +1486,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         k = k[0] if isinstance(k, tuple) else k
         key = self.ds.classes[k]["key"]
         kinds = {c.get("cap") for c in self._cuts_now or [] if cutm.applies(c, key)}
-        return "solid" if "solid" in kinds else "pale" if "pale" in kinds else None
+        return next((c for c in ("painted", "solid", "pale") if c in kinds), None)
 
     def _apply_caps(self):
         """Where a cut opens a structure, its inside shows. Our surfaces are wound inwards, so from inside one sees the
@@ -1520,7 +1521,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 inner.GetMapper().SetClippingPlanes(act.GetMapper().GetClippingPlanes())
             pr, ip = act.GetProperty(), inner.GetProperty()
             col = np.array(pr.GetColor())
-            if self._cap_kind(key) == "solid" and not getattr(act, "_om_cut", False):
+            if self._cap_kind(key) == "painted" and not getattr(act, "_om_cut", False):  # PLAN-looks 8.4: flat, lighter
+                ip.SetColor(*(col + (1.0 - col) * self.CAP_PAINTED)); ip.SetAmbient(1.0); ip.SetDiffuse(0.0)
+            elif self._cap_kind(key) == "solid" and not getattr(act, "_om_cut", False):
                 # (10.4.2) one flat colour, no shading: through the opening the inside reads as a flat face, and a
                 # hollow structure's lumen keeps its own lit wall, so it shows as a ring
                 ip.SetColor(*(col * self.CAP_SOLID)); ip.SetAmbient(1.0); ip.SetDiffuse(0.0)

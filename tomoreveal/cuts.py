@@ -6,7 +6,7 @@ spec["cuts"] is a list of cuts:
      "plane": {"point": [x, y, z] | None, "normal": [x, y, z]},       (plane, slab, wedge; point None = the middle)
      "width": voxels (slab), "angle": degrees (wedge), "axis": "x" | "y" | "z" (wedge), "start": degrees (wedge),
      "applies_to": "all" | [structure keys, and "slice" for the tomogram slice],
-     "keep": "inside" | "outside", "cap": "none" | "pale" | "solid", "show_frame": bool, "lock": bool}
+     "keep": "inside" | "outside", "cap": "none" | "pale" | "solid" | "painted" (PLAN-looks 8.4), "show_frame": bool, "lock": bool}
 The clip box (Data step, Keep only a part) stays where it is and acts as the first cut, "the whole tomogram", so older
 projects are unchanged. A part may switch cuts on and off: part["cuts"] = {"on": [ids]} (missing = every cut). A cut may be limited to some
 parts: cut["only_in"] = [part ids] (missing = every part; since 2026-12-13 a cut added while a part is selected starts in

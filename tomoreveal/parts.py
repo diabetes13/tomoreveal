@@ -822,7 +822,7 @@ def part_name(p, spec=None, ds=None):
             return f"Close-up: {closeup_caption(items, lambda key: names[[k for k, _ in items].index(key)])}"
         return f"Close-up: one object of {names[0]}" if items[0][1] is not None else f"Close-up: {names[0]}"
     if t == "hold":
-        return "Hold"
+        return "Cross-section" if isinstance(p.get("section"), dict) and p["section"].get("on", True) else "Hold"
     if t == "path":
         src = p.get("source") or {}
         if src.get("kind") == "points":

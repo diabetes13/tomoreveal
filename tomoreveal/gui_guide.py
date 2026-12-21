@@ -86,7 +86,6 @@ class Snackbar(_Floating):
         self.label.setText(text or "")
         if not text:
             self.timer.stop(); self.hide(); return
-        fm = self.label.fontMetrics(); self.label.setMinimumWidth(min(fm.horizontalAdvance(text) + 6, 400))  # one line when it fits
         if action:
             self.action.setText(action[0]); self._fn = action[1]; self.action.show()
         else:
@@ -94,6 +93,20 @@ class Snackbar(_Floating):
         self.show(); self.place()
         self.timer.start(SNACK_ACTION_MS if action else SNACK_PROBLEM_MS if kind == "err" else SNACK_MS)
         self.setAccessibleName(text)  # read out as a status
+
+    def place(self):
+        """One line when the text fits in 560 px beside its buttons; else it wraps in the room the buttons leave
+        (a fixed 400 px label once ran under a long action button)."""
+        p = self.parentWidget(); h = self._h; m = h.contentsMargins()
+        side = [b for b in [self.action, *self.more, self.close_btn] if not b.isHidden()]
+        others = sum(b.sizeHint().width() for b in side) + h.spacing() * len(side) + m.left() + m.right()
+        room = max(120, min(560, max(200, p.width() - 32)) - others)
+        lw = min(self.label.fontMetrics().horizontalAdvance(self.label.text()) + 6, room)
+        self.label.setMinimumWidth(lw); self.label.setMaximumWidth(lw)
+        tall = max([self.label.heightForWidth(lw)] + [b.sizeHint().height() for b in side]) + m.top() + m.bottom()
+        w = lw + others; self.resize(w, tall); h.activate()
+        y = p.height() - tall - 16 if self.where == "bottom" else self.top_y()
+        self.move(max(8, (p.width() - w) // 2), max(4, y)); self.raise_()
 
     def _act(self):
         fn, self._fn = self._fn, None; self.hide()

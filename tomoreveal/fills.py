@@ -35,6 +35,7 @@ LEAK_SHARE = 0.08        # a clicked fill covering more than this share of the b
 WALL_NEAR = 3            # voxels: slices count where walls are this close to the fill's edge
 WALL_SHARE = 0.5         # ... along this share of its edge
 TOWARDS_WHITE = 0.55     # the default colour: the parent's, this far towards white
+NO_PARENT = "#e0b060"    # without a parent: a warm sand that shows on dark and light (a pale grey vanished)
 CACHE_VERSION = b"bg-fills-1"
 
 
@@ -95,12 +96,14 @@ def legend_text(f):
 
 
 def colour_of(spec, f):
-    """The fill's own colour, or its parent's 55 % towards white (light grey without a parent)."""
+    """The fill's own colour, or its parent's 55 % towards white (NO_PARENT without one)."""
     if f.get("colour"):
         return f["colour"]
     from .common import hex2rgb
     ps = [k for k in parents(f) if k in (spec.get("classes") or {})]
-    base = np.asarray(hex2rgb((spec["classes"][ps[0]].get("color") or "#888888") if ps else "#b0b0b0"), float)
+    if not ps:
+        return NO_PARENT
+    base = np.asarray(hex2rgb(spec["classes"][ps[0]].get("color") or "#888888"), float)
     c = base + (1.0 - base) * TOWARDS_WHITE
     return "#" + "".join(f"{int(round(v * 255)):02x}" for v in np.clip(c, 0, 1))
 

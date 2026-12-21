@@ -27,7 +27,7 @@ ALWAYS_TIP = "The fill is drawn as a solid shape in 3D. It may hide the structur
 CUT_TIP = ("Only where cut open: the fill shows as a flat face where the slice, a cut with faces or a cross-section "
            "crosses it; never as a solid shape.")
 # the key of "Show how each was filled": design tokens, never structure colours (and each method named in the key)
-METHOD_TOKENS = {"closed": "primary", "slices": "secondary", "bridge": "tertiary", "surrounded": "tertiary-container",
+METHOD_TOKENS = {"closed": "part-slide", "slices": "part-overview", "bridge": "part-path", "surrounded": "part-closeup",
                  None: "outline-variant"}
 LEAK_GAP_NM = 30.0  # "Close gaps up to 30 nm" after a leak
 BETWEEN_MSG = "Click the first of the two objects to fill between."
@@ -65,6 +65,8 @@ def run(win, work, then, msg=None):
 
     def finished(res):
         win._fill_thread = None; win._fill_cancel = None
+        if msg and win.msg_lbl.text() == msg:  # the work message goes with the work ("then" may say more)
+            win.say("")
         then(res)
     job.done.connect(finished)
     if msg:

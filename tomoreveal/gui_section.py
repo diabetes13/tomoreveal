@@ -28,11 +28,11 @@ def section_rows(panel, pid, p, form):
         if part is None or w.editor.is_locked(pid):
             return
         sec.set_depth(w.spec, part, float(v)); w.schedule(0)
-    row = _slider(2, 200, lambda v: f"{v} voxels", put)
+    row = _slider(2, 200, lambda v: f"{v}", put)  # (the unit is in the row's name: "voxels" did not fit the box)
     row.s.setValue(int(round(sec.depth_of(p))))
     tip = ("Depth behind the cut: how far behind the cut the structures show, fading into the background; nothing "
            "further shows. The cut itself is in the Cuts list")
     for x in (row, row.s):
         x.setToolTip(tip)
-    form.addRow("Depth behind the cut", row)
+    form.addRow("Depth behind the cut (voxels)", row)
     panel._section_depth = row

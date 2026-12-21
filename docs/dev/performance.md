@@ -561,3 +561,13 @@ Software (OSMesa): Soft 1.22 s, Painted 1.42 s.
 The paint texture is made once per surface (4.5 M points: a hashed lattice took 1.14 s, a 64³ table looked up takes
 0.46 s). Gallery (fili_5_seg, offscreen, twice): 14 looks 26.2 / 26.0 s, 1.85 s per look; the per-look cost did not
 change, the extra look did. Over the 23.55 s limit: making each tile cheaper is still to do.
+
+### PLAN-looks Phase 10: fills (2026-12-21)
+
+montage_tomo, cross-section part, 1920 × 1080, NVIDIA RTX 4070 SUPER, five fills (the inside of ER, dark and light
+vesicles, membranes): 176 ms without fills. The first try drew each face as a whole RGBA plane: 336 ms, because the
+alpha channel made the whole picture see-through (VTK's translucent pass). Faces as opaque cells of the filled pixels
+only (rebuilt when the face's picture changes): **202 ms (+26 ms)**. Filled ("Always") surfaces: 205 ms, 5.2 s for the
+first picture (marching cubes of each fill). Working out the five fills: 3.2 s the first time (241 objects; the disk
+cache afterwards). Gallery per tile on fili_5_seg (each look): Soft 2.2 s, Painted 2.1–2.6 s, Classic 0.8 s; the
+common cost per look is not in the paint passes (not found yet).

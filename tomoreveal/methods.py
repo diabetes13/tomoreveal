@@ -185,6 +185,7 @@ def paragraph(spec, ds, srcs=None):
     s += _clip_words(spec)  # PLAN-3.7 15
     s += _motion_words(spec)  # 2026-12-16
     s += _look_words(spec, ds)  # PLAN-looks 12
+    s += _fill_words(spec, ds)  # PLAN-looks 10.7
     o = spec.get("output") or {}; size = o.get("size") or [None, None]
     w, h = (int(size[0]) // 2 * 2, int(size[1]) // 2 * 2) if size[0] and size[1] else (BLANK, BLANK)
     s.append(f"Movies were rendered at {w} × {h} pixels and {o.get('fps', BLANK)} frames per second and encoded as "
@@ -285,6 +286,43 @@ def _look_words(spec, ds):
              for p in spec.get("shots") or [] if isinstance(p, dict) and isinstance(p.get("look"), dict)):
         out.append("In some parts, structures other than the ones chosen were drawn in one grey.")
     return out
+
+
+FILL_HOW = {"closed": "closed shapes filled in 3D", "slices": "filled holes in each slice",
+            "bridge": "gaps up to {nm} nm bridged", "surrounded": "space mostly surrounded by the structure filled"}
+
+
+def _fill_words(spec, ds):
+    """PLAN-looks 10.7: one sentence when fills are shown: how many objects' insides, by which ways, and that fills
+    are an illustration, not part of the segmentation."""
+    from . import fills as F
+    from .parts import class_spec
+    fl = [f for f in F.fills_of(spec) if f.get("on", True) and F.usable(spec, f)]
+    if not fl:
+        return []
+    inside = [f for f in fl if f["source"].get("kind") == "inside"]
+    n = 0; used = {}; parents = []
+    for f in inside:
+        try:
+            _, rep = F.compute(spec, ds, f)
+        except F.UserError:
+            continue
+        for m in F.METHODS:
+            if rep.get(m):
+                n += rep[m]; used.setdefault(m, float(f.get("bridge_nm", 16.0)))
+        for k in F.parents(f):
+            kk = ds.id_of(k) if hasattr(ds, "id_of") else None
+            name = class_spec(spec, ds, kk).get("name", k) if kk is not None else k
+            if name not in parents:
+                parents.append(name)
+    end = "; fills are not part of the segmentation."
+    other = len(fl) > len(inside)
+    if not n:
+        return ["Empty space was filled with a flat colour for illustration by hand" + end] if other else []
+    how = "; ".join(FILL_HOW[m].format(nm=_num(used[m])) for m in F.METHODS if m in used)
+    s = (f"The inside of {n} object{'s' if n != 1 else ''} of {' and '.join(parents)} was filled with a flat colour for "
+         f"illustration ({how})")
+    return [s + (", and other empty space was filled by hand" if other else "") + end]
 
 
 def _colour_words(spec, ds):

@@ -381,6 +381,9 @@ def build_gui(args):
             self.cuts_panel = CutsPanel(self)  # (2026-12-13: in the Movie step, under the parts)
             self.struct_group.setToolTip("Click a structure to see its settings on the right of the picture. Click an eye to "
                                          "hide a structure, and the colour to change it.")
+            from .gui_fills import FillsPanel, FillSettings  # PLAN-looks 10.6: fills, under the structures
+            self.selected_fill = None
+            self.fills_panel = FillsPanel(self); lay.addWidget(self.fills_panel)
             lay.addStretch(1)
             # explore (3.7: the Slices view of the stage; its settings are in the inspector while it is shown)
             self.explore = ExplorePanel(self.st, lambda: self.spec, self.spec_for, self._set_z_range,
@@ -391,6 +394,7 @@ def build_gui(args):
             self.struct_settings = QtW.QVBoxLayout(); self.struct_settings.setContentsMargins(0, 0, 0, 0); sbl.addLayout(self.struct_settings)
             self.inspector.put("structure", sbox)
             self.cut_settings = CutSettings(self); self.inspector.put("cut", self.cut_settings)
+            self.fill_settings = FillSettings(self); self.inspector.put("fill", self.fill_settings)
             # view
             lay = lays[self.STEP_MOVIE]; self.movie_lay = lay
             self._movie_page(lay)  # 3.7: the gallery of kinds of part, the outline; Main view folded under them
@@ -502,7 +506,7 @@ def build_gui(args):
             self.box_drag = BoxDrag(self)  # (2026-12-16: a model's box moved and resized in the picture)
             self.prev.clicked.connect(self.on_click); self.prev.dragged.connect(self.on_drag)
             self.prev.released.connect(self.on_release); self.prev.wheel.connect(self.on_wheel)
-            self.clicks = ClickModes(self); self.prev.boxed.connect(self.clicks.boxed)  # the click mode in the preview, if any
+            self.clicks = ClickModes(self); self.prev.boxed.connect(self.clicks.boxed); self.prev.lined.connect(self.clicks.lined)  # the click mode in the preview, if any
             self.clicks.follow(self.pick_btn, lambda m: isinstance(m, (NewCloseup, CloseupObject)))
             from .gui_navigate import Navigator
             from .gui_paths import PointPanel
@@ -735,6 +739,8 @@ def build_gui(args):
                     self.st.ren.text_ref_h = None; self.st.ren.blur_cap = None; self.st.ren.shadows_async = False
                     self.st.ren.clock = None
                 self._make_part_surfaces()
+                from .gui_fills import make_pending
+                make_pending(self)
                 dt = time.monotonic() - t0
                 p["avg"] = dt if p.get("avg") is None else 0.7 * p["avg"] + 0.3 * dt
                 if p["drawn"] >= 2:
@@ -1672,6 +1678,10 @@ def build_gui(args):
             if self.selected_cut not in (None, "clip") and _find_cut(self.spec, self.selected_cut) is None:
                 self.selected_cut = None
             self.cuts_panel.sync(); self.cut_settings.fill(self.selected_cut)
+            from .fills import find as _find_fill  # PLAN-looks 10.6 (also after undo)
+            if self.selected_fill is not None and _find_fill(self.spec, self.selected_fill) is None:
+                self.selected_fill = None
+            self.fills_panel.sync(); self.fill_settings.fill(self.selected_fill)
             v = sp["view"]
             self._setv(self.tilt_s, v["tilt"]); self._setv(self.az_s, v["az"]); self._setv(self.zoom_s, v["zoom"] * 100)
             self._sync_clip()
@@ -2176,6 +2186,8 @@ def build_gui(args):
             self._make_part_surfaces()
             from .gui_models import make_details
             make_details(self)  # 2026-12-13: models' close-up meshes, made in a thread
+            from .gui_fills import make_pending
+            make_pending(self)  # PLAN-looks 10.6: fills the picture asked for, made in a thread
             if quick:
                 self.prev_timer.start(after)  # the full picture once the mouse pauses (3.7 4.1)
             self.frame, self.total, self.cur_shot, self.cur_type = i, len(frames), frames[i]["shot"], frames[i].get("type")

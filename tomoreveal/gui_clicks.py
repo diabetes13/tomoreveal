@@ -33,6 +33,9 @@ class Mode:
     def boxed(self, win, box):
         pass
 
+    def lined(self, win, line, stroke):
+        """box "line": a line drawn from (line[0], line[1]) to (line[2], line[3]); stroke: every point of it."""
+
     def ended(self, win):
         pass
 
@@ -439,13 +442,21 @@ class ClickModes(QtC.QObject):
         m, w = self.mode, self.win
         if m is None:
             return False
-        if m.box:  # (a frame is drawn, not clicked)
+        if m.box is True:  # (a frame is drawn, not clicked; box "line": clicks and drawn lines)
             return True
         if w.gen is not None or (getattr(m, "needs_segmentation", False) and not w.st.has_segmentation):
             return True
         if m.click(w, fx, fy) is False and self.mode is m:
             self.end()
         return True
+
+    def lined(self, fx0, fy0, fx1, fy1):
+        """A line drawn in a mode with box "line" (PLAN-looks 10.4: a fill's closing line, a drawn region)."""
+        m = self.mode
+        if m is None or m.box != "line" or self.win.gen is not None:
+            return
+        if m.lined(self.win, (fx0, fy0, fx1, fy1), list(self.win.prev.stroke)) is False and self.mode is m:
+            self.end()
 
     def boxed(self, fx0, fy0, fx1, fy1):
         m = self.mode

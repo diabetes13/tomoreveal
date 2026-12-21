@@ -731,7 +731,7 @@ def auto_family(spec, ds, k):
     words = re.findall(r"[a-z]+", (name or "").lower())
     if any(w in FILAMENT_WORDS for w in words):
         return "filaments"
-    if any(w in ORGANELLE_WORDS or w.startswith("vesic") or w.startswith("granul") for w in words):
+    if any(w in ORGANELLE_WORDS or w.startswith(("vesic", "vesc")) or w.startswith("granul") for w in words):
         return "vesicles and organelles"
     return None
 

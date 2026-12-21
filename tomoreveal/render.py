@@ -147,7 +147,10 @@ def own_gl(rw, started=False):
     _GL_LOADED = kind
 
 
-class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelSharpen, ChainMoves, ModelMorph):
+from .render_fills import FillFaces  # PLAN-looks 10.7  # noqa: E402
+
+
+class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelSharpen, ChainMoves, ModelMorph, FillFaces):
     def __init__(self, ds, headless=False):
         if headless and software_rendering_available():
             os.environ["VTK_DEFAULT_OPENGL_WINDOW"] = "vtkOSOpenGLRenderWindow"
@@ -654,6 +657,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self._apply_baked_shadows(spec, L35)
         self._plain_colours()  # 12: colours from a measurement where the shadows did not take them
         self._apply_caps()  # PLAN-3.7 10.4: pale inner faces where a cut opens a structure
+        self._apply_fill_faces(s, spec)  # PLAN-looks 10.7: fills where they are cut open
         translucent |= self._apply_fx(s.get("fx") or {}, items, spec, e, keep, all_op)
         translucent |= self._apply_sharpen(s, spec)  # 2026-12-15: a model sharpening out of its blurred self
         translucent |= self._apply_chain_moves(s, spec)  # 2026-12-16: chains flying, shrinking, sinking or fading
@@ -1744,6 +1748,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                         and not (focused and e > 0.5 and not keep and kk not in focused)
                         and not (e > 0.5 and isinstance(mode, dict) and (mode.get("each") or {}).get(ds.classes[kk]["key"]) == "hide")]
             rows = [(class_spec(spec, ds, kk).get("name", ds.classes[kk]["name"]), legend_colour(kk)) for kk in row_keys]
+        rows, row_keys = self._fill_legend(spec, rows, row_keys, with_keys=True)  # PLAN-looks 10.7: a named fill's row
         rows = self._model_legend(spec, rows, row_keys)  # 2026-12-15: a model's chains, each on a row of its own
         P.name_runs = {class_spec(spec, ds, kk).get("name", ds.classes[kk]["name"]): class_spec(spec, ds, kk).get("name_runs")
                        for kk in self.actors if class_spec(spec, ds, kk).get("name_runs")}  # 13.2: styled names

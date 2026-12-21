@@ -126,3 +126,6 @@ def private_data_dir(tmp_path_factory):
     gl35.ask_paper = lambda win, current: None
     import tomoreveal.gui_paint as gpaint  # PLAN-looks 8: a colour family's hue
     gpaint.ask_hue = lambda win, hue: None
+    from tomoreveal import gui_fills as gfill  # PLAN-looks 10.6 (tests set their own answer)
+    gfill.ask_inside = lambda win, choices, start: None
+    gfill.ask_colour = lambda win, start: None

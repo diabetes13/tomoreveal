@@ -39,6 +39,8 @@ FEATURES = {
                      lambda spec: any(isinstance(c, dict) and isinstance(c.get("tilted"), dict) for c in spec.get("cuts") or [])),
     "solid_caps": ("solid cut faces",  # after PLAN-3.7 (10.4.2): an older version would leave the cut open
                    lambda spec: any(isinstance(c, dict) and c.get("cap") == "solid" for c in spec.get("cuts") or [])),
+    "fills": ("fills: the inside of structures filled for illustration",  # PLAN-looks 10: an older version would
+              lambda spec: any(isinstance(f, dict) and f.get("source") for f in spec.get("fills") or [])),  # drop them
     "section": ("painted cross-sections",  # PLAN-looks 8.4: an older version would show the part as an ordinary still
                 lambda spec: any(isinstance(p, dict) and isinstance(p.get("section"), dict) and p["section"].get("on")
                                  for p in spec.get("shots") or [])),

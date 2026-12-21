@@ -43,13 +43,16 @@ def _z_range(win):
 
 
 def start(win, kind, k=None):
-    """Show the fresh scene: kind "scene" (every structure on the bottom slice, the main view) or "slice" (slice k, or
-    the one at the playhead, alone and from the top)."""
+    """Show the fresh scene: kind "scene" (every structure on the bottom slice, the main view), "above" (the same,
+    straight from above) or "slice" (slice k, or the one at the playhead, alone and from the top)."""
     if win.spec is None or win.st.ds is None:
         return
     v = copy.deepcopy(win.spec["view"])
     if kind == "slice":
         k = _slice_now(win) if k is None else int(k)
+        v = dict(tilt=0.0, az=float(v.get("az", 0.0)), zoom=1.0)
+    elif kind == "above":  # PLAN-looks 10.4: fills are clicked and drawn seen straight from above
+        k = _z_range(win)[0]
         v = dict(tilt=0.0, az=float(v.get("az", 0.0)), zoom=1.0)
     else:
         k = _z_range(win)[0]

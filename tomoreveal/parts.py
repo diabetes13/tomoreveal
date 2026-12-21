@@ -265,6 +265,8 @@ def flip_spec(spec, shape, axes):
                     p[key] = n[slice_axis(p)] - 1 - v                   # "last" stay the bottom and the top)
     from .cuts import flip_cuts
     flip_cuts(spec, shape, axes)  # PLAN-3.7 10.1
+    from .fills import rescale as move_fills  # PLAN-looks 10.1: points, lines, polygons, slice ranges
+    move_fills(spec, pt, lambda d: d, lambda v, a: (n[a] - 1 - int(v)) if a in axes else int(v))
     from .models import flip_place
     for mo in spec.get("models") or []:  # PLAN-3.7 14: the place mirrored, the model turned (never mirrored)
         if isinstance(mo, dict) and mo.get("place"):
@@ -346,6 +348,8 @@ def rescale_spec(spec, to_point, to_length, to_index, shape=None):
                         reg[a] = [one(v, a) for v in reg[a]]
     from .cuts import rescale_cuts
     rescale_cuts(spec, to_point, to_length, to_index, shape)  # PLAN-3.7 10.1
+    from .fills import rescale as rescale_fills
+    rescale_fills(spec, to_point, to_length, one)  # PLAN-looks 10.1
     from .models import rescale_place
     for mo in spec.get("models") or []:  # PLAN-3.7 14
         if isinstance(mo, dict) and mo.get("place"):

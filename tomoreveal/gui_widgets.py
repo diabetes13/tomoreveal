@@ -180,6 +180,8 @@ def while_alive(owner, fn):
 class Preview(QtW.QLabel):
     clicked = QtC.Signal(float, float); dragged = QtC.Signal(int, int); released = QtC.Signal(); wheel = QtC.Signal(int)
     boxed = QtC.Signal(float, float, float, float)  # a frame drawn with the mouse (fractions of the image)
+    lined = QtC.Signal(float, float, float, float)  # box_mode "line" (PLAN-looks 10.4): a line drawn (start, end); the
+    # whole stroke is kept in `stroke`; a press without a drag is a click (clicked)
 
     def __init__(self):
         super().__init__(); self.setAlignment(QtC.Qt.AlignCenter); self.setWordWrap(True)
@@ -187,6 +189,7 @@ class Preview(QtW.QLabel):
         self.setStyleSheet("background: palette(base); color: palette(placeholder-text); border-radius:8px; padding:6px")
         self._img = None; self._press = None; self._moved = False; self.overlay = None; self._ov = False
         self.box_mode = False; self._box = None  # drawing a frame for a close-up of a region
+        self.stroke = []
         self.nav = None; self._nav = False  # gui_navigate.Navigator: rotate, move, zoom, menu (3.5)
         self.cube = None  # gui_viewcube.ViewCube (free rotation Phase 4)
         self.pen = None; self._pen = False  # gui_drawing.Pen: drawing an arrow or shape (3.6)
@@ -259,7 +262,13 @@ class Preview(QtW.QLabel):
             a, b = self.to_widget(0, 0), self.to_widget(1, 1); p.drawRect(QtC.QRectF(a, b).adjusted(-0.5, -0.5, 0.5, 0.5)); p.end()
         if self.overlay is not None and self.image_px():
             p = QtG.QPainter(self); self.overlay.paint(p, self.to_widget); p.end()
-        if self._box is not None and self.image_px():
+        if self._box is not None and self.image_px() and self.box_mode == "line":
+            p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing)
+            pts = [self.to_widget(*q) for q in self.stroke]
+            for col, wd in ((QtG.QColor(0, 0, 0, 150), 3.5), (QtG.QColor(tk.colour("tertiary", is_dark())), 2.0)):
+                p.setPen(QtG.QPen(col, wd)); p.drawPolyline(pts)
+            p.end()
+        elif self._box is not None and self.image_px():
             p = QtG.QPainter(self); r = QtC.QRectF(self.to_widget(*self._box[0]), self.to_widget(*self._box[1])).normalized()
             p.fillRect(r, QtG.QColor(255, 210, 63, 50))
             for col, dash in ((QtG.QColor(0, 0, 0), QtC.Qt.SolidLine), (QtG.QColor(255, 210, 63), QtC.Qt.DashLine)):
@@ -293,13 +302,15 @@ class Preview(QtW.QLabel):
                 paint_cut_handles(p, self, self.nav.win)
                 from .gui_boxdrag import paint as paint_model_box
                 paint_model_box(p, self, self.nav.win)
+                from .gui_fills import paint as paint_fill_marks  # PLAN-looks 10.4: the Fill tool's marks
+                paint_fill_marks(p, self, self.nav.win)
             paint_marker(p, self, self.nav); paint_ring(p, self, self.nav); p.end()
 
     def mousePressEvent(self, e):
         if self.box_mode and e.button() == QtC.Qt.LeftButton:
             f = self.frac(e.position().toPoint())
             if f:
-                self._box = [f, f]; self.update()
+                self._box = [f, f]; self.stroke = [f]; self.update()
             return
         pos = e.position().toPoint()
         if e.button() == QtC.Qt.LeftButton and self.pen is not None and self.pen.press(self.frac(pos), pos, e.modifiers()):
@@ -318,6 +329,8 @@ class Preview(QtW.QLabel):
         pos = e.position().toPoint()
         if self._box is not None:
             f = self.frac(pos, free=True); self._box[1] = (min(max(f[0], 0.0), 1.0), min(max(f[1], 0.0), 1.0)); self.update()
+            if self.box_mode == "line":
+                self.stroke.append(self._box[1])
             return
         if self._nav:
             self.nav.move(self.frac(pos, free=True), pos); self.update(); return
@@ -376,6 +389,10 @@ class Preview(QtW.QLabel):
             self.nav.release(self.frac(pos), e.globalPosition().toPoint()); self.update(); return
         if self._box is not None:
             (a, b), (c, d) = self._box; self._box = None; self.update()
+            if self.box_mode == "line":
+                long = sum(abs(q[0] - p[0]) + abs(q[1] - p[1]) for p, q in zip(self.stroke, self.stroke[1:])) > 0.015
+                self.lined.emit(a, b, c, d) if long else self.clicked.emit(a, b)
+                return
             if abs(c - a) > 0.01 and abs(d - b) > 0.01:
                 self.boxed.emit(min(a, c), min(b, d), max(a, c), max(b, d))
             return

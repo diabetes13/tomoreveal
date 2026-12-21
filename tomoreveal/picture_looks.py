@@ -292,6 +292,7 @@ class PictureLooks:
                  [a for k, a in self.comp_actors.items() if a is not None and k[0] in skip and a.GetVisibility()]
         others = [self.slice_actor, self.bar_actor, *self.sil_actors.values(), *self.glow_actors.values(), *self.cut_actors.values(),
                   *getattr(self, "inner_actors", {}).values(), *getattr(self, "side_actors", {}).values(),
+                  *getattr(self, "fill_actors", {}).values(), *getattr(self, "fill_surfaces", {}).values(),
                   *([self.angle_actor] if getattr(self, "angle_actor", None) is not None else []),
                   getattr(self, "crop_actor", None), *getattr(self, "line_actors", {}).values(),
                   *[a for t in getattr(self, "marker_actors", {}).values() for a in t],

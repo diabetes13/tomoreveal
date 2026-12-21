@@ -2,6 +2,25 @@
 
 ## Not released yet (after 3.14.0)
 
+### Stage B, continued: painted cross-sections and fills (PLAN-looks 8.4–8.6 and Phase 10, branch `release-looks`)
+
+**New:**
+
+- **Painted cross-section** (Movie step ▸ + Add a part ▸ **Painted cross-section**): a part that shows a thin slab of the volume face on and nearly flat, its cut faces painted a little lighter than each structure, membranes solid so their cut is a band, and only a chosen depth behind the cut (**Depth behind the cut**, 30 voxels to begin with) fading into the paper. It is in the Painted look by default and works with any look. A cut's **Cut faces** can now also be **painted, a little lighter**.
+- **Fills** (Structures step ▸ **Fills** ▸ **+ Add fill**): the empty space inside or between structures filled with a flat colour, for illustration only. A fill never covers a structure, is never measured and is not part of the segmentation; your files are never changed. Fills are kept in the project as instructions and worked out again when it opens (kept on disk, so only once).
+  - **Fill the inside of...**: tick structures (vesicle-like ones are ticked to begin with) and choose how: **Automatic**, or one way by name (closed shapes in 3D, holes in each slice, small gaps bridged, mostly surrounded). The dialog counts the objects first ("205 objects can be filled, 36 cannot"); **Show how each was filled** shows every object from above in the colour of its way, with a key, and a click switches one object's fill on or off.
+  - **Fill from a click (seen from above)**: click in empty space and it fills up to the walls (membranes and vesicles); Shift-click adds more to the same fill; drag across an opening to close it. When the space is not closed, the fill is not kept: the place where it ran out is marked and **Close gaps up to 30 nm** tries again.
+  - **Fill between two objects**: click two objects; the space between them, as seen from above, is filled with a smooth edge.
+  - **Draw a region (seen from above)** and **Whole segmented area**: a wash behind everything.
+  - A fill shows **only where the volume is cut open**: at the slice, a cut with faces, or a cross-section (there every lumen in the slab is filled). Above the slice the picture is the same with and without fills. **Show in 3D ▸ Always** draws it as a solid shape (it may hide the structures around it).
+  - Its colour is its structure's, paler (it follows the structure's colour), or your own; opacity, **paint texture**, and a **legend** row only when you type a name (it ends in "(illustration)"). A fill fades and hides with its structure in each part and close-up.
+  - The methods text says what was filled and how, and that fills are not part of the segmentation.
+- The background label of a segmentation (Dragonfly's "background", or a label covering more than half the volume) never counts as a wall for fills. Misspelt vesicle names such as "vescles" count as vesicles (fills, colour families).
+
+**Speed** (montage_tomo, 1920 × 1080, NVIDIA RTX 4070 SUPER, cross-section part): 176 ms without fills, 202 ms with five fills (+26 ms). Filling the inside of five structures (241 objects) takes 3 s the first time.
+
+**Not yet:** fills shown "Always" are drawn as a plain surface (no outlines, soft shadows or close-up of their own); per-part eyes for fills (fills follow their structures); after a flip or "Open smaller", a fill with objects switched off by hand switches them on again.
+
 ### New looks, stage B: Painted (PLAN-looks Phase 8, branch `release-looks`)
 
 **New:**

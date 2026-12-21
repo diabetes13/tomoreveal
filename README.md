@@ -569,6 +569,12 @@ Three settings make the looks work on real segmentations, where the slice fills 
 
 ![Soft and Painted on the demo data](docs/images/41-painted.png)
 
+**Painted cross-section** (Movie step ▸ + Add a part ▸ **Painted cross-section**) shows a thin slab of the volume face on and nearly flat: cut faces a little lighter than each structure, membranes cut as bands, and only **Depth behind the cut** shown, fading into the paper.
+
+**Fills** (Structures step ▸ **Fills** ▸ **+ Add fill**) paint the empty space inside or between structures in a flat colour, for illustration: **Fill the inside of...** (vesicles, ER and other closed or nearly closed objects, counted before they are filled; **Show how each was filled** names the way used for each object), **Fill from a click** seen from above (Shift-click adds more, a line drawn across an opening closes it, and a space that is not closed is marked instead of filled), **Fill between two objects**, a **region drawn** from above or the **whole segmented area**. A fill never covers a structure, is not part of the segmentation and never changes your files. It shows where the volume is cut open (the slice, a cut with faces, a cross-section), in its structure's colour made paler or your own; give it a legend name if you want a legend row ("(illustration)" is added). The methods text says what was filled.
+
+![A painted cross-section of the demo data with the vesicles' insides filled](docs/images/42-cross-section-fills.png)
+
 The X-ray look was removed: projects that used it open in **Soft on black**, with a short note.
 - **My looks**: **Save this look...** keeps the look as it is now, under a name, for every project. Right-click one to delete it (it asks first).
 - **Background**: the row of swatches under the looks: black, white, light grey, dark grey, a gradient, the tomogram slice, sky blue, cream paper, warm paper or warm grey.

@@ -97,3 +97,25 @@ def test_clay_says_which_structures_kept_their_colour(st):
             "their own colour.") in methods.paragraph(spec, st.ds)
     lk.apply_look(spec, "soft"); spec["shots"][0]["look"] = {"style": "clay"}
     assert "In some parts, structures other than the ones chosen were drawn in one grey." in methods.paragraph(spec, st.ds)
+
+
+def test_fills_get_one_sentence_word_for_word(st, tmp_path, monkeypatch):
+    """PLAN-looks 10.7: a fill is an illustration, and the paragraph says so (nothing when there are none)."""
+    from tomoreveal import fills as F
+    monkeypatch.setenv("TOMOREVEAL_DATA_DIR", str(tmp_path))
+    spec = tr.default_spec(st.ds)
+    assert "fill" not in methods.paragraph(spec, st.ds)
+    key = next(c["key"] for c in st.ds.classes.values() if c["name"] == "vesicles")
+    spec["fills"] = [F.new_fill({"kind": "inside", "structures": [key], "objects": "all"})]
+    _, rep = F.compute(spec, st.ds, spec["fills"][0]); n = sum(rep.get(m, 0) for m in F.METHODS)
+    assert n > 0
+    assert (f"The inside of {n} objects of vesicles was filled with a flat colour for illustration (closed shapes filled "
+            "in 3D); fills are not part of the segmentation.") in methods.paragraph(spec, st.ds)
+    spec["fills"].append(F.new_fill({"kind": "drawn", "polygon": "all", "z": [0, 10]}))
+    assert ("for illustration (closed shapes filled in 3D), and other empty space was filled by hand; fills are not part "
+            "of the segmentation.") in methods.paragraph(spec, st.ds)
+    spec["fills"] = [F.new_fill({"kind": "drawn", "polygon": "all", "z": [0, 10]})]
+    assert ("Empty space was filled with a flat colour for illustration by hand; fills are not part of the "
+            "segmentation.") in methods.paragraph(spec, st.ds)
+    spec["fills"][0]["on"] = False
+    assert "fill" not in methods.paragraph(spec, st.ds)

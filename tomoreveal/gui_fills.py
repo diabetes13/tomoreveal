@@ -1,0 +1,722 @@
+"""Fills in the window (PLAN-looks 10.6): the Fills list under the structures (Structures step), a fill's settings in
+the inspector (page "fill"), "Fill the inside of..." with its count, "Show how each was filled", and the Fill tool:
+clicks and closing lines on a fresh scene seen from above. The model and the computations are fills.py; drawing is
+render_fills.py. Every change is one Undo step (MovieEditor.commit). Fills are never made on the main thread: missing
+masks are made in a thread (`make_pending`) and the picture is drawn again."""
+import json
+import threading
+
+import numpy as np
+from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
+
+from . import fills as F
+from .gui_clicks import Mode
+from .gui_data import clear_layout
+from .gui_theme import DIM
+from .gui_widgets import flow_row
+
+HOW = (("auto", "Automatic"), ("closed", "Closed shapes (in 3D)"), ("slices", "Holes in each slice"),
+       ("bridge", "Small gaps bridged"), ("surrounded", "Mostly surrounded"))
+HOW_TIPS = ("Automatic: for each object, the first way that works, in the order of this list.\n"
+            "Closed shapes: the inside of objects closed all round in 3D.\n"
+            "Holes in each slice: holes closed in each slice (a vesicle cut open at the top and bottom of the lamella).\n"
+            "Small gaps bridged: as each slice, after closing gaps up to the size below.\n"
+            "Mostly surrounded: space with the object round it in almost every direction (open C-shapes).")
+IN_3D = (("cut", "Only where cut open"), ("always", "Always"))
+ALWAYS_TIP = "The fill is drawn as a solid shape in 3D. It may hide the structures around it."
+CUT_TIP = ("Only where cut open: the fill shows as a flat face where the slice, a cut with faces or a cross-section "
+           "crosses it; never as a solid shape.")
+# the key of "Show how each was filled": design tokens, never structure colours (and each method named in the key)
+METHOD_TOKENS = {"closed": "primary", "slices": "secondary", "bridge": "tertiary", "surrounded": "tertiary-container",
+                 None: "outline-variant"}
+LEAK_GAP_NM = 30.0  # "Close gaps up to 30 nm" after a leak
+BETWEEN_MSG = "Click the first of the two objects to fill between."
+
+
+def fill_of(win, fid):
+    return F.find(win.spec or {}, fid) if fid else None
+
+
+def select_fill(win, fid):
+    win.selected_fill = fid; win._insp_last = "fill"
+    if fid is not None and win.steps.currentIndex() != win.STEP_STRUCTURES:
+        win.show_step(win.STEP_STRUCTURES)
+    win.inspector.sync(); win.fills_panel.sync(); win.fill_settings.fill(fid, force=True)
+
+
+def ask_colour(win, start):
+    """A colour from the colour dialog ("#rrggbb"), or None. Tests replace this."""
+    c = QtW.QColorDialog.getColor(QtG.QColor(start or "#ffffff"), win, "Colour of the fill")
+    return c.name() if c.isValid() else None
+
+
+# ---- making fills in a thread
+
+class _Job(QtC.QObject):
+    done = QtC.Signal(object)
+
+
+def run(win, work, then, msg=None):
+    """work(cancelled) in a thread; then(result or exception) here afterwards. One at a time: False when busy."""
+    if getattr(win, "_fill_thread", None) is not None:
+        return False
+    job = _Job(win); cancel = {"on": False}
+    win._fill_cancel = cancel
+
+    def finished(res):
+        win._fill_thread = None; win._fill_cancel = None
+        then(res)
+    job.done.connect(finished)
+    if msg:
+        win.say(msg, None, ("Cancel", lambda: cancel.__setitem__("on", True)))
+
+    def go():
+        try:
+            res = work(lambda: cancel["on"])
+        except Exception as exc:  # noqa: BLE001 (the reason is shown by `then`)
+            res = exc
+        job.done.emit(res)
+    win._fill_thread = threading.Thread(target=go, daemon=True); win._fill_thread.start()
+    return True
+
+
+def wait(win):
+    """Tests: wait for the fill thread and deliver its result."""
+    t = getattr(win, "_fill_thread", None)
+    if t is not None:
+        t.join()
+    QtW.QApplication.processEvents()
+
+
+def make_pending(win):
+    """Make the masks the last picture asked for (ren.fills_pending), then draw again."""
+    ren = win.st.ren
+    if ren is None or not getattr(ren, "fills_pending", None) or getattr(win, "_fill_thread", None) is not None:
+        return
+    jobs = dict(ren.fills_pending); spec = json.loads(json.dumps(win.spec)); ds = win.st.ds
+
+    def work(cancelled):
+        out = {}
+        for key, f in jobs.items():
+            try:
+                out[key] = F.compute(spec, ds, f, cancelled)[0]
+            except F.UserError:
+                out[key] = None
+        return out
+
+    def then(res):
+        r = win.st.ren
+        if isinstance(res, Exception) or r is None or win.st.ds is not ds:
+            if r is not None:
+                r.fills_pending = {}
+            return
+        for key, m in res.items():
+            r.put_fill(key, m)
+        win.schedule(0)
+    run(win, work, then, "Making the fills ..." if len(jobs) > 0 else None)
+
+
+def compute_now(win, f, then, msg):
+    """Compute fill f (a copy of the settings) in the thread; then(mask, report) or then(None, exception)."""
+    spec = json.loads(json.dumps(win.spec)); ds = win.st.ds
+    run(win, lambda cancelled: F.compute(spec, ds, f, cancelled),
+        lambda res: then(None, res) if isinstance(res, Exception) else then(*res), msg)
+
+
+# ---- adding
+
+def _commit_new(win, f, said):
+    win.spec.setdefault("fills", []).append(f)
+    win.editor.commit(); select_fill(win, f["id"]); win.say(said, "ok")
+
+
+def ask_inside(win, choices, start):
+    """'Fill the inside of...': {"keys": [...], "method": ...} or None. choices: [(key, name)], start: keys ticked.
+    Tests replace this."""
+    d = InsideDialog(win, choices, start)
+    return d.result_value if d.exec() == QtW.QDialog.Accepted else None
+
+
+def add_inside(win):
+    w = win
+    if w.spec is None or w.st.ds is None or not w.st.ds.has_seg():
+        w.say("Load a segmentation first (Data step).", "err"); return
+    choices = [(c["key"], w.spec["classes"].get(c["key"], {}).get("name", c["name"])) for c in w.st.ds.classes.values()
+               if not c.get("background") and c.get("kind") != "model" and c["key"] not in (w.spec.get("removed") or [])]
+    start = [k for k, n in choices if F.vesicle_like(n)]
+    got = ask_inside(w, choices, start)
+    if not got or not got.get("keys"):
+        return
+    names = dict(choices); made = []
+    for k in got["keys"]:
+        made.append(F.new_fill({"kind": "inside", "structures": [k], "objects": "all"}, name=f"Inside {names.get(k, k)}",
+                               method=got.get("method", "auto"), bridge_nm=float(got.get("bridge_nm", 16.0))))
+    w.spec.setdefault("fills", []).extend(made); w.editor.commit(); select_fill(w, made[-1]["id"])
+    n = got.get("count")
+    w.say((f"Filled {n}." if n else "Filling ...") + " The fills show where the structures are cut open: at the slice, a "
+          "cut with faces or a cross-section.", "ok")
+
+
+def add_whole(win):
+    w = win
+    if w.spec is None or w.st.ds is None:
+        return
+    nz = w.st.ds.shape[0]; zr = w.spec.get("z_range") or [0, nz - 1]
+    f = F.new_fill({"kind": "drawn", "polygon": "all", "z": [int(zr[0]), int(zr[1])]}, name="Whole segmented area",
+                   colour="#ece6da")
+    _commit_new(w, f, "Added a wash over the whole segmented area. It shows only where the volume is cut open.")
+
+
+class InsideDialog(QtW.QDialog):
+    """Tick structures, choose how to fill, see how many objects can be filled; Fill n objects / Cancel."""
+
+    def __init__(self, win, choices, start):
+        super().__init__(win); self.win = win; self.result_value = None; self._sig = None; self._counts = {}
+        self.setWindowTitle("Fill the inside of ...")
+        v = QtW.QVBoxLayout(self)
+        intro = QtW.QLabel("Fills are an illustration: a flat colour in the space inside each object, never on a "
+                           "structure. They are not part of the segmentation.")
+        intro.setWordWrap(True); intro.setStyleSheet(DIM); v.addWidget(intro)
+        self.ticks = {}
+        box = QtW.QWidget(); bl = QtW.QVBoxLayout(box); bl.setContentsMargins(0, 0, 0, 0)
+        for k, name in choices:
+            cb = QtW.QCheckBox(name); cb.setChecked(k in start); cb.setToolTip(f"Fill the inside of each object of {name}")
+            cb.toggled.connect(self.recount); bl.addWidget(cb); self.ticks[k] = cb
+        sc = QtW.QScrollArea(); sc.setWidgetResizable(True); sc.setWidget(box); sc.setMaximumHeight(260); v.addWidget(sc)
+        f = QtW.QFormLayout(); v.addLayout(f)
+        self.how = QtW.QComboBox(); self.how.setToolTip(HOW_TIPS)
+        for val, text in HOW:
+            self.how.addItem(text, val)
+        self.how.currentIndexChanged.connect(self.recount); f.addRow("How to fill", self.how)
+        self.gap = QtW.QDoubleSpinBox(); self.gap.setRange(0, 200); self.gap.setValue(16.0); self.gap.setSuffix(" nm")
+        self.gap.setToolTip("Gaps in a wall up to this size are closed before filling (Small gaps bridged)")
+        self.gap.valueChanged.connect(self.recount); f.addRow("Close gaps up to", self.gap)
+        self.summary = QtW.QLabel(""); self.summary.setWordWrap(True); v.addWidget(self.summary)
+        bb = QtW.QDialogButtonBox(); self.ok = bb.addButton("Fill", QtW.QDialogButtonBox.AcceptRole)
+        self.ok.setToolTip("Add one fill per ticked structure (Edit ▸ Undo takes them away)")
+        cancel = bb.addButton(QtW.QDialogButtonBox.Cancel); cancel.setToolTip("Close without filling")
+        bb.accepted.connect(self.accept); bb.rejected.connect(self.reject); v.addWidget(bb)
+        self.timer = QtC.QTimer(self); self.timer.setSingleShot(True); self.timer.setInterval(250)
+        self.timer.timeout.connect(self._count); self.recount()
+
+    def chosen(self):
+        return dict(keys=[k for k, cb in self.ticks.items() if cb.isChecked()], method=self.how.currentData(),
+                    bridge_nm=float(self.gap.value()))
+
+    def recount(self, *_):
+        c = self.chosen(); self.ok.setEnabled(bool(c["keys"]))
+        self.summary.setText("Counting ..." if c["keys"] else "Tick the structures whose inside you want filled.")
+        self.timer.start()
+
+    def _count(self):
+        c = self.chosen()
+        if not c["keys"]:
+            return
+        if getattr(self.win, "_fill_thread", None) is not None:
+            self.timer.start(); return
+        spec = json.loads(json.dumps(self.win.spec)); ds = self.win.st.ds; sig = json.dumps(c, sort_keys=True)
+        fs = [F.new_fill({"kind": "inside", "structures": [k], "objects": "all"}, method=c["method"], bridge_nm=c["bridge_nm"])
+              for k in c["keys"]]
+
+        def work(cancelled):
+            rep = {}
+            for f in fs:
+                _, r = F.compute(spec, ds, f, cancelled)
+                for m in list(F.METHODS) + ["none"]:
+                    rep[m] = rep.get(m, 0) + int(r.get(m, 0))
+            return rep
+
+        def then(res):
+            if sig != json.dumps(self.chosen(), sort_keys=True):
+                return  # (changed meanwhile: counted again)
+            if isinstance(res, Exception):
+                self.summary.setText(str(res)); return
+            n = sum(res.get(m, 0) for m in F.METHODS); none = res.get("none", 0)
+            self.summary.setText(f"{n} object{'s' if n != 1 else ''} can be filled, {none} cannot."
+                                 + ("" if not n else "  " + ", ".join(f"{F.METHOD_WORDS[m]}: {res[m]}" for m in F.METHODS if res.get(m))))
+            self.ok.setText(f"Fill {n} object{'s' if n != 1 else ''}"); self.ok.setEnabled(n > 0)
+            self._count_n = n
+        run(self.win, work, then)
+
+    def accept(self):
+        self.result_value = dict(self.chosen(), count=(f"{self._count_n} objects" if getattr(self, "_count_n", None) else None))
+        super().accept()
+
+
+# ---- the Fill tool: clicks and closing lines seen from above, regions drawn, two objects clicked
+
+def _ground(win, fx, fy):
+    """(x, y, z) under a click in the view from above, at the middle of the movie's slices."""
+    ren = win.st.ren
+    if ren is None:
+        return None
+    nz = win.st.ds.shape[0]; zr = win.spec.get("z_range") or [0, nz - 1]; z = 0.5 * (zr[0] + zr[1])
+    q = ren.to_plane(fx, fy, z)
+    if q is None:
+        return None
+    ny, nx = win.st.ds.shape[1:]
+    if not (0 <= q[0] < nx and 0 <= q[1] < ny):
+        return None
+    return [float(q[0]), float(q[1]), float(z)]
+
+
+def show_leak(win, region, fill):
+    """The "look here" mark where a clicked fill ran out, and one Snackbar with "Close gaps up to 30 nm"."""
+    win._fill_leak = region; win.prev.update()
+
+    def wider():
+        win._fill_leak = None
+        f = dict(fill, bridge_nm=max(float(fill.get("bridge_nm", 16.0)), LEAK_GAP_NM))
+        _flood_and_keep(win, f, new=fill["id"] not in {x["id"] for x in F.fills_of(win.spec)})
+    win.say(F.Leak().args[0], "err", ("Close gaps up to 30 nm", wider))
+
+
+def _flood_and_keep(win, f, new):
+    """Compute clicked fill f; keep it (new, or replacing the one with its id) when it closes; else the leak mark."""
+    def then(mask, rep):
+        if isinstance(rep, F.Leak):
+            show_leak(win, rep.region, f); return
+        if isinstance(rep, Exception):
+            win.say(str(rep) if isinstance(rep, F.UserError) else f"The fill could not be made: {rep}", "err"); return
+        win._fill_leak = None
+        if new:
+            _commit_new(win, f, "Filled. Shift-click to add more space to this fill; drag across an opening to close it.")
+        else:
+            old = fill_of(win, f["id"])
+            if old is not None:
+                old.clear(); old.update(f)
+            win.editor.commit(); win.fill_settings.fill(f["id"], force=True); win.say("Fill changed.", "ok")
+        mode = win.clicks.mode
+        if isinstance(mode, FillClick):
+            mode.fid = f["id"]
+    compute_now(win, f, then, "Filling ...")
+
+
+class FillClick(Mode):
+    """The Fill tool: a click fills the empty space round it (seen from above); Shift-click adds a point to the same
+    fill; a line drawn across an opening closes it for this fill. Esc ends."""
+    box = "line"; main = False; fresh = "above"; stays = True
+    message = ("Click in the empty space you want filled. Shift-click adds more to the same fill; drag across an opening "
+               "to close it. Esc ends.")
+
+    def __init__(self, fid=None):
+        self.fid = fid; self.lines = []
+
+    def click(self, win, fx, fy):
+        q = _ground(win, fx, fy)
+        if q is None:
+            win.say("Click inside the tomogram.", "err"); return True
+        win._fill_leak = None
+        shift = bool(QtW.QApplication.keyboardModifiers() & QtC.Qt.ShiftModifier)
+        old = fill_of(win, self.fid) if shift else None
+        if old is not None and old["source"].get("kind") == "points":
+            f = json.loads(json.dumps(old)); f["source"]["points"].append(q)
+            _flood_and_keep(win, f, new=False)
+        else:
+            n = sum(1 for x in F.fills_of(win.spec) if x["source"].get("kind") == "points") + 1
+            f = F.new_fill({"kind": "points", "points": [q], "walls": "membranes", "lines": list(self.lines)},
+                           name=f"Fill {n} (clicked)")
+            self.lines = []
+            _flood_and_keep(win, f, new=True)
+        return True
+
+    def lined(self, win, line, stroke):
+        a = _ground(win, line[0], line[1]); b = _ground(win, line[2], line[3])
+        if a is None or b is None:
+            win.say("Draw the line inside the tomogram.", "err"); return True
+        seg = [[a[0], a[1]], [b[0], b[1]]]
+        old = fill_of(win, self.fid)
+        if old is not None and old["source"].get("kind") == "points":
+            f = json.loads(json.dumps(old)); f["source"].setdefault("lines", []).append(seg)
+            _flood_and_keep(win, f, new=False)
+        else:  # (before the first click: kept for the next fill)
+            self.lines.append(seg); win.prev.update()
+            win.say("Closing line drawn. Now click in the space it closes.", "ok")
+        return True
+
+    def ended(self, win):
+        win._fill_leak = None; win.prev.update()
+
+
+class FillRegion(Mode):
+    """Draw a region seen from above: the space inside it, through the movie's slices, minus every structure."""
+    box = "line"; main = False; fresh = "above"
+    message = "Draw round the region to fill, seen from above: press the mouse button and drag. Esc cancels."
+
+    def click(self, win, fx, fy):
+        win.say("Drag round the region: press the mouse button and draw.", "err"); return True
+
+    def lined(self, win, line, stroke):
+        pts = [_ground(win, *p) for p in stroke[:: max(1, len(stroke) // 200)]]
+        poly = [[q[0], q[1]] for q in pts if q is not None]
+        if len(poly) < 3:
+            win.say("Draw a bigger region, inside the tomogram.", "err"); return True
+        nz = win.st.ds.shape[0]; zr = win.spec.get("z_range") or [0, nz - 1]
+        n = sum(1 for x in F.fills_of(win.spec) if x["source"].get("kind") == "drawn") + 1
+        f = F.new_fill({"kind": "drawn", "polygon": poly, "z": [int(zr[0]), int(zr[1])]}, name=f"Region {n}", colour="#ece6da")
+        win.clicks.end(); _commit_new(win, f, "Region filled. It shows only where the volume is cut open.")
+        return False
+
+
+class FillBetween(Mode):
+    """Click two objects: the space between them is filled (as seen from above, in the slices where both are)."""
+    needs_segmentation = True; fresh = "scene"; stays = True
+    message = BETWEEN_MSG
+
+    def __init__(self):
+        self.first = None
+
+    def click(self, win, fx, fy):
+        from .gui_clicks import _pick
+        p = _pick(win, fx, fy)
+        if p is None:
+            return True
+        if p.get("component") is None:
+            win.say("Click one object (a connected piece) of a structure.", "err"); return True
+        item = [p["class"], int(p["component"])]
+        if self.first is None:
+            self.first = (item, p["name"])
+            if hasattr(win, "banner"):
+                win.banner.show_text("Now click the second object.")
+            return True
+        (a, na), b = self.first, item
+        if a == b:
+            win.say("Click a different object for the other side.", "err"); return True
+        f = F.new_fill({"kind": "between", "a": a, "b": b}, name=f"Between {na} and {p['name']}")
+        win.clicks.end()
+
+        def then(mask, rep):
+            if isinstance(rep, Exception):
+                win.say(str(rep), "err"); return
+            if mask is None or not mask.any():
+                win.say("There is no space between those two objects seen from above.", "err"); return
+            _commit_new(win, f, "Filled the space between the two objects.")
+        compute_now(win, f, then, "Filling ...")
+        return False
+
+
+def paint(p, prev, win):
+    """The Fill tool's marks in the preview (never in the movie): the leak's outline (tertiary-container, still), the
+    closing lines of the fill being made (tertiary) and its points."""
+    mode = win.clicks.mode if getattr(win, "clicks", None) is not None else None
+    leak = getattr(win, "_fill_leak", None)
+    if not isinstance(mode, FillClick) or win.st.ren is None or win.st.ds is None or not prev.image_px():
+        return
+    from . import gui_tokens as tk
+    from .gui_theme import is_dark
+    ren = win.st.ren; dark = is_dark(); nz = win.st.ds.shape[0]; zr = win.spec.get("z_range") or [0, nz - 1]
+    z = 0.5 * (zr[0] + zr[1])
+
+    def at(x, y):
+        (f, ok) = ren.project(np.array([x, y, z], float))
+        return prev.to_widget(*f) if ok else None
+    p.save(); p.setRenderHint(QtG.QPainter.Antialiasing)
+    if leak is not None and np.any(leak):
+        from scipy import ndimage as nd
+        edge = leak & ~nd.binary_erosion(leak)
+        ys, xs = np.nonzero(edge); step = max(1, len(ys) // 4000)
+        p.setPen(QtC.Qt.NoPen); p.setBrush(QtG.QColor(tk.colour("tertiary-container", dark)))
+        for y, x in zip(ys[::step], xs[::step]):
+            q = at(x, y)
+            if q is not None:
+                p.drawEllipse(q, 1.6, 1.6)
+    f = fill_of(win, mode.fid)
+    lines = list(mode.lines) + (list((f or {}).get("source", {}).get("lines") or []) if f else [])
+    pen = QtG.QPen(QtG.QColor(tk.colour("tertiary", dark)), 2.2)
+    for a, b in lines:
+        A, B = at(*a), at(*b)
+        if A is not None and B is not None:
+            p.setPen(QtG.QPen(QtG.QColor(0, 0, 0, 140), 4)); p.drawLine(A, B); p.setPen(pen); p.drawLine(A, B)
+    if f is not None:
+        p.setPen(QtG.QPen(QtG.QColor(0, 0, 0, 160), 1.2)); p.setBrush(QtG.QColor(tk.colour("tertiary", dark)))
+        for q in f["source"].get("points") or []:
+            w = at(q[0], q[1])
+            if w is not None:
+                p.drawEllipse(w, 4, 4)
+    p.restore()
+
+
+# ---- the list (Structures step)
+
+class FillsPanel(QtW.QWidget):
+    """The Fills list under the structures: one row per fill (eye, colour, name); + Add fill."""
+
+    def __init__(self, win):
+        super().__init__(); self.win = win; self._sig = None; self.rows = {}
+        v = QtW.QVBoxLayout(self); v.setContentsMargins(0, 8, 0, 0); v.setSpacing(2)
+        head = QtW.QHBoxLayout(); head.addWidget(QtW.QLabel("<b>Fills</b>")); head.addStretch(1)
+        self.add_btn = QtW.QToolButton(); self.add_btn.setText("+ Add fill"); self.add_btn.setPopupMode(QtW.QToolButton.InstantPopup)
+        self.add_btn.setToolTip("Fill the space inside or between structures with a flat colour, for illustration. A fill "
+                                "never covers a structure and is not part of the segmentation.")
+        menu = QtW.QMenu(self.add_btn); self.actions = {}
+        self.actions["inside"] = menu.addAction("Fill the inside of...", lambda: add_inside(self.win))
+        self.actions["click"] = menu.addAction("Fill from a click (seen from above)", lambda: self.win.clicks.start(FillClick()))
+        self.actions["between"] = menu.addAction("Fill between two objects", lambda: self.win.clicks.start(FillBetween()))
+        self.actions["region"] = menu.addAction("Draw a region (seen from above)", lambda: self.win.clicks.start(FillRegion()))
+        self.actions["whole"] = menu.addAction("Whole segmented area", lambda: add_whole(self.win))
+        self.add_btn.setMenu(menu); head.addWidget(self.add_btn); v.addLayout(head)
+        self.note = QtW.QLabel("Fills show where the volume is cut open: at the slice, a cut with faces or a "
+                               "cross-section.")
+        self.note.setWordWrap(True); self.note.setStyleSheet(DIM); v.addWidget(self.note)
+        self.box = QtW.QWidget(); self.lay = QtW.QVBoxLayout(self.box); self.lay.setContentsMargins(0, 0, 0, 0); self.lay.setSpacing(0)
+        v.addWidget(self.box)
+
+    def sync(self):
+        w = self.win; fs = F.fills_of(w.spec or {})
+        sig = json.dumps([[f["id"], f.get("name"), F.colour_of(w.spec, f), bool(f.get("on", True)), F.usable(w.spec, f)]
+                          for f in fs], default=str)
+        if sig != self._sig:
+            self._sig = sig; clear_layout(self.lay); self.rows = {}
+            from .gui_visibility import EyeButton
+            for f in fs:
+                row = QtW.QWidget(); h = QtW.QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(4)
+                eye = EyeButton(); eye.set_state(f.get("on", True), tip="Show or hide this fill in the whole movie")
+                eye.toggled.connect(lambda on, fid=f["id"]: self.set_on(fid, on)); h.addWidget(eye)
+                sw = QtW.QPushButton(); sw.setFixedSize(16, 16); sw.setToolTip("The fill's colour: click to change it")
+                w._paint(sw, F.colour_of(w.spec, f)); sw.clicked.connect(lambda _=False, fid=f["id"]: self.pick_colour(fid))
+                h.addWidget(sw)
+                nm = QtW.QPushButton((f.get("name") or "Fill") + ("" if F.usable(w.spec, f) else "  (its structure was removed)"))
+                nm.setFlat(True); nm.setCheckable(True); nm.setStyleSheet("text-align: left; padding: 3px 6px;")
+                nm.setToolTip("Click to see this fill's settings on the right of the picture")
+                nm.clicked.connect(lambda _=False, fid=f["id"]: select_fill(self.win, fid)); h.addWidget(nm, 1)
+                self.lay.addWidget(row); self.rows[f["id"]] = nm
+        sel = getattr(w, "selected_fill", None)
+        for fid, b in self.rows.items():
+            b.setChecked(fid == sel and getattr(w, "_insp_last", None) == "fill")
+        ok = w.spec is not None and w.st.ds is not None
+        self.add_btn.setEnabled(ok); self.note.setVisible(bool(fs))
+        for k in ("inside", "between"):
+            self.actions[k].setEnabled(ok and w.st.ds.has_seg())
+
+    def set_on(self, fid, on):
+        f = fill_of(self.win, fid)
+        if f is not None:
+            f["on"] = bool(on); self.win.editor.commit()
+
+    def pick_colour(self, fid):
+        f = fill_of(self.win, fid)
+        if f is None:
+            return
+        got = ask_colour(self.win, F.colour_of(self.win.spec, f))
+        if got:
+            f["colour"] = got; self.win.editor.commit()
+
+
+# ---- the inspector page
+
+class FillSettings(QtW.QWidget):
+    """The inspector page of a fill."""
+
+    def __init__(self, win):
+        super().__init__(); self.win = win; self.fid = None; self._sig = None
+        self.form = QtW.QFormLayout(self); self.form.setContentsMargins(0, 0, 0, 0)
+        self.form.setFieldGrowthPolicy(QtW.QFormLayout.AllNonFixedFieldsGrow)
+
+    def fill_(self):
+        return fill_of(self.win, self.fid)
+
+    def change(self, fn, now=False):
+        f = self.fill_()
+        if f is None:
+            return
+        fn(f)
+        if now:
+            self.win.editor.commit()
+        else:
+            self.win.editor.changed(); self.win.schedule(0)
+        self.win.fills_panel.sync()
+
+    def delete(self):
+        w = self.win; f = self.fill_()
+        if f is None:
+            return
+        w.spec["fills"] = [x for x in F.fills_of(w.spec) if x["id"] != f["id"]]
+        if not w.spec["fills"]:
+            w.spec.pop("fills")
+        w.selected_fill = None; w._insp_last = "structure"; w.editor.commit(); w.inspector.sync()
+        w.say(f"Deleted {f.get('name') or 'the fill'}.", None)
+
+    def fill(self, fid, force=False):
+        self.fid = fid; f = self.fill_(); w = self.win
+        sig = json.dumps([f, sorted((w.spec or {}).get("classes", {}))], default=str)
+        if not force and sig == self._sig:
+            return
+        self._sig = sig; clear_layout(self.form)
+        if f is None or w.st.ds is None:
+            return
+        kind = f["source"].get("kind")
+        w.inspector.title("fill", f"Fill: {f.get('name') or 'Fill'}",
+                          "An illustration: a flat colour in empty space, never on a structure. It is not part of the "
+                          "segmentation.", F.colour_of(w.spec, f))
+        name = QtW.QLineEdit(f.get("name", "")); name.setToolTip("The fill's name, as the list shows it")
+        name.textEdited.connect(lambda t: self.change(lambda f: f.__setitem__("name", t)))
+        self.form.addRow("Name", name)
+        col = QtW.QPushButton(); col.setFixedSize(28, 20); w._paint(col, F.colour_of(w.spec, f))
+        col.setToolTip("Change the fill's colour"); col.clicked.connect(lambda: w.fills_panel.pick_colour(f["id"]))
+        same = QtW.QPushButton("Structure's colour"); same.setEnabled(bool(f.get("colour")) and bool(F.parents(f)))
+        same.setToolTip("Back to the structure's colour, paler (it follows the structure's colour)")
+        same.clicked.connect(lambda: self.change(lambda f: f.__setitem__("colour", None), now=True))
+        self.form.addRow("Colour", flow_row(col, same))
+        op = QtW.QSpinBox(); op.setRange(0, 100); op.setSuffix(" %"); op.setValue(int(round(100 * float(f.get("opacity", 1.0)))))
+        op.setToolTip("How solid the fill is: 100 % hides the paper behind it")
+        op.valueChanged.connect(lambda v: self.change(lambda f: f.__setitem__("opacity", v / 100.0)))
+        tex = QtW.QSpinBox(); tex.setRange(0, 100); tex.setSuffix(" %"); tex.setValue(int(round(100 * float(f.get("texture", 0.0) or 0.0))))
+        tex.setToolTip("Paint texture: an uneven, painted surface instead of a flat colour")
+        tex.valueChanged.connect(lambda v: self.change(lambda f: f.__setitem__("texture", v / 100.0)))
+        self.form.addRow("Opacity", flow_row(op, QtW.QLabel("Paint texture"), tex))
+        leg = QtW.QLineEdit(f.get("legend") or ""); leg.setPlaceholderText("No row in the legend")
+        leg.setToolTip("Type a name to give the fill a row in the legend, under its structure. It ends in "
+                       "\"(illustration)\".")
+        leg.textEdited.connect(lambda t: self.change(lambda f: f.__setitem__("legend", t.strip() or None)))
+        self.form.addRow("Legend", leg)
+        show = QtW.QComboBox(); show.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        for val, text in IN_3D:
+            show.addItem(text, val)
+        show.setItemData(0, CUT_TIP, QtC.Qt.ToolTipRole); show.setItemData(1, ALWAYS_TIP, QtC.Qt.ToolTipRole)
+        show.setCurrentIndex(max(0, show.findData(f.get("in_3d", "cut")))); show.setToolTip(CUT_TIP + "\n" + "Always: " + ALWAYS_TIP)
+        show.setEnabled(kind != "drawn")
+        show.activated.connect(lambda i: self.change(lambda f: f.__setitem__("in_3d", show.itemData(i)), now=True))
+        self.form.addRow("Show in 3D", show)
+        if kind == "inside":
+            how = QtW.QComboBox(); how.setToolTip(HOW_TIPS); how.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            for val, text in HOW:
+                how.addItem(text, val)
+            how.setCurrentIndex(max(0, how.findData(f.get("method", "auto"))))
+            how.activated.connect(lambda i: self.change(lambda f: f.__setitem__("method", how.itemData(i)), now=True))
+            self.form.addRow("How to fill", how)
+        if kind in ("inside", "points"):
+            gap = QtW.QDoubleSpinBox(); gap.setRange(0, 200); gap.setSuffix(" nm"); gap.setValue(float(f.get("bridge_nm", 16.0)))
+            gap.setToolTip("Gaps in a wall up to this size are closed before filling")
+            gap.editingFinished.connect(lambda: self.change(lambda f: f.__setitem__("bridge_nm", float(gap.value())), now=True))
+            self.form.addRow("Close gaps up to", gap)
+        if kind == "points":
+            n = len(f["source"].get("points") or []); m = len(f["source"].get("lines") or [])
+            edit = QtW.QPushButton("Add or close with the Fill tool"); edit.setToolTip(FillClick.message)
+            edit.clicked.connect(lambda: (w.clicks.start(FillClick(f["id"]))))
+            last = QtW.QPushButton("Remove the last point"); last.setEnabled(n > 1)
+            last.setToolTip("Take away the space filled from the last point clicked")
+            last.clicked.connect(lambda: self._drop(f["id"], "points"))
+            lines = QtW.QPushButton("Remove closing lines"); lines.setEnabled(m > 0)
+            lines.setToolTip("Take away the lines drawn across openings for this fill")
+            lines.clicked.connect(lambda: self._drop(f["id"], "lines"))
+            self.form.addRow(QtW.QLabel(f"{n} point{'s' if n != 1 else ''} clicked, {m} closing line{'s' if m != 1 else ''}."))
+            self.form.addRow(flow_row(edit, last, lines))
+        if kind == "inside":
+            self.summary = QtW.QLabel(""); self.summary.setWordWrap(True); self.form.addRow(self.summary)
+            rep = self._report()
+            if rep is not None:
+                self.summary.setText(F.summary(rep) + ".")
+            mapb = QtW.QPushButton("Show how each was filled")
+            mapb.setToolTip("A view from above with each object coloured by the way it was filled; click an object to "
+                            "switch its fill on or off")
+            mapb.clicked.connect(lambda: show_methods(w, f["id"])); self.form.addRow("", mapb)
+        if not F.usable(w.spec, f):
+            gone = QtW.QLabel("Its structure was removed, so the fill is skipped. Bring the structure back to see it.")
+            gone.setWordWrap(True); gone.setStyleSheet(DIM); self.form.addRow(gone)
+        rm = QtW.QPushButton("Delete this fill"); rm.setToolTip("Delete the fill (Edit ▸ Undo brings it back)")
+        rm.clicked.connect(self.delete); self.form.addRow("", rm)
+
+    def _report(self):
+        f = self.fill_(); w = self.win
+        key = F.compute_key(f, [w.st.ds.fingerprint(), list(w.st.ds.shape)])
+        hit = F.load_cached(key, w.st.ds.shape)
+        return hit[1] if hit is not None else None
+
+    def _drop(self, fid, what):
+        f = fill_of(self.win, fid)
+        if f is None:
+            return
+        g = json.loads(json.dumps(f))
+        if what == "points":
+            g["source"]["points"] = g["source"]["points"][:-1]
+        else:
+            g["source"]["lines"] = []
+        _flood_and_keep(self.win, g, new=False)
+
+
+# ---- "Show how each was filled"
+
+def method_map(spec, ds, f):
+    """(rgb (y, x, 3) uint8, which (y, x) int: the object number + 1 under each pixel, 0 none, entries [(skey, cid,
+    how)]) of an inside fill, seen from above, every object in its method's colour (design tokens)."""
+    from . import gui_tokens as tk
+    from .gui_theme import is_dark
+    _, rep = F.compute(spec, ds, dict(f, source=dict(f["source"], objects="all")))
+    each = rep.get("each") or []; ny, nx = ds.shape[1:]
+    rgb = np.full((ny, nx, 3), 255 if not is_dark() else 30, np.uint8); which = np.zeros((ny, nx), np.int32)
+    chosen = f["source"].get("objects", "all")
+    for i, (skey, cid, how) in enumerate(each):
+        k = ds.id_of(skey)
+        if k is None:
+            continue
+        obj, box = F.object_mask(ds, k, int(cid))
+        top = obj.any(0); sl = (box[1], box[2])
+        on = chosen == "all" or int(cid) in chosen
+        c = np.array(QtG.QColor(tk.colour(METHOD_TOKENS.get(how), is_dark())).getRgb()[:3], np.uint8)
+        if not on:
+            c = (0.35 * c + 0.65 * rgb[0, 0]).astype(np.uint8)
+        rgb[sl][top] = c; which[sl][top] = i + 1
+    return rgb, which, each
+
+
+def toggle_object(win, fid, cid):
+    """Switch one object's fill on or off (one Undo step)."""
+    f = fill_of(win, fid)
+    if f is None:
+        return
+    each = [int(c) for _s, c, how in (_cached_each(win, f) or []) if how is not None]
+    cur = f["source"].get("objects", "all")
+    cur = list(each) if cur == "all" else [int(c) for c in cur]
+    cur = [c for c in cur if c != int(cid)] if int(cid) in cur else sorted(cur + [int(cid)])
+    f["source"]["objects"] = "all" if sorted(cur) == sorted(each) else cur
+    win.editor.commit(); win.fill_settings.fill(fid, force=True)
+
+
+def _cached_each(win, f):
+    _, rep = F.compute(json.loads(json.dumps(win.spec)), win.st.ds, dict(f, source=dict(f["source"], objects="all")))
+    return rep.get("each")
+
+
+def show_methods(win, fid):
+    f = fill_of(win, fid)
+    if f is None or win.st.ds is None:
+        return
+    MethodsDialog(win, fid).exec()
+
+
+class MethodsDialog(QtW.QDialog):
+    def __init__(self, win, fid):
+        super().__init__(win); self.win = win; self.fid = fid
+        self.setWindowTitle("How each object was filled")
+        v = QtW.QVBoxLayout(self)
+        self.pic = QtW.QLabel(); self.pic.setToolTip("Seen from above. Click an object to switch its fill on or off.")
+        self.pic.mousePressEvent = self._clicked; v.addWidget(self.pic, 1)
+        key = QtW.QHBoxLayout(); v.addLayout(key)
+        from . import gui_tokens as tk
+        from .gui_theme import is_dark
+        for how in list(F.METHODS) + [None]:
+            sw = QtW.QLabel(); sw.setFixedSize(14, 14)
+            sw.setStyleSheet(f"background:{tk.colour(METHOD_TOKENS[how], is_dark())}; border:1px solid palette(mid)")
+            key.addWidget(sw); key.addWidget(QtW.QLabel(F.METHOD_WORDS[how])); key.addSpacing(8)
+        key.addStretch(1)
+        note = QtW.QLabel("Faint objects are switched off."); note.setStyleSheet(DIM); v.addWidget(note)
+        bb = QtW.QDialogButtonBox(QtW.QDialogButtonBox.Close); bb.rejected.connect(self.reject); v.addWidget(bb)
+        bb.button(QtW.QDialogButtonBox.Close).setToolTip("Close this view")
+        self.redraw()
+
+    def redraw(self):
+        f = fill_of(self.win, self.fid)
+        self.rgb, self.which, self.each = method_map(json.loads(json.dumps(self.win.spec)), self.win.st.ds, f)
+        h, w = self.rgb.shape[:2]; img = QtG.QImage(np.ascontiguousarray(self.rgb).data, w, h, 3 * w, QtG.QImage.Format_RGB888).copy()
+        self.scale = min(1.0, 900.0 / max(w, h), 650.0 / h) if max(w, h) else 1.0
+        self.pic.setPixmap(QtG.QPixmap.fromImage(img).scaled(int(w * self.scale), int(h * self.scale), QtC.Qt.KeepAspectRatio,
+                                                             QtC.Qt.SmoothTransformation))
+
+    def _clicked(self, e):
+        p = e.position(); x, y = int(p.x() / self.scale), int(p.y() / self.scale)
+        if not (0 <= y < self.which.shape[0] and 0 <= x < self.which.shape[1]):
+            return
+        i = int(self.which[y, x])
+        if i <= 0 or self.each[i - 1][2] is None:
+            return
+        toggle_object(self.win, self.fid, self.each[i - 1][1]); self.redraw()

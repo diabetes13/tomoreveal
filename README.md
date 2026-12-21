@@ -543,7 +543,7 @@ In the **Look** step, click one of the pictures: each is a look, drawn from your
 
 The looks come in three groups:
 
-- **Lit**: **Soft** (white background, soft shadows in creases, thin outlines, far things paler; new projects start with Soft), **Soft on black**, **Ceramic** (matte, like porcelain), **Ceramic and glass**, **Glass membranes** (pale, see-through membranes), **Clay with colour** and **Shiny**.
+- **Lit**: **Soft** (white background, soft shadows in creases, thin outlines, far things paler; new projects start with Soft), **Soft on black**, **Ceramic** (matte, like porcelain), **Ceramic and glass**, **Glass membranes** (pale, see-through membranes), **Clay with colour**, **Shiny**, **Warm–cool** and **Wax**.
 - **Drawn**: **Illustration** (thick black outlines), **Cel shading**, **Cartoon**, **Pastel poster** and **Painted**.
 - **Classic**: **On the tomogram** (the structures over the grey slice) and **Classic** (as in earlier versions).
 
@@ -568,6 +568,10 @@ Three settings make the looks work on real segmentations, where the slice fills 
 **Painted** looks like a watercolour on warm paper: soft colours in two shades with cooler shadows, paint texture that stays on the structures while the camera moves, darker paint at the edges of each shape, ink outlines of uneven width and a faint paper grain. Its settings are in **Depth and colour**: **Paint texture**, **Darker at the edges**, **Ink wobble**, **Cool shadows**, **Paper texture** and **Texture in movies** (stays on the structures, or flickers like hand-drawn animation). Painted also draws **colour families** together: membranes, filaments, vesicles and organelles, and models each lean towards one colour. **Group automatically** sorts the structures by their names; choose a structure's own family, and the family's colour, in its settings (Structures step ▸ In the look ▸ **Colour family**).
 
 ![Soft and Painted on the demo data](docs/images/41-painted.png)
+
+**Warm–cool** is lit like a technical illustration: surfaces facing the light are warm, those facing away cool, so the shape reads clearly without dark shadows (**Light ▸ warm and cool**). **Wax** is soft and translucent: the light reaches round the sides, and thin parts such as membranes and vesicle walls glow lighter, as if light shone through them (**Light ▸ soft, like wax**; **Glow** sets how much, 0 % for none). The glow is an illustration: the methods text says so.
+
+![Soft, Warm–cool and Wax on the demo data](docs/images/43-warmcool-wax.png)
 
 **Painted cross-section** (Movie step ▸ + Add a part ▸ **Painted cross-section**) shows a thin slab of the volume face on and nearly flat: cut faces a little lighter than each structure, membranes cut as bands, and only **Depth behind the cut** shown, fading into the paper.
 

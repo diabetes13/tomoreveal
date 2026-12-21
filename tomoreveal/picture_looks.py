@@ -45,16 +45,22 @@ class PictureLooks:
         from .look import SHADOW_DARKEST, BakedShadows
         from .shading import stepped_shadow, vertex_colours
         on = L35["shadow"] != "none"
+        glow = float(L35.get("glow", 0.0) or 0.0)  # PLAN-looks 9.5 (Wax): light through thin parts
         acts = [(kk, act, act._shown_mesh if getattr(act, "_rest", False) else self.mesh_of(kk)) for kk, act in self.actors.items()]
         acts += [(kk, act, act._shown_mesh) for (kk, _), act in self.comp_actors.items() if act is not None]  # objects in focus
         gran = float(L35.get("granulation", 0.0) or 0.0)
-        if not on and gran > 0:  # PLAN-looks 8: paint texture without soft shadows
+        if not on and (gran > 0 or glow > 0):  # PLAN-looks 8 / 9.5: paint texture or glow without soft shadows
+            if not hasattr(self, "_ao"):
+                self._ao = BakedShadows()
             for kk, act, mesh in acts:
                 if not act.GetVisibility() or mesh is None or mesh.n_points == 0 or getattr(act, "_shown_mesh", mesh) is not mesh:
                     act.mapper.ScalarVisibilityOff(); continue
                 cb = getattr(act, "_cb_rgb", None)
-                vertex_colours(act, mesh, np.array(act.GetProperty().GetColor(), np.float32), self._speckle(mesh, L35),
-                               cb if cb is not None and len(cb) == mesh.n_points else None)
+                f = self._speckle(mesh, L35) if gran > 0 else None
+                cb = cb if cb is not None and len(cb) == mesh.n_points else None
+                col = np.array(act.GetProperty().GetColor(), np.float32)
+                f = self._glowing(f, mesh, kk, glow, col, cb)
+                vertex_colours(act, mesh, col, f, cb)
             return
         if not on:
             for _, act, _ in acts:
@@ -80,8 +86,10 @@ class PictureLooks:
             need = [mesh for kk, act, mesh in acts if act.GetVisibility() and mesh is not None and
                     getattr(act, "_shown_mesh", mesh) is mesh and not class_spec(spec, self.ds, kk).get("no_shadow")]
             todo = sets if weights else [shown]
-            if not self._ao.ready(self.ds, todo, L35["reach"], need, dark):
-                self.shadows_wanted = (self.ds, todo, L35["reach"], need, dark)
+            thin = [(mesh, kk) for kk, act, mesh in acts if glow > 0 and act.GetVisibility() and mesh is not None and
+                    mesh.n_points and getattr(act, "_shown_mesh", mesh) is mesh and not getattr(act, "_moving", False)]
+            if not self._ao.ready(self.ds, todo, L35["reach"], need, dark, thin):
+                self.shadows_wanted = (self.ds, todo, L35["reach"], need, dark, thin)
                 for _, act, _ in acts:
                     if act.mapper.GetScalarVisibility():
                         act.mapper.ScalarVisibilityOff()
@@ -110,6 +118,7 @@ class PictureLooks:
             cb = getattr(act, "_cb_rgb", None)  # PLAN-3.7 12: colours from a measurement, per point
             if cb is not None and len(cb) != len(f):
                 cb = None
+            f = self._glowing(f, mesh, kk, glow, col, cb)  # PLAN-looks 9.5: thin parts lighter (Wax)
             vertex_colours(act, mesh, col, f, cb)  # PLAN-looks 2.1: one composer, one array ("shade_rgb")
 
     def _scene_middle(self, size):
@@ -136,6 +145,28 @@ class PictureLooks:
             cache.clear()
         arr = speckle(np.asarray(mesh.points), gran, seed); cache[key] = (mesh, arr)
         return arr
+
+    def _glowing(self, f, mesh, kk, glow, col, cb=None):
+        """PLAN-looks 9.5: the factor f (None, (n,) or (n, 3)) times the glow of thin parts (look.glow_factor: lighter
+        and paler, same hue), for the actor's colour col or the colours per point cb (the same array again for the same
+        inputs). The light follows the camera, so light from behind always comes through the same parts: the glow does
+        not depend on the camera and is baked like the soft shadows."""
+        if glow <= 0 or kk not in getattr(self.ds, "classes", {}):
+            return f
+        from .look import glow_factor
+        t = self._ao.thickness(mesh, self.ds, kk)
+        ctup = tuple(np.round(np.asarray(col, np.float32), 4))
+        cache = self.__dict__.setdefault("_glowf", {}); key = (id(f), id(t), id(cb), ctup, round(glow, 4))
+        hit = cache.get(key)
+        if hit is not None and hit[0] is f and hit[1] is t and hit[2] is cb:
+            return hit[3]
+        if len(cache) > 128:
+            cache.clear()
+        base = col if cb is None else (cb[:, :3].astype(np.float32) / 255.0 if cb.dtype == np.uint8 else cb)
+        g = glow_factor(base, t, glow)
+        out = g if f is None else (g * (f[:, None] if np.ndim(f) == 1 else f)).astype(np.float32)
+        cache[key] = (f, t, cb, out)
+        return out
 
     def _painted_factor(self, f, mesh, dark, L35):
         """The baked shadow f with the look's shadow colour and paint texture (the same array again for the same

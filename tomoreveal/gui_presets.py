@@ -25,7 +25,8 @@ TILE_LINES = {"classic": "Lit colours on black", "soft": "White, soft shadows", 
               "illustration": "Thick outlines, flat light", "tomogram": "Over the tomogram slice",
               "cel": "Light in flat steps, dark outlines", "cartoon": "Bright and flat, bold outlines",
               "clay": "Grey clay, your pick in colour", "pastel_poster": "Pastels, soft outlines, paper",
-              "shiny": "Glossy, like plastic or jelly", "painted": "Watercolour, ink lines, paper"}
+              "shiny": "Glossy, like plastic or jelly", "painted": "Watercolour, ink lines, paper",
+              "warmcool": "Warm towards the light, cool away", "wax": "Translucent, light glows through"}
 BACKGROUNDS = (("Black", "black"), ("White", "white"), ("Light grey", "lightgrey"), ("Dark grey", "darkgrey"),
                ("Gradient (light grey to white)", "gradient"), ("The tomogram slice", "tomogram"), ("Sky blue", "sky"),
                ("Cream paper", "paper"), ("Warm paper", "paper_warm"), ("Warm grey", "clay"))

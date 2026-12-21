@@ -190,10 +190,10 @@ def vignette_weight(W, H, cx, cy, size, softness, shape="round"):
 # ---------------------------------------------------------------------------------------------------------------
 LOOKS = (("Soft", "soft"), ("Soft on black", "dark"), ("Ceramic", "ceramic"),  # (PLAN-looks 11: the gallery's order)
          ("Ceramic with see-through membranes", "ceramic_glass"), ("Glass membranes", "glass"),
-         ("Clay with colour", "clay"), ("Shiny", "shiny"),
+         ("Clay with colour", "clay"), ("Shiny", "shiny"), ("Warm–cool", "warmcool"), ("Wax", "wax"),
          ("Illustration", "illustration"), ("Cel shading", "cel"), ("Cartoon", "cartoon"), ("Pastel poster", "pastel_poster"),
          ("Painted", "painted"), ("On the tomogram", "tomogram"), ("Classic", "classic"))
-LOOK_GROUPS = (("Lit", ("soft", "dark", "ceramic", "ceramic_glass", "glass", "clay", "shiny")),  # the gallery's headings
+LOOK_GROUPS = (("Lit", ("soft", "dark", "ceramic", "ceramic_glass", "glass", "clay", "shiny", "warmcool", "wax")),  # the gallery's headings
                ("Drawn", ("illustration", "cel", "cartoon", "pastel_poster", "painted")),
                ("Classic", ("tomogram", "classic")))
 LOOK_NOTES = {
@@ -207,6 +207,10 @@ LOOK_NOTES = {
     "tomogram": "The structures over the grey tomogram slice.",
     "cartoon": "Like a children's book: bright flat colours, one shiny spot and bold outlines, thicker round the outside.",
     "clay": "Everything in matte grey clay with deep soft shadows, so the structures you choose stand out in colour.",
+    "warmcool": "Like a technical illustration: surfaces facing the light are warm, those facing away cool, so the shape "
+                "reads clearly without dark shadows.",
+    "wax": "Soft and translucent like wax or jelly sweets: light glows through thin parts, so membranes and vesicles look "
+           "alive.",
     "shiny": "Shiny surfaces with a fixed studio reflection: choose plastic, jelly, pearl or metal. Quick to draw.",
     "pastel_poster": "Like a painted poster: pastel colours with soft dark outlines, paler towards the back, on cream paper.",
     "painted": "Soft washes of colour with darker, cooler shadows, ink outlines and a paper texture, like a hand-painted "
@@ -254,8 +258,11 @@ STYLE35_DEFAULTS = dict(preset="classic", background=None, shadow="none", reach=
                             # PLAN-looks 8 (Painted): shadow colour, paint texture, darker paint at the edges, wobbly ink,
                             # paper grain, the texture stuck or flickering, colour families {name: {hue, structures, hand}}
                             "family_pull": 0.0, "band_hue": 0.0, "granulation": 0.0, "edge_pool": 0.0, "outline_wobble": 0.0, "paper": 0.0,
-                            "texture_motion": "stuck", "families": None})
-SHADINGS = (("smooth", "smooth"), ("in steps", "bands"), ("flat", "flat"), ("shiny material", "matcap"))
+                            "texture_motion": "stuck", "families": None,
+                            # PLAN-looks 9.5 (Wax): light through thin parts (0: none)
+                            "glow": 0.0})
+SHADINGS = (("smooth", "smooth"), ("in steps", "bands"), ("flat", "flat"), ("shiny material", "matcap"),
+            ("warm and cool", "warmcool"), ("soft, like wax", "wrap"))
 HIGHLIGHTS = (("none", "none"), ("a shiny spot", "spot"), ("a light rim", "rim"))
 PALETTES = (("their own", "own"), ("pastel", "pastel"), ("bright", "bright"), ("clay (grey)", "clay"),
             ("watercolour", "watercolour"))
@@ -311,6 +318,15 @@ LOOK_PRESETS = {
                     lighting=True, richer=False, pastel=False, between=False, slice_tone="background"),
     # (between: no ink lines where structures touch; the darker paint at the edges marks those, and the lines cost
     # 48 ms a frame here)
+    # PLAN-looks 9.2 / 9.5 (stage C)
+    "warmcool": dict(shading="warmcool", palette="own", outline="thin", outline_colour="shade", shadow="light",
+                     background="white", depth_fade="light", lighting=True, light_from="upper_left", richer=False,
+                     glass=False, between=False, pastel=False, grey_colours=True),
+    # (between: no lines where structures touch; their colours and warm / cool light part them, and the lines cost
+    # 60 ms a frame on montage_tomo)
+    "wax": dict(shading="wrap", glow=0.8, palette="own", richer=True, outline="off", shadow="light", background="darkgrey",
+                depth_fade="light", lighting=True, light_from="upper_left", glass=False, between=False, pastel=False,
+                slice_tone="dim", grey_colours=True),
     "shiny": dict(shading="matcap", matcap="plastic", palette="own", richer=False, outline="off", shadow="light",
                   background="darkgrey", depth_fade="light", glass=False, lighting=True, between=False, pastel=False,
                   slice_tone="dim", grey_colours=True),
@@ -380,6 +396,23 @@ def apply_look(spec, name):
         st["families"] = fams
     set_background(spec, st["background"])
     return spec
+
+
+GLOW_THICKNESS = 4.0  # PLAN-looks 9.5: voxels; the glow falls to a third at this thickness
+GLOW_PALE = 0.6  # how far towards white the glowing colour goes (a lighter, paler colour of the same hue)
+
+
+def glow_share(t, glow):
+    """How much each point with thickness t behind it glows (n,): glow exp(-t / GLOW_THICKNESS), at most 1."""
+    return np.minimum(float(glow) * np.exp(-np.asarray(t, np.float32) / GLOW_THICKNESS), 1.0).astype(np.float32)
+
+
+def glow_factor(base, t, glow):
+    """Colour factors (n, 3) that turn colour `base` ((3,) or (n, 3), 0..1) lighter where the structure is thin: towards
+    a paler colour of the same hue, never past white (multiplying the brightness made thin parts neon)."""
+    b = np.maximum(np.asarray(base, np.float32), 1e-3); g = glow_share(t, glow)[:, None]
+    pale = 1.0 - (1.0 - b) * (1.0 - GLOW_PALE)
+    return ((b + g * (pale - b)) / b).astype(np.float32)
 
 
 XRAY_INSTEAD = "dark"  # PLAN-looks 1 (answer 4): projects that used the removed X-ray look open in Soft on black
@@ -809,6 +842,8 @@ class BakedShadows:
         self.key = None; self.fields = None; self.occ = None; self._factor = {}
         self._coarse = {}  # structure -> its occupancy at half resolution (the slow part), kept while its surface stays
         self._sets = []    # the last few sets of shown structures with their blurred fields (close-ups hide and show some)
+        self._edt = {}     # PLAN-looks 9.5: structure -> (occupancy key, (origin, distance inside in voxels))
+        self._thick = {}   # id(mesh) -> (mesh, occupancy key, thickness behind each point)
 
     KEEP_SETS = 4  # 3.7 1.4: a fade blends two sets (with and without what goes), so one more is kept
 
@@ -871,7 +906,7 @@ class BakedShadows:
         kept = {k0 for k0, _ in self._sets}  # vertex shadows of sets no longer kept are dropped
         self._factor = {fk: v for fk, v in self._factor.items() if fk[2] in kept}
 
-    def ready(self, ds, sets, reach, meshes, darkest):
+    def ready(self, ds, sets, reach, meshes, darkest, glow=()):
         """True when the fields of every set and the vertex shadows of every mesh are worked out (3.7 4.5b). Never
         waits: while a worker holds the lock, they are not ready."""
         if not self.lock.acquire(blocking=False):
@@ -885,17 +920,75 @@ class BakedShadows:
                     hit = self._factor.get((id(m), round(darkest, 3), key))
                     if hit is None or hit[0] is not m:
                         return False
+            for m, k in glow:  # PLAN-looks 9.5: the thickness behind each point (Wax)
+                hit = self._thick.get(id(m))
+                if hit is None or hit[0] is not m or hit[1] != self._occ_key(ds, k):
+                    return False
             return True
         finally:
             self.lock.release()
 
-    def warm(self, ds, sets, reach, meshes, darkest):
+    def warm(self, ds, sets, reach, meshes, darkest, glow=()):
         """Work out what ready() asks for (in the window's worker thread; SciPy lets go of Python's lock)."""
         for ks in sets:
             with self.lock:
                 self._prepare(ds, ks, reach)
                 for m in meshes:
                     self._factor_of(m, darkest)
+        for m, k in glow:
+            with self.lock:
+                self._thickness(m, ds, k)
+
+    GLOW_REACH, GLOW_STEP = 18.0, 1.5  # voxels: how far behind a point the thickness is looked for, in steps of
+
+    def _edt_of(self, ds, k):
+        """Distance to the outside of structure k, in voxels, on the half-size grid (origin in coarse cells)."""
+        key = self._occ_key(ds, k); hit = self._edt.get(k)
+        if hit is not None and hit[0] == key:
+            return hit[1]
+        from scipy import ndimage
+        got = self._coarse_of(ds, k); out = None
+        if got is not None:
+            (Z, Y, X), c = got
+            d = ndimage.distance_transform_edt(np.pad(c >= 0.5, 1)).astype(np.float32) * self.Q
+            out = ((Z - 1, Y - 1, X - 1), d)
+        self._edt[k] = (key, out)
+        return out
+
+    def thickness(self, mesh, ds, k):
+        """PLAN-looks 9.5: how thick structure k is behind each point of its surface `mesh`, in voxels: twice the largest
+        distance to the outside met going in along the normal (the middle of a sheet or a blob). Kept per surface."""
+        with self.lock:
+            return self._thickness(mesh, ds, k)
+
+    def _thickness(self, mesh, ds, k):
+        key = self._occ_key(ds, k); hit = self._thick.get(id(mesh))
+        if hit is not None and hit[0] is mesh and hit[1] == key:
+            return hit[2]
+        from scipy import ndimage
+        p = np.asarray(mesh.points, np.float32); got = self._edt_of(ds, k); q = self.Q
+        if not len(p) or got is None:
+            t = np.full(len(p), 1e3, np.float32)  # (nothing known: no glow)
+        else:
+            (Z, Y, X), d = got
+            n = mesh.point_data.get("Normals")
+            if n is None:
+                n = mesh.compute_normals(cell_normals=False, auto_orient_normals=False).point_data["Normals"]
+            n = np.asarray(n, np.float32)
+
+            def at(pts):  # (a coarse cell i holds voxels i q .. i q + q - 1)
+                h = (q - 1) / 2.0
+                return ndimage.map_coordinates(d, [(pts[:, 2] - h) / q - Z, (pts[:, 1] - h) / q - Y, (pts[:, 0] - h) / q - X],
+                                               order=1, mode="constant", cval=0.0)
+            inward = np.where((at(p + 1.5 * n) >= at(p - 1.5 * n))[:, None], n, -n)
+            best = np.zeros(len(p), np.float32)
+            for s in np.arange(0.0, self.GLOW_REACH + 1e-6, self.GLOW_STEP):
+                np.maximum(best, at(p + s * inward), out=best)
+            t = (2.0 * best).astype(np.float32)
+        if len(self._thick) > 256:
+            self._thick.clear()
+        self._thick[id(mesh)] = (mesh, key, t)
+        return t
 
     def factor(self, mesh, darkest):
         """Brightness 0..1 of each vertex of a mesh (1: open, `darkest`: deep in a crease)."""

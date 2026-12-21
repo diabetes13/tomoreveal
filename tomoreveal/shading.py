@@ -160,6 +160,50 @@ def matcap_picture(kind, colour, size=48):
     return np.dstack([rgb * 255, a * 255]).round().astype(np.uint8)
 
 
+# PLAN-looks 9.2 / 9.5 (stage C): Warm-cool and Wax. The light is the look's own light (light_from), in view space;
+# a normal facing away (seen only at a silhouette) counts as facing the camera, as for the shiny materials.
+WC_BLUE, WC_YELLOW = np.array([0.25, 0.35, 0.85]), np.array([1.0, 0.85, 0.35])  # what cool and warm mix in
+WC_COOL, WC_WARM = 0.45, 0.25  # how much: cool = (1 - c) colour + c blue, warm = (1 - w) colour + w yellow
+WRAP, WRAP_BASE, WRAP_LIGHT = 0.5, 0.22, 0.88  # Wax: how far the light reaches round, base light, light
+WRAP_SHEEN, WRAP_SHEEN_POWER = 0.16, 10.0  # Wax: a broad soft highlight (a little of the colour in it)
+
+
+WC_LIGHT = np.array([-0.6, 0.6, 0.5]) / np.linalg.norm([-0.6, 0.6, 0.5])  # Warm-cool's own light, more from the side
+
+
+def light_dir(L35):
+    """The look's light in view space (x right, y up, z towards the viewer): look.LOOK_LIGHTS' main light. Warm-cool
+    has a light of its own from the upper left and more from the side: with a light from the front, the side of a
+    shape we see never faces far enough away from it to turn cool."""
+    from .look import LOOK_LIGHTS
+    if L35.get("shading") == "warmcool":
+        return WC_LIGHT
+    v = np.array(LOOK_LIGHTS.get(L35.get("light_from", "front"), LOOK_LIGHTS["front"])[0][0], float)
+    return v / np.linalg.norm(v)
+
+
+def _facing(n):
+    n = np.asarray(n, float); return np.concatenate([n[:, :2], np.abs(n[:, 2:3])], 1)
+
+
+def warmcool_colour(own, n, L):
+    """Warm-cool light (NumPy, as the shader draws it): towards the light the colour mixed with warm yellow, away from it
+    with cool blue; k = (1 + n.l) / 2 runs smoothly between them, so nothing is ever dark."""
+    k = (0.5 + 0.5 * _facing(n) @ np.asarray(L, float))[:, None]
+    cool = (1 - WC_COOL) * own + WC_COOL * WC_BLUE; warm = (1 - WC_WARM) * own + WC_WARM * WC_YELLOW
+    return np.clip(cool + (warm - cool) * k, 0, 1)
+
+
+def wrap_colour(own, n, L):
+    """Wax light (NumPy, as the shader draws it): the light wraps round the shape ((n.l + w) / (1 + w)) with a broad
+    soft highlight."""
+    m = _facing(n); L = np.asarray(L, float)
+    d = np.clip((m @ L + WRAP) / (1 + WRAP), 0, 1)[:, None]
+    h = L + np.array([0.0, 0.0, 1.0]); h /= np.linalg.norm(h)
+    s = np.clip(m @ h, 0, 1)[:, None] ** WRAP_SHEEN_POWER
+    return np.clip(own * (WRAP_BASE + WRAP_LIGHT * d) + WRAP_SHEEN * s * (0.3 * own + 0.7), 0, 1)
+
+
 def _v3(v):
     return "vec3(%.6f, %.6f, %.6f)" % tuple(float(x) for x in v)
 
@@ -188,7 +232,7 @@ def shader_code(L35, lit=True):
     """The code put after VTK's light step for these look settings, or None (today's smooth light: nothing replaced).
     lit: the actor is drawn with light (its shader has a normal); without, only steps and flat colour are possible."""
     kind = L35.get("shading", "smooth"); hl = L35.get("highlight", "none")
-    if kind not in ("bands", "flat", "matcap") and (hl == "none" or not lit):
+    if kind not in ("bands", "flat", "matcap", "warmcool", "wrap") and (hl == "none" or not lit):
         return None
     out = [TAG, "  if (diffuseIntensity > 1e-4) {  // TomoReveal looks (shading.shader_code)",
            "    vec3 own = diffuseColor / diffuseIntensity;  // the surface's colour, with its baked shadow"]
@@ -196,6 +240,21 @@ def shader_code(L35, lit=True):
         out.append("    vec3 n = normalize(normalVCVSOutput);")
     if kind == "matcap" and lit:
         out.append(_matcap_glsl(L35.get("matcap", "plastic")))
+    elif kind == "warmcool" and lit:  # PLAN-looks 9.2
+        L = light_dir(L35)
+        out += ["    vec3 m = vec3(n.xy, abs(n.z));",
+                f"    float k = 0.5 + 0.5 * dot(m, {_v3(L)});",
+                f"    vec3 cool = {1 - WC_COOL:.4f} * own + {WC_COOL:.4f} * {_v3(WC_BLUE)};",
+                f"    vec3 warm = {1 - WC_WARM:.4f} * own + {WC_WARM:.4f} * {_v3(WC_YELLOW)};",
+                "    fragOutput0.rgb = clamp(mix(cool, warm, k), 0.0, 1.0);"]
+    elif kind == "wrap" and lit:  # PLAN-looks 9.5
+        L = light_dir(L35); h = L + np.array([0.0, 0.0, 1.0]); h /= np.linalg.norm(h)
+        out += ["    vec3 m = vec3(n.xy, abs(n.z));",
+                f"    float d = clamp((dot(m, {_v3(L)}) + {WRAP:.4f}) / {1 + WRAP:.4f}, 0.0, 1.0);",
+                f"    float s = pow(clamp(dot(m, {_v3(h)}), 0.0, 1.0), {WRAP_SHEEN_POWER:.4f});",
+                f"    fragOutput0.rgb = clamp(own * ({WRAP_BASE:.4f} + {WRAP_LIGHT:.4f} * d) + {WRAP_SHEEN:.4f} * s * (0.3 * own + 0.7), 0.0, 1.0);"]
+    elif kind in ("warmcool", "wrap"):  # (no light on this actor: its colour)
+        out.append("    fragOutput0.rgb = own;")
     elif kind == "flat":
         out.append("    fragOutput0.rgb = own;")
     elif kind == "bands" or kind == "matcap":  # (a shiny material on an unlit surface: steps of nothing = its colour)

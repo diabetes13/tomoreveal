@@ -12,7 +12,7 @@ from test_export import decode_frame, short_spec
 from test_surface_styles import _frame
 
 NEW = ["cel", "cartoon", "clay", "pastel_poster", "shiny"]
-ORDER = ["soft", "dark", "ceramic", "ceramic_glass", "glass", "clay", "shiny",
+ORDER = ["soft", "dark", "ceramic", "ceramic_glass", "glass", "clay", "shiny", "warmcool", "wax",  # (+ stage C)
          "illustration", "cel", "cartoon", "pastel_poster", "painted", "tomogram", "classic"]
 
 

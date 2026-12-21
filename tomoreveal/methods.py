@@ -285,6 +285,9 @@ def _look_words(spec, ds):
     elif any(lk.part_style35(spec, (p.get("look") or {})).get("palette") == "clay"
              for p in spec.get("shots") or [] if isinstance(p, dict) and isinstance(p.get("look"), dict)):
         out.append("In some parts, structures other than the ones chosen were drawn in one grey.")
+    if float(L.get("glow", 0.0) or 0.0) > 0:  # PLAN-looks 9.5 (Wax)
+        out.append("Thin parts of the structures were drawn lighter, as if light shone through them; this is for "
+                   "illustration and does not show density.")
     return out
 
 

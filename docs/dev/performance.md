@@ -571,3 +571,20 @@ only (rebuilt when the face's picture changes): **202 ms (+26 ms)**. Filled ("Al
 first picture (marching cubes of each fill). Working out the five fills: 3.2 s the first time (241 objects; the disk
 cache afterwards). Gallery per tile on fili_5_seg (each look): Soft 2.2 s, Painted 2.1–2.6 s, Classic 0.8 s; the
 common cost per look is not in the paint passes (not found yet).
+
+## PLAN-looks stage C: Warm–cool and Wax (2026-12-21)
+
+montage_tomo (9 structures, 3.5 M triangles), `benchmarks/looks_spin.py --looks soft,warmcool,wax`, 60 frames at
+1920 × 1080 (SSAA), mean per frame. Warm–cool first drew lines between touching structures (`between`): 216.7 ms,
+62 ms over Soft (budget 40 ms); switching settings off one at a time showed those lines cost about 60 ms, so Warm–cool
+draws none (colours and the warm / cool light part touching structures).
+
+| Look | RTX 4070 SUPER (EGL) | Software (llvmpipe, 10 frames) |
+|---|---|---|
+| Soft | 153.6 ms | 1.22 s |
+| Warm–cool | 137.3 ms | 1.20 s |
+| Wax | 57.0 ms | 0.89 s |
+
+Wax's glow needs the thickness behind every surface point, made once per surface in the window's worker (with the
+soft shadows) and kept: 4.2 s for all 1.7 M points of montage_tomo (medians 3–4 voxels: nearly everything there is a
+thin wall, so nearly everything glows).

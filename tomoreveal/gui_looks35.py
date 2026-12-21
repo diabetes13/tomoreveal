@@ -7,7 +7,8 @@ from PySide6 import QtWidgets as QtW
 from . import look as lk
 from .gui_look import _quiet, _setv, _slider
 
-KINDS = (("smooth", "smooth"), ("in flat steps", "bands"), ("flat colour", "flat"), ("shiny material", "matcap"))
+KINDS = (("smooth", "smooth"), ("in flat steps", "bands"), ("flat colour", "flat"), ("shiny material", "matcap"),
+         ("warm and cool", "warmcool"), ("soft, like wax", "wrap"))
 PICTURE_COLOUR = (0.36, 0.56, 0.80)  # the spheres in the Shiny material choices
 
 
@@ -43,12 +44,18 @@ class ShadingRows:
         for t, d in KINDS:
             self.kind.addItem(t, d)
         self.kind.setToolTip("How the light falls on the structures: a smooth fade from light to dark, a few flat shades "
-                             "like an animated film, each structure in its own colour with no light and shade, or a "
-                             "shiny material with a fixed studio reflection")
+                             "like an animated film, each structure in its own colour with no light and shade, a "
+                             "shiny material with a fixed studio reflection, warm towards the light and cool away "
+                             "(never dark), or soft light that reaches round the sides, like wax")
         self.kind.activated.connect(lambda j: look35.set(shading=self.kind.itemData(j)))
         form.addRow("Light", self.kind)
         self.material = material_combo(lambda d: look35.set(matcap=d))  # PLAN-looks 7
         form.addRow("Shiny material", self.material)
+        self.glow = _slider(0, 150, lambda v: f"{v} %", lambda v: look35.set(glow=v / 100))  # PLAN-looks 9.5
+        for w in (self.glow, self.glow.s):
+            w.setToolTip("Glow: thin parts, such as membranes, are drawn lighter, as if light shone through them from "
+                         "behind (0 % = no glow). Thick parts stay as they are.")
+        form.addRow("Glow", self.glow)
         self.palette = QtW.QComboBox(); self.palette.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.palette.setMinimumContentsLength(10)
         for t, d in lk.PALETTES:
@@ -209,6 +216,8 @@ class ShadingRows:
         steps = kind == "bands"
         _quiet(self.material, lambda: self.material.setCurrentIndex(max(0, self.material.findData(L.get("matcap", "plastic")))))
         self.form.setRowVisible(self.material, kind == "matcap")
+        _setv(self.glow, 100 * float(L.get("glow", 0.0) or 0.0))
+        self.form.setRowVisible(self.glow, kind == "wrap" or float(L.get("glow", 0.0) or 0.0) > 0)
         for w in (self.steps, self.softness, self.darkest):
             self.form.setRowVisible(w, steps)
         self.light_from.setEnabled(bool(L.get("lighting")))

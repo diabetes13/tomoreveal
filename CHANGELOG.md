@@ -2,6 +2,25 @@
 
 ## Not released yet (after 3.14.0)
 
+### Stage C: Warm–cool and Wax (PLAN-looks 9.2 and 9.5, branch `release-looks`)
+
+Stage C was cut to these two looks (the user, 2026-12-21); Stipple, Risograph, Iridescent, Ink wash and Linocut are
+dropped.
+
+**New:**
+
+- **Warm–cool** (Look step, Lit): surfaces facing the light are warm, those facing away cool, so the shape reads
+  clearly without dark shadows. Its light comes from the upper left, a little more from the side than the other looks'.
+  Thin outlines in a darker shade of each colour, white background.
+- **Wax**: soft light that reaches round the sides with a broad soft sheen, and **Glow**: thin parts (membranes, vesicle
+  walls) are drawn lighter and a little paler, as if light shone through them; thick parts stay as they are. The
+  thickness behind each point is measured once per surface (on the half-size grid, like the soft shadows) and kept.
+  The methods text says thin parts were drawn lighter for illustration.
+- Look step ▸ Depth and colour ▸ **Light** offers **warm and cool** and **soft, like wax**; **Glow** shows with the wax
+  light (or whenever a glow is set).
+
+**What older projects notice:** nothing; every older look draws as before (`glow` 0).
+
 ### Stage B, after the user's check: every fill a soft cloud, see-through fills
 
 **New:**

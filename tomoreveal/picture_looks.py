@@ -293,6 +293,7 @@ class PictureLooks:
         others = [self.slice_actor, self.bar_actor, *self.sil_actors.values(), *self.glow_actors.values(), *self.cut_actors.values(),
                   *getattr(self, "inner_actors", {}).values(), *getattr(self, "side_actors", {}).values(),
                   *getattr(self, "fill_actors", {}).values(), *getattr(self, "fill_surfaces", {}).values(),
+                  *getattr(self, "fill_clouds", {}).values(),
                   *([self.angle_actor] if getattr(self, "angle_actor", None) is not None else []),
                   getattr(self, "crop_actor", None), *getattr(self, "line_actors", {}).values(),
                   *[a for t in getattr(self, "marker_actors", {}).values() for a in t],

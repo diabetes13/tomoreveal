@@ -2,6 +2,26 @@
 
 ## Not released yet (after 3.14.0)
 
+### Stage B, after the user's check: the cytoplasm as a soft cloud, see-through fills
+
+**New:**
+
+- **Cytoplasm (soft cloud)** (Structures step ▸ Fills ▸ + Add fill): the space around the structures shown as a
+  see-through cloud in 3D, denser where there is more of it, the structures inside still readable (as easymode shows the
+  cytoplasm). It is the session's background label when there is one (Dragonfly's "background" is the space around the
+  segmented structures), else the space no structure takes; the insides of vesicles, the ER and other organelles are
+  left out. Any fill can be shown this way: Show in 3D ▸ Soft cloud. Its strength is the fill's opacity; it has its own
+  legend row ("cytoplasm (illustration)") and a sentence in the methods text.
+- **Fills on the slice are a see-through tint** (new default): the slice keeps its density, coloured by the fill, with a
+  soft edge; the old flat colour stays for fills that have it set.
+
+**Fixed:**
+
+- Deleting a fill with "Delete this fill" could crash the window (the page holding the button was rebuilt while its
+  click ran).
+- A fill's face on the slice lay a voxel above it and was drawn before the camera was set: at an angle it slid against
+  the slice's grain.
+
 ### Stage B, continued: painted cross-sections and fills (PLAN-looks 8.4–8.6 and Phase 10, branch `release-looks`)
 
 **New:**

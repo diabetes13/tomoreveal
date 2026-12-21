@@ -657,7 +657,6 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self._apply_baked_shadows(spec, L35)
         self._plain_colours()  # 12: colours from a measurement where the shadows did not take them
         self._apply_caps()  # PLAN-3.7 10.4: pale inner faces where a cut opens a structure
-        self._apply_fill_faces(s, spec)  # PLAN-looks 10.7: fills where they are cut open
         translucent |= self._apply_fx(s.get("fx") or {}, items, spec, e, keep, all_op)
         translucent |= self._apply_sharpen(s, spec)  # 2026-12-15: a model sharpening out of its blurred self
         translucent |= self._apply_chain_moves(s, spec)  # 2026-12-16: chains flying, shrinking, sinking or fading
@@ -674,6 +673,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self._show_path(s, spec, preview)
         self._apply_lighting(lk)
         self._apply_slice_texture(s, spec, lk, show_slice and flat_z, cb)
+        # PLAN-looks 10.7: fills where they are cut open (after the camera, which picks the faces' side, and after the
+        # slice's own picture, which a tint shows through)
+        self._apply_fill_faces(s, spec, show_slice and flat_z)
         self._apply_floor(spec, L35, transparent, (x0, y0, z0, x1, y1, z1))  # PLAN-looks 2.3
         self._vig = self._vignette_state(s, spec, lk, size)
         if rough and self._vig is not None:

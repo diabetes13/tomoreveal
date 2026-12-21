@@ -15,6 +15,14 @@ from .common import hex2rgb
 
 LEGEND_INDENT = "    "  # a fill's legend row sits under its structure's, indented
 FACE_LIFT = 0.55  # voxels off the plane, towards the camera: the face lies just above the slice it colours
+SLICE_LIFT = 0.02  # a tint on the slice: just off it (and drawn in front of it by polygon offset)
+CLOUD_CELLS = 240   # a cloud's grid: at most this many cells along x and y (easymode's cytoplasm is coarse, ~50 A/px)
+CLOUD_SMOOTH = 1.0  # cells: the cloud's soft edge (Gaussian sigma on its grid)
+CLOUD_MAX = 0.4     # opacity per unit distance at full strength and full cover
+CLOUD_UNIT = 60.0   # voxels: the unit distance (thicker cytoplasm looks denser, as in easymode's pictures)
+TINT_EDGE = 1.2   # pixels: the soft edge of a tint (Gaussian sigma of the mask)
+TINT_LIGHT = 0.3  # a tint's colour is first taken this far towards white, so dark colours keep the slice readable
+TINT_GAIN = 1.15  # and lifted a little: a tinted area keeps about the slice's own brightness
 
 
 class FillFaces:
@@ -59,8 +67,19 @@ class FillFaces:
             for f in named:
                 ps = F.parents(f)
                 if ps and ps[0] == key:
-                    out.append((LEGEND_INDENT + F.legend_text(f), F.colour_of(spec, f)) + tuple(row[2:])); ok.append(None)
+                    out.append((LEGEND_INDENT + F.legend_text(f), self._legend_colour(spec, f)) + tuple(row[2:]))
+                    ok.append(None)
+        for f in named:  # (a fill of no structure, the cytoplasm: its own row at the end, not indented)
+            if not F.parents(f) and self._fill_share(spec, f) > 0.002:
+                out.append((F.legend_text(f), self._legend_colour(spec, f)) + (tuple(rows[0][2:]) if rows else ()))
+                ok.append(None)
         return (out, ok) if with_keys else out
+
+    @staticmethod
+    def _legend_colour(spec, f):
+        """The colour a fill shows in: a tint or a cloud its strong colour, a flat fill its paler one."""
+        see = f.get("in_3d") == "cloud" or (f.get("in_3d", "cut") == "cut" and f.get("blend", "tint") == "tint")
+        return F.tint_colour(spec, f) if see else F.colour_of(spec, f)
 
     def _fill_share(self, spec, f):
         """How much of the fill shows in this frame (0..1): its structures' own opacity as drawn now."""
@@ -137,26 +156,41 @@ class FillFaces:
         box = (slice(zs[0], zs[-1] + 1), slice(ys[0], ys[-1] + 1), slice(xs[0], xs[-1] + 1))
         return surface(m[box], (zs[0], ys[0], xs[0]), 15, 1, soften=1, full_shape=m.shape)
 
-    def _apply_fill_faces(self, s, spec):
+    def _slice_grey_now(self):
+        """The slice's grey picture as drawn now ((y, x) uint8, shadows and crop included)."""
+        nz, ny, nx = self.shape
+        return np.asarray(self.img.point_data["I"]).reshape(ny, nx)
+
+    def _apply_fill_faces(self, s, spec, show_slice=True):
         self._apply_fill_surfaces(spec)
+        self._apply_fill_clouds(spec)
         acts = getattr(self, "fill_actors", None)
         if acts is None:
             acts = self.fill_actors = {}
         want = {}
         fl = [f for f in F.fills_of(spec) if f.get("on", True) and f.get("in_3d", "cut") == "cut"]
         if fl:
+            slice_on = show_slice and float(s.get("slice", 1.0)) >= 0.999 and not s.get("an")
             for ax, pos, side, through in self._face_planes(s):
-                pic = self._face_picture(spec, fl, ax, pos, side, through)
+                at_slice = slice_on and ax == 2 and through is None and abs(pos - (int(s.get("k", 0)) + 0.5)) < 1e-6
+                pic = self._face_picture(spec, fl, ax, pos, side, through, grey=self._slice_grey_now() if at_slice else None)
                 if pic is not None:
+                    if at_slice:  # on the slice's own points and right on it: drawn exactly as the slice is (a face a
+                        # voxel above it was shifted against the slice's grain when seen at an angle)
+                        k = int(s.get("k", 0))
+                        want[(ax, round(pos, 2))] = (ax, k + side * SLICE_LIFT, (pic, self._slice_grey_now()))
+                        continue
                     want[(ax, round(pos, 2))] = (ax, pos + side * FACE_LIFT, pic)
         for key, a in acts.items():
             if key not in want:
                 a.SetVisibility(False)
         for key, (ax, pos, pic) in want.items():
-            a = acts.get(key); pk = (pos, hash(pic.tobytes()))
+            a = acts.get(key); pk = (pos, hash(pic[0].tobytes() if isinstance(pic, tuple) else pic.tobytes()))
             if a is not None and getattr(a, "_fill_key", None) == pk:
                 a.SetVisibility(True); continue
-            mesh, alpha = self._face_mesh(ax, pos, pic)
+            mesh, alpha = self._slice_face(pos, *pic) if isinstance(pic, tuple) else self._face_mesh(ax, pos, pic)
+            if a is not None and getattr(a, "_point_face", False) != isinstance(pic, tuple):
+                self.pl.remove_actor(a, render=False); a = acts[key] = None
             if a is None:
                 a = acts[key] = self.pl.add_mesh(mesh, scalars="rgb", rgb=True, lighting=False, show_scalar_bar=False,
                                                  pickable=False, render=False)
@@ -164,8 +198,25 @@ class FillFaces:
                     a.mapper.AddClippingPlane(p)
                 a.mapper.SetResolveCoincidentTopologyToPolygonOffset()
             else:
-                a.mapper.SetInputData(mesh); a.mapper.SetScalarModeToUseCellData(); a.mapper.SelectColorArray("rgb")
+                a.mapper.SetInputData(mesh); a.mapper.SelectColorArray("rgb")
+                if isinstance(pic, tuple):
+                    a.mapper.SetScalarModeToUsePointFieldData()
+                else:
+                    a.mapper.SetScalarModeToUseCellData()
+            a._point_face = isinstance(pic, tuple)
             a._fill_key = pk; a.GetProperty().SetOpacity(alpha); a.SetVisibility(True)
+
+    def _slice_face(self, pos, pic, grey):
+        """A face on the slice (z) as the slice is drawn: colours on the voxel centres, smooth between them. Every cell
+        with a tinted corner is drawn; its other corners carry the slice's own grey, so the edge fades into the slice."""
+        pv = self.pv; nz, ny, nx = self.shape
+        img = pv.ImageData(dimensions=(nx, ny, 1), spacing=(1, 1, 1), origin=(0.0, 0.0, pos))
+        on = pic[..., 3] > 0
+        rgb = np.repeat(grey[..., None], 3, -1).astype(np.uint8); rgb[on] = pic[on, :3]
+        img.point_data["rgb"] = rgb.reshape(-1, 3)
+        c = on[:-1, :-1] | on[1:, :-1] | on[:-1, 1:] | on[1:, 1:]  # (cells (y, x), x fastest)
+        mesh = img.extract_cells(np.nonzero(c.ravel())[0]).extract_surface(algorithm="dataset_surface")
+        return mesh, 1.0
 
     def _face_mesh(self, ax, pos, pic):
         """(the filled pixels of a plane's picture as opaque square cells, one opacity for them all). Only the filled
@@ -181,9 +232,11 @@ class FillFaces:
         alpha = float(flat[keep, 3].max()) / 255.0 if keep.any() else 1.0
         return mesh, alpha
 
-    def _face_picture(self, spec, fl, ax, pos, side, through=None):
+    def _face_picture(self, spec, fl, ax, pos, side, through=None, grey=None):
         """RGBA (in the order of the plane's points) of every fill on one plane, or None when none crosses it. through
-        (lo, hi): every fill between those voxels along the axis, seen along it."""
+        (lo, hi): every fill between those voxels along the axis, seen along it. grey ((y, x) uint8): the slice drawn
+        under this face; a fill with blend "tint" (the default) then shows it through, coloured, with soft edges, as
+        opaque cells (a see-through face made the whole picture see-through: +160 ms)."""
         nz, ny, nx = self.shape; n = (nx, ny, nz)[ax]
         i = int(np.clip(np.floor(pos + 0.5) if side > 0 else np.floor(pos - 0.5) + 0, 0, n - 1))
         out = None
@@ -206,6 +259,8 @@ class FillFaces:
                 continue
             if out is None:
                 out = np.zeros(sl.shape + (4,), np.uint8)
+            if grey is not None and f.get("blend", "tint") == "tint":
+                self._tint(out, grey, sl, spec, f, share); continue
             c = np.asarray(hex2rgb(F.colour_of(spec, f)), np.float32) * 255
             tex = float(f.get("texture", 0.0) or 0.0)
             if tex > 0:  # paint texture: the Painted look's speckle, fixed to the voxels (NumPy noise)
@@ -219,3 +274,92 @@ class FillFaces:
                 out[sl, :3] = c.astype(np.uint8)
             out[sl, 3] = int(round(255 * float(f.get("opacity", 1.0)) * share))
         return out
+
+    def _tint(self, out, grey, sl, spec, f, share):
+        """The slice under the fill, coloured (2026-12-21, the user: "subtle, and still see the things inside it", like
+        easymode's cytoplasm): each pixel keeps the slice's lightness and takes the fill's colour, by the fill's opacity,
+        fading out over TINT_EDGE pixels at its edge. Fills on the same plane tint one after another."""
+        from scipy import ndimage as nd
+        a = nd.gaussian_filter(sl.astype(np.float32), TINT_EDGE) if TINT_EDGE > 0 else sl.astype(np.float32)
+        a = np.maximum(a, sl) * float(f.get("opacity", 1.0)) * share  # (full strength inside, soft only outside)
+        on = a > 0.03
+        if not on.any():
+            return
+        c = np.asarray(hex2rgb(F.tint_colour(spec, f)), np.float32)
+        c = (c + (1.0 - c) * TINT_LIGHT) * TINT_GAIN
+        had = out[..., 3] > 0
+        base = np.where(had[..., None], out[..., :3], grey[..., None]).astype(np.float32)[on]
+        g = grey.astype(np.float32)[on][:, None]
+        k = a[on][:, None]
+        out[on, :3] = np.clip(base * (1.0 - k) + np.clip(g * c[None, :], 0, 255) * k, 0, 255).astype(np.uint8)
+        out[on, 3] = 255
+
+
+    def _apply_fill_clouds(self, spec):
+        """Fills shown as a soft cloud (in_3d "cloud", the cytoplasm's default): a volume of the mask binned to at most
+        CLOUD_CELLS cells across and smoothed, in the fill's colour, its opacity by the fill's strength. Clipped like the
+        structures (reveal plane and clip box); never in outlines (hidden in the id pass)."""
+        clouds = getattr(self, "fill_clouds", None)
+        if clouds is None:
+            clouds = self.fill_clouds = {}
+        want = {}
+        for f in F.fills_of(spec):
+            if not f.get("on", True) or f.get("in_3d", "cut") != "cloud":
+                continue
+            share = self._fill_share(spec, f) * float(f.get("opacity", F.CLOUD_DEFAULT))
+            if share <= 0.002:
+                continue
+            m = self.fill_mask(spec, f)
+            if m is None or not m.any():
+                continue
+            want[f["id"]] = (f, m, share)
+        for fid, v in clouds.items():
+            if fid not in want:
+                v.SetVisibility(False)
+        for fid, (f, m, share) in want.items():
+            v = clouds.get(fid)
+            if v is None or getattr(v, "_fill_mask", None) is not m:
+                if v is not None:
+                    self.pl.remove_actor(v, render=False)
+                v = clouds[fid] = self._cloud_actor(m); v._fill_mask = m
+            self._cloud_look(v, F.tint_colour(spec, f), share); v.SetVisibility(True)
+
+    def _cloud_grid(self, m):
+        """(point grid of the cover 0..1, binned and smoothed) of a mask (z, y, x) in voxel coordinates."""
+        from scipy import ndimage as nd
+        nz, ny, nx = m.shape
+        bxy = max(1, int(np.ceil(max(nx, ny) / CLOUD_CELLS))); bz = max(1, min(bxy, int(np.ceil(nz / 32))))
+        pz, py, px = (-nz) % bz, (-ny) % bxy, (-nx) % bxy
+        mm = np.pad(m, ((0, pz), (0, py), (0, px))) if (pz or py or px) else m
+        Z, Y, X = mm.shape[0] // bz, mm.shape[1] // bxy, mm.shape[2] // bxy
+        c = mm.reshape(Z, bz, Y, bxy, X, bxy).mean((1, 3, 5), dtype=np.float32)
+        c = nd.gaussian_filter(c, CLOUD_SMOOTH, mode="constant")  # (the cloud fades at the box's edges too)
+        g = self.pv.ImageData(dimensions=(X, Y, Z), spacing=(bxy, bxy, bz),
+                              origin=((bxy - 1) / 2.0, (bxy - 1) / 2.0, (bz - 1) / 2.0))
+        g.point_data["cover"] = np.ascontiguousarray(c.transpose(2, 1, 0)).ravel(order="F")
+        return g
+
+    def _cloud_actor(self, m):
+        import vtk
+        g = self._cloud_grid(m)
+        mapper = vtk.vtkSmartVolumeMapper(); mapper.SetInputData(g); mapper.SetBlendModeToComposite()
+        mapper.SetScalarModeToUsePointFieldData(); mapper.SelectScalarArray("cover")
+        mapper.AddClippingPlane(self.plane)
+        for p in self.cplanes:
+            mapper.AddClippingPlane(p)
+        prop = vtk.vtkVolumeProperty(); prop.SetInterpolationTypeToLinear(); prop.ShadeOff()
+        prop.SetScalarOpacityUnitDistance(CLOUD_UNIT)
+        v = vtk.vtkVolume(); v.SetMapper(mapper); v.SetProperty(prop); v.SetPickable(False)
+        self.pl.renderer.AddVolume(v)
+        return v
+
+    def _cloud_look(self, v, colour, share):
+        import vtk
+        key = (colour, round(share, 3))
+        if getattr(v, "_look", None) == key:
+            return
+        r, g, b = hex2rgb(colour); a = CLOUD_MAX * min(1.0, share)
+        ct = vtk.vtkColorTransferFunction(); ct.AddRGBPoint(0.0, r, g, b); ct.AddRGBPoint(1.0, r, g, b)
+        ot = vtk.vtkPiecewiseFunction()  # (cover 0..0.15: nothing; then up to full strength where all is cytoplasm)
+        ot.AddPoint(0.0, 0.0); ot.AddPoint(0.15, 0.0); ot.AddPoint(0.4, a * 0.35); ot.AddPoint(0.7, a * 0.75); ot.AddPoint(1.0, a)
+        v.GetProperty().SetColor(ct); v.GetProperty().SetScalarOpacity(ot); v._look = key

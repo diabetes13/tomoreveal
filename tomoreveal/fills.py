@@ -35,6 +35,7 @@ LEAK_SHARE = 0.08        # a clicked fill covering more than this share of the b
 WALL_NEAR = 3            # voxels: slices count where walls are this close to the fill's edge
 WALL_SHARE = 0.5         # ... along this share of its edge
 TOWARDS_WHITE = 0.55     # the default colour: the parent's, this far towards white
+TINT_DEFAULT = 0.55      # a new fill's strength: a tint of the slice, the density still readable (2026-12-21)
 NO_PARENT = "#e0b060"    # without a parent: a warm sand that shows on dark and light (a pale grey vanished)
 CACHE_VERSION = b"bg-fills-1"
 
@@ -50,12 +51,46 @@ class Leak(UserError):
 
 def new_fill(source, name=None, **kw):
     f = {"id": secrets.token_hex(4), "name": name or "Fill", "on": True, "source": source, "method": "auto",
-         "bridge_nm": 16.0, "surrounded_dirs": 7, "gap": 1, "colour": None, "opacity": 1.0, "texture": 0.0,
+         "bridge_nm": 16.0, "surrounded_dirs": 7, "gap": 1, "colour": None, "opacity": TINT_DEFAULT, "blend": "tint", "texture": 0.0,
          "legend": None, "in_3d": "cut"}
     f.update(kw)
     if source.get("kind") == "drawn":
         f["in_3d"] = "cut"  # (a wash behind everything shows only where it is cut)
     return f
+
+
+CYTOPLASM_COLOUR = "#00d8e6"  # easymode's cyan (the user's example, 2026-12-21)
+CLOUD_DEFAULT = 0.5           # a new cloud's strength (opacity)
+INSIDE_WORDS = ("er", "endoplasmic", "golgi", "nucleus", "nuclear", "mitochondria", "mitochondrion", "lysosome",
+                "endosome", "vacuole")
+
+
+def leaves_inside(name):
+    """Structures whose inside is not cytoplasm: vesicles and organelles, the ER, the Golgi, mitochondria, nuclei."""
+    import re
+    words = re.findall(r"[a-z]+", str(name).lower())
+    return vesicle_like(name) or any(w in INSIDE_WORDS or w.startswith(("mito", "endopl")) for w in words)
+
+
+def new_cytoplasm(spec, ds, **kw):
+    """The cytoplasm, as easymode shows it: a background label when the data has one (Dragonfly's "background" is the
+    space around the structures), else the free space; the insides of vesicles and organelles left out; a soft cloud."""
+    classes = spec.get("classes") or {}
+    names = {c["key"]: (classes.get(c["key"]) or {}).get("name", c.get("name", "")) for c in ds.classes.values()}
+    bg = next((c["key"] for c in ds.classes.values() if c.get("background") and c.get("kind") != "model"), None)
+    out = [c["key"] for k, c in ds.classes.items()
+           if not c.get("background") and c.get("kind") != "model" and k not in getattr(ds, "_models", {})
+           and leaves_inside(names[c["key"]])]
+    f = new_fill({"kind": "cytoplasm", "from": bg, "leave_out": out}, name="Cytoplasm", colour=CYTOPLASM_COLOUR,
+                 opacity=CLOUD_DEFAULT, legend="cytoplasm", in_3d="cloud", gap=0)
+    f.update(kw)
+    return f
+
+
+def cytoplasm_mask(base, occupied, inside):
+    """The cytoplasm: base (a background label; None = everywhere) without the structures and the insides left out."""
+    out = ~occupied if base is None else (base & ~occupied)
+    return out & ~inside
 
 
 def fills_of(spec):
@@ -93,6 +128,15 @@ def legend_text(f):
     if not t:
         return ""
     return t if t.lower().endswith("(illustration)") else t + " (illustration)"
+
+
+def tint_colour(spec, f):
+    """The colour a tint takes: the fill's own, else its structure's at full strength (a tint is see-through, so the
+    paler colour of a flat fill is not needed), else NO_PARENT."""
+    if f.get("colour"):
+        return f["colour"]
+    ps = [k for k in parents(f) if k in (spec.get("classes") or {})]
+    return (spec["classes"][ps[0]].get("color") or "#888888") if ps else NO_PARENT
 
 
 def colour_of(spec, f):
@@ -508,6 +552,20 @@ def compute(spec, ds, f, cancelled=None):
         for p in s.get("points") or []:
             out |= flood(walls, occ, p, vox, float(f.get("bridge_nm", 16.0)), s.get("lines"))
         report = {"filled": int(out.sum())}
+    elif kind == "cytoplasm":
+        base = None; bk = ds.id_of(s["from"]) if s.get("from") else None
+        if bk is not None and ds.bbox.get(bk) is not None:
+            base = np.zeros(ds.shape, bool); base[ds.bbox[bk]] = ds.mask(bk, ds.bbox[bk])
+        keep = [k for k in s.get("leave_out") or [] if ds.id_of(k) is not None]
+        lum = np.zeros(ds.shape, bool)
+        if keep:
+            lum, _ = compute(spec, ds, new_fill({"kind": "inside", "structures": keep, "objects": "all"},
+                                                bridge_nm=f.get("bridge_nm", 16.0), gap=0), cancelled)  # (no ring left)
+            lum = np.zeros(ds.shape, bool) if lum is None else lum
+        out = cytoplasm_mask(base, occ, lum)
+        report = {"filled": int(out.sum()), "from": "label" if base is not None else "free"}
+        save_cached(key, out, report)
+        return out, report
     elif kind == "drawn":
         zr = s.get("z") or [0, ds.shape[0] - 1]
         out = whole_area(occ, zr) if s.get("polygon") in (None, "all") else drawn(occ, s["polygon"], zr)
@@ -521,6 +579,9 @@ def compute(spec, ds, f, cancelled=None):
 
 def summary(report):
     """'206 objects filled, 48 not' for the inside of structures; '' otherwise."""
+    if report.get("from") in ("label", "free"):
+        return ("Cytoplasm from the background label" if report["from"] == "label"
+                else "Cytoplasm: the space no structure takes") + ", without the insides of vesicles and organelles"
     n = sum(v for k, v in report.items() if k in METHODS); none = int(report.get("none", 0))
     if not n and not none:
         return ""

@@ -11,7 +11,6 @@ from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
 from . import fills as F
 from .gui_clicks import Mode
-from .gui_data import clear_layout
 from .gui_theme import DIM
 from .gui_widgets import flow_row
 
@@ -22,7 +21,9 @@ HOW_TIPS = ("Automatic: for each object, the first way that works, in the order 
             "Holes in each slice: holes closed in each slice (a vesicle cut open at the top and bottom of the lamella).\n"
             "Small gaps bridged: as each slice, after closing gaps up to the size below.\n"
             "Mostly surrounded: space with the object round it in almost every direction (open C-shapes).")
-IN_3D = (("cut", "Only where cut open"), ("always", "Always"))
+IN_3D = (("cut", "Only where cut open"), ("always", "Always"), ("cloud", "Soft cloud"))
+CLOUD_TIP = ("Soft cloud: a see-through cloud in 3D, denser where there is more of it; the structures inside it stay "
+             "readable (as easymode shows the cytoplasm).")
 ALWAYS_TIP = "The fill is drawn as a solid shape in 3D. It may hide the structures around it."
 CUT_TIP = ("Only where cut open: the fill shows as a flat face where the slice, a cut with faces or a cross-section "
            "crosses it; never as a solid shape.")
@@ -51,6 +52,18 @@ def ask_colour(win, start):
 
 
 # ---- making fills in a thread
+
+def clear_layout(lay):
+    """Empty a page whose own buttons rebuild it (Delete this fill, a row's colour): the old rows are hidden at once and
+    stay in the page until Qt deletes them after the click. setParent(None) handed them to Python, which freed the
+    clicked button while its click still ran: the user's crash in the next walk over the widgets (2026-12-21)."""
+    while lay.count():
+        item = lay.takeAt(0); w = item.widget(); sub = item.layout()
+        if w is not None:
+            w.hide(); w.deleteLater()
+        elif sub is not None:
+            clear_layout(sub); sub.deleteLater()
+
 
 class _Job(QtC.QObject):
     done = QtC.Signal(object)
@@ -167,6 +180,21 @@ def add_whole(win):
     f = F.new_fill({"kind": "drawn", "polygon": "all", "z": [int(zr[0]), int(zr[1])]}, name="Whole segmented area",
                    colour="#ece6da")
     _commit_new(w, f, "Added a wash over the whole segmented area. It shows only where the volume is cut open.")
+
+
+def add_cytoplasm(win):
+    """The cytoplasm as a soft cloud (2026-12-21, like easymode): a background label when there is one, else the free
+    space; the insides of vesicles and organelles left out."""
+    w = win
+    if w.spec is None or w.st.ds is None:
+        return
+    if not w.st.ds.has_seg():
+        w.say("Load a segmentation first (Data step).", "err"); return
+    f = F.new_cytoplasm(w.spec, w.st.ds)
+    frm = f["source"]["from"]
+    where = (f"from the label \"{(w.spec['classes'].get(frm) or {}).get('name', frm)}\"" if frm
+             else "from the space no structure takes")
+    _commit_new(w, f, f"Added the cytoplasm {where}, as a soft cloud. Its strength and colour are in its settings.")
 
 
 class InsideDialog(QtW.QDialog):
@@ -456,6 +484,9 @@ class FillsPanel(QtW.QWidget):
         self.actions["between"] = menu.addAction("Fill between two objects", lambda: self.win.clicks.start(FillBetween()))
         self.actions["region"] = menu.addAction("Draw a region (seen from above)", lambda: self.win.clicks.start(FillRegion()))
         self.actions["whole"] = menu.addAction("Whole segmented area", lambda: add_whole(self.win))
+        self.actions["cytoplasm"] = menu.addAction("Cytoplasm (soft cloud)", lambda: add_cytoplasm(self.win))
+        self.actions["cytoplasm"].setToolTip("The space around the structures, as a see-through cloud in 3D; the insides "
+                                             "of vesicles and organelles left out")
         self.add_btn.setMenu(menu); head.addWidget(self.add_btn); v.addLayout(head)
         self.note = QtW.QLabel("Fills show where the volume is cut open: at the slice, a cut with faces or a "
                                "cross-section.")
@@ -575,7 +606,9 @@ class FillSettings(QtW.QWidget):
         for val, text in IN_3D:
             show.addItem(text, val)
         show.setItemData(0, CUT_TIP, QtC.Qt.ToolTipRole); show.setItemData(1, ALWAYS_TIP, QtC.Qt.ToolTipRole)
-        show.setCurrentIndex(max(0, show.findData(f.get("in_3d", "cut")))); show.setToolTip(CUT_TIP + "\n" + "Always: " + ALWAYS_TIP)
+        show.setItemData(2, CLOUD_TIP, QtC.Qt.ToolTipRole)
+        show.setCurrentIndex(max(0, show.findData(f.get("in_3d", "cut"))))
+        show.setToolTip(CUT_TIP + "\n" + "Always: " + ALWAYS_TIP + "\n" + CLOUD_TIP)
         show.setEnabled(kind != "drawn")
         show.activated.connect(lambda i: self.change(lambda f: f.__setitem__("in_3d", show.itemData(i)), now=True))
         self.form.addRow("Show in 3D", show)
@@ -603,6 +636,10 @@ class FillSettings(QtW.QWidget):
             lines.clicked.connect(lambda: self._drop(f["id"], "lines"))
             self.form.addRow(QtW.QLabel(f"{n} point{'s' if n != 1 else ''} clicked, {m} closing line{'s' if m != 1 else ''}."))
             self.form.addRow(flow_row(edit, last, lines))
+        if kind == "cytoplasm":
+            self.summary = QtW.QLabel(""); self.summary.setWordWrap(True); self.form.addRow(self.summary)
+            rep = self._report()
+            self.summary.setText(F.summary(rep) + "." if rep is not None else "The cytoplasm is being worked out ...")
         if kind == "inside":
             self.summary = QtW.QLabel(""); self.summary.setWordWrap(True); self.form.addRow(self.summary)
             rep = self._report()

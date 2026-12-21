@@ -61,3 +61,26 @@ def test_long_messages_with_a_button_and_the_fill_message(window, monkeypatch, t
     row = win.parts_panel._section_depth; lab = row.lab
     assert lab.fontMetrics().horizontalAdvance(lab.text()) + 6 <= lab.width(), lab.text()
     assert not errors
+
+
+def test_deleting_a_fill_with_its_own_button_and_undo(window, monkeypatch, tmp_path):
+    """The user's crash (2026-12-21): Delete this fill rebuilt the page that holds the button while its click ran."""
+    import gc
+    from PySide6 import QtWidgets as QtW
+    monkeypatch.setenv("TOMOREVEAL_DATA_DIR", str(tmp_path / "data"))
+    app, win, errors = window
+    ves = next(c["key"] for c in win.st.ds.classes.values() if c["name"] == "vesicles")
+    monkeypatch.setattr(gf, "ask_inside", lambda w, ch, st: {"keys": [ves], "method": "auto", "bridge_nm": 16.0})
+    win.show_step(win.STEP_STRUCTURES); pump(app)
+    for _ in range(2):
+        gf.add_inside(win); pump(app); gf.wait(win); pump(app)
+        assert win.inspector.current() == "fill"
+        rm = next(b for b in win.fill_settings.findChildren(QtW.QPushButton) if b.text() == "Delete this fill" and not b.isHidden())
+        seen = []  # a slot after the page's own: is the clicked button still alive, held by the page?
+        rm.clicked.connect(lambda *_: (gc.collect(), seen.append(rm.parent() is not None)))
+        rm.click(); gc.collect(); pump(app)
+        assert seen == [True], "the button was taken out of its page (and freed) while its click ran"
+        assert not F.fills_of(win.spec)
+        win.editor.undo(); pump(app); assert len(F.fills_of(win.spec)) == 1
+        win.editor.redo(); pump(app); assert not F.fills_of(win.spec)
+    assert not errors

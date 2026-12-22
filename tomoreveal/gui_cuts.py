@@ -425,7 +425,9 @@ def part_rows(panel, pid, p, form):
     for c in cs:
         if c["id"] not in on:
             continue
-        name = c.get("name") or "Cut"; kinds = ("none",) + cm.MOVES[c["shape"]]; m = mv.get(c["id"], {"kind": "none"})
+        name = c.get("name") or "Cut"; m = mv.get(c["id"], {"kind": "none"})
+        kinds = ("none",) + tuple(k for k in cm.MOVES[c["shape"]] if k != "custom" or m["kind"] == "custom")
+        # (2026-12-18, the user: "from a start you set" was not clear; kept only for parts that already use it)
         combo = QtW.QComboBox(); combo.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         combo.setMinimumContentsLength(24)
         for k in kinds:

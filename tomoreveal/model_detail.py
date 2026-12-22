@@ -20,7 +20,7 @@ CLOSE = (("as from afar", "same"), ("fine surface", "surface"), ("cartoon (ribbo
          ("atoms as sticks", "sticks"), ("atoms as balls", "balls"))
 CLOSE_MESH = (("as from afar", "same"), ("full detail", "full"))  # 2026-12-15: a heavy mesh (.glb)
 CLOSE_AT = 0.3           # the model fills 30 % of the picture height
-FINE_RESOLUTION = 2.5    # Å
+FINE_RESOLUTION = 2.0    # Å (2026-12-18: 2 Å, the user)
 SAMPLES = 6              # spline points per residue (cartoon)
 SIDES = 10               # points round a ribbon's cross-section
 WIDTH = {"H": (1.6, 0.3), "E": (1.6, 0.3), "C": (0.35, 0.35)}  # half width, half thickness (Å)
@@ -28,6 +28,20 @@ ARROW = 2.4              # half width where a strand's arrow head starts (Å)
 BOND = 1.9               # Å: atoms closer than this are bonded (sticks)
 STICK, KNOB = 0.2, 0.3   # Å: stick and atom radius
 MANY_BONDS = 600_000
+FINE_UP_TO, MID_UP_TO = 50_000, 200_000  # 2026-12-17 (the user: "the zoomed in version looks jagged"): round shapes get
+
+
+def facets(n, fine, mid, coarse):        # more sides when there are few of them (atoms, bonds, residues)
+    """fine for up to FINE_UP_TO pieces, mid up to MID_UP_TO, else coarse (the picture stays quick to draw)."""
+    return fine if n <= FINE_UP_TO else mid if n <= MID_UP_TO else coarse
+
+
+def sphere_res(n):
+    """(theta, phi) of a ball drawn n times: about 4 M triangles at most before the coarsest."""
+    return (14, 10) if n <= 15_000 else (10, 7) if n <= 60_000 else (8, 6) if n <= MANY_ATOMS_BALLS else (6, 4)
+
+
+MANY_ATOMS_BALLS = 200_000
 KEEP = 6
 
 
@@ -122,6 +136,8 @@ def cartoon(mf):
     """Ribbons of every chain (Å, the model's frame) with point data "chain"."""
     import pyvista as pv
     pts_all, faces_all, chain_all, base = [], [], [], 0
+    n_res = sum(len(ca) for ca in mf.ca)
+    SIDES, SAMPLES = facets(n_res * 8, 16, 12, 10), facets(n_res * 8, 8, 7, 6)  # (rounder, smoother ribbons when small)
     th = np.linspace(0, 2 * np.pi, SIDES, endpoint=False)
     for i, ca in enumerate(mf.ca):
         if len(ca) < 3:
@@ -186,10 +202,10 @@ def sticks(mf, only=None):
     halves = np.c_[pairs[:, 0], n + np.arange(len(pairs)), n + np.arange(len(pairs)), pairs[:, 1]].reshape(-1, 2)
     lines = pv.PolyData(pts, lines=np.c_[np.full(len(halves), 2), halves].ravel())
     lines.point_data["chain"] = np.r_[mf.chain, mf.chain[pairs[:, 0]]].astype(np.int32)
-    tubes = lines.tube(radius=STICK, n_sides=6)
+    tubes = lines.tube(radius=STICK, n_sides=facets(len(pairs), 14, 10, 6))
     if "chain" not in tubes.point_data:
         tubes.point_data["chain"] = np.zeros(tubes.n_points, np.int32)
-    ball = pv.Sphere(radius=KNOB, theta_resolution=6, phi_resolution=4)
+    th_, ph_ = sphere_res(len(xyz)); ball = pv.Sphere(radius=KNOB, theta_resolution=th_, phi_resolution=ph_)
     g = pv.PolyData(xyz).glyph(geom=ball, scale=False, orient=False)
     g.point_data["chain"] = np.repeat(mf.chain, ball.n_points).astype(np.int32)
     out = pv.merge([tubes.triangulate(), g.triangulate()])
@@ -205,6 +221,8 @@ def close_mesh(mf, how, look=None):
     sel = M.residue_atoms(mf, look.get("sticks_for"))
     if not own and sel is None:
         return _one(mf, how, look)
+    if isinstance(how, tuple):  # (fine pieces: only with one look for every chain)
+        how = "same"
     import pyvista as pv
     hows = {i: own.get(i, how) for i in range(len(mf.chains))}
     parts = []
@@ -229,6 +247,8 @@ def close_mesh(mf, how, look=None):
 
 def _one(mf, how, look):
     look = dict(look or {})
+    if isinstance(how, tuple) and how and how[0] == "tiles":  # 2026-12-18: fine where seen, from afar elsewhere
+        return with_tiles(mf, look, how[1], how[2])
     if how in ("same", "mix"):
         return M.drawn(mf, look)
     if how == "surface":
@@ -242,13 +262,160 @@ def _one(mf, how, look):
     return M.drawn(mf, dict(look, draw="balls"))
 
 
+# ---- 2026-12-18 (the user: "2 Å by default, only rendered where it is seen"): the molecular surface in pieces
+TILE = 48.0               # Å: the side of one piece (about; a whole number of grid steps)
+FINE_PX = 6.0             # the far surface looks coarse once its resolution spans this many pixels: pieces there
+MAX_TILES = 240           # pieces made for one picture at most (nearest first)
+_TILES = {}; _TILE_KEEP = 800
+
+
+def _lattice(mf, res):
+    """(origin Å, step Å, steps per piece, piece side Å) shared by every piece of this model at this resolution."""
+    step = res / 3.0; k = max(8, int(round(TILE / step)))
+    return mf.atoms.min(0) - 3 * res - TILE, step, k, k * step
+
+
+def _bins(mf, res):
+    """{piece index (i, j, k): atom indices} (kept on the ModelFile)."""
+    got = mf.__dict__.setdefault("_tile_bins", {})
+    if res in got:
+        return got[res]
+    lo0, _step, _k, side = _lattice(mf, res)
+    ix = np.floor((mf.atoms - lo0) / side).astype(np.int64)
+    order = np.lexsort((ix[:, 2], ix[:, 1], ix[:, 0])); ixs = ix[order]
+    cut = np.flatnonzero(np.any(np.diff(ixs, axis=0) != 0, axis=1)) + 1
+    out = {tuple(int(v) for v in ixs[a]): order[a:b] for a, b in zip(np.r_[0, cut], np.r_[cut, len(order)])}
+    got[res] = out
+    return out
+
+
+def _tile_field(mf, res, idx):
+    """(field, origin, step) of piece idx: the atoms near it blurred to res, on the shared lattice."""
+    from scipy import ndimage
+    lo0, step, k, side = _lattice(mf, res); pad = 3 * res; bins = _bins(mf, res)
+    near = [bins[n] for n in ((idx[0] + a, idx[1] + b, idx[2] + c) for a in (-1, 0, 1) for b in (-1, 0, 1) for c in (-1, 0, 1))
+            if n in bins]
+    t_lo = lo0 + np.asarray(idx, float) * side
+    i0 = np.asarray(idx) * k - int(np.ceil(pad / step)); n = k + 1 + 2 * int(np.ceil(pad / step))
+    if not near:
+        return None
+    at = mf.atoms[np.concatenate(near)]
+    ij = np.rint((at - lo0) / step).astype(np.int64) - i0
+    ok = np.all((ij >= 0) & (ij < n), axis=1); ij = ij[ok]
+    if not len(ij):
+        return None
+    g = np.zeros((n, n, n), np.float32)
+    np.add.at(g, (ij[:, 2], ij[:, 1], ij[:, 0]), 1.0)
+    g = ndimage.gaussian_filter(g, res / 2.6 / step)
+    c = int(np.ceil(pad / step)); g = g[c:c + k + 1, c:c + k + 1, c:c + k + 1]
+    return g, t_lo, step
+
+
+def _level(mf, res):
+    """The surface level of the pieces (one for the whole model, so neighbours meet): as models.field's rule, measured
+    around the atom nearest the middle."""
+    got = mf.__dict__.setdefault("_tile_level", {})
+    if res not in got:
+        lo0, step, k, side = _lattice(mf, res)
+        mid = mf.atoms[int(np.argmin(np.linalg.norm(mf.atoms - np.median(mf.atoms, 0), axis=1)))]
+        idx = tuple(int(v) for v in np.floor((mid - lo0) / side))
+        f = _tile_field(mf, res, idx)
+        g, t_lo, _ = f
+        a = mf.atoms[_bins(mf, res)[idx]]
+        ij = np.clip(np.rint((a - t_lo) / step).astype(int), 0, k)
+        got[res] = 0.3 * float(np.median(g[ij[:, 2], ij[:, 1], ij[:, 0]]))
+    return got[res]
+
+
+def tile_mesh(mf, res, idx):
+    """The fine surface of one piece (Å, the model's frame; point data "chain"), or None. Kept."""
+    key = (id(mf), float(res), tuple(idx))
+    with _LOCK:
+        hit = _TILES.get(key)
+    if hit is not None and hit[0] is mf:
+        return hit[1]
+    f = _tile_field(mf, res, idx); out = None
+    if f is not None:
+        g, t_lo, step = f
+        out = M._contour(g, t_lo, np.full(3, step), _level(mf, res), edges_fixed=True)
+        if out is not None and out.n_points:
+            from scipy.spatial import cKDTree
+            near = np.concatenate([b for n, b in _bins(mf, res).items()
+                                   if max(abs(n[0] - idx[0]), abs(n[1] - idx[1]), abs(n[2] - idx[2])) <= 1])
+            _, j = cKDTree(mf.atoms[near]).query(np.asarray(out.points))
+            out.point_data["chain"] = mf.chain[near[j]].astype(np.int32)
+    with _LOCK:
+        while len(_TILES) >= _TILE_KEEP:
+            _TILES.pop(next(iter(_TILES)))
+        _TILES[key] = (mf, out)
+    return out
+
+
+def seen_tiles(mf, look, pos, d, up, angle, scale, H, fine=False):
+    """2026-12-18: (resolution, pieces) of the fine surface this camera needs, or None. The camera in Å in the model's
+    frame (pos, unit view direction d, up); angle (perspective, degrees) or scale (orthographic, Å); H picture pixels.
+    A piece is made where it is in view and near enough that the far surface would look coarse (FINE_PX), at the
+    resolution set for the model (fine: at most FINE_RESOLUTION, the close-up's "fine surface")."""
+    if mf.kind != "atoms" or not len(mf.atoms):
+        return None
+    res = M.wanted_resolution(look); far = M.far_resolution(mf, look)  # (the resolution set; fine: the close-up's
+    if fine:                                                            # "fine surface", at most FINE_RESOLUTION)
+        res = min(FINE_RESOLUTION, res)
+    if far <= res + 0.25:
+        return None
+    lo0, _step, _k, side = _lattice(mf, res); r = side * np.sqrt(3) / 2
+    idx = np.array(list(_bins(mf, res)), np.int64)
+    if not len(idx):
+        return None
+    cen = lo0 + (idx + 0.5) * side; v = cen - np.asarray(pos, float); z = v @ np.asarray(d, float)
+    lat = np.linalg.norm(v - z[:, None] * np.asarray(d, float), axis=1)
+    if scale is not None:
+        ppa = H / (2.0 * float(scale)); vis = (z > -r) & (lat < 2.2 * float(scale) + r)
+        need = vis & (far * ppa > FINE_PX)
+    else:
+        t = np.tan(np.radians(float(angle)) / 2); zn = np.maximum(z - r, 1e-3)
+        vis = (z > -r) & (lat < (np.maximum(z, 0) + r) * t * 2.0 + r)  # (2.0: wide pictures and a margin)
+        need = vis & (far * H / (2.0 * zn * t) > FINE_PX)
+    pick = np.flatnonzero(need)
+    if not len(pick):
+        return None
+    pick = pick[np.argsort(z[pick])][:MAX_TILES]
+    return res, tuple(sorted(tuple(int(x) for x in idx[i]) for i in pick))
+
+
+def with_tiles(mf, look, res, tiles):
+    """The far surface with the pieces in `tiles` swapped for their fine surface (Å, the model's frame)."""
+    import pyvista as pv
+    far = M.drawn(mf, look)
+    lo0, _step, _k, side = _lattice(mf, res)
+    want = set(tiles)
+    if far.n_cells:
+        f = far.faces.reshape(-1, 4)[:, 1:]; cen = np.asarray(far.points)[f].mean(1)
+        ix = np.floor((cen - lo0) / side).astype(np.int64)
+        drop = np.fromiter((tuple(t) in want for t in ix), bool, len(ix))
+        if drop.any():
+            far = far.extract_cells(np.flatnonzero(~drop)).extract_surface(algorithm="dataset_surface")
+    parts = [far] if far.n_cells else []
+    for t in tiles:
+        m = tile_mesh(mf, res, t)
+        if m is not None and m.n_cells:
+            parts.append(m)
+    if not parts:
+        return pv.PolyData()
+    out = pv.merge(parts) if len(parts) > 1 else parts[0]
+    out = out.triangulate()
+    if "chain" in out.point_data:
+        out.point_data["chain"] = np.asarray(out.point_data["chain"]).astype(np.int32)
+    return out
+
+
 # ---- made once, kept
 _KEPT = {}; _LOCK = threading.Lock()
 
 
 def key_of(m, vox, how):
     import os
-    st = os.stat(m["path"]); look = m.get("look") or {}
+    st = os.stat(m["path"]); look = {k: v for k, v in (m.get("look") or {}).items() if k != "close"}
     return (m["path"], st.st_size, st.st_mtime, how, look.get("colour"), look.get("resolution"), repr(m.get("place")), float(vox),
             repr(look.get("chains")), look.get("others"),  # (2026-12-15: highlighted chains)
             repr(sorted((look.get("chain_draw") or {}).items())), repr(look.get("sticks_for")))  # (2026-12-16)

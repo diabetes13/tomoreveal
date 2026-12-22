@@ -242,6 +242,14 @@ def flip_spec(spec, shape, axes):
         mv = p.get("move")  # Phase 9: a direction of its own turns with the volume
         if isinstance(mv, dict) and isinstance(mv.get("axis"), list) and len(mv["axis"]) == 3:
             mv["axis"] = offset(mv["axis"])
+        sc = p.get("step_camera")  # 2026-12-17 Steps: the same place, seen from the mirrored side
+        if isinstance(sc, dict) and sc.get("c") is not None and sc.get("pos") is not None:
+            sc["c"], sc["pos"] = pt(sc["c"]), pt(sc["pos"])
+            if sc.get("up") is not None:
+                sc["up"] = offset(sc["up"])
+        if isinstance(p.get("model_place"), dict):  # 2026-12-17 Steps stage 2: a model's place in this part
+            from .models import flip_place
+            p["model_place"] = {k: flip_place(v, axes, shape) if isinstance(v, dict) else v for k, v in p["model_place"].items()}
         cam = p.get("camera")  # beside a path: still beside the same thing (z does not change which side is left)
         if isinstance(cam, dict) and cam.get("side") in ("left", "right") and ("x" in axes) != ("y" in axes):
             cam["side"] = "right" if cam["side"] == "left" else "left"
@@ -330,6 +338,14 @@ def rescale_spec(spec, to_point, to_length, to_index, shape=None):
             om["centre"] = pt(om["centre"])
         if isinstance(p.get("section"), dict) and p["section"].get("depth") is not None:  # PLAN-looks 8.4 (voxels)
             p["section"]["depth"] = to_length(p["section"]["depth"])
+        sc = p.get("step_camera")  # 2026-12-17 Steps
+        if isinstance(sc, dict) and sc.get("c") is not None and sc.get("pos") is not None:
+            sc["c"], sc["pos"] = pt(sc["c"]), pt(sc["pos"])
+            if isinstance(sc.get("scale"), (int, float)):
+                sc["scale"] = to_length(sc["scale"])
+        if isinstance(p.get("model_place"), dict):  # 2026-12-17 Steps stage 2
+            from .models import rescale_place
+            p["model_place"] = {k: rescale_place(v, to_point) if isinstance(v, dict) else v for k, v in p["model_place"].items()}
         cam = p.get("camera")
         if p.get("type") == "path" and isinstance(cam, dict) and cam.get("distance") is not None:
             cam["distance"] = to_length(cam["distance"])  # in units of 60 voxels: the same distance in nm
@@ -620,12 +636,75 @@ WINDOW_TOMOGRAM_PARTS = ("overview", "focus", "hold", "path")  # (not slides, ca
 WINDOW_PATH_ZOOM = 0.5  # a new path through points made in the window: its zoom for all points
 
 
+STEP_CHANGE = 1.5  # 2026-12-17 Steps: seconds the change from the part before takes (then the step holds)
+STEP_HOLD = 2.5    # seconds a new step holds after its change
+STEP_KEEP = ("each", "opacity", "chains_hidden", "chain_look", "overlays", "tomogram", "look", "cuts", "model_place")  # carried on
+
+
+def step_of(part):
+    """{"change": seconds} of a step (a Hold that moves to a camera of its own), or None."""
+    if not isinstance(part, dict) or part.get("type") != "hold" or not isinstance(part.get("step"), dict):
+        return None
+    ch = part["step"].get("change", STEP_CHANGE)
+    ch = float(ch) if isinstance(ch, (int, float)) and not isinstance(ch, bool) and ch >= 0 else STEP_CHANGE
+    return {"change": min(30.0, ch)}
+
+
+def camera_json(fr, pose):
+    """A frame's pose as a step's own camera (plain numbers): the focus c, the camera pos and up, its distance and
+    scale, and a field of view of its own when the pose has one."""
+    from .camera import pose_camera
+    pos, c, up, _, _ = pose_camera(fr, pose)
+    out = {"c": [round(float(v), 4) for v in c], "pos": [round(float(v), 4) for v in pos],
+           "up": [round(float(v), 6) for v in up], "scale": round(float(pose["scale"]), 5)}
+    if pose.get("fov") is not None:
+        out["fov"] = round(float(pose["fov"]), 4)
+    return out
+
+
+def step_camera(part, fr):
+    """The frame pose of a step's own camera, or None (none, or damaged)."""
+    from . import orient
+    cam = (part or {}).get("step_camera")
+    try:
+        c, pos, up = (np.asarray(cam[k], float).reshape(3) for k in ("c", "pos", "up"))
+        scale = float(cam["scale"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    back = pos - c; dist = float(np.linalg.norm(back))
+    if dist < 1e-6 or not np.all(np.isfinite([*c, *pos, *up, scale])) or scale <= 0:
+        return None
+    back = back / dist; t, a = orient.to_tilt_az(fr, orient.from_axes(back, up))
+    upn = up - back * float(up @ back); upn = upn / (np.linalg.norm(upn) or 1.0)
+    out = dict(c=c, pos=pos, up=upn, tilt=t, az=a, dist=dist, scale=scale, free=True, wdir=back)
+    if isinstance(cam.get("fov"), (int, float)):
+        out["fov"] = float(cam["fov"])
+    return out
+
+
+def new_step(base, camera):
+    """A step after the part `base`, starting at `camera` (camera_json of base's last frame): it carries on what base
+    hides, its opacity, chains, labels, tomogram, look and cuts (STEP_KEEP), so only what changes is new."""
+    import copy
+    p = new_part("hold", seconds=STEP_HOLD)
+    p["step"] = {"change": STEP_CHANGE}; p["step_camera"] = copy.deepcopy(camera)
+    for k in STEP_KEEP:
+        v = (base or {}).get(k)
+        if k == "each" and isinstance(v, dict):
+            v = {s: h for s, h in v.items() if h == "hide"}  # (a close-up's glass is its own)
+        if v not in (None, {}, []):
+            p[k] = copy.deepcopy(v)
+    return p
+
+
 def window_part_defaults(part, has_tomogram):
     """What a part added in the window starts with (the user's choice, 2026-12-10): a close-up, overview, hold or path
     shows only the segmentation, so its tomogram starts hidden. A part that asks for the slice itself (mode "shown",
     the close-up of a slice) keeps it; the command line and old movies are not touched."""
     if has_tomogram and part.get("type") in WINDOW_TOMOGRAM_PARTS and shot_tomogram(part).get("mode", "default") == "default":
         part["tomogram"] = tomogram_setting("hidden")
+    if part.get("type") == "focus" and part.get("motion") == "orbit" and "move" not in part:
+        part["motion"] = "none"  # 2026-12-17, the user: every new part holds still (no orbit or wiggle) until asked
     if part.get("type") == "path" and (part.get("source") or {}).get("kind") == "points" and not part.get("waypoints") \
             and part.get("zoom_all") is None:
         part["zoom_all"] = WINDOW_PATH_ZOOM  # 2026-12-15: the user's wish, a wider view along a new path
@@ -770,6 +849,8 @@ def merge_settings(spec, new, same_grid=True):
 def part_name(p, spec=None, ds=None):
     """Plain-language name of a part, as shown in the window."""
     t = p.get("type")
+    if t == "hold" and p.get("step_camera"):  # 2026-12-17 Steps
+        return "Step"
     if t == "slide" and slice_region(p) is not None:  # 10.5
         (x0, y0), (x1, y1) = slice_region(p); k = p.get("from")
         return f"Close-up of the slice{f' {k + 1}' if isinstance(k, int) else ''} (x {x0 + 1:.0f}–{x1 + 1:.0f}, y {y0 + 1:.0f}–{y1 + 1:.0f})"

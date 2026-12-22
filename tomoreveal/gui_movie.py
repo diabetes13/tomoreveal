@@ -84,6 +84,9 @@ def ask_flythrough(win):
     return out
 
 
+CLICK_OBJECTS = "__click__"  # Peel away: objects clicked in the picture, not a whole structure
+
+
 def ask_cut_open(win, structures=None, peel=False):
     """PLAN-3.7 10.3: what to cut open (or peel away) and how: {"key", "kind", "opens"} or None for Cancel.
     structures: [(key, name)] to choose from (None: the part's own target, no choice). Tests replace this."""
@@ -92,9 +95,12 @@ def ask_cut_open(win, structures=None, peel=False):
     sc = None
     if structures:
         sc = QtW.QComboBox()
+        if peel:  # 2026-12-17: single objects too
+            sc.addItem("Objects I click…", CLICK_OBJECTS)
         for k, n in structures:
             sc.addItem(n, k)
-        sc.setToolTip("The structure that fades away, leaving what is inside it" if peel else
+        sc.setToolTip("The structure that fades away, leaving what is inside it. Objects I click: after Add, click the "
+                      "objects that should fade (Esc when done)" if peel else
                       "The structure to open, for example the outer membrane. Everything else stays whole.")
         form.addRow("Structure", sc)
     kind = opens = None
@@ -164,16 +170,20 @@ class MovieEditor(QtC.QObject):
         self.add_btn.setToolTip("Add a part after the one under the playhead")
         self.split_btn = self._btn("Split", "Cut the part under the playhead in two (key S): together the two play as the part did", self.split)
         self.dup_btn = self._btn("Duplicate", "Copy the selected part (Ctrl+D)", lambda: self.duplicate())
+        self.step_btn = self._btn("Next step", "A step after the selected part (key N): it starts where that part ends; "
+                                  "turn, move or zoom the view and change what is shown, and the movie moves there smoothly",
+                                  lambda: self.next_step())
         self.del_btn = self._btn("Delete", "Remove the selected part (Delete). Undo brings it back.", lambda: self.delete())
         self.undo_btn = self._btn("Undo", "Undo the last change (Ctrl+Z)", self.undo)
         self.redo_btn = self._btn("Redo", "Redo (Ctrl+Shift+Z)", self.redo)
-        for i, b in enumerate((self.add_btn, self.split_btn, self.dup_btn, self.del_btn, self.undo_btn, self.redo_btn)):
+        for i, b in enumerate((self.add_btn, self.step_btn, self.split_btn, self.dup_btn, self.del_btn, self.undo_btn, self.redo_btn)):
             tl.buttons.insertWidget(i, b)
         tl.resizing.connect(self.resizing); tl.resized.connect(self.resized); tl.moved.connect(self.moved)
         tl.trimming.connect(self.trimming); tl.trimmed.connect(self.trimmed)  # PLAN-3.7 15
         tl.ann_context.connect(self.ann_menu)
         tl.lock_clicked.connect(lambda pid: self.set_lock(pid, on=not edits.part_locked(self.win.parts_panel.part(pid))))
         tl.command.connect(self.command); tl.context_requested.connect(self.context_menu)
+        tl.group_context.connect(lambda gid, pos: exec_menu(self.group_menu(gid), pos))  # 2026-12-18
         tl.add_requested.connect(lambda pos: self.fill_add_menu(self.add_menu) or self.add_menu.exec(pos))
         self.hist_timer = QtC.QTimer(self); self.hist_timer.setSingleShot(True); self.hist_timer.setInterval(600)
         self.hist_timer.timeout.connect(self.record)
@@ -219,6 +229,8 @@ class MovieEditor(QtC.QObject):
         if kept:
             self.win.say(f"Kept {kept[0]} inside the tomogram: a model can't go outside it.")
         if old is not None:
+            from .groups import tidy  # 2026-12-18: a group whose end part was deleted keeps the parts left
+            tidy(self.spec, old)
             bad = edits.locked_changes(old, self.spec)
             if bad:
                 edits.put_back(old, self.spec, bad); self.refused(*bad[0])
@@ -316,9 +328,21 @@ class MovieEditor(QtC.QObject):
         bar = getattr(self.win, "app_bar", None)
         if bar is not None:  # 3.7: the same Undo and Redo in the app bar
             bar.undo.setEnabled(undo); bar.redo.setEnabled(redo)
-        self.split_btn.setEnabled(self.can_split())
+        self.split_btn.setEnabled(self.can_split()); self.step_btn.setEnabled(self.can_step())
         if hasattr(self.win, "sync_edit_menu"):  # 3.7: the Edit menu and its keys follow
             self.win.sync_edit_menu()
+
+    def can_step(self):
+        """Next step: a part to start from (not a card or a clip), and nothing being made or read."""
+        p = self.win.parts_panel.part(self.target()) if self.spec is not None else None
+        return p is not None and p.get("type") not in ("card", "clip") and p.get("on", True) and self.free()
+
+    def next_step(self, pid=None):
+        """2026-12-17 Steps: a step after the part, starting with its last picture (gui_steps.next_step)."""
+        if self.spec is None or not self.free():
+            return None
+        from .gui_steps import next_step
+        return next_step(self.win, pid)
 
     def can_split(self):
         plan = self.plan
@@ -506,6 +530,13 @@ class MovieEditor(QtC.QObject):
         got = me.ask_cut_open(self.win, self._structure_choices(), peel=True)
         if not got or got.get("key") is None:
             return
+        if got["key"] == me.CLICK_OBJECTS:  # 2026-12-17: the objects clicked fade away, the rest stays
+            from . import gui_clicks as clk
+            from . import objects as ob
+            part = sb.new_part("overview", motion="none", seconds=4.0, caption="")
+            part["object_move"] = dict(ob.new_move([], kind="fade"), back=False)
+            self.insert(part, after)
+            self.win.clicks.start(clk.MoveObjects(part["id"], fade=True)); return
         key = got["key"]; name = self.win.parts_panel._name(key)
         part = sb.new_part("overview", motion="none", seconds=4.0, caption="")
         part["each"] = {key: "hide"}; part["peel"] = True
@@ -609,6 +640,55 @@ class MovieEditor(QtC.QObject):
         self.commit(select=pid)
         self.win.say("Split in two: together the two parts play as before. Use + Add part to put something between them, "
                      "or right-click ▸ Join with the next part to make them one again.", "ok")
+
+    # ---- 2026-12-18 (the user): groups of parts with one speed
+    def group(self, pid=None):
+        """Group parts…: asks which parts and how fast (one undo step)."""
+        from . import groups as G
+        pid = self.target(pid)
+        if pid is None or self.spec is None:
+            return
+        got = ask_group(self.win, pid)
+        if not got:
+            return
+        first, last, speed = got
+        G.new_group(self.spec, first, last, speed); self.commit()
+        g = G.group_of(self.spec, first)
+        self.win.say(f"{g['name']}: {len(g['ids'])} parts play at {speed * 100:.0f} %. Right-click its bar over the "
+                     "timeline to change the speed.", "ok")
+
+    def group_speed(self, gid, speed):
+        from . import groups as G
+        if self.spec is None:
+            return
+        G.set_speed(self.spec, gid, speed); self.commit()
+
+    def ungroup(self, gid):
+        from . import groups as G
+        if self.spec is None:
+            return
+        G.remove_group(self.spec, gid); self.commit()
+        self.win.say("Ungrouped: the parts play at their own speed again.", "ok")
+
+    def group_menu(self, gid, menu=None):
+        """The menu of a group's bar (and of its parts): speeds, Group speed…, Ungroup."""
+        from . import groups as G
+        g = next((x for x in G.groups_of(self.spec) if x["id"] == gid), None)
+        m = menu if menu is not None else QtW.QMenu(self.win)
+        if g is None:
+            return m
+        sub = m.addMenu(f"{g['name']} speed ({g['speed'] * 100:.0f} %)")
+        for pc in (25, 50, 75, 100, 125, 150, 200, 300):
+            a = sub.addAction(f"{pc} %", lambda pc=pc: self.group_speed(gid, pc / 100.0))
+            a.setCheckable(True); a.setChecked(abs(g["speed"] * 100 - pc) < 0.5)
+        sub.addAction("Other speed…", lambda: self._ask_speed(g))
+        m.addAction(f"Ungroup {g['name']}", lambda: self.ungroup(gid))
+        return m
+
+    def _ask_speed(self, g):
+        v, ok = QtW.QInputDialog.getInt(self.win, g["name"], "Speed of the whole group (%):", int(round(g["speed"] * 100)), 10, 1000, 5)
+        if ok:
+            self.group_speed(g["id"], v / 100.0)
 
     def join(self, pid):
         """Join a piece of a split part with the next piece (one undo step)."""
@@ -751,7 +831,7 @@ class MovieEditor(QtC.QObject):
         edits.move_part(self.spec, pid, new_index); self.commit(select=pid)
 
     def command(self, cmd):
-        {"delete": lambda: self.delete(), "duplicate": lambda: self.duplicate(), "split": self.split, "undo": self.undo,
+        {"delete": lambda: self.delete(), "duplicate": lambda: self.duplicate(), "split": self.split, "next_step": lambda: self.next_step(), "undo": self.undo,
          "redo": self.redo, "play": self.win.toggle_play, "delete_annotation": self.win.ann_panel.delete_clicked}[cmd]()
 
     # ---- menus ----
@@ -894,9 +974,21 @@ class MovieEditor(QtC.QObject):
             ml = m.addAction("Move left", lambda: self.move_by(pid, -1)); ml.setEnabled(i > 0)
             mr = m.addAction("Move right", lambda: self.move_by(pid, 1)); mr.setEnabled(i < len(ids) - 1)
             m.addAction("Switch on" if not part.get("on", True) else "Switch off", lambda: self.toggle(pid))
+            from . import groups as G  # 2026-12-18: groups of parts with one speed
+            g = G.group_of(self.spec, pid)
+            if g is None:
+                gp = m.addAction("Group parts…", lambda: self.group(pid))
+                gp.setToolTip("Put this part and the parts after it into a group, to speed the whole group up or slow it down")
+            else:
+                self.group_menu(g["id"], m)
             from . import gui_clips  # PLAN-3.7 15
             ex = m.addAction("Export as a clip\u2026", lambda: gui_clips.export(self.win, pid))
             ex.setToolTip("Save this part (or a stretch of parts) as a movie file, to use as a clip in another movie")
+            from . import gui_chimerax  # 2026-12-18: carry on in ChimeraX, bring the movie back as a clip
+            cx = m.addAction("Continue in ChimeraX…", lambda: gui_chimerax.continue_in(self.win, pid))
+            cx.setToolTip("Write a ChimeraX command file that shows this picture (the playhead's, or this part's end) "
+                          "from the same camera, to record a movie there and add it back as a clip")
+            cx.setEnabled(part.get("type") not in ("card", "clip"))
             from . import gui_trparts  # PLAN-3.7 15 (.trparts)
             et = m.addAction("Export parts\u2026", lambda: gui_trparts.export(self.win, pid))
             et.setToolTip("Save this part (or a stretch of parts) with its arrows, text and cuts, to import into another project")
@@ -1106,6 +1198,15 @@ class PartsPanel(QtW.QWidget):
         menu.addAction("Move down", lambda: self.win.editor.move_by(pid, 1)).setEnabled(i < len(ids) - 1 and not locked)
         if p["type"] == "focus" and len(sb.target_items(p.get("target"))) > 1:
             menu.addAction("Make a close-up for each", lambda: self.win.editor.split_closeup(pid))
+        from . import groups as G  # 2026-12-18
+        if p["type"] not in ("card", "clip"):
+            from . import gui_chimerax
+            menu.addAction("Continue in ChimeraX…", lambda: gui_chimerax.continue_in(self.win, pid))
+        g = G.group_of(self.win.spec, pid)
+        if g is None:
+            menu.addAction("Group parts…", lambda: self.win.editor.group(pid))
+        else:
+            self.win.editor.group_menu(g["id"], menu)
         menu.addSeparator(); menu.addAction("Delete", lambda: self.win.editor.delete(pid)).setEnabled(not locked)
         return menu
 
@@ -1274,6 +1375,16 @@ class PartsPanel(QtW.QWidget):
                     up.toggled.connect(lambda on: self.set(pid, "keep_upright", bool(on) or None))
                     add("", up)
             self._view_rows(pid, p, form)
+        elif t == "hold" and p.get("step_camera"):  # 2026-12-17 Steps: its camera is moved in the picture
+            ch = _spin(0.0, 30.0, sb.step_of(p)["change"], lambda v: self.set(pid, "step", {"change": float(v)}), step=0.5,
+                       suffix=" s", decimals=1)
+            ch.setToolTip("How long the change from the part before takes (gently); the step then holds still for its "
+                          "Duration. 0: a cut.")
+            add("Change takes", ch)
+            how = QtW.QLabel("Turn, move or zoom the view in the picture to set where this step looks from.")
+            how.setWordWrap(True); how.setStyleSheet(DIM); form.addRow(how)
+            from .gui_moves import move_rows  # 2026-12-18 (the user): then rock, spin or turn around what it looks at
+            move_rows(self, pid, p, form)
         elif t == "hold":
             self._view_rows(pid, p, form)
         elif t == "focus":
@@ -1293,13 +1404,27 @@ class PartsPanel(QtW.QWidget):
             from .gui_models import swap_rows
             swap_rows(self, pid, p, form)
         if t not in ("card", "clip"):  # 2026-12-16: chains of a model hidden in this part only; one model into another
-            from .gui_models import morph_rows, part_chain_rows
+            from .gui_models import morph_rows, part_chain_rows, part_form_rows
+            part_form_rows(self, pid, p, form)
             part_chain_rows(self, pid, p, form)
             morph_rows(self, pid, p, form)
         if t == "hold":  # PLAN-looks 8.4: a painted cross-section's depth
             from .gui_section import section_rows
             section_rows(self, pid, p, form)
-        if t in ("focus", "overview", "hold"):  # PLAN-3.7 Phase 11
+        from . import groups as G  # 2026-12-18: the group this part is in, and its speed
+        g = G.group_of(self.win.spec, pid)
+        if g is not None:
+            sp = QtW.QSpinBox(); sp.setRange(int(G.SPEED_RANGE[0] * 100), int(G.SPEED_RANGE[1] * 100)); sp.setSingleStep(25)
+            sp.setSuffix(" %"); sp.setValue(int(round(g["speed"] * 100))); sp.setKeyboardTracking(False)
+            sp.setToolTip(f"How fast every part of {g['name']} plays ({len(g['ids'])} parts): 200 % is twice as fast")
+            sp.valueChanged.connect(lambda v, gid=g["id"]: self.win.editor.group_speed(gid, v / 100.0))
+            ug = QtW.QPushButton("Ungroup"); ug.setToolTip(f"The parts of {g['name']} play at their own speed again")
+            ug.clicked.connect(lambda _=False, gid=g["id"]: self.win.editor.ungroup(gid))
+            lab = QtW.QLabel(f"{g['name']}, speed"); lab.setToolTip("This part is in a group played faster or slower")
+            self.win._group_speed = sp
+            add("Group", _hrow(lab, sp, ug))
+        if t in ("focus", "overview", "hold") and not (t == "hold" and p.get("step_camera")):  # PLAN-3.7 Phase 11
+            # (2026-12-18, the user: a step needs no Move objects; models are moved in the picture, Steps stage 2)
             from .gui_objects import object_rows
             object_rows(self, pid, p, form)
         if t == "clip":  # a video: no structures, slice or camera of this movie
@@ -2143,3 +2268,34 @@ class PartsPanel(QtW.QWidget):
                 win.clicks.start(clk.CloseupObject(pid, ds.key_of(k)))
         obj.activated.connect(chose)
         form.addRow("Object", obj)
+
+
+class GroupDialog(QtW.QDialog):
+    """Group parts… (2026-12-18): from which part to which, and how fast the whole group plays."""
+
+    def __init__(self, win, pid):
+        from . import groups as G
+        super().__init__(win); self.setWindowTitle("Group parts")
+        shots = win.spec["shots"]; ids = [p["id"] for p in shots]; i = ids.index(pid)
+        lay = QtW.QFormLayout(self)
+        self.first, self.last = QtW.QComboBox(), QtW.QComboBox()
+        for j, p in enumerate(shots):
+            name = f"{j + 1}  {sb.part_name(p, win.spec, win.st.ds)}"
+            self.first.addItem(name, p["id"]); self.last.addItem(name, p["id"])
+        self.first.setCurrentIndex(i); self.last.setCurrentIndex(min(len(ids) - 1, i + 1))
+        self.first.setToolTip("The first part of the group"); self.last.setToolTip("The last part of the group")
+        self.speed = QtW.QSpinBox(); self.speed.setRange(int(G.SPEED_RANGE[0] * 100), int(G.SPEED_RANGE[1] * 100))
+        self.speed.setSingleStep(25); self.speed.setValue(100); self.speed.setSuffix(" %")
+        self.speed.setToolTip("How fast the whole group plays: 200 % is twice as fast (half as long), 50 % half as fast")
+        lay.addRow("From", self.first); lay.addRow("To", self.last); lay.addRow("Speed", self.speed)
+        bb = QtW.QDialogButtonBox(QtW.QDialogButtonBox.Ok | QtW.QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept); bb.rejected.connect(self.reject); lay.addRow(bb)
+
+    def result_tuple(self):
+        return self.first.currentData(), self.last.currentData(), self.speed.value() / 100.0
+
+
+def ask_group(win, pid):
+    """(first part id, last part id, speed) or None (Cancel). Tests replace this."""
+    d = GroupDialog(win, pid)
+    return d.result_tuple() if d.exec() == QtW.QDialog.Accepted else None

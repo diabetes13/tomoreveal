@@ -182,12 +182,19 @@ def legend_order(spec, ds, ids):
 
 def part_choice(spec, part_id, name):
     """"default", "show" or "hide" for one item during one part. Cards (phase 3) hide everything by default."""
+    before = "default"  # (2026-12-17: a Hold without its own choice goes on with the part it holds, e.g. a zoom-in's bar)
     for p in spec.get("shots", []):
+        v = (p.get("overlays") or {}).get(name, "default")
+        if v not in ("show", "hide"):
+            v = "default"
+        if v == "default" and p.get("type") == "hold" and not p.get("view"):
+            v = before
         if p.get("id") == part_id:
-            v = (p.get("overlays") or {}).get(name, "default")
             if v == "default" and p.get("type") == "card" and name != "caption":
                 return "hide"
-            return v if v in ("show", "hide") else "default"
+            return v
+        if p.get("on", True):
+            before = v if p.get("type") in ("hold", "focus", "overview", "slide", "path") else "default"
     return "default"
 
 

@@ -28,7 +28,7 @@ def selected(win):
     if m is None or M.leader_of(M.models_of(win.spec), m) is not None:
         return None
     kk = win.st.ds.id_of(key)
-    if kk is None or win.st.ren._marker_shape(kk) is None:
+    if kk is None or shape_of(win, kk) is None:
         return None
     return m, kk
 
@@ -54,6 +54,23 @@ def end_free_view(win):
         win._model_fresh = False; gui_fresh.stop(win)
 
 
+def shape_of(win, kk):
+    """(corners, centre, half) of model kk's box as the frame shows it (2026-12-17: moved by the part's own place)."""
+    ren = win.st.ren; got = ren._marker_shape(kk)
+    Ml = (getattr(ren, "_mpl_now", None) or {}).get(kk)
+    if got is None or Ml is None:
+        return got
+    corners, centre, half = got
+    return live(Ml, corners), live(Ml, [centre])[0], half * float(np.cbrt(abs(np.linalg.det(Ml[:3, :3]))))
+
+
+def target_place(win, m):
+    """(place, step): where a drag writes (the step on screen, else the movie's own place, step None)."""
+    from . import gui_steps
+    st = gui_steps.model_step(win)
+    return (gui_steps.place_in(win, st, m), st) if st is not None else (m.get("place"), None)
+
+
 def live(T, pts):
     return np.asarray(pts, float) @ T[:3, :3].T + T[:3, 3] if T is not None else np.asarray(pts, float)
 
@@ -64,7 +81,7 @@ def box_now(win):
     if got is None:
         return None
     m, kk = got
-    corners, centre, _half = win.st.ren._marker_shape(kk)
+    corners, centre, _half = shape_of(win, kk)
     T = (win.st.ren.model_live or {}).get(kk)
     return live(T, corners), live(T, [centre])[0]
 
@@ -129,7 +146,7 @@ class BoxDrag:
         if h is None:
             return False
         m, kk = selected(w); kind, p = h
-        _corners, centre, _half = w.st.ren._marker_shape(kk)
+        _corners, centre, _half = shape_of(w, kk)
         c = np.asarray(centre, float)
         n = np.asarray(w.st.ren.camera_frame()[4], float); P = np.asarray(p, float)
         cp = c - float((c - P) @ n) * n  # (the middle seen on the plane the corner is dragged on: sizes as on screen)
@@ -149,7 +166,7 @@ class BoxDrag:
         r0 = float(np.linalg.norm(g["start"] - g["cp"])); r1 = float(np.linalg.norm(now - g["cp"]))
         if r0 < 1e-6:
             return None, None
-        old = M.scale_of((M.find(self.win.spec, g["mid"]) or {}).get("place"))
+        old = M.scale_of(target_place(self.win, M.find(self.win.spec, g["mid"]) or {})[0])
         k = min(M.SCALE_MAX / old, max(M.SCALE_MIN / old, r1 / r0))
         T[:3, :3] *= k; T[:3, 3] = g["c"] - k * g["c"]
         return T, k
@@ -158,7 +175,7 @@ class BoxDrag:
         """The drag's matrix limited so the box stays inside the volume (2026-12-16): no bigger than the volume, and
         stopped at its faces."""
         ren = self.win.st.ren; shape = self.win.st.ds.shape
-        corners = np.asarray(ren._marker_shape(g["kk"])[0], float)
+        corners = np.asarray(shape_of(self.win, g["kk"])[0], float)
         C = live(T, corners)
         if k is not None:
             size = C.max(0) - C.min(0); lo, hi = M.grid_limits(shape)
@@ -185,7 +202,7 @@ class BoxDrag:
         w.st.ren.model_live = {g["kk"]: T}
         w.req = {"frame": w.frame}; w.schedule(0, rough=True); w.prev.update()
         if k is not None:
-            sc = M.scale_of((M.find(w.spec, g["mid"]) or {}).get("place")) * k
+            sc = M.scale_of(target_place(w, M.find(w.spec, g["mid"]) or {})[0]) * k
             w.banner.show_text(f"{sc:.2f} × its real size") if getattr(w, "banner", None) is not None else None
 
     def release(self):
@@ -197,7 +214,8 @@ class BoxDrag:
         m = M.find(w.spec, g["mid"]) if g is not None else None
         if g is None or not g["moved"] or g["T"] is None or m is None:
             w.schedule(0); return
-        p = dict(m.get("place") or {}); c = np.asarray(p.get("centre") or g["c"], float)
+        here_p, step = target_place(w, m)  # (2026-12-17: in a step, the step's own place)
+        p = dict(here_p or {}); c = np.asarray(p.get("centre") or g["c"], float)
         p["centre"] = [round(float(v), 3) for v in live(g["T"], [c])[0]]
         if g["kind"] == "corner":
             sc = round(M.scale_of(p) * float(g["k"]), 4)
@@ -206,6 +224,12 @@ class BoxDrag:
             else:
                 p["scale"] = sc
         p.pop("on", None); p.pop("along", None)
+        if step is not None:
+            from . import gui_steps
+            gui_steps.put_place(w, step, m, p)
+            w.say("Moved the model in this step: the movie moves it there smoothly." if g["kind"] == "move" else
+                  f"The model is {M.scale_of(p):.2f} times its real size in this step.", "ok")
+            return
         if p.get("fit"):
             p["fit"] = {**p["fit"], "moved": True}
         m["place"] = p; w.editor.commit(); w.schedule(0)

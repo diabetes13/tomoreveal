@@ -70,6 +70,11 @@ def remove(win, mid):
                 p[name] = {k: v for k, v in p[name].items() if k != key}
                 if not p[name]:
                     p.pop(name)
+        lk = p.get("look")  # (2026-12-17: its own form in a part)
+        if isinstance(lk, dict) and isinstance(lk.get("models"), dict) and key in lk["models"]:
+            lk["models"] = {k: v for k, v in lk["models"].items() if k != key}
+            if not lk["models"]:
+                lk.pop("models")
         mo = p.get("morph")
         if isinstance(mo, dict) and key in (mo.get("from"), mo.get("to")):  # (2026-12-16 stress test: a morph to a removed model)
             p.pop("morph")
@@ -1026,7 +1031,35 @@ def model_rows(win, form, key):
         mouse.setToolTip("While this is on, a left drag on the picture turns the model itself (not the view), about its "
                          "middle, as in ChimeraX. Right drag and the wheel still move the view. Esc or a second click ends it.")
         mouse.toggled.connect(lambda on: set_mouse_turn(win, mid if on else None)); win._model_turn_btn = mouse
-        form.addRow("Rotation", flow_row(*rot)); form.addRow("", mouse)
+        form.addRow("Rotation", flow_row(*rot))
+        by = QtW.QDoubleSpinBox(); by.setRange(-180, 180); by.setDecimals(0); by.setSingleStep(15); by.setValue(90.0)
+        by.setSuffix(" °"); by.setToolTip("How far one press turns the model about its own long axis")
+        own = QtW.QPushButton("Turn about its own axis")
+        own.setToolTip("Turn the model about its own long axis (the line along its longest direction), through its "
+                       "middle, by the angle beside it")
+
+        def own_turn():  # 2026-12-19 (the user: "rotate the model through its axis")
+            mm = M.find(win.spec, mid)
+            if mm is not None:
+                try:
+                    put_place(M.turned_about_own_axis(mm, by.value(), M.models_of(win.spec)))
+                except (M.UserError, OSError) as exc:
+                    win.say(f"The model could not be turned: {exc}", "err")
+        own.clicked.connect(lambda _=False: own_turn()); win._own_turn_btn = own; win._own_turn_by = by
+        spin = QtW.QPushButton("Spin it in this part")
+        spin.setToolTip("The selected part spins the model once about its own long axis (change the move in the "
+                        "part's settings: turn, rock, how many turns)")
+
+        def own_spin():  # 2026-12-19: the part's object move, about the model's own axis
+            from . import objects as ob
+            pid = win.selected_part; part = win.parts_panel.part(pid) if pid else None
+            if part is None or part.get("type") in ("card", "clip"):
+                win.say("Select the part that should spin the model first (on the timeline).", "err")
+                return
+            win.parts_panel.set(pid, "object_move", ob.new_move([(key, None)], kind="spin", axis="own"), rebuild=True)
+            win.say("This part now spins the model about its own axis. Its settings say how.", "ok")
+        spin.clicked.connect(lambda _=False: own_spin()); win._own_spin_btn = spin
+        form.addRow("Own axis", flow_row(own, by)); form.addRow("", spin); form.addRow("", mouse)
     form.addRow(PartsChecks(win, key))  # 3.13: only some parts of the movie (2026-12-13: a list you can see)
     marker_row(win, form, mid)  # 2026-12-15
     rm = QtW.QPushButton("Remove model"); rm.setToolTip("Remove this model from the project (the file is not touched)")
@@ -1375,7 +1408,8 @@ def turn_drag(win, d, dx, dy):
     _pos, _foc, right, up, _d = ren.camera_frame()
     from . import orient
     R = orient.rotation(np.asarray(up, float), 0.5 * dx) @ orient.rotation(np.asarray(right, float), 0.5 * dy)
-    c = np.asarray((m.get("place") or {}).get("centre") or [0, 0, 0], float)
+    from .gui_boxdrag import target_place
+    c = np.asarray((target_place(win, m)[0] or {}).get("centre") or [0, 0, 0], float)
     T = np.eye(4); T[:3, :3] = R; T[:3, 3] = c - R @ c
     d["model_R"] = R; ren.model_live = {k: T}; win.schedule(0, rough=True)
 
@@ -1388,8 +1422,13 @@ def turn_done(win, d):
     if R is None or m is None:
         win.schedule(0); return
     from . import orient
-    p = dict(m.get("place") or {}); p["rot"] = [round(float(v), 6) for v in orient.from_matrix(R @ M.rot_of(p))]
+    from .gui_boxdrag import target_place
+    here_p, step = target_place(win, m)  # (2026-12-17: in a step, the step's own place)
+    p = dict(here_p or {}); p["rot"] = [round(float(v), 6) for v in orient.from_matrix(R @ M.rot_of(p))]
     p.pop("on", None)
+    if step is not None:
+        from . import gui_steps
+        gui_steps.put_place(win, step, m, p); return
     if p.get("fit"):
         p["fit"] = {**p["fit"], "moved": True}
     m["place"] = p; win.editor.commit()
@@ -1637,7 +1676,7 @@ def ask_assembly(win, chains, cur, kind):
 
 def set_assembly(win, pid, key, kind):
     """Put together / Take apart in part pid's settings: asks the order, then one Undo step."""
-    from .chain_moves import assembly_of, assembly_seconds
+    from .chain_moves import ASSEMBLE_REST, assembly_of, assembly_seconds
     p = win.parts_panel.part(pid); m = next((x for x in M.models_of(win.spec) if M.key_of(x) == key), None)
     if p is None or m is None or win.editor.is_locked(pid):
         return
@@ -1650,13 +1689,90 @@ def set_assembly(win, pid, key, kind):
         own[key] = got
     else:
         own.pop(key, None)
-    win.parts_panel.set(pid, "assemble", own or None, rebuild=True)
-    if got["order"]:
-        a = assembly_of(win.parts_panel.part(pid)).get(key); need = assembly_seconds(a)
-        msg = ("The chains come together" if kind == "assemble" else "The chains leave") + f" over {need:.1f} s."
-        if need > float(p.get("seconds", 5)):
-            msg += f" The part is {float(p.get('seconds', 5)):.1f} s long: make it longer to see it all."
-        win.say(msg, "ok")
+    change = {"assemble": own or None}
+    a = assembly_of({"assemble": own}).get(key) if got["order"] else None
+    need = assembly_seconds(a) + ASSEMBLE_REST if a else 0.0
+    secs = float(p.get("seconds", 5))
+    if a and need > secs:  # 2026-12-18 (the user): the part lasts as long as its chains take, and a little more
+        change["seconds"] = round(need, 2)
+    win.parts_panel.set_many(pid, change, rebuild=True)
+    if a:
+        msg = ("The chains come together" if kind == "assemble" else "The chains leave") + f" over {assembly_seconds(a):.1f} s"
+        win.say(msg + (f"; the part is now {need:.1f} s long so all of it shows." if "seconds" in change else "."), "ok")
+
+
+def set_model_form(win, pid, key, how):
+    """How model `key` is drawn in part pid (2026-12-17): None = as set for the model; one undo step."""
+    from .frame_passes import MODELS, part_look
+    p = win.parts_panel.part(pid)
+    if p is None or win.editor.is_locked(pid):
+        return
+    cur = part_look(p); forms = dict(cur.get(MODELS) or {})
+    if how is None:
+        forms.pop(key, None)
+    else:
+        forms[key] = how
+    if forms:
+        cur[MODELS] = forms
+    else:
+        cur.pop(MODELS, None)
+    win.parts_panel.set(pid, "look", cur or None)
+
+
+def set_model_colour(win, pid, key, colour):
+    """The colours of model `key` in part pid (2026-12-17): None = as set for the model; one undo step."""
+    from .frame_passes import COLOURS_KEY, part_look
+    p = win.parts_panel.part(pid)
+    if p is None or win.editor.is_locked(pid):
+        return
+    cur = part_look(p); cols = {k: dict(v) for k, v in (cur.get(COLOURS_KEY) or {}).items()}
+    e = cols.get(key, {})
+    if colour is None:
+        e.pop("colour", None)
+    else:
+        e["colour"] = colour
+    if e:
+        cols[key] = e
+    else:
+        cols.pop(key, None)
+    if cols:
+        cur[COLOURS_KEY] = cols
+    else:
+        cur.pop(COLOURS_KEY, None)
+    win.parts_panel.set(pid, "look", cur or None)
+
+
+def part_form_rows(panel, pid, p, form):
+    """A part's own form of each model (cartoon, sticks ...): the change between two parts is a smooth dissolve."""
+    from .frame_passes import MODEL_FORMS, model_forms_of
+    from .storyboard import hidden_in
+    win = panel.win; gone = hidden_in(p); own = model_forms_of(p); win._part_form_cbs = {}
+    for m in M.models_of(win.spec):
+        key = M.key_of(m)
+        if key in gone or key in set(win.spec.get("removed") or []) or m.get("kind") == "map":
+            continue
+        cb = QtW.QComboBox(); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        offered = MODEL_FORMS if m.get("kind", "atoms") == "atoms" else (MODEL_FORMS[0], MODEL_FORMS[1], ("full detail", "surface"))
+        for t, v in offered:
+            cb.addItem(t, v)
+        cb.setCurrentIndex(max(0, cb.findData(own.get(key))) if own.get(key) else 0)
+        cb.setToolTip(f"How {m.get('name') or 'the model'} is drawn in this part only (cartoon, sticks ...). Between two "
+                      "parts drawn differently the picture changes smoothly from one to the other.")
+        cb.activated.connect(lambda j, key=key, cb=cb: set_model_form(win, pid, key, cb.itemData(j)))
+        win._part_form_cbs[key] = cb
+        from .frame_passes import model_colours_of
+        cc = QtW.QComboBox(); cc.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        cc.addItem("as set for the model", None)
+        for t, v in (M.COLOURS if m.get("kind", "atoms") == "atoms" else M.MESH_COLOURS):
+            cc.addItem(t, v)
+        mine = model_colours_of(p).get(key, {}).get("colour")
+        cc.setCurrentIndex(max(0, cc.findData(mine)) if mine else 0)
+        cc.setToolTip(f"The colours of {m.get('name') or 'the model'} in this part only (by chain, by element ...). "
+                      "Between two parts coloured differently the colours change smoothly.")
+        cc.activated.connect(lambda j, key=key, cc=cc: set_model_colour(win, pid, key, cc.itemData(j)))
+        win.__dict__.setdefault("_part_colour_cbs", {})[key] = cc
+        from .gui_widgets import flow_row
+        form.addRow(f"{m.get('name') or 'Model'} as", flow_row(cb, QtW.QLabel("coloured"), cc))
 
 
 def part_chain_rows(panel, pid, p, form):
@@ -1714,25 +1830,29 @@ def part_chain_rows(panel, pid, p, form):
             cb.activated.connect(lambda j, key=key, cb=cb: set_go(win, pid, key, cb.itemData(j)))
             win._chains_go_cb = cb
             form.addRow("Chains go", cb)
-        from .chain_moves import assembly_of
+        from .chain_moves import assembly_of, assembly_seconds
         a = assembly_of(p).get(key)
-        put = QtW.QPushButton("Put together…"); put.setToolTip("The chains come into place one after another in this "
-                                                                 "part, in an order you choose (like a suit assembling)")
-        put.clicked.connect(lambda _=False, key=key: set_assembly(win, pid, key, "assemble"))
-        apart = QtW.QPushButton("Take apart…"); apart.setToolTip("The chains leave one after another in this part, in "
-                                                                 "an order you choose")
-        apart.clicked.connect(lambda _=False, key=key: set_assembly(win, pid, key, "disassemble"))
-        row = [put, apart]
+        # 2026-12-18 (the user): Put together, Take apart and Stop are one Assembly menu
+        btn = QtW.QPushButton("Assembly"); menu = QtW.QMenu(btn); btn.setMenu(menu)
+        btn.setToolTip("The chains come into place (or leave) one after another in this part, in an order you choose")
+        acts = [menu.addAction("Put together…"), menu.addAction("Take apart…")]
+        acts[0].setToolTip("The chains come into place one after another in this part (like a suit assembling)")
+        acts[1].setToolTip("The chains leave one after another in this part")
+        acts[0].triggered.connect(lambda _=False, key=key: set_assembly(win, pid, key, "assemble"))
+        acts[1].triggered.connect(lambda _=False, key=key: set_assembly(win, pid, key, "disassemble"))
         if a is not None:
-            names = dict(chains); words = QtW.QLabel(("Put together: " if a["kind"] == "assemble" else "Taken apart: ")
-                                                     + ", ".join(str(names.get(c, c)) for c in a["order"]))
-            words.setWordWrap(True); words.setToolTip("The order the chains come in (or leave in); click the button to change it")
-            stop = QtW.QPushButton("Stop"); stop.setToolTip("No assembling in this part: the model is shown whole")
-            stop.clicked.connect(lambda _=False, key=key: win.parts_panel.set(
+            stop = menu.addAction("Stop"); stop.setToolTip("No assembling in this part: the model is shown whole")
+            stop.triggered.connect(lambda _=False, key=key: win.parts_panel.set(
                 pid, "assemble", {k: v for k, v in (win.parts_panel.part(pid).get("assemble") or {}).items() if k != key} or None, rebuild=True))
-            row = [put, apart, stop]; form.addRow("", words)
-        win._assembly_btns = row
-        form.addRow("", flow_row(*row))
+            acts.append(stop)
+        win._assembly_btn = btn; win._assembly_acts = acts
+        form.addRow("Assembly", btn)
+        if a is not None:
+            names = dict(chains)
+            words = QtW.QLabel(("Put together: " if a["kind"] == "assemble" else "Taken apart: ")
+                               + ", ".join(str(names.get(c, c)) for c in a["order"]) + f" ({assembly_seconds(a):.1f} s)")
+            words.setWordWrap(True); words.setToolTip("The order the chains come in (or leave in); Assembly ▸ Put together… changes it")
+            form.addRow("", words)
 
 
 def set_morph(win, pid, frm, to):

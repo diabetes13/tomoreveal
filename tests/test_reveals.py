@@ -88,6 +88,17 @@ def test_moving_cuts_wait_move_and_stay(demo_ds):
     assert half["plane"]["point"][0] == pytest.approx(49.75) and pl["plane"]["point"] == [100, 50, 10]
     w = cm.new_cut("wedge", ds.shape); h = cm.moved(w, cm.start_of(w, {"kind": "grow"}, ds.shape), 0.25, ds.shape)
     assert h["angle"] == 22.5 and h["start"] == pytest.approx(33.75)  # (opens evenly from its middle, 45°)
+    # 2026-12-18 (the user: edge cuts did nothing most of the time, then everything at once): closing and sweeping
+    # cuts start just outside the structures they cut, not at the volume's edge
+    assert cm.reach_of(spec, ds)(c) is None  # (a cut that also takes the slice away while it shows: from the edge)
+    reach = cm.reach_of(spec, ds, {"slice": 0.0}); lo, hi = reach(c); M = cm.REACH_MARGIN
+    s1 = cm.start_of(c, {"kind": "close"}, ds.shape, reach(c))
+    assert s1["box"]["x"] == [max(0.0, float(lo[0]) - M), min(nx - 1.0, float(hi[0]) + M)]
+    sw = cm.start_of(pl, {"kind": "sweep"}, ds.shape, reach(pl))["plane"]["point"][0]
+    assert sw == pytest.approx(max(0.0, float(lo[0]) - M) - 0.5)
+    keys = [k for k in ds.bbox if ds.bbox[k] is not None]
+    only = dict(c, applies_to=keys[:1])
+    assert np.all(np.asarray(cm.reach_of(spec, ds)(only)[1]) <= np.asarray(hi))  # (structures only: from around them)
 
 
 def test_a_start_set_by_hand_follows_flips_and_sizes():

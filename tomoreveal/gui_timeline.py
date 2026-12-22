@@ -52,6 +52,7 @@ class TimelineCanvas(QtW.QWidget):
     annotation_selected = QtC.Signal(str)
     lock_clicked = QtC.Signal(str)        # Phase 6: a part's padlock clicked
     ann_context = QtC.Signal(str, str, QtC.QPoint)  # Phase 7: right-click on an arrow / text bar (id, part id)
+    group_context = QtC.Signal(str, QtC.QPoint)     # 2026-12-18: a click on a group's bar (group id)
 
     def __init__(self):
         super().__init__()
@@ -364,6 +365,7 @@ class TimelineCanvas(QtW.QWidget):
                 p.setPen(QtC.Qt.NoPen); p.setBrush(light); p.drawRect(r)
                 hatch = QtG.QBrush(col, QtC.Qt.BDiagPattern); p.setBrush(hatch); p.drawRect(r)
         self._paint_clips(p)  # PLAN-3.7 15: small pictures of a clip's frames, yellow trim handles
+        self._paint_groups(p)  # 2026-12-18: groups of parts with one speed
         for sg, r in self.segment_rects():  # small handles at both ends of a transition block
             if sg.get("transition") and r.width() >= 8:
                 col = QtG.QColor(TYPE_COLOURS.get(sg["type"], "#888888")).darker(130)
@@ -443,6 +445,33 @@ class TimelineCanvas(QtW.QWidget):
         p.drawLine(QtC.QPointF(x - 3.5, 5.5), QtC.QPointF(x + 3.5, 5.5)); p.drawLine(QtC.QPointF(x, 2), QtC.QPointF(x, 9))
 
     THUMBS_PER_PAINT = 3  # new clip pictures read per paint (each starts FFmpeg); the rest on the next paints
+
+    def group_bars(self):
+        """[(group, QRectF)] of the bars over grouped parts (between the ruler and the blocks)."""
+        from .groups import groups_of
+        out = []
+        for g in groups_of(self.spec or {}):
+            ds = [self.parts[i] for i in g["ids"] if i in self.parts]
+            if not ds:
+                continue
+            x0 = self.x_of(min(d["start"] for d in ds)); x1 = self.x_of(max(d["end"] for d in ds))
+            out.append((g, QtC.QRectF(x0, RULER_H + 0.5, max(4.0, x1 - x0), ROW_TOP - RULER_H - 1.0)))
+        return out
+
+    def group_at(self, pos):
+        return next((g for g, r in self.group_bars() if r.adjusted(0, -3, 0, 2).contains(pos)), None)
+
+    def _paint_groups(self, p):
+        from .groups import COLOURS
+        for j, (g, r) in enumerate(self.group_bars()):
+            col = QtG.QColor(COLOURS[j % len(COLOURS)])
+            p.setPen(QtC.Qt.NoPen); p.setBrush(col); p.drawRoundedRect(r, 1.5, 1.5)
+            lab = f"{g['name']}  {g['speed'] * 100:.0f} %"
+            fm = p.fontMetrics(); w = fm.horizontalAdvance(lab) + 8
+            if w < r.width():
+                t = QtC.QRectF(r.left() + 4, 1, w, RULER_H - 3)
+                p.setBrush(self.palette().color(QtG.QPalette.Base)); p.drawRect(t.adjusted(-2, 0, 2, 0))
+                p.setPen(col.darker(140)); p.drawText(t, QtC.Qt.AlignVCenter | QtC.Qt.AlignLeft, lab)
 
     def _paint_clips(self, p):
         """A clip part's block: small pictures of its frames along it (as many as fit), and yellow handles at both ends."""
@@ -560,6 +589,9 @@ class TimelineCanvas(QtW.QWidget):
         self.setFocus(); pos = e.position(); self.selected_ann = None
         if e.button() == QtC.Qt.MiddleButton:  # drag to scroll
             self._drag = dict(kind="pan", x0=pos.x(), off=self.offset); self.setCursor(QtC.Qt.ClosedHandCursor); return
+        g = self.group_at(pos) if e.button() in (QtC.Qt.LeftButton, QtC.Qt.RightButton) else None
+        if g is not None:  # 2026-12-18: a group's bar: its speed and Ungroup
+            self.group_context.emit(g["id"], e.globalPosition().toPoint()); return
         if e.button() == QtC.Qt.RightButton:
             ab = self.ann_at(pos)
             if ab is not None:  # Phase 7: an arrow's or text box's bar
@@ -645,8 +677,10 @@ class TimelineCanvas(QtW.QWidget):
                 d["last"] = v; self.update()
         elif d["kind"] == "resize":
             step = 0.5 if e.modifiers() & QtC.Qt.ShiftModifier else 0.1
-            secs = d["secs"] + (pos.x() - d["x0"]) / (self.ppf * (self.plan.fps if self.plan else 30))
             part = self.part(d["pid"]) or {}; hi = 120.0
+            from .groups import group_of  # (2026-12-18: in a faster or slower group the block follows the mouse)
+            g = group_of(self.spec or {}, d["pid"]) if part.get("type") != "clip" else None
+            secs = d["secs"] + (pos.x() - d["x0"]) / (self.ppf * (self.plan.fps if self.plan else 30)) * (g["speed"] if g else 1.0)
             if part.get("type") == "clip" and part.get("duration"):  # (15: never past the end of the file)
                 hi = max(0.2, float(part["duration"]) - float(part.get("from") or 0))
             secs = min(hi, max(0.2, round(round(secs / step) * step, 2)))
@@ -717,6 +751,11 @@ class TimelineCanvas(QtW.QWidget):
         if e.type() == QtC.QEvent.NativeGesture and e.gestureType() == QtC.Qt.ZoomNativeGesture:  # touchpad pinch
             self.zoom_by(math.exp(e.value()), e.position().x()); return True
         if e.type() == QtC.QEvent.ToolTip:
+            g = self.group_at(e.pos())
+            if g is not None:
+                QtW.QToolTip.showText(e.globalPos(), f"{g['name']}: {len(g['ids'])} parts playing at {g['speed'] * 100:.0f} % "
+                                      "of their own speed. Click for its speed or Ungroup.", self)
+                return True
             return self._tooltip(e)
         return super().event(e)
 
@@ -750,7 +789,7 @@ class TimelineCanvas(QtW.QWidget):
         else:
             ctrl = bool(e.modifiers() & QtC.Qt.ControlModifier)
             cmd = {(QtC.Qt.Key_Delete, False): "delete", (QtC.Qt.Key_Backspace, False): "delete", (QtC.Qt.Key_D, True): "duplicate",
-                   (QtC.Qt.Key_S, False): "split", (QtC.Qt.Key_Z, True): "redo" if shift else "undo", (QtC.Qt.Key_Space, False): "play",
+                   (QtC.Qt.Key_S, False): "split", (QtC.Qt.Key_N, False): "next_step", (QtC.Qt.Key_Z, True): "redo" if shift else "undo", (QtC.Qt.Key_Space, False): "play",
                    (QtC.Qt.Key_Y, True): "redo"}.get((k, ctrl))
             if cmd == "delete" and self.selected_ann in {b[0] for b in self.ann_bars()}:
                 cmd = "delete_annotation"
@@ -927,7 +966,7 @@ class Timeline(QtW.QWidget):
         c.part_selected.connect(self.part_selected); c.part_activated.connect(self.part_activated)
         c.zoomed.connect(self._sync_scroll); c.part_selected.connect(lambda pid: self.part_btn.setEnabled(True))
         for name in ("resizing", "resized", "trimming", "trimmed", "moved", "command", "context_requested", "add_requested", "transition_changed",
-                     "annotation_changed", "annotation_selected", "lock_clicked", "ann_context"):
+                     "annotation_changed", "annotation_selected", "lock_clicked", "ann_context", "group_context"):
             setattr(self, name, getattr(c, name))
         self.scroll.valueChanged.connect(self._scrolled)
 

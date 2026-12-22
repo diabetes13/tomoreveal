@@ -177,6 +177,7 @@ def build_gui(args):
             self.act_dup = em.addAction("Duplicate the selected part", lambda: self._edit("duplicate"))
             self.act_dup.setShortcut(QtG.QKeySequence("Ctrl+D"))
             self.act_del = em.addAction("Delete the selected part", lambda: self._edit("delete"))
+            self.act_step = em.addAction("Next step from the selected part", lambda: self._edit("next_step"))  # 2026-12-17
             em.addSeparator()  # Phase 6
             self.act_lock_all = em.addAction("Lock all parts", lambda: self.editor.lock_all(True))
             self.act_unlock_all = em.addAction("Unlock all", lambda: self.editor.lock_all(False))
@@ -674,6 +675,8 @@ def build_gui(args):
             if self.right.currentIndex() == 2:  # the finished movie was shown: back to the picture
                 self.right.setCurrentIndex(0)
             self.steps_seen.add("movie")
+            from . import gui_topview
+            gui_topview.leave(self)  # (2026-12-19: the movie plays, not the view from above)
             spec = self.spec_for(); plan = self.st.plan_frame(spec, {"frame": self.timeline.frame})[0]
             if len(plan.frames) < 2:
                 return
@@ -806,6 +809,9 @@ def build_gui(args):
 
         def _tab_changed(self, i):
             """Another step was opened (3.7: the rail)."""
+            if i != self.STEP_MOVIE and getattr(self, "top_edit", None) is not None:  # (2026-12-19)
+                from . import gui_topview
+                gui_topview.leave(self)
             self.show_done(False); self.stop_play(); self._sync_stage_bars(); self.schedule(0)
             if i == self.STEP_MAKE:  # the check list follows what happens (surfaces, paths, files) once a second
                 self.purposes.sync(); self.preflight.refresh(); self.preflight.timer.start()
@@ -838,7 +844,7 @@ def build_gui(args):
                 return
             ed = self.editor
             {"undo": ed.undo, "redo": ed.redo, "split": ed.split, "duplicate": lambda: ed.duplicate(),
-             "delete": lambda: ed.delete()}[what]()
+             "delete": lambda: ed.delete(), "next_step": lambda: ed.next_step()}[what]()
 
         def sync_edit_menu(self):
             ed = getattr(self, "editor", None)
@@ -848,6 +854,7 @@ def build_gui(args):
             self.act_undo.setEnabled(ok and ed.history.can_undo); self.act_redo.setEnabled(ok and ed.history.can_redo)
             self.act_split.setEnabled(ok and ed.can_split()); self.act_dup.setEnabled(bool(sel))
             self.act_del.setEnabled(bool(sel) and not edits.part_locked(self.parts_panel.part(sel)))
+            self.act_step.setEnabled(ed.can_step())
             shots = (self.spec or {}).get("shots") or []
             self.act_lock_all.setEnabled(ok and any(not edits.part_locked(p) for p in shots))
             self.act_unlock_all.setEnabled(ok and bool(edits.locked_things(self.spec or {})))
@@ -2124,7 +2131,7 @@ def build_gui(args):
             self.st.ren.preview_part = self.selected_part
             state, dspec = self._held(frames[i], i), spec; self._shown_i = i
             from . import cuts as _cuts
-            self._shown_cuts = _cuts.active(dspec, state, self.st.ds.shape)  # (the cut outlines drawn over this frame)
+            self._shown_cuts = _cuts.active(dspec, state, self.st.ds.shape, _cuts.reach_of(dspec, self.st.ds, state))  # (the cut outlines drawn over this frame)
             if self.top_edit is not None:  # 3.6: the path being edited, seen from above (the settings are unchanged)
                 from . import gui_topview
                 if self.parts_panel.part(self.top_edit["pid"]) is None:
@@ -2137,7 +2144,7 @@ def build_gui(args):
                     state, dspec = gui_topview.draw_state(self, spec, frames, i, size)
             if self.fresh is not None:  # 2026-12-13: drawing something new on a fresh scene, not on the part shown
                 from . import gui_fresh
-                state = gui_fresh.state(self, dspec, frames[i]); self._shown_cuts = _cuts.active(dspec, state, self.st.ds.shape)
+                state = gui_fresh.state(self, dspec, frames[i]); self._shown_cuts = _cuts.active(dspec, state, self.st.ds.shape, _cuts.reach_of(dspec, self.st.ds, state))
             mode, after, _ = self.preview_prefs()
             look = mode if quick and (rough is None or rough) and mode != "full" else None
             from .gui_framestore import adopt, frame_key, shown_state
@@ -2205,11 +2212,14 @@ def build_gui(args):
             vp = self.view_part(); ep = self.editing_path()
             from .gui_fresh import FRESH, note as fresh_note
             vp = None if vp is not None and vp.get("id") == FRESH else vp
-            note = fresh_note(self) or (f"Changing the view of part {self.spec['shots'].index(vp) + 1}" if vp else
+            from .gui_steps import here as step_here
+            sp = step_here(self)
+            note = fresh_note(self) or (f"Changing step {self.spec['shots'].index(sp) + 1}: your changes move smoothly from the part before" if sp else
+                    f"Changing the view of part {self.spec['shots'].index(vp) + 1}" if vp else
                     f"Editing the camera path of part {self.spec['shots'].index(ep) + 1} – click to add points, drag to move, Esc to finish"
                     if ep else "")
             cur_note = self.prev.note.text()
-            if note or cur_note.startswith(("Changing the view of part", "Editing the camera path", "A fresh view")):
+            if note or cur_note.startswith(("Changing the view of part", "Editing the camera path", "A fresh view", "Changing step")):
                 self.prev.set_note(note)  # other notes (the first-time hint, skipped frames) stay
             if self.point_panel.isVisible():  # (it hides when its point is gone)
                 self.point_panel.refresh(); self.point_panel.place()
@@ -2312,6 +2322,8 @@ def build_gui(args):
         def select_part(self, pid):
             """A block clicked on the timeline: its line opens in the Movie step."""
             self.clicks.end_for(pid)  # clicks in the preview must never go on adding to a part that is not selected
+            from . import gui_topview
+            gui_topview.leave(self, pid)  # (2026-12-19: the view from above is the path part's only)
             if self.path_point and self.path_point[0] != pid:
                 self.point_panel.close_panel()
             if self.path_edit_paused != pid:
@@ -2443,6 +2455,9 @@ def build_gui(args):
                 self.right.setCurrentIndex(0)
             self.stop_play()  # any click or key on the timeline stops playback, first: then the frame it points at counts
             self.nav.finish()  # a glide ends at its end view, on the view it started on
+            if getattr(self, "top_edit", None) is not None:  # (2026-12-19: the playhead left the path seen from above)
+                from . import gui_topview, storyboard as sb
+                gui_topview.leave(self, sb.part_at_frame(self.editor.plan, int(v)) if self.editor.plan is not None else None)
             self.req = {"frame": int(v)}; self.schedule(40, rough=True)
 
         def view_source(self):
@@ -2454,7 +2469,7 @@ def build_gui(args):
             if not (self.spec and plan) or not (0 <= self.frame < len(plan.frames)):
                 return None
             on = [p for p in self.spec["shots"] if p.get("on", True)]; part = self.parts_panel.part(plan.frames[self.frame].get("part"))
-            while part is not None and part["type"] == "hold" and not part.get("view") and part in on:
+            while part is not None and part["type"] == "hold" and not part.get("view") and not part.get("step_camera") and part in on:
                 i = on.index(part); part = on[i - 1] if i > 0 else None
             return part
 
@@ -2501,17 +2516,26 @@ def build_gui(args):
                 return
             from . import gui_turn as gt
             if self._drag0 is None and self.view_part() is None and gt.closeup_part(self) is not None:
-                cu = gt.closeup_part(self); self._drag0 = ("closeup", cu["id"], gt.closeup_view(self, cu))
+                cu = gt.closeup_part(self); _pos, foc, *_r = self.st.ren.camera_frame()
+                self._drag0 = ("closeup", cu["id"], gt.closeup_view(self, cu), np.asarray(foc, float),
+                               gt.drag_centre(self, None), list((cu.get("view") or {}).get("pan") or [0.0, 0.0, 0.0]))
             if self._drag0 is not None and self._drag0[0] == "closeup":  # 2026-12-16: a close-up turns its own angle
                 cu = self.parts_panel.part(self._drag0[1])
                 if cu is None:
                     return
-                v = gt.turned(gt.framer(self), self._drag0[2], how, dx, dy, roll, gt.ctrl_held(), gt.mode(self.spec))
-                gt.set_closeup_view(cu, v); self.parts_panel.refresh_line(cu["id"]); self.editor.changed()
+                v0, foc, P, pan0 = self._drag0[2:]
+                v = gt.turned(gt.framer(self), v0, how, dx, dy, roll, gt.ctrl_held(), gt.mode(self.spec))
+                gt.set_closeup_view(cu, v)
+                if P is not None:  # 2026-12-18: zoomed in, it turns around the surface at the middle (moved sideways)
+                    from . import orient
+                    fr = gt.framer(self); R = orient.matrix(gt.rot_of(fr, v)) @ orient.matrix(gt.rot_of(fr, v0)).T
+                    cu["view"]["pan"] = [round(float(a + b), 4) for a, b in zip(pan0, (np.eye(3) - R) @ (P - foc))]
+                self.parts_panel.refresh_line(cu["id"]); self.editor.changed()
                 self.req = {"frame": self.frame}; self.do_preview(quick=True); return
             if self._drag0 is None:  # the view it changes is taken when it starts, and the point it turns around
                 part = self.view_part(); v0 = dict(part["view"] if part else self.spec["view"]); self.hold_view(part)
-                self._drag0 = (part["id"] if part else None, v0, gt.pivot_of(self, v0))
+                P = gt.pivot_of(self, v0)  # (2026-12-18: zoomed in, around the surface at the middle, like ChimeraX)
+                self._drag0 = (part["id"] if part else None, v0, P if gt.set_point(v0) is not None else gt.drag_centre(self, P))
             from .gui_fresh import part_of
             pid, v0, P = self._drag0; part = part_of(self, pid)
             if pid and part is None:

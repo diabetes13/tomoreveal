@@ -99,6 +99,25 @@ FEATURES = {
                      lambda spec: any(isinstance(p, dict) and isinstance(p.get("object_move"), dict)
                                       and ((p["object_move"].get("move") or {}).get("kind") in ("lift", "explode"))
                                       for p in spec.get("shots") or [])),
+    "model_forms": ("a model drawn or coloured its own way in some parts (cartoon, sticks, by element ...)",  # 2026-12-17:
+                    lambda spec: any(isinstance(p, dict) and isinstance(p.get("look"), dict)  # an older version draws it
+                                     and (p["look"].get("models") or p["look"].get("model_colours"))  # as everywhere
+                                     for p in spec.get("shots") or [])),
+    "model_steps": ("a model moved, turned or resized in some parts",  # 2026-12-17: an older version keeps it in place
+                    lambda spec: any(isinstance(p, dict) and p.get("model_place") for p in spec.get("shots") or [])),
+    "part_groups": ("groups of parts played faster or slower",  # 2026-12-18: an older version plays them as set
+                    lambda spec: any(isinstance(g, dict) and g.get("speed", 1) != 1 for g in spec.get("part_groups") or [])),
+    "steps": ("steps that move to a camera of their own",  # 2026-12-17: an older version would hold still
+              lambda spec: any(isinstance(p, dict) and p.get("type") == "hold" and p.get("step_camera")
+                               for p in spec.get("shots") or [])),
+    "object_fade": ("objects that fade away on their own",  # 2026-12-17 (peel away clicked objects): an older version
+                    lambda spec: any(isinstance(p, dict) and isinstance(p.get("object_move"), dict)  # would spin them
+                                     and ((p["object_move"].get("move") or {}).get("kind") == "fade")
+                                     for p in spec.get("shots") or [])),
+    "own_axis": ("objects that turn about their own long axis",  # 2026-12-19: an older version would turn them about Z
+                 lambda spec: any(isinstance(p, dict) and isinstance(p.get("object_move"), dict)
+                                  and (p["object_move"].get("move") or {}).get("axis") == "own"
+                                  for p in spec.get("shots") or [])),
     "object_moves": ("objects that turn on their own",  # PLAN-3.7 11.1: an older version would leave them still
                      lambda spec: any(isinstance(p, dict) and isinstance(p.get("object_move"), dict) and p["object_move"].get("items")
                                       for p in spec.get("shots") or [])),

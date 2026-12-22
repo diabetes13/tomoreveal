@@ -19,6 +19,7 @@ from .parts import (  # most of them are used from here by other modules and tes
     others_of, part_name, part_region, set_others_choice, shot_tomogram, slice_axis, slice_crop, slice_region, target_items, text_block, tomogram_setting)
 from .parts import plane_range, slice_angle  # (after PLAN-3.7: slides along any angle)
 from .parts import carried_frames  # (split parts)
+from .parts import step_camera, step_of  # noqa: F401 (2026-12-17 Steps)
 from .paths import PathPending, path_poses
 from .transitions import ease_curve, lerp_camera, same_camera_pose, smooth01, transition_of, with_end_ease
 
@@ -202,6 +203,37 @@ def swap_of(part):
     return {"out": out, "in": inn, "at": (a, b), "style": style}
 
 
+def same_camera(fr, a, b, tol=1e-3):
+    """Whether two poses put the camera in the same place, looking the same way (whatever form they are written in)."""
+    from .camera import pose_camera
+    pa, fa, ua, va, sa = pose_camera(fr, a); pb, fb, ub, vb, sb_ = pose_camera(fr, b)
+    size = max(1.0, float(np.linalg.norm(pa - fa)))
+    return (float(np.linalg.norm(pa - pb)) < tol * size and float(np.linalg.norm(fa - fb)) < tol * size
+            and float(np.linalg.norm(ua / (np.linalg.norm(ua) or 1) - ub / (np.linalg.norm(ub) or 1))) < tol
+            and abs(va - vb) < 1e-6 and abs(float(a["scale"]) - float(b["scale"])) < tol * max(1.0, float(a["scale"])))
+
+
+def closeup_pan(part):
+    """A close-up moved sideways with the mouse (2026-12-17): its view's pan [x, y, z] in voxels, or None."""
+    v = part.get("view") if isinstance(part.get("view"), dict) else {}
+    p = v.get("pan")
+    try:
+        p = np.asarray(p, float) if p is not None else None
+    except (TypeError, ValueError):
+        return None
+    return p if p is not None and p.shape == (3,) and np.all(np.isfinite(p)) and np.any(np.abs(p) > 1e-9) else None
+
+
+def held_after(shots, pid):
+    """The Hold parts right after the part `pid` (without a view of their own): they go on showing its last picture."""
+    out = []
+    for p in shots[[s["id"] for s in shots].index(pid) + 1:] if any(s["id"] == pid for s in shots) else []:
+        if p.get("type") != "hold" or (p.get("view") and not p.get("step_camera")):
+            break
+        out.append(p)
+    return out
+
+
 def part_visibility(spec, frames, fps):
     """3.6: frames get "vis" = {structure key: 0..1 hidden} when some part other than a close-up hides structures.
     Each structure fades over HIDE_FADE s around the change (half before, half after); card frames keep the value
@@ -258,6 +290,12 @@ def part_visibility(spec, frames, fps):
                 r = min(1.0, max(0.0, (u - mid) / max(1e-6, a1 - mid)))  # ... and sharpens in the second half
                 if r < 1.0:
                     sharp.setdefault(i, {}).update({k: round(float(r * r * (3 - 2 * r)), 4) for k in w["in"]})
+        for h in held_after(shots, p["id"]):  # (2026-12-17: a Hold after the zoom-in keeps the model, not the segmentation)
+            for i, f in enumerate(frames):
+                if f.get("part") == h["id"]:
+                    target[i, outs] = np.maximum(target[i, outs], most)
+                    for j, k in zip(ins, w["in"]):
+                        target[i, j] = 1.0 if k in own[h["id"]] else 0.0
     target = ramp(target, max(1, int(round(HIDE_FADE * fps))))  # a linear ramp of n frames centred on each change
     for i, f in enumerate(frames):
         v = {k: round(float(q * q * (3 - 2 * q)), 4) for k, q in zip(keys, target[i]) if q > 1e-6}
@@ -338,6 +376,8 @@ def build_plan(spec, ds):
     """Settings -> Plan. Parts may come in any order; each starts where the previous one ended, and a transition is
     inserted when the camera, the slice or the close-up emphasis must change first."""
     migrate_spec(spec)
+    from .groups import with_speeds
+    spec = with_speeds(spec)  # 2026-12-18: groups of parts played faster or slower (a scaled copy; spec itself unchanged)
     out = spec.get("output", {}); fps = int(out.get("fps", 30)); w, h = out.get("size", [1920, 1080])
     style, v = spec.get("style", {}), spec.get("view", {})
     shape = ds.shape; nz, ny, nx = shape
@@ -831,7 +871,9 @@ def build_plan(spec, ds):
             else:
                 steady = None
 
-            def fp(d=0.0, blo=blo, bhi=bhi, ft=ft, fz=fz, steady=steady, faz=faz, frot=frot, ccen=ccen):
+            fpan = closeup_pan(part)  # 2026-12-17: moved sideways with the mouse (missing: centred, as before)
+
+            def fp(d=0.0, blo=blo, bhi=bhi, ft=ft, fz=fz, steady=steady, faz=faz, frot=frot, ccen=ccen, fpan=fpan):
                 if frot is None:
                     p = fr.fit(blo, bhi, ft, faz + d, 1.0, ccen)
                 else:
@@ -843,6 +885,10 @@ def build_plan(spec, ds):
                 p = zoomed(p, fz, deep=True, box=(blo, bhi))
                 if frot is not None:
                     p["pos"] = p["c"] + p["dist"] * p["wdir"]
+                if fpan is not None:
+                    p["c"] = np.asarray(p["c"], float) + fpan
+                    if p.get("pos") is not None:
+                        p["pos"] = np.asarray(p["pos"], float) + fpan
                 return p
 
             tpose = None  # Phase 9: u -> pose of the move (None: the older keys, drawn as before)
@@ -898,6 +944,32 @@ def build_plan(spec, ds):
             start_fade(part, fade=0)  # the fly-in already faded the tomogram
             emit_main(n, anim, label, m2, ep)
             pose[0] = fp() if tpose is None else frames[-1]["pose"] if mv["kind"] == "turn" and frames else tpose(0.0)
+            if frames and frames[-1].get("part") == part["id"] and (fx_settings(part)["push"] or {}).get("on"):
+                pose[0] = dict(frames[-1]["pose"])  # (2026-12-17, the user: a Hold after a push-in zoomed back out)
+        elif typ == "hold" and step_of(part) is not None and step_camera(part, fr) is not None:
+            # 2026-12-17 Steps: the camera moves from where the part before ended to the step's own camera over the
+            # step's change (the close-up's greying and the model stay: not go_to, which fades them out), then holds
+            start_fade(part)
+            cam = step_camera(part, fr); p0 = pose[0]; nc = round(fps * step_of(part)["change"])
+            if rown[0] is None:
+                rown[0] = owner()
+            if nc > 0 and p0 is not None and not same_camera(fr, p0, cam):
+                def step_fn(u, p0=p0, cam=cam, nc=nc, tr=tr):
+                    i = int(round(u * (nc - 1))) if nc > 1 else 0
+                    return dict(pose=flight_pose(i, nc, ease_curve(u, tr["ease_out_prev"], tr["ease_in_next"]), p0, cam, (), 0, None, tr))
+                emit(nc, step_fn, "transition", None)
+            pose[0] = cam
+            st["caption"] = part.get("caption", "")
+            smv = moves.step_move(part)  # 2026-12-18 (the user): a step may rock or spin around what it looks at
+            if smv is None:
+                emit(n, lambda u: {}, "main", _mark_label(part))
+            else:
+                ax = moves.axis_vector(smv["axis"], cam["wdir"], cam["up"])
+                rot = moves.rotation_fn(smv, moves.angle_of(part, smv["kind"]), ax)
+                ez = smooth01 if smv["kind"] == "turn" else (lambda u: u)
+                emit(n, lambda u, cam=cam, rot=rot, ez=ez: dict(pose=moves.turned_step(fr, cam, rot(ez(u)))), "main", _mark_label(part))
+                if moves.ends_turned(smv):
+                    pose[0] = moves.turned_step(fr, cam, rot(1.0))
         elif typ == "hold":
             vw = part.get("view") or None; A = []
             if vw:  # a view of its own (3.5): the camera flies there first
@@ -1001,7 +1073,9 @@ def build_plan(spec, ds):
         caption_fades(frames, max(1, int(round(cap_fade * fps))))
     if any(isinstance(p.get("look"), dict) and p["look"] for p in spec.get("shots", [])):
         part_looks(spec, frames, fps)  # effects only in some parts (3.5)
-    part_visibility(spec, frames, fps); part_opacity(spec, frames, fps, HIDE_FADE); chain_frames(spec, frames, fps); morph_frames(spec, frames, fps)  # hidden (3.6) / see-through in some parts
+    part_visibility(spec, frames, fps); part_opacity(spec, frames, fps, HIDE_FADE); chain_frames(spec, frames, fps); morph_frames(spec, frames, fps)
+    from .model_steps import model_frames
+    model_frames(spec, frames, fps, shape)  # 2026-12-17 Steps stage 2: a model placed its own way in some parts  # hidden (3.6) / see-through in some parts
     from .cuts import frame_cuts
     frame_cuts(spec, frames)  # PLAN-3.7 10.1: the cuts that are on in each part (only when the movie has cuts)
     from .parts import thickness_of
@@ -1060,7 +1134,7 @@ def main_range(plan, part_id):
 DOLLY_MAX = 4.0  # 2026-12-16: a zoom above this narrows the field of view instead of moving the camera closer
 CLOSEUP_ZOOM_MAX = 50.0
 
-JSON_KEYS = ("om", "vgo", "crop", "cutq", "vis", "pop", "swq", "mch", "mfx", "mor")
+JSON_KEYS = ("om", "vgo", "crop", "cutq", "vis", "pop", "swq", "mch", "mfx", "mor", "mpl")
 
 
 def state_key(s):

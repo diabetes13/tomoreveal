@@ -107,3 +107,21 @@ def test_turning_with_the_playhead_in_a_rocking_part_keeps_the_centre(window):
     win.frame = 0; win.prev_timer.stop(); win.do_preview(); pump(app)
     assert win._view_hold is None  # the playhead moved: the movie's own frames again
     assert not errors, errors
+
+
+def test_zoomed_in_a_drag_turns_around_the_surface_at_the_middle(window):
+    """2026-12-18 (the user: hard to turn when zoomed in; like ChimeraX): once what is shown does not fit in the
+    picture, a drag turns around the point on the surface at the picture's middle, which stays there."""
+    app, win, errors = window
+    f = structure_spot(win); hit = np.asarray(win.st.ren.pick(*f)[1], float)
+    win.nav.centre_on(hit) if hasattr(win.nav, "centre_on") else None
+    v = win.nav.view(); look = gt.look_at(win, v); P0 = gt.pivot_of(win, v)
+    win.nav.apply(dict(v, zoom=8.0, pan=[float(a) for a in np.add(v.get("pan") or [0, 0, 0], hit - look)]), quick=False); finish(app, win)
+    P = win.st.ren.pick_point(0.5, 0.5)
+    if P is None:
+        pytest.skip("no surface at the middle of this zoomed picture")
+    assert not np.allclose(gt.drag_centre(win, P0), P0)
+    drag(app, win, d=QtCore.QPoint(10, 4), n=3)
+    b, ok = win.st.ren.project(P); assert ok
+    assert np.allclose(b, (0.5, 0.5), atol=0.02), b  # (around the middle of the old pivot it would swing far away)
+    assert not errors, errors

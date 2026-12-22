@@ -151,7 +151,7 @@ def frame_cuts(spec, frames):
 MOVES = {"box": ("grow", "close", "custom"), "plane": ("sweep", "custom"), "slab": ("grow", "sweep", "custom"),
          "wedge": ("grow", "custom")}
 MOVE_WORDS = {"none": "Stays still", "grow": "Grows from nothing", "close": "Closes in from the edges",
-              "sweep": "Sweeps in from the edge", "custom": "From a start you set"}
+              "sweep": "Sweeps in from the edge", "custom": "From a start set earlier"}
 
 
 def moves_of(part):
@@ -172,15 +172,29 @@ def geometry(cut):
     return g
 
 
-def start_of(cut, move, grid):
-    """Where a moving cut starts (a cut-like dict with the geometry keys)."""
+REACH_MARGIN = 3.0  # voxels outside the structures' boxes (smoothed surfaces reach a little beyond their voxels)
+
+
+def start_of(cut, move, grid, reach=None):
+    """Where a moving cut starts (a cut-like dict with the geometry keys). reach (2026-12-18): (lo, hi) voxels x y z of
+    the structures the cut takes away from; closing and sweeping cuts start just outside them, not at the volume's
+    edge (they went through empty space for most of the part, then cut all at once)."""
     kind = move.get("kind"); shape = cut["shape"]; nz, ny, nx = grid; n = {"x": nx, "y": ny, "z": nz}
     if kind == "custom" and isinstance(move.get("from"), dict):
         return move["from"]
+    edge = None
+    if reach is not None:
+        lo, hi = (np.asarray(v, float) for v in reach)
+        top = np.array([nx - 1.0, ny - 1.0, nz - 1.0])
+        lo, hi = np.maximum(lo - REACH_MARGIN, 0.0), np.minimum(hi + REACH_MARGIN, top)
+        edge = (lo, hi) if np.all(hi >= lo) else None
     if shape == "box":
         r = box_range(cut, grid)
         if kind == "grow":  # a point in its middle
             return {"box": {a: [(lo + hi) / 2.0] * 2 for a, (lo, hi) in zip("xyz", r) if (cut.get("box") or {}).get(a)}}
+        if edge is not None:  # close: from around the structures (never inside the box's own end)
+            return {"box": {a: [min(float(edge[0][i]), r[i][0]), max(float(edge[1][i]), r[i][1])]
+                            for i, a in enumerate("xyz") if (cut.get("box") or {}).get(a)}}
         return {"box": {a: [0.0, n[a] - 1.0] for a in "xyz" if (cut.get("box") or {}).get(a)}}  # close: the whole volume
     if shape == "wedge":  # opens evenly from its middle
         return {"angle": 0.0, "start": float(cut.get("start", 0.0)) + float(cut.get("angle", 90.0)) / 2.0}
@@ -189,6 +203,9 @@ def start_of(cut, move, grid):
     # sweep: from the corner of the volume where a plane keeping its normal's side keeps everything (a slab: from outside it)
     nrm = normal_of(cut); p = point_of(cut, grid); wr = within_range(cut, grid)  # (10.3: from the edge of its own box)
     rx, ry, rz = wr if wr else ([0, nx - 1], [0, ny - 1], [0, nz - 1])
+    if edge is not None:  # (2026-12-18: from the edge of the structures it cuts, inside its own box)
+        rx, ry, rz = ([max(float(edge[0][i]), float(r[0])), min(float(edge[1][i]), float(r[1]))] for i, r in enumerate((rx, ry, rz)))
+        rx, ry, rz = ([a, max(a, b)] for a, b in (rx, ry, rz))
     corners = np.array([[x, y, z] for x in rx for y in ry for z in rz], float)
     d = float(((corners - p) @ nrm).min()) - (0.5 + (float(cut.get("width", 10.0)) / 2 if shape == "slab" else 0.0))
     return {"plane": {"point": list(map(float, p + d * nrm))}}
@@ -216,8 +233,9 @@ def moved(cut, start, q, grid):
     return c
 
 
-def active(spec, s, grid=None):
-    """The cuts drawn in frame s (moving ones where they are in it; grid (nz, ny, nx) is needed for those)."""
+def active(spec, s, grid=None, reach=None):
+    """The cuts drawn in frame s (moving ones where they are in it; grid (nz, ny, nx) is needed for those). reach: a
+    function cut -> (lo, hi) of the structures it cuts, or None (start_of)."""
     ids = s.get("cuts")
     cs = cuts_of(spec)
     cs = cs if ids is None else [c for c in cs if c["id"] in ids]
@@ -228,7 +246,7 @@ def active(spec, s, grid=None):
             if c["id"] in q:
                 pid, u = q[c["id"]]; m = moves_of(by_id.get(pid)).get(c["id"])
                 if m is not None:
-                    c = moved(c, start_of(c, m, grid), float(u), grid)
+                    c = moved(c, start_of(c, m, grid, reach(c) if reach else None), float(u), grid)
             out.append(c)
         cs = out
     return cs
@@ -495,6 +513,26 @@ def reset_positions(spec):
             if m["kind"] == "custom":
                 m["kind"] = "grow" if (find(spec, cid) or {}).get("shape") in ("box", "slab", "wedge") else "sweep"
                 m.pop("from", None)
+
+
+def reach_of(spec, ds, s=None):
+    """A function cut -> (lo, hi) voxels x y z around the structures that cut takes away from (shown ones; models
+    too), or None (then the volume's edge): for start_of. 2026-12-18. A cut that also takes the tomogram slice away
+    in frame s, while it shows, starts at the volume's edge (the slice reaches it)."""
+    from .storyboard import class_spec
+    slice_on = s is None or float(s.get("slice", 1.0) or 0.0) > 0.0
+    def reach(cut):
+        to = cut.get("applies_to", "all"); los, his = [], []
+        if slice_on and (to == "all" or "slice" in to):
+            return None
+        for k, sl in (ds.bbox or {}).items():
+            if sl is None or (to != "all" and k not in to) or not class_spec(spec, ds, k).get("show", True):
+                continue
+            if to == "all" and (ds.classes.get(k) or {}).get("background"):
+                continue
+            los.append([sl[2].start, sl[1].start, sl[0].start]); his.append([sl[2].stop - 1, sl[1].stop - 1, sl[0].stop - 1])
+        return (np.min(los, 0), np.max(his, 0)) if los else None
+    return reach
 
 
 def uses_cuts(spec):

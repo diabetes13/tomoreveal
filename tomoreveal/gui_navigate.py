@@ -10,7 +10,7 @@ import time
 import numpy as np
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
-from . import edits, gui_turn as gt, orient, storyboard as sb
+from . import edits, gui_steps as gs, gui_turn as gt, orient, storyboard as sb
 
 CLICK_PX = 4          # a right press that moves less than this is a click (menu), more is a drag (move the view)
 HISTORY = 20          # view changes kept for nav.undo (3.7: the window's Undo is the one history of every change)
@@ -246,7 +246,16 @@ class Navigator:
         if getattr(self.win, "model_turn", None) and button == QtC.Qt.LeftButton:  # 2026-12-13: a drag turns the model
             self.drag = dict(kind="model", button=button, start=pos, last=pos, f=f, moved=False, depth=None, pushed=True)
             return True
+        from . import gui_steps
+        step = gui_steps.here(self.win)
         rot = button == QtC.Qt.LeftButton and not (mods & QtC.Qt.ShiftModifier)
+        if step is not None and button in (QtC.Qt.LeftButton, QtC.Qt.RightButton, QtC.Qt.MiddleButton):  # 2026-12-17: a
+            if self.swapped and button != QtC.Qt.MiddleButton and not (mods & QtC.Qt.ShiftModifier):  # step's own camera
+                rot = button == QtC.Qt.RightButton
+            zoom = button == QtC.Qt.RightButton and bool(mods & QtC.Qt.ControlModifier)
+            gui_steps.press(self, step, "zoom" if zoom else "turn" if rot else "pan", pos)
+            self.drag["button"] = button; self.drag["f"] = f
+            return True
         if self.swapped and button in (QtC.Qt.LeftButton, QtC.Qt.RightButton) and not (mods & QtC.Qt.ShiftModifier):
             rot = button == QtC.Qt.RightButton
         kind = "rotate" if rot else "pan"
@@ -256,8 +265,14 @@ class Navigator:
                 kind = "closeup_zoom"
             elif self.refuse_zoom():
                 return True
+        if kind == "pan" and self.closeup_here() is not None:  # 2026-12-17: a pan in a close-up (or a Hold going on
+            cu = self.closeup_here()                            # with it) moves the close-up, not the main view
+            if edits.view_locked(cu):
+                self.win.say("The view of this close-up is locked. Untick its lock in the Movie step first.", "err")
+                return True
+            kind = "closeup_pan"
         depth = None
-        if kind == "pan" and f is not None:  # pan speed matches the mouse at the depth of the point grabbed
+        if kind in ("pan", "closeup_pan") and f is not None:  # pan speed matches the mouse at the depth of the point grabbed
             ren = self.win.st.ren; P, _ = ren.point_under(*f, fast=True); cpos, _, _, _, d = ren.camera_frame(); depth = float((P - cpos) @ d)
         self.drag = dict(kind=kind, button=button, start=pos, last=pos, f=f, moved=False, depth=depth, pushed=False)
         self.last_turn = kind == "rotate"
@@ -273,6 +288,10 @@ class Navigator:
         if not d["moved"] and (pos - d["start"]).manhattanLength() <= CLICK_PX:
             return
         d["moved"] = True
+        if d["kind"].startswith("step_"):
+            from .gui_steps import move
+            move(self, d, pos); d["last"] = pos
+            return
         if d["kind"] == "model":
             from .gui_models import turn_drag
             turn_drag(self.win, d, pos.x() - d["start"].x(), pos.y() - d["start"].y()); d["last"] = pos
@@ -287,6 +306,13 @@ class Navigator:
         elif d["kind"] == "pan":
             dl = pos - d["last"]
             self.apply(self.pan_by(self.view(), dl.x() / img[0], dl.y() / img[1], d["depth"]))
+        elif d["kind"] == "closeup_pan":
+            cu = self.closeup_here()
+            if cu is not None:
+                dl = pos - d["last"]; ren = self.win.st.ren; _, foc, right, up, dd = ren.camera_frame()
+                cpos = ren.camera_frame()[0]; D = float((foc - cpos) @ dd) if d["depth"] is None else d["depth"]
+                wph = ren.world_per_height(D); W, H = ren.shown_size
+                gt.pan_closeup(self.win, cu, -right * dl.x() / img[0] * (W / H) * wph + up * dl.y() / img[1] * wph)
         elif d["kind"] == "closeup_zoom":
             cu = self.closeup_here()
             if cu is not None:
@@ -304,6 +330,11 @@ class Navigator:
         if d["kind"] == "model":
             from .gui_models import turn_done
             turn_done(self.win, d); return
+        if d["kind"].startswith("step_") and d["moved"]:
+            from .gui_steps import settled
+            self.win.req = {"at": {"part": d["pid"], "u": settled(self.win, d["pid"])}}; self.win.schedule(0)
+            self.win.editor.record_pending()
+            return
         self.last_turn = d["kind"] == "rotate" and d["moved"]  # (the box outline fades after a turn only)
         if d["moved"]:
             if d["kind"] == "rotate":
@@ -329,6 +360,10 @@ class Navigator:
             else:
                 panel.fov.setValue(panel.fov.value() - int(2 * delta / 120))
             panel._commit(); return
+        from . import gui_steps
+        step = gui_steps.here(self.win)
+        if step is not None:  # 2026-12-17: a step's own camera comes closer
+            gui_steps.wheel(self.win, step, 1.15 ** (self.wheel_sign * delta / 120.0)); return
         if self.refuse_zoom(1.15 ** (self.wheel_sign * delta / 120.0)):
             return
         self.push()
@@ -485,18 +520,37 @@ class Navigator:
 
     def turn_by(self, dx=0.0, dy=0.0, roll=0.0):
         """Turn the view on screen as a drag of dx, dy degrees would (or roll, counter-clockwise positive), gliding."""
-        if not self.ready():
+        if not self.ready() or self._turn_own(lambda fr, v: gt.key_turn(fr, v, dx, dy, roll, view_mode="free" if roll else gt.mode(self.win.spec)),
+                                              lambda cam: gs.key_turned(cam, dx, dy, roll)):
             return
         v = self.target_view(); fr = gt.framer(self.win)
         self.push(force=True)
         self.glide(self.around(v, gt.key_turn(fr, v, dx, dy, roll, view_mode="free" if roll else gt.mode(self.win.spec))), GLIDE)
 
+    def _turn_own(self, closeup_turn, step_turn):
+        """2026-12-18 (the user: the view cube turned the whole movie): on a step or a close-up the view cube turns
+        that part's own view (one Undo step), as a drag does. True when it did."""
+        win = self.win
+        st = gs.here(win)
+        if st is not None:
+            gs.put(win, st, step_turn(dict(st["step_camera"]))); win.editor.record_pending(); return True
+        cu = gt.closeup_part(win) if win.view_part() is None else None
+        if cu is not None:
+            v = closeup_turn(gt.framer(win), gt.closeup_view(win, cu))
+            gt.set_closeup_view(cu, v); win.parts_panel.refresh_line(cu["id"]); win.editor.changed(); win.editor.record_pending()
+            win.req = {"frame": win.frame}; win.do_preview(quick=True); win.parts_panel.sync(); return True
+        return False
+
     def look_along(self, back):
         """Look from the direction back (centre -> camera); a view from the top or bottom keeps its turn in the picture."""
-        if not self.ready():
-            return
         from . import orient
-        v = self.target_view(); fr = gt.framer(self.win); b = np.asarray(back, float); b = b / np.linalg.norm(b)
+        b = np.asarray(back, float); b = b / np.linalg.norm(b)
+        def own(fr, v):
+            u = orient.axes(gt.rot_of(fr, v))[1] if abs(b[2]) > 0.99 else orient.upright(b, [0, 0, 1.0])
+            return gt.free_view(fr, v, orient.from_axes(b, u))
+        if not self.ready() or self._turn_own(own, lambda cam: gs.looking_along(cam, b)):
+            return
+        v = self.target_view(); fr = gt.framer(self.win)
         up = orient.axes(gt.rot_of(fr, v))[1] if abs(b[2]) > 0.99 else orient.upright(b, [0, 0, 1.0])
         self.push(force=True); self.glide(self.around(v, gt.free_view(fr, v, orient.from_axes(b, up))), GLIDE)
 

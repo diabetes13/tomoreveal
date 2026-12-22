@@ -182,6 +182,31 @@ def look_at(win, v):
 
 def shown_middle(win):
     """The middle of the structures drawn now (inside the clip box), or of the clip box / tomogram without any."""
+    lo, hi = shown_box(win)
+    return (lo + hi) / 2
+
+
+def drag_centre(win, default):
+    """What a mouse turn goes around (2026-12-18, the user: hard to turn when zoomed in; like ChimeraX's "front
+    centre"): while what is shown fits in the picture, default (its middle); once zoomed in so it does not, the
+    point on the surface at the middle of the picture (else default)."""
+    ren = getattr(win.st, "ren", None)
+    if ren is None:
+        return default
+    try:
+        lo, hi = shown_box(win)
+        corners = [np.array([(lo, hi)[i][0], (lo, hi)[j][1], (lo, hi)[k][2]]) for i in (0, 1) for j in (0, 1) for k in (0, 1)]
+        seen = [ren.project(c) for c in corners]
+        if all(ok and -0.02 <= x <= 1.02 and -0.02 <= y <= 1.02 for (x, y), ok in seen):
+            return default
+        p = ren.pick_point(0.5, 0.5, fast=True)
+    except Exception:  # (no frame drawn yet: the usual centre)
+        return default
+    return default if p is None else np.asarray(p, float)
+
+
+def shown_box(win):
+    """(lo, hi) voxels x y z of what shown_middle takes the middle of."""
     from .storyboard import class_spec, clip_box
     ds, spec = win.st.ds, win.spec_for(); nz, ny, nx = ds.shape
     cb = clip_box(spec, ds.shape)
@@ -195,8 +220,8 @@ def shown_middle(win):
     if los:
         lo, hi = np.maximum(np.min(los, 0), blo), np.minimum(np.max(his, 0), bhi)
         if np.all(hi >= lo):
-            return (lo + hi) / 2
-    return (blo + bhi) / 2
+            return lo.astype(float), hi.astype(float)
+    return blo, bhi
 
 
 def set_point(v):
@@ -228,7 +253,13 @@ def closeup_part(win):
     plan = win.timeline.canvas.plan if hasattr(win, "timeline") else None  # (the close-up itself at the playhead, not a
     if plan is None or not (0 <= win.frame < len(plan.frames)):           # hold after it: that turns the main view)
         return None
-    return part if plan.frames[win.frame].get("part") == part["id"] else None
+    here = plan.frames[win.frame].get("part")
+    if here == part["id"]:
+        return part
+    held = next((p for p in win.spec["shots"] if p["id"] == here), None)  # 2026-12-17: a Hold that goes on with the
+    from .storyboard import held_after                                    # close-up's picture turns the close-up
+    return part if held is not None and held["type"] == "hold" and here in held_after(win.spec["shots"], part["id"]) \
+        and not held.get("step_camera") else None
 
 
 def closeup_view(win, part):
@@ -262,6 +293,15 @@ def zoom_closeup(win, part, factor):
     if abs(z - float(part.get("zoom", 1.0))) < 1e-6:
         return
     part["zoom"] = round(z, 4); win.parts_panel.refresh_line(part["id"])
+    win.req = {"frame": win.frame}; win.do_preview(quick=True); win.editor.changed()
+
+
+def pan_closeup(win, part, delta):
+    """A pan (middle or right drag) in a close-up, or in a Hold that goes on with it (2026-12-17): the close-up itself
+    moves sideways by delta (voxels); the main view, which the picture used to jump back to, is left alone."""
+    vw = dict(part.get("view") or {})
+    vw["pan"] = [round(float(a + b), 4) for a, b in zip(vw.get("pan") or [0.0, 0.0, 0.0], delta)]
+    part["view"] = vw
     win.req = {"frame": win.frame}; win.do_preview(quick=True); win.editor.changed()
 
 

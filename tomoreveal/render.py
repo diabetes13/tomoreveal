@@ -150,6 +150,11 @@ def own_gl(rw, started=False):
 from .render_fills import FillFaces  # PLAN-looks 10.7  # noqa: E402
 
 
+HEAVY_WHILE_MOVING = True  # 2026-12-20 (the user's window lagged with a 13.7 M triangle .glb): a mesh model's whole
+# mesh ("full", a close-up or a part's own form) is drawn only in still pictures; rough pictures while moving draw its
+# light far copy (0.2 s -> 0.05 s per picture on an RTX 4070 with the user's TD session)
+
+
 class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelSharpen, ChainMoves, ModelMorph, FillFaces):
     def __init__(self, ds, headless=False):
         if headless and software_rendering_available():
@@ -266,8 +271,13 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             own = ds.make_surface(kk, lvl) if lvl is not None else None
             mesh = own if own is not None else ds.meshes.get(kk)
             if self._cam_now is not None and kk in (getattr(ds, "model_info", None) or {}):  # 2026-12-13: a model seen
-                mesh = self._model_close(spec, kk) or mesh                                    # from close up
-                gk = ds.classes[kk]["key"]
+                gk = ds.classes[kk]["key"]                                                    # from close up
+                form = (getattr(self, "_forms_now", None) or {}).get(gk)  # 2026-12-17: the part's own form wins
+                if form != "far":
+                    mesh = self._model_close(spec, kk, form) or mesh
+                cols = (getattr(self, "_colours_now", None) or {}).get(gk)
+                if cols and mesh is not None:
+                    mesh = self._recoloured(kk, mesh, cols)
                 hid = sorted(set((getattr(self, "_mch_now", None) or {}).get(gk) or []) | set((getattr(self, "_mfx_now", None) or {}).get(gk) or {}))
                 self.__dict__.setdefault("_chain_src", {})[kk] = mesh  # (the moving chains are cut from it)
                 if hid and mesh is not None:
@@ -285,36 +295,111 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                     self.pl.remove_actor(c, render=False)
         self._soften_now = now
 
-    def _model_close(self, spec, kk):
+    def _model_close(self, spec, kk, form=None):
         """A model's close-up mesh (model_detail) when it fills look["close_at"] of the picture, else None. In the window
-        a mesh not made yet is asked for (model_pending) and the far one drawn meanwhile; in a movie it is made at once."""
+        a mesh not made yet is asked for (model_pending) and the far one drawn meanwhile; in a movie it is made at once.
+        form (2026-12-17): the part's own form (surface / cartoon / sticks / balls), drawn at any size."""
         from . import model_detail as D, models as M
         settings, vox = self.ds.model_info[kk]
         if not settings or not vox:
             return None
         cur = M.find(spec, str(settings.get("id"))) or settings
-        how, at = D.close_of(cur.get("look"), settings.get("kind", "atoms"))
+        if form is not None:
+            how = form if settings.get("kind", "atoms") == "atoms" else "full" if settings.get("kind") == "mesh" else "same"
+        else:
+            how, at = D.close_of(cur.get("look"), settings.get("kind", "atoms"))
+        tiles = None
+        if settings.get("kind", "atoms") == "atoms" and how in ("same", "surface"):  # 2026-12-18: 2 Å where seen
+            tiles = self._fine_tiles(kk, settings, vox, fine=how == "surface")
+            if tiles is not None:
+                how = ("tiles",) + tiles
         if how == "same":
+            return None
+        if how == "full" and getattr(self, "_rough_now", False) and HEAVY_WHILE_MOVING:  # 2026-12-20: the light copy while moving
             return None
         b = self.ds.bbox.get(kk)
         if b is None:
             return None
         lo = [b[2].start, b[1].start, b[0].start]; hi = [b[2].stop, b[1].stop, b[0].stop]
         pos, _foc, _up, angle, scale = self._cam_now
-        if D.share_of_picture(lo, hi, pos, angle, scale) < at:
+        if form is None and tiles is None and D.share_of_picture(lo, hi, pos, angle, scale) < at:
             return None
         now = cur.get("look") or {}  # (look keys that change no surface are read from the settings now: 2026-12-16)
         base = {k: v for k, v in (settings.get("look") or {}).items() if k not in M.DRAWN_ONLY}
         m = dict(settings, look={**base, **{k: now[k] for k in M.DRAWN_ONLY if k in now}, "close": how})
         got = D.ready(m, vox, how)
+        if got is not None and tiles is not None:
+            self.__dict__.setdefault("_last_fine", {})[kk] = (D.key_of(m, vox, "tiles"), got)
         if got is None and self.surface_async:
-            self.model_pending[(kk, how)] = (m, vox, how); return None
+            self.model_pending[(kk, "tiles" if tiles else how)] = (m, vox, how)
+            if tiles is not None:  # (meanwhile the pieces made for the picture before, if it is the same model)
+                last = (getattr(self, "_last_fine", None) or {}).get(kk)
+                try:
+                    if last is not None and last[0] == D.key_of(m, vox, "tiles"):
+                        return last[1]
+                except OSError:
+                    pass
+            return None
         if got is None:
             try:
                 got = D.detail(m, vox, how)
             except (M.UserError, OSError):
                 return None
         return got
+
+    def _fine_tiles(self, kk, settings, vox, fine=False):
+        """(resolution, pieces) of model kk's fine surface this frame's camera needs (model_detail.seen_tiles), or None.
+        The camera is taken into the model's own frame (through a part's own place and a mouse turn, if any)."""
+        from . import model_detail as D, models as M
+        try:
+            mf = M.read(settings["path"])
+        except (M.UserError, OSError, KeyError, TypeError):
+            return None
+        if mf.kind != "atoms":
+            return None
+        pos, foc, up, angle, scale = self._cam_now
+        pos, foc, up = (np.asarray(v, float) for v in (pos, foc, up))
+        gk = self.ds.classes[kk]["key"]; own = (getattr(self, "_mpl_raw", None) or {}).get(gk)
+        Mm = None
+        try:
+            Mm = np.asarray(own, float).reshape(4, 4) if own is not None else None
+        except (TypeError, ValueError):
+            Mm = None
+        live = (self.model_live or {}).get(kk)
+        if live is not None:
+            Mm = np.asarray(live, float) if Mm is None else np.asarray(live, float) @ Mm
+        pts = np.array([pos, foc, foc + up])
+        if Mm is not None:
+            pts = (np.c_[pts, np.ones(3)] @ np.linalg.inv(Mm).T)[:, :3]
+        place = settings.get("place") or {}
+        try:
+            a = M.from_grid(pts, mf, place, vox)
+        except (TypeError, ValueError):
+            return None
+        d = a[1] - a[0]; dist = float(np.linalg.norm(d))
+        if dist < 1e-9:
+            return None
+        d /= dist; u = a[2] - a[1]
+        sc = None if scale is None else float(scale) * float(vox) / M.scale_of(place)
+        H = float((getattr(self, "size", None) or (1920, 1080))[1])
+        return D.seen_tiles(mf, settings.get("look") or {}, a[0], d, u, angle, sc, H, fine=fine)
+
+    def _recoloured(self, kk, mesh, cols):
+        """A model's mesh in a part's own colours (2026-12-17), kept per mesh and colours."""
+        from . import models as M
+        key = (kk, id(mesh), json.dumps(cols, sort_keys=True)); cache = self.__dict__.setdefault("_recolour_cache", {})
+        hit = cache.get(key)
+        if hit is not None and hit[0] is mesh:
+            return hit[1]
+        settings, vox = self.ds.model_info[kk]
+        try:
+            mf = M.read(settings["path"]); out = M.recolour(mesh, mf, settings.get("place"), vox, cols)
+        except (M.UserError, OSError, KeyError, TypeError, ValueError):
+            return mesh
+        if len(cache) > 16:
+            cache.clear()
+        cache[key] = (mesh, out)
+        return out
 
     def _without_chains(self, kk, mesh, ids):
         """A model's mesh without the chains a part hides (2026-12-16), kept per mesh and set of chains."""
@@ -537,11 +622,14 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         if "tomo_shadow" in own:
             lk["shadows"]["slice"]["on"] = bool(own["tomo_shadow"])
         self._l35 = L35
-        self._cuts_now = cutm.active(spec, s, self.shape)  # PLAN-3.7 10.1
+        self._cuts_now = cutm.active(spec, s, self.shape, cutm.reach_of(spec, self.ds, s) if s.get("cutq") else None)  # PLAN-3.7 10.1
         self._mch_now = s.get("mch") if isinstance(s.get("mch"), dict) else {}  # 2026-12-16: chains hidden in this part
         self._mfx_now = s.get("mfx") if isinstance(s.get("mfx"), dict) else {}  # ... and chains moving (chain_moves)
         self._crop_now = s.get("crop") if isinstance(s.get("crop"), dict) else None  # 10.5 D2
         self._cam_now = pose_camera(self._framer(spec, size), s["pose"]) if getattr(ds, "model_info", None) else None
+        self._mpl_raw = s.get("mpl") if isinstance(s.get("mpl"), dict) else {}  # (2026-12-18: read by _fine_tiles)
+        self._forms_now = own.get("models") if isinstance(own.get("models"), dict) else {}  # 2026-12-17: a model's form here
+        self._colours_now = own.get("model_colours") if isinstance(own.get("model_colours"), dict) else {}  # ... colours
         self._use_surfaces(spec, own.get("soften"))
         bg = style.get("bg", "#000000"); bgkey = (bg, L35["background"] == "gradient")
         if bgkey != self.bg:
@@ -649,9 +737,21 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                     act.SetVisibility(True); act.GetProperty().SetColor(*col); set_opacity(act, op)
                     translucent |= op < 0.999 and act.GetVisibility()
         translucent |= self._apply_object_moves(s, spec, L35)  # PLAN-3.7 Phase 11: objects turning, coming and going
-        for kk, M4 in self.model_live.items():  # 2026-12-13: a model being turned by the mouse
-            if kk in self.actors:
-                self._set_matrix(self.actors[kk], M4); self.actors[kk]._moving = True
+        self._mpl_now = {}  # 2026-12-17 Steps stage 2: a model placed its own way in this part (frames "mpl")
+        for gk, Ml in (s.get("mpl") or {}).items():
+            kk = ds.id_of(gk)
+            if kk is not None and kk in self.actors:
+                try:
+                    self._mpl_now[kk] = np.asarray(Ml, float).reshape(4, 4)
+                except (TypeError, ValueError):
+                    pass
+        for kk in set(self.model_live) | set(self._mpl_now):  # 2026-12-13: a model being turned by the mouse
+            M4 = self.model_matrix(kk)
+            if kk in self.actors and M4 is not None:
+                for a in [self.actors[kk], getattr(self, "sil_actors", {}).get(kk)] + \
+                        [c for key, c in self.comp_actors.items() if key[0] == kk and c is not None]:
+                    if a is not None:
+                        self._set_matrix(a, M4); a._moving = True
         self._own_styles = own.get("styles"); self._style_size = size; self._styles_reset()  # PLAN-3.7 12
         translucent |= self._apply_styles(spec, lk, all_op)
         self._apply_baked_shadows(spec, L35)
@@ -1311,6 +1411,13 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self._own_planes(self.slice_actor, b, n=4)
 
     # ---- PLAN-3.7 Phase 11: objects that turn, come and go
+    def model_matrix(self, kk):
+        """The 4 x 4 matrix on model kk's actors now: a mouse drag (model_live) after the part's own place (mpl)."""
+        live = (self.model_live or {}).get(kk); own = (getattr(self, "_mpl_now", None) or {}).get(kk)
+        if live is None:
+            return own
+        return np.asarray(live, float) if own is None else np.asarray(live, float) @ own
+
     def _set_matrix(self, act, M):
         if act is None:
             return
@@ -1376,6 +1483,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         R, c, n = np.asarray(om["R"], float), np.asarray(om["c"], float), om.get("cut")
         M = matrix(R, c, t=om.get("t"))  # (11.5: a lift moves them up too)
         ex = om.get("ex")  # 11.5: explode, each object its own way
+        gone = min(1.0, max(0.0, float(om.get("fade") or 0.0)))  # 2026-12-17: objects peeling away
         byk = {}
         for key, comp in om["items"]:
             k = ds.id_of(key)
@@ -1390,6 +1498,13 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 if m is not getattr(sa, "_shown_mesh", None):  # (an actor not drawn from a surface of its own yet has none)
                     sa.mapper.SetInputData(m); sa._shown_mesh = m
                 sa._rest = True; sa._moving = True
+                continue
+            if gone > 0.0 and any(cid is None for cid in comps):  # the whole structure peels away
+                set_opacity(sa, sa.GetProperty().GetOpacity() * (1.0 - gone)); sa.SetVisibility(gone < 0.999)
+                sil = getattr(self, "sil_actors", {}).get(k)
+                if sil is not None and gone >= 0.999:
+                    sil.SetVisibility(False)
+                translucent |= gone < 0.999
                 continue
             if any(cid is None for cid in comps):  # the whole structure turns
                 if n is not None:
@@ -1413,8 +1528,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                     act.mapper.SetInputData(m); act._shown_mesh = m
                 act._om_cut = n is not None
                 col, op = appearance(spec, ds, L35, s, k, cid)
-                op = min(op, sa.GetProperty().GetOpacity())
-                act.SetVisibility(True); act.GetProperty().SetColor(*col); set_opacity(act, op)
+                op = min(op, sa.GetProperty().GetOpacity()) * (1.0 - gone)
+                act.SetVisibility(gone < 0.999); act.GetProperty().SetColor(*col); set_opacity(act, op)
                 translucent |= op < 0.999
                 Mi = M
                 if ex is not None:  # 11.5: this object moves away from the middle

@@ -99,8 +99,11 @@ class MoveObjects(Mode):
     message = ("Click the objects that should move; click one again to take it out; Shift-click takes the whole "
                "structure. Press Esc when done.")
 
-    def __init__(self, part):
+    def __init__(self, part, fade=False):
         self.part = part
+        if fade:  # 2026-12-17 Peel away ▸ Objects I click
+            self.message = ("Click the objects that should fade away; click one again to take it out; Shift-click takes "
+                            "the whole structure. Press Esc when done.")
 
     def click(self, win, fx, fy):
         from PySide6 import QtWidgets as QtW
@@ -117,8 +120,10 @@ class MoveObjects(Mode):
         items = [x for x in om.get("items") or [] if x != it]
         items = items if len(items) < len(om.get("items") or []) else items + [it]
         om["items"] = items
-        win.parts_panel.set(self.part, "object_move", om if items else None, rebuild=True)
-        win.say(f"{len(items)} object{'s' if len(items) != 1 else ''} will move. Click more, or press Esc when done.", "ok")
+        fade = (om.get("move") or {}).get("kind") == "fade"
+        win.parts_panel.set(self.part, "object_move", om if items or fade else None, rebuild=True)
+        win.say(f"{len(items)} object{'s' if len(items) != 1 else ''} will {'fade away' if fade else 'move'}. Click more, "
+                "or press Esc when done.", "ok")
         return True
 
 

@@ -1,6 +1,7 @@
 """2026-12-15 (handoff/model-closeup-plan.md step 4): a scene saved from ChimeraX as .glb: read in Å, split into pieces
 by colour, drawn in the file's colours, highlighted and named like chains, a lighter copy away from the close-up, and
 put in the place of the PDB it shows with a size check."""
+import copy
 import json
 import struct
 
@@ -8,7 +9,7 @@ import numpy as np
 import pytest
 
 import tomoreveal as tr
-from tomoreveal import models as M, model_detail as D
+from tomoreveal import models as M, model_detail as D, storyboard as sb
 from test_models import pdb, studio_with_model, write_pdb  # noqa: F401 (fixtures)
 from test_tidy_panels import pump, window  # noqa: F401 (fixture)
 
@@ -216,3 +217,30 @@ def test_the_chimerax_card(window, glb, monkeypatch):
     assert win._glb_notes and win._glb_notes[0].startswith("2 pieces from 1 ChimeraX model")
     assert win.inspector.pages["structure"]["page"].minimumSizeHint().width() <= 360
     assert not errs, errs
+
+
+def test_the_whole_mesh_only_in_still_pictures(studio_with_model, glb, monkeypatch):
+    """2026-12-20 (the user's window lagged with a 13.7 M triangle .glb): while the user moves something (rough
+    pictures) a mesh model is drawn from its light copy; the whole mesh comes back in the still picture."""
+    st, p = studio_with_model; ds = st.ds
+    monkeypatch.setattr(M, "FAR_TRIANGLES", M.read(glb).mesh.n_cells // 3)
+    M.read(glb).__dict__.pop("_lighter", None)
+    g = M.new_model(glb); g["look"] = dict(g.get("look") or {}, close="full", close_at=0.02)
+    g["place"] = dict(p["place"])
+    st.set_models([g], ds.vox, log=lambda *a: None)
+    spec = tr.default_spec(st.ds); spec["models"] = [g]; key = M.key_of(g); k = st.ds.id_of(key)
+    part = sb.new_part("focus", seconds=2.0); part["target"] = {"items": [{"structure": key, "component": 1}]}
+    spec["shots"] = [part]
+    f = [x for x in sb.build_plan(copy.deepcopy(spec), st.ds).frames if x.get("phase") == "main"][-1]
+    ren = st.ren; full = D.close_mesh(M.read(glb), "full").n_cells
+
+    def cells():
+        return ren.actors[k].GetMapper().GetInput().GetNumberOfCells()
+    ren.draw(f, spec, (320, 180), preview=True)
+    assert cells() >= full * 0.9  # (still: the whole mesh)
+    ren.rough = "same"
+    ren.draw(f, spec, (320, 180), preview=True)
+    assert cells() < full * 0.6  # (moving: the light copy)
+    ren.rough = None
+    ren.draw(f, spec, (320, 180), preview=True)
+    assert cells() >= full * 0.9

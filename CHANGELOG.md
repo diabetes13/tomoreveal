@@ -1,6 +1,19 @@
 # Change log
 
-## Not released yet (after 3.14.0)
+## 3.15.0 (2026-12-22)
+
+New looks (Cel shading, Cartoon, Clay with colour, Pastel poster, Shiny, Painted, Warm–cool, Wax), painted
+cross-sections, fills, and everything built on `main` after 3.14.0 (models, chains, morphs, photo mode, search, cuts).
+
+### What older projects notice
+
+- Projects that used the **X-ray** look open in **Soft on black**, with a short note that says so.
+- The per-structure style **Cartoon** is now called **Outlined** (the value stored in projects is the same).
+- Every other look and movie draws as before. Movie pieces kept for reuse from an earlier version are made again once
+  (the picture version went up because X-ray settings now draw differently).
+- Projects saved with a new feature (a new look setting, a fill, a cross-section, a morph, chains per part and so on)
+  need 3.15.0 or later; older versions name the feature they don't know.
+
 
 ### Stage C: Warm–cool and Wax (PLAN-looks 9.2 and 9.5, branch `release-looks`)
 

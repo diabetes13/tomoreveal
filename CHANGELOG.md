@@ -11,6 +11,63 @@ that. Movie pieces kept for reuse are made again once: balls, sticks and ribbons
 before. Projects that use steps, part groups, a model's own place or form per part, or turns about a model's own axis
 need this version or later.
 
+### The review of 24 December 2026
+
+Eleven reviewers (movie logic, drawing, the window's code, files, design, wording, first use, promises, speed, redundant
+code, and a scientist's movies from real sessions) went through the whole program; what they found is fixed.
+
+**What older projects notice**
+
+- A movie ends on its end card (a close-up no longer comes back after it). Close-up, card, overview is about 1.3 s shorter.
+- A cut made for one part is on in that part even where its own list lacked it.
+- A close-up that zooms *and* pushes in keeps its zoom.
+- Groups of parts with stops on a camera path keep to the group's speed there too.
+- Fill clouds, see-through movies, scale bars during flights, and binned score maps change: they were drawn wrongly.
+- Movie pieces kept for reuse are made again once.
+
+**Movies**
+
+- Splitting or duplicating a part takes its cuts along, and Duplicate its arrows and text; a copied cross-section has a cut of its own.
+- Objects you turn, lift or peel away stay so while you move others, and after a split.
+- After a trimmed part the movie goes on from its last picture (the camera jumped by up to 180°).
+- A dissolve over the end of a part no longer brings hidden structures back. A cut of one part dissolves in and out.
+- Spins around X, Y or the screen's line start and stop smoothly; the first Overview keeps one size when it spins.
+- **New close-ups fade the other structures** to 25 %, as one faint layer with their outlines, however many lie behind each other. They stay faint from one close-up to the next and shade what is in focus only as much as they show.
+- Fills shown as clouds are right with smooth edges (they showed through the slice and the structures). "Fill the inside" fills a vesicle in every slice.
+- **The scale bar is true in every frame**: it fades when its length has to change, and a typed length that can't fit is left out and said in the check list. It can have a thin edge.
+- Transparent movies show see-through structures at full strength.
+- The zoom into a model avoids other filaments; its outlines and legend rows change smoothly.
+- The methods text says how a model was fitted, how masks were smoothed, and what the slice, clips and thresholds really were.
+
+**Your work is safer**
+
+- Two windows can't make a movie of the same name at once, and a movie with missing frames is never called finished.
+- A project that can't be used no longer opens as a new movie under its name. **File ▸ Go back to the version before...** opens the version before the last save.
+- Save asks first when the project was changed outside the window. Save as, Save picture and Export parts ask before replacing. A movie is never saved over a clip in it; a full disk no longer destroys an old picture.
+- **Open at half size and back keeps** the clip box, cuts, model places, slice range and Undo (they were lost). A flip keeps Undo too.
+- A clip recorded again in ChimeraX is used at once. A file you skip when opening a project stays in it.
+- Files and models larger than the free memory get a plain message. Moving cuts, and opening one project after another, no longer fill the memory.
+- A rare crash while surfaces or models were made is gone.
+- A name or caption pasted with a line break no longer stops the picture and the movie.
+
+**Easier to use**
+
+- **The picture stays on the part you edit**: after a new length, a drag or Undo it showed another part.
+- **Movie length** above the list of parts: type it, and the parts get longer or shorter together.
+- **A structure in one part only**: click its closed eye in that part, or right-click the eye.
+- A close-up of what you click keeps the angle you turned to. **Zoom into it** on a model's page makes its zoom-in, and its offer stays until you use it.
+- New arrows show at once, their words are kept when you go to another step, and photos have them in full.
+- A camera path seen from above shows its points numbered and joined.
+- Search knows everyday words (duration, crop, transparent, reorder). A double-click on a structure types its name.
+- **View ▸ Side panel** (F9) gives the picture more room. Play is beside the time. Both Add part menus are the same, in groups.
+- Drop-downs, number boxes and scroll bars have the design's look; names on the timeline can be read; nothing is cut off in Make movie and Preferences.
+- About 80 texts are clearer: right step names, a model is called a model, errors say what to do, buttons say what they do.
+- New projects know OM, IM, S-layer and similar names as membranes. Long titles stay on their card.
+
+**Faster**: turning the view in a long movie (139 to 14 ms per picture with 15 parts), HD movies with soft shadows (about 2.5 times), soft shadows after opening a large session (4 s to 0.6 s), adding a part to a long movie, scrubbing.
+
+### Earlier in December
+
 - **Zooming into a model fades the other structures too (2026-12-23)**: only the structure under the model went. New zoom-ins fade the rest to 12 % (**Other structures** in the part's settings says how much); what turns into the model keeps its own fade, and the space around the structures fades with them. Zoom-ins made before keep their setting.
 - **The view cube on a model (2026-12-23)**: dragging it on a step turned the movie's main view; Top after Front broke a step's camera; in a camera flight, and in a close-up that spins, a click missed the face clicked; and a turn went around whatever stood in front of the model, which swung it out of the picture. Turns now go around the model (or the objects in focus) once zoomed in, and the cube keeps clear of a zoom-in's scale bar.
 - **Continue in ChimeraX, reworked (2026-12-23)**: one dialog says what comes along (models, segmentation, tomogram slice, cut as in the picture) and opens ChimeraX. The scene is the picture as drawn: colours, cuts, the slice, outlines, light, a model's form in that part and its chain colours. In ChimeraX a **TomoReveal** panel has buttons to record, turn, rock and go back to TomoReveal's view; the clip is saved beside the files and TomoReveal offers to add it after the part it came from. A model not placed yet was not in ChimeraX's view.

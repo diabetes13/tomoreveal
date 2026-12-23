@@ -60,19 +60,14 @@ def _opaque(img):
 def motion_blurred(ren, s, nxt, spec, size, aa, transparent, split=False):
     """The average of BLUR_SAMPLES pictures with the camera between this frame and the next (3.5); split: as layers."""
     from .storyboard import Framer
-    acc = None; style = spec.get("style", {}); imgs = []
+    style = spec.get("style", {}); imgs = []
     fr = Framer(ren.ds.shape, size[0] / size[1], float(style.get("fov", 30)), bool(style.get("ortho", False)))
     for k in range(BLUR_SAMPLES):
         u = BLUR_SHUTTER * k / BLUR_SAMPLES
         pose = lerp_camera(fr, s["pose"], nxt["pose"], u)  # (cameras of their own turn, as in a flight)
-        if split:
-            imgs.append(ren.draw_layers(dict(s, pose=pose), spec, size, aa=aa, transparent=transparent)); continue
-        img = ren.draw(dict(s, pose=pose), spec, size, aa=aa, transparent=transparent).astype(np.float32)
-        acc = img if acc is None else acc + img
-    if split:
-        from .layers import average
-        return average(imgs)
-    return np.clip(np.round(acc / BLUR_SAMPLES), 0, 255).astype(np.uint8)
+        imgs.append((ren.draw_layers if split else ren.draw)(dict(s, pose=pose), spec, size, aa=aa, transparent=transparent))
+    from .layers import average
+    return average(imgs)
 
 
 @contextlib.contextmanager

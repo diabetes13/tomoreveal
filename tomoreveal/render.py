@@ -543,7 +543,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             b = self.draw(dict(s["dissolve_to"], blend=None), spec, size, aa=aa, transparent=transparent, annotate=annotate)  # (it may blend this card)
             if isinstance(b, dict):  # separate layers (3.6): the next part's arrows and labels fade in on their own layers
                 nxt_layers = {k: v * q for k, v in b.items() if k != "base"}; b = b["base"]
-            out = np.clip(np.round(out.astype(np.float32) * (1 - q) + b.astype(np.float32) * q), 0, 255).astype(np.uint8)
+            from .layers import blend
+            out = blend(out, b, q)
         self._depth, self._depth_ok, self._last_id = None, False, None  # a card has no depth
         if not annotate:
             self.last_rects = dict(rects); return out
@@ -791,6 +792,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         try:
             self.pl.render()
             fr_img = self.pl.screenshot(None, transparent_background=bool(transparent))
+            if transparent:
+                from .layers import unmixed
+                fr_img = unmixed(fr_img, hex2rgb(bg))
         finally:
             restore_unlit(lit)
         self._depth_ok = True  # scene_depth() may be asked from now on
@@ -1923,7 +1927,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         if L is None:
             L = ov.auto_length(ov.px_per_voxel(s["pose"], H, fr.fov, fr.ortho) * 10.0 / vox, W)
         px = ov.px_per_voxel(s["pose"], H, fr.fov, fr.ortho) * float(L) * 10.0 / vox
-        P.scale_bar(item, px, ov.length_text(L), show)
+        P.scale_bar(item, px, ov.length_text(L), show and ov.bar_fits(px, W))
 
     def _prepare_slice_bar(self, s, spec, size, show_slice):
         """Before rendering: the on-slice scale bar, when it is used in this frame. Returns (label position, nm) or None."""

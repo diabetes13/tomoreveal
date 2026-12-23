@@ -555,15 +555,20 @@ class PictureLooks:
                 alpha = xp.minimum(1.0, alpha / 0.9)
             m = alpha > 0.004  # only where there is an outline
             a3 = alpha[m][:, None]
-            out[..., :3][m] = out[..., :3][m] * (1 - a3) + col[m] * a3
-            if transparent and out.shape[2] == 4:
-                out[..., 3][m] = xp.maximum(out[..., 3][m], alpha[m] * 255 / 0.9)
+            if transparent and out.shape[2] == 4:  # the line laid over what is there, which may be nothing
+                was = out[..., 3][m][:, None] / 255.0 * (1 - a3); al = was + a3
+                out[..., :3][m] = (out[..., :3][m] * was + col[m] * a3) / al; out[..., 3][m] = al[:, 0] * 255
+            else:
+                out[..., :3][m] = out[..., :3][m] * (1 - a3) + col[m] * a3
             if glow:  # a soft halo around each edge, added on top (light adds up, as on an X-ray screen)
                 sg = 4.0 * H / 1080.0
                 halo = xp.stack([nd.gaussian_filter(alpha * col[..., i], sg) for i in range(3)], axis=-1) * 0.9
-                out[..., :3] = out[..., :3] + halo
                 if transparent and out.shape[2] == 4:
-                    out[..., 3] = xp.maximum(out[..., 3], xp.clip(halo.max(axis=-1), 0, 255))
+                    al = xp.maximum(out[..., 3], xp.clip(halo.max(axis=-1), 0, 255)); on = al > 0.5
+                    out[..., :3][on] = (out[..., :3][on] * out[..., 3][on][:, None] + halo[on] * 255) / al[on][:, None]
+                    out[..., 3] = al
+                else:
+                    out[..., :3] = out[..., :3] + halo
         return out
 
     def _vignette_state(self, s, spec, lk, size):
@@ -663,8 +668,12 @@ class PictureLooks:
         w = nd.gaussian_filter(w, 0.8 * H / 1080.0 + 0.4)
         sigma = (2.0 + 16.0 * float(v["blur"])) * H / 1080.0
         out = img.astype(xp.float32)
+        if out.shape[2] == 4:  # (a see-through picture: empty pixels have no colour to blur in)
+            out[..., :3] *= out[..., 3:4] / 255.0
         keep = (~sharp).astype(xp.float32); wt = nd.gaussian_filter(keep, sigma)
         for c in range(out.shape[2]):
             bl = nd.gaussian_filter(out[..., c] * keep, sigma) / xp.maximum(wt, 1e-4)
             out[..., c] = out[..., c] * (1 - w) + bl * w
+        if out.shape[2] == 4:
+            out[..., :3] *= 255.0 / xp.maximum(out[..., 3:4], 0.5)
         return xp.clip(xp.round(out), 0, 255).astype(xp.uint8)

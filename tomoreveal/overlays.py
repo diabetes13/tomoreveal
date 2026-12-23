@@ -284,34 +284,54 @@ def add_bar_lengths(frames, spec, ds, w, h, fov, ortho):
             pose = first.get(pid, f["pose"])
             per_part[pid] = auto_length(px_per_voxel(pose, h, fov, ortho) * 10.0 / vox, w) if pid in first or last is None else last
         last = per_part[pid]
-    rechoose = {p["id"] for p in spec.get("shots") or [] if isinstance(p, dict) and zooms_in(p)}
-    own = {}  # 2026-12-16: in a zoom-in the bar keeps fitting the picture: a new length once it leaves 7–35 % of the width
-    for f in frames:  # (its frames after the main phase keep the last length)
-        pid = f.get("part")
-        if pid not in rechoose or not f.get("pose"):
-            continue
-        if f.get("phase") == "main":
-            L = own.get(pid, per_part[pid]); ppn = px_per_voxel(f["pose"], h, fov, ortho) * 10.0 / vox
-            if L is None or not (BAR_LOW * w <= L * ppn <= BAR_HIGH * w):
-                L = auto_length(ppn, w)
-            own[pid] = L
-        if pid in own:
-            f["_bar"] = own[pid]
+    # The bar must be true and readable in every frame (24 Dec 2026): a part keeps its length while the bar takes 7-35 %
+    # of the width; once it leaves that, another length is chosen there and kept in turn. In the flight into a part: its
+    # own length as soon as it fits, before that the length shown last (a 100 nm bar used to span a picture 30 nm wide).
     from .frame_passes import each_state
+    own, shown = {}, None
+
+    def fits(L, ppn):
+        return L is not None and BAR_LOW * w <= L * ppn <= BAR_HIGH * w
+    top = {id(f) for f in frames}
     for f in each_state(frames):  # (also the frames a dissolve blends away)
-        L = f.pop("_bar", None)
-        f["bar_nm"] = L if L is not None else per_part[f.get("part")]
+        pid = f.get("part"); ppn = px_per_voxel(f["pose"], h, fov, ortho) * 10.0 / vox if f.get("pose") else None
+        if ppn is None or not ppn > 0:
+            f["bar_nm"] = per_part[pid]; continue
+        L = next((x for x in (own.get(pid, per_part[pid]), shown) if fits(x, ppn)), None) or auto_length(ppn, w)
+        if f.get("phase") == "main" or pid in own:
+            own[pid] = L
+        if id(f) in top:
+            shown = L
+        f["bar_nm"] = L
 
 
 BAR_LOW, BAR_HIGH = 0.07, 0.35
+BAR_MOST, BAR_LEAST = 0.9, 0.004  # a typed length: drawn while the bar takes between these shares of the picture's width
 
 
-def zooms_in(part):
-    """2026-12-16: a part whose camera comes much closer (a zoom-in to a model, a close-up's push-in): its scale bar
-    is chosen again as it zooms."""
-    if not isinstance(part, dict) or part.get("type") != "focus":
-        return False
-    return bool(part.get("swap")) or bool((part.get("push") or {}).get("on"))
+def bar_fits(px, W):
+    """Whether a bar px pixels long can be drawn true to its label in a picture W wide. (A typed length too long for the
+    picture was cut to its width and still said "200 nm".)"""
+    return BAR_LEAST * W <= px <= BAR_MOST * W
+
+
+def typed_bar_misfits(plan, spec, ds, size):
+    """Ids of the parts, in movie order, in which the scale bar with a typed length is left out of some frames because it
+    is longer than the picture is wide (or a mere speck)."""
+    vox = voxel_size(spec, ds); W, H = size; out = []
+    if not vox:
+        return out
+    style = spec.get("style") or {}; fov, ortho = float(style.get("fov", 30)), bool(style.get("ortho", False)); its = {}
+    for f in plan.frames:
+        pid = f.get("part")
+        if pid in out or f.get("card") or f.get("clip_t") is not None or not f.get("pose"):
+            continue
+        if pid not in its:
+            it = items_for(spec, f)["scale_bar"]; c = part_choice(spec, pid, "scale_bar"); L = it.get("length_nm")
+            its[pid] = float(L) if L not in (None, "auto") and it.get("mode") != "slice" and (it["show"] if c == "default" else c == "show") else None
+        if its[pid] is not None and not bar_fits(px_per_voxel(f["pose"], H, fov, ortho) * its[pid] * 10.0 / vox, W):
+            out.append(pid)
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------------

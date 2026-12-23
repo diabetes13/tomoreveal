@@ -217,7 +217,7 @@ def click(win, f):
         return True
     ws = list(part.get("waypoints") or []); at = (win.path_point[1] + 1) if win.path_point and win.path_point[0] == pid else len(ws)
     ws.insert(at, dict(point=q, pause=0.0)); part["waypoints"] = ws
-    win.editor.commit(select=pid); win.path_point = (pid, at)
+    win.path_point = (pid, at); win.editor.commit(select=pid)  # (first: the table of points marks the new one)
     win.say(f"Point {at + 1} added.", "ok")
     return True
 

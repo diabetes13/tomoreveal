@@ -94,6 +94,17 @@ def next_path(folder, name, ext):
         n += 1
 
 
+def with_arrows(state, spec):
+    """The frame with the arrows and text of its part shown in full: a picture taken at the part's first frame, where
+    selecting a part goes, had them not faded in yet (2026-12-24)."""
+    from .annotations import items, shown_at
+    ann = dict(state.get("ann") or {})
+    for a in items(spec):
+        if a.get("visible", True) and shown_at(a, state):
+            ann[a["id"]] = [1.0, 1.0, (ann.get(a["id"]) or [0, 0, None])[2]]
+    return dict(state, ann=ann) if ann else state
+
+
 def with_slice(s, sl, shape):
     """Frame state s with the tomogram slice sl = {"axis": "z" | "x" | "y", "k": number} shown behind every structure,
     like a background (the user's answer, 2026-12-13): every structure stays in front of it, from any angle."""
@@ -283,7 +294,7 @@ class Photo:
         want = (int(s["width"]), None) if want == "custom" else want
         folder = s["folder"] or default_folder(w)
         name = (w.name_le.text().strip() if hasattr(w, "name_le") else "") or "tomoreveal"
-        spec = w.spec_for(); state, dspec = w.screen_state(spec)
+        spec = w.spec_for(); state, dspec = w.screen_state(spec); state = with_arrows(state, dspec)
         size = gui_still.picture_size(w, spec, want); ren = w.st.ren
         try:
             os.makedirs(folder, exist_ok=True); path = next_path(folder, name, ext)

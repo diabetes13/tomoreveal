@@ -296,6 +296,27 @@ def build_gui(args):
                 self.editor.record()
             self.sync_turning(); self.prev.update()
 
+        def _length_typed(self):
+            """Movie length: every part longer or shorter (lengths.fit_length), one Undo step."""
+            from . import lengths as L
+            from .storyboard import build_plan
+            want = float(self.length_sb.value()); plan = self.timeline.canvas.plan
+            if self.spec is None or plan is None or abs(L.seconds_of(plan) - want) < 0.06:
+                return
+            if not self.editor.free() or not L.scalable(self.spec):
+                self.say("No part can change its length: they are locked, split, cards or video clips.", "err")
+                self.sync_length(); return
+            got = L.fit_length(self.spec, lambda sp: build_plan(sp, self.st.ds), want)
+            self.editor.commit()
+            self.say(f"The movie is now {got:.1f} s long." + ("" if abs(got - want) < 0.15 else
+                     " The parts can't get shorter than half a second." if got > want else ""), "ok", ("Undo", lambda: self.editor.undo()))
+
+        def sync_length(self):
+            from .lengths import seconds_of
+            plan = self.timeline.canvas.plan
+            if plan is not None and not self.length_sb.hasFocus():
+                self._setv(self.length_sb, round(seconds_of(plan), 1))
+
         def show_side_panel(self, on):
             """View ▸ Side panel (F9): the step's own panel, or its room for the picture (2026-12-24, small windows)."""
             sizes = self.hsplit.sizes()
@@ -1569,7 +1590,14 @@ def build_gui(args):
             self.reset_parts_act.setToolTip("Slide up, slide back revealing the segmentation, overview. Undo brings your parts back.")
             row.addWidget(self.movie_more); ml.addLayout(row)
             self.pick_btn = self.gallery.entries["pick"]; self.pick_btn.toggled.connect(self.set_pick)
-            ml.addSpacing(6); ml.addWidget(QtW.QLabel("<b>Parts of the movie</b>"))
+            ml.addSpacing(6); hr = QtW.QHBoxLayout(); hr.addWidget(QtW.QLabel("<b>Parts of the movie</b>")); hr.addStretch(1)
+            self.length_sb = QtW.QDoubleSpinBox(); self.length_sb.setRange(1.0, 3600.0); self.length_sb.setDecimals(1)
+            self.length_sb.setSuffix(" s"); self.length_sb.setSingleStep(1.0)
+            self.length_sb.setToolTip("The length of the whole movie. Type another one and the parts get longer or shorter "
+                                      "together; the camera's flights between parts, cards, video clips, split parts and "
+                                      "locked parts keep theirs.")
+            lab = QtW.QLabel("Movie length"); lab.setToolTip(self.length_sb.toolTip()); hr.addWidget(lab); hr.addWidget(self.length_sb)
+            gw.when_set(self.length_sb, self._length_typed); ml.addLayout(hr)
             self.parts_panel = PartsPanel(self); ml.addWidget(self.parts_panel)
             self.rto_cb = QtW.QCheckBox("Return to the overview at the end"); self.rto_cb.toggled.connect(lambda v: self._spec_set("return_to_overview", v))
             ml.addWidget(self.rto_cb)
@@ -2271,7 +2299,7 @@ def build_gui(args):
             if self.selected_part not in {p["id"] for p in self.spec["shots"]}:
                 self.selected_part = None
             self.timeline.set_plan(plan, self.spec, self.st.ds); self.timeline.set_frame(i); self.timeline.set_selected(self.selected_part)
-            pp = self.parts_panel; r = pp.rows.get(pp.open_id) or {}
+            self.sync_length(); pp = self.parts_panel; r = pp.rows.get(pp.open_id) or {}
             if getattr(r.get("tomo"), "sync_line", None) is not None:
                 try:
                     r["tomo"].sync_line()  # (3.13: the line follows changes to the parts before it)

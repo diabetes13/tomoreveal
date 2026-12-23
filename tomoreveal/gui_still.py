@@ -125,12 +125,13 @@ def save_picture(win):
         return None
     path, ext, want, transparent, *more = got; dpi = int(more[0]) if more else DPI
     spec = win.spec_for(); plan, i = win.st.plan_frame(spec, win.here_req())
+    from .gui_photo import with_arrows
     size = picture_size(win, spec, want); ren = win.st.ren
     win.say("Drawing the picture ...")
     try:
         ren.reset_frame_state(); old = ren.text_ref_h; ren.text_ref_h = None
         try:
-            img = ren.draw(plan.frames[i], spec, size, aa=smoothing(size), transparent=transparent)  # (best, whatever the movie)
+            img = ren.draw(with_arrows(plan.frames[i], spec), spec, size, aa=smoothing(size), transparent=transparent)  # (best, whatever the movie)
         finally:
             ren.text_ref_h = old; ren.reset_frame_state()
         write(img, path, ext, transparent, dpi)

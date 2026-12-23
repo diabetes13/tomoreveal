@@ -334,9 +334,13 @@ def paint_path(p, prev, view, selected=None, hover=None, more=(), insert_at=None
     if not view or not prev.image_px():
         return
     if above:
-        view = dict(lines=[dict(ln, kind="cam" if ln["kind"] == "look" else "look") for ln in view["lines"] if ln["kind"] == "look" or
-                           not any(q[3] for q in ln["pts"])] or view["lines"],
-                    marks=[m if m["cam"][3] and not m["look"][3] else dict(m, cam=m["look"], look=(*m["look"][:3], False)) for m in view["marks"]])
+        marks = [m if m["cam"][3] and not m["look"][3] else dict(m, cam=m["look"], look=(*m["look"][:3], False)) for m in view["marks"]]
+        lines = view["lines"]
+        if len(marks) >= 2:
+            from .paths import catmull_rom
+            curve = catmull_rom([[m["cam"][0], m["cam"][1], 0.0] for m in marks])[0]
+            lines = [dict(kind="path", pts=[(float(x), float(y), True, True) for x, y, _ in curve])]
+        view = dict(lines=lines, marks=marks)
     p.setRenderHint(QtG.QPainter.Antialiasing)
     for line in view["lines"]:
         pts = [(prev.to_widget(x, y), vis) for x, y, vis, ok in line["pts"] if ok]

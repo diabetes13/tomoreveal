@@ -24,9 +24,27 @@ class Hit:
 
     def score(self, terms):
         t = self.title.lower()
-        if not all(x in self.words for x in terms):
+        if not all(_hits(x, self.words) for x in terms):
             return None
-        return (0 if t.startswith(terms[0]) else 1 if all(x in t for x in terms) else 2, len(t))
+        exact = all(x in self.words for x in terms)
+        return (0 if t.startswith(terms[0]) else 1 if all(x in t for x in terms) else 2 if exact else 3, len(t))
+
+
+# everyday words -> the words the window uses (any of them counts)
+WORDS = {"duration": ("length", "seconds", "how long"), "length": ("duration", "seconds"), "longer": ("length", "duration"),
+         "shorter": ("length", "duration"), "faster": ("speed", "duration", "length"), "slower": ("speed", "duration", "length"),
+         "speed": ("duration", "length"), "rename": ("name",), "reorder": ("move up", "move down", "order"), "sort": ("order",),
+         "color": ("colour",), "recolor": ("colour",), "recolour": ("colour",), "transparent": ("opacity", "see-through"),
+         "transparency": ("opacity", "see-through"), "fade": ("opacity", "see-through", "transition"), "others": ("other structures",),
+         "zoom": ("close-up",), "fly": ("camera path", "fly-through"), "path": ("camera path",), "rotate": ("turn", "spin"),
+         "spin": ("turn", "camera movement"), "export": ("save", "make movie"), "render": ("make movie",), "photo": ("picture",),
+         "screenshot": ("picture", "photo"), "image": ("picture",), "background": ("behind",), "pdb": ("model",), "protein": ("model",),
+         "text": ("label", "title", "caption"), "legend": ("names",), "crop": ("clip box", "cut"), "slice": ("tomogram",),
+         "resolution": ("size", "4k", "hd"), "quality": ("make movie", "size"), "hide": ("show", "eye", "hidden")}
+
+
+def _hits(term, words):
+    return term in words or any(w in words for w in WORDS.get(term, ()))
 
 
 def _clean(text):
@@ -54,6 +72,15 @@ def _things(win):
     for c in cm.cuts_of(sp):
         out.append(Hit("Cut", c.get("name") or "Cut", f"a {c['shape']} cut",
                        lambda cid=c["id"]: (win.show_step(win.STEP_MOVIE), select_cut(win, cid))))
+    out.append(Hit("How to", "Change the order of the parts", "Drag a block on the timeline, or right-click a part ▸ Move up",
+                   lambda: (win.show_step(win.STEP_MOVIE), win.say("Drag a block on the timeline to another place, or right-click "
+                            "a part ▸ Move up or Move down.", "ok", stay=True)), "reorder move up move down sort"))
+    from .gui_gallery import PART_TILES, PartGallery, add_kind, why_not, SUBMENUS
+    for kind, name, line in PART_TILES:  # the kinds of part to add
+        why = why_not(win, kind)
+        out.append(Hit("Add a part", _clean(name), line + (f" ({why})" if why else ""),
+                       (lambda: (win.show_step(win.STEP_MOVIE), win.gallery.button.showMenu())) if kind in SUBMENUS else
+                       (lambda kind=kind, why=why: win.say(f"Not now: {why}.", "err") if why else (win.show_step(win.STEP_MOVIE), add_kind(win, kind))), "add part " + PartGallery.TIPS[kind], off=bool(why)))
     for a in sp.get("annotations") or []:
         text = _clean(a.get("text") or (a.get("label") or {}).get("text") or "")
         out.append(Hit("Label", text or a.get("kind", "arrow").capitalize(), f"{a.get('kind', 'arrow')} in the picture",
@@ -225,7 +252,8 @@ class SearchBox(QtW.QLineEdit):
             return
         h = self.hits[row]; self.list.hide(); self.clear()
         h.go()
-        self.win.say(f"{h.kind}: {h.title}", "ok")
+        if h.kind not in ("How to", "Add a part"):  # (those say something themselves)
+            self.win.say(f"{h.kind}: {h.title}", "ok")
 
     def keyPressEvent(self, e):
         k = e.key()

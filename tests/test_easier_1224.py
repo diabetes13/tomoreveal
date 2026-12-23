@@ -1,0 +1,136 @@
+"""What a first-time user tripped over (2026-12-24): the picture stays on the part being edited, a structure in one part
+only, a model's zoom-in, the angle found on the fresh view, the movie's length, arrows in photos, everyday search words."""
+import copy
+import json
+
+import numpy as np
+import pytest
+
+import tomoreveal as tr
+from tomoreveal import annotations as an, edits, lengths as L, storyboard as sb
+
+QtCore = pytest.importorskip("PySide6.QtCore")
+from test_navigate import pump, window  # noqa: E402,F401 (fixture)
+
+
+def _draw(app, win):
+    win.prev_timer.stop(); win.do_preview(); pump(app)
+
+
+def _part_shown(win):
+    return win.timeline.canvas.plan.frames[win.frame]["part"]
+
+
+def test_the_picture_stays_on_the_part_being_edited(window):
+    app, win, errors = window; ids = [p["id"] for p in win.spec["shots"]]
+    win.select_part(ids[-1]); _draw(app, win); assert _part_shown(win) == ids[-1]
+    win.parts_panel.set(ids[-1], "seconds", 1.0); _draw(app, win); assert _part_shown(win) == ids[-1]
+    win.parts_panel.set(ids[0], "seconds", 1.0); _draw(app, win); assert _part_shown(win) == ids[-1]
+    win.editor.undo(); _draw(app, win); assert _part_shown(win) == ids[-1]
+    win.editor.move_by(ids[-1], -1); _draw(app, win); assert _part_shown(win) == ids[-1] and not errors
+
+
+def test_a_place_outlives_an_edit(studio):
+    ds = studio.ds; spec = tr.default_spec(ds); plan = sb.build_plan(copy.deepcopy(spec), ds)
+    for f in range(0, len(plan.frames), 7):
+        assert sb.frame_of_place(plan.frames, sb.place_in(plan, f)) == f
+    at = sb.place_in(plan, sb.main_range(plan, spec["shots"][1]["id"])[0] + 5); gone = copy.deepcopy(spec); gone["shots"].pop(1)
+    new = sb.build_plan(gone, ds); assert 0 <= sb.frame_of_place(new.frames, at) < len(new.frames)
+
+
+def test_a_structure_in_one_part_only(window):
+    from tomoreveal.gui_visibility import refresh_eyes
+    app, win, errors = window; ids = [p["id"] for p in win.spec["shots"]]
+    key = next(c["key"] for c in win.st.ds.classes.values() if c["name"] == "filaments")
+    win.spec["classes"][key]["show"] = False; win.editor.commit(select=ids[-1]); refresh_eyes(win); before = json.dumps(win.spec["shots"])
+    eye = win.part_eyes.eyes[key]["eye"]; assert eye.isEnabled() and not eye.isChecked()
+    eye.click(); pump(app)
+    assert win.spec["classes"][key]["show"] is True
+    assert [key in sb.hidden_in(p) for p in win.spec["shots"]] == [True, True, False]
+    win.editor.undo(); pump(app); assert json.dumps(win.spec["shots"]) == before and win.spec["classes"][key]["show"] is False and not errors
+
+
+def test_a_closeup_keeps_the_angle_found_and_fades_the_others(window):
+    from tomoreveal.gui_clicks import NewCloseup
+    app, win, errors = window; pid = win.spec["shots"][-1]["id"]; win.select_part(pid); _draw(app, win)
+
+    def click():
+        for y in np.linspace(0.3, 0.7, 9):
+            for x in np.linspace(0.2, 0.8, 13):
+                if win.st.ren.pick(float(x), float(y)) is not None:
+                    n = len(win.spec["shots"]); win.clicks.mode.click(win, float(x), float(y)); pump(app)
+                    assert len(win.spec["shots"]) == n + 1; return next(p for p in win.spec["shots"] if p["id"] == win.selected_part)
+        raise AssertionError("nothing to click")
+    win.clicks.start(NewCloseup(pid)); pump(app); a = click()
+    assert a["tilt"] == 0.0 and a["others"] == {"colour": "grey", "opacity": 0.25}
+    win.clicks.start(NewCloseup(pid)); pump(app); win.fresh["view"].update(tilt=60.0, az=35.0); win.fresh["view"].pop("rot", None)
+    win.do_preview(); b = click()
+    assert b["tilt"] == 60.0 and b["view"]["az"] == 35.0 and not errors
+
+
+def test_a_model_in_focus_is_never_hidden_in_its_own_closeup():
+    k = "model:ab12#1"
+    assert edits.about(sb.focus_shot({"class": k}, "m")) == {k}
+    assert edits.about(dict(sb.focus_shot({"class": "x"}, "m"), swap={"out": ["x"], "in": [k]})) == {"x", k}
+    assert edits.about(sb.new_part("hold")) == set()
+
+
+def test_the_movie_gets_the_length_asked_for(studio):
+    ds = studio.ds; spec = tr.default_spec(ds); spec["shots"].append(sb.new_part("title_card")); spec["shots"][0]["lock"] = True
+    first = [p["seconds"] for p in spec["shots"]]; build = lambda s: sb.build_plan(copy.deepcopy(s), ds)  # noqa: E731
+    for want in (30.0, 18.0, 45.5):
+        got = L.fit_length(spec, build, want)
+        assert abs(got - want) <= 0.15 and abs(L.seconds_of(build(spec)) - got) < 1e-6
+        assert spec["shots"][0]["seconds"] == first[0] and spec["shots"][-1]["seconds"] == first[-1]
+    got = L.fit_length(spec, build, 1.0)
+    assert got > 1.0 and min(p["seconds"] for p in spec["shots"]) >= L.LEAST
+
+
+def test_the_length_box(window):
+    app, win, errors = window; _draw(app, win); plan = win.timeline.canvas.plan
+    assert win.length_sb.value() == pytest.approx(L.seconds_of(plan), abs=0.06)
+    before = json.dumps(win.spec["shots"]); n = win.editor.history.pos
+    win.length_sb.setValue(12.0); win._length_typed(); _draw(app, win)
+    assert L.seconds_of(win.timeline.canvas.plan) == pytest.approx(12.0, abs=0.15) and win.editor.history.pos == n + 1
+    win.editor.undo(); _draw(app, win); assert json.dumps(win.spec["shots"]) == before and not errors
+
+
+def test_photos_have_the_parts_arrows(window):
+    from tomoreveal.gui_photo import with_arrows
+    app, win, errors = window; pid = win.spec["shots"][-1]["id"]; win.select_part(pid); _draw(app, win)
+    a = an.new_arrow((20, 20, 10), label="x", parts=[pid]); win.spec["annotations"] = [a]; win.editor.commit(); _draw(app, win)
+    plan = win.timeline.canvas.plan; s = plan.frames[sb.main_range(plan, pid)[0]]
+    assert (s.get("ann") or {}).get(a["id"], [0])[0] < 0.2 and with_arrows(s, win.spec)["ann"][a["id"]][0] == 1.0
+    other = plan.frames[sb.main_range(plan, win.spec["shots"][0]["id"])[0]]
+    assert a["id"] not in (with_arrows(other, win.spec).get("ann") or {}) and not errors
+
+
+@pytest.mark.parametrize("words, found", [("duration", "Movie length"), ("reorder", "Change the order"), ("peel", "Peel away"), ("path", "Camera path"),
+                                          ("zoom", "Close-up"), ("transparent", "Opacity"), ("crop", "clip box")])
+def test_search_knows_everyday_words(window, words, found):
+    from tomoreveal import gui_search as gs
+    app, win, errors = window; win.select_part(win.spec["shots"][0]["id"]); pump(app)
+    got = [f"{h.title} {h.detail}" for h in gs.results(win, words)]
+    assert any(found.lower() in t.lower() for t in got), got[:12]
+
+
+def test_the_points_of_a_path_can_be_seen_from_above(window):
+    app, win, errors = window; win.show(); win.editor.add_points_path(); pump(app)
+    pid = win.selected_part; assert win.top_edit is not None
+    from tomoreveal import gui_topview as gt
+    for f in ((0.35, 0.4), (0.5, 0.6), (0.65, 0.45)):
+        _draw(app, win); gt.click(win, f); pump(app)
+    _draw(app, win); assert len(win.parts_panel.part(pid)["waypoints"]) == 3
+    assert win.path_point == (pid, 2) and win.points_table.selectionModel().selectedRows()[0].row() == 2
+    from PySide6 import QtGui
+    from tomoreveal.gui_paths import paint_path
+    view = win.st.ren.shown_path; assert not any(m["cam"][3] for m in view["marks"]), "the camera itself is out of sight"
+    img = QtGui.QImage(win.prev.size(), QtGui.QImage.Format_RGB32)
+
+    def painted(above):
+        img.fill(QtGui.QColor("#808080")); p = QtGui.QPainter(img); paint_path(p, win.prev, view, above=above); p.end()
+        at = [win.prev.to_widget(m["look"][0], m["look"][1]).toPoint() for m in view["marks"]]
+        return [QtGui.QColor(img.pixel(q.x() - 5, q.y() + 4)).saturation() > 90 for q in at]
+    assert painted(True) == [True] * 3 and painted(False) == [False] * 3
+    win.path_point = None; gt.stop(win); _draw(app, win); assert _part_shown(win) == pid and not errors
+

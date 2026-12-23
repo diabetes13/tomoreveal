@@ -109,7 +109,7 @@ def model_frames(spec, frames, fps, shape):
     shown = dict(movie); start = {}; cur_run = None; last = None
     for i, f in enumerate(frames):
         pid = f.get("part")
-        if f.get("card") or pid not in by_id:
+        if f.get("card") or pid not in runs:  # (runs has no cards and clips)
             if last:
                 f["mpl"] = last
             continue

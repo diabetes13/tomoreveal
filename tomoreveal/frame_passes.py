@@ -41,6 +41,21 @@ def taken_back(frames):
     return out
 
 
+# what the passes over the frames add for a part: the frames a dissolve took back get it from the last one that stayed
+PASSES = ("vis", "near", "pop", "swq", "mch", "mfx", "mor", "mpl", "cuts", "cutq", "th", "crop", "om", "om2", "vgo", "ovp",
+          "ovpfrom", "ovpq")
+
+
+def dress_taken_back(frames):
+    """2026-12-24: a dissolve that overlaps the part before blends its last frames away; the passes see only the frames of the
+    movie, so hidden structures, cuts, objects gone ... were back in that picture."""
+    for run, stayed in taken_back(frames):
+        for f in run if stayed is not None else ():
+            for k in PASSES:
+                if k in stayed and k not in f:
+                    f[k] = stayed[k]
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # Effects in some parts only (3.5): part["look"] = {setting: value} overrides the Look step in that part. Missing (or
 # no part with one) = the Look step everywhere, as before. A change between parts is blended over LOOK_BLEND seconds.

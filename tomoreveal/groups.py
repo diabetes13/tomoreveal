@@ -163,6 +163,10 @@ def _scaled(part, f, fps=30):
                 for k in ("gap", "each"):
                     if isinstance(a.get(k), (int, float)) and not isinstance(a.get(k), bool):
                         a[k] = float(a[k]) * f
+    for d, keys in [(w, ("pause", "seconds")) for w in p.get("waypoints") or []] + [(p.get("effect"), ("seconds",))]:
+        for k in keys if isinstance(d, dict) else ():  # (2026-12-24: stops at path points, growing in)
+            if isinstance(d.get(k), (int, float)) and not isinstance(d.get(k), bool):
+                d[k] = float(d[k]) * f
     if isinstance(p.get("speed"), (int, float)) and not isinstance(p.get("speed"), bool) and p.get("type") == "path":
         p["speed"] = float(p["speed"]) / f
     if isinstance(p.get("span"), dict):  # (a piece of a split part: its frames)

@@ -2,6 +2,7 @@
 Parts are always found by their id, never by their position in the list."""
 import copy
 
+from . import cuts
 from .common import UserError
 from .parts import span_of
 from .storyboard import build_plan, main_range, make_target, merge_settings, migrate_spec, new_id, target_items
@@ -210,10 +211,54 @@ def remove_part(spec, part_id):
 
 
 def duplicate_part(spec, part_id):
+    """A copy of a part right after it, with the cuts, arrows and text made for it (2026-12-24: they stayed behind)."""
     i = _index(spec, part_id)
     p = copy.deepcopy(spec["shots"][i]); p["id"] = new_id(); p.pop("lock", None); p.pop("split_from", None)  # the copy can be changed
+    section_was = (p.get("section") or {}).get("cut") if isinstance(p.get("section"), dict) else None
+    own = _own_section_cut(spec, p)
+    cuts.also_in(spec, part_id, p["id"])
+    if own is not None:  # (only its own copy of the cross-section's cut is on in it)
+        was = cuts.find(spec, section_was); was["only_in"] = [x for x in cuts.parts_of(was) or [part_id] if x != p["id"]]; spec["cuts"].append(own)
+    _duplicate_annotations(spec, part_id, p["id"])
     spec["shots"].insert(i + 1, p)
     return spec
+
+
+def _own_section_cut(spec, p):
+    """The cut of a copied cross-section p, copied for it alone (its depth and place change without the original's), or None."""
+    from .section import section_of
+    s = section_of(p); c = cuts.find(spec, s.get("cut")) if s else None
+    if c is None:
+        return None
+    c = copy.deepcopy(c); was, c["id"], c["only_in"] = c["id"], new_id(), [p["id"]]; c.pop("lock", None)
+    names = {x.get("name") for x in cuts.cuts_of(spec)}; n = len(cuts.cuts_of(spec)) + 1
+    while f"Cut {n} (cross-section)" in names:
+        n += 1
+    c["name"] = f"Cut {n} (cross-section)"
+    s["cut"] = c["id"]; mine = p.get("cuts")
+    if isinstance(mine, dict):
+        if isinstance(mine.get("on"), list):
+            mine["on"] = [c["id"] if x == was else x for x in mine["on"]]
+        if isinstance(mine.get("move"), dict):
+            mine["move"] = {c["id"] if k == was else k: v for k, v in mine["move"].items()}
+    return c
+
+
+def _duplicate_annotations(spec, pid, new):
+    """The arrows and text of a duplicated part: those shown only in it are copied for its copy; those shown in several parts
+    show in the copy too (locked ones are left as they are: the copy gets one of its own)."""
+    out = []
+    for a in spec.get("annotations") or []:
+        out.append(a); parts = _parts_of(a) if isinstance(a, dict) else []
+        if pid not in parts:
+            continue
+        if len(parts) > 1 and not ann_locked(spec, a):
+            a["show"]["parts"] = parts[:parts.index(pid) + 1] + [new] + parts[parts.index(pid) + 1:]
+            continue
+        b = copy.deepcopy(a); b["id"] = new_id(); b.pop("lock", None); b["show"]["parts"] = [new]
+        out.append(b)
+    if spec.get("annotations"):
+        spec["annotations"] = out
 
 
 def move_part(spec, part_id, new_index):
@@ -232,6 +277,7 @@ def set_part(spec, part_id, **fields):
     return spec
 
 
+TOO_CLOSE = "Too close to the end of the part to split it there. Move the playhead a little further in."
 SPLITTABLE = ("slide", "hold", "overview", "focus", "clip")
 
 
@@ -282,14 +328,17 @@ def split_part(spec, ds, part_id, frame):
         first, second = split_at(p, j / plan.fps)
         second["id"] = new_id(); second["split_from"] = p.get("split_from") or p["id"]
         replaced(spec, part_id, [part_id, second["id"]])
-        spec["shots"][i:i + 1] = [first, second]
+        spec["shots"][i:i + 1] = [first, second]; cuts.also_in(spec, part_id, second["id"])
         _split_annotations(spec, part_id, second["id"], plan.frames[frame].get("tp"))
         return spec
+    least = max(1, round(plan.fps * 0.1))
     first, second = copy.deepcopy(p), copy.deepcopy(p)
     second["id"] = new_id(); second["split_from"] = p.get("split_from") or p["id"]
     first["pause_after"] = 0.0; second["pause_before"] = 0.0; second["transition"] = 0
     if p["type"] == "hold":  # the camera holds still: the length is shared; the span is kept for what moves in it (objects
         # turning, structures peeling: review 2026-12-09), the plan's camera ignores it
+        if j < least or m - j < least:  # (a shorter piece is stretched to 0.1 s: the movie would grow)
+            raise UserError(TOO_CLOSE)
         f = j / m; first["seconds"] = secs * f; second["seconds"] = secs * (1 - f)
         of, i0, i1 = span_of(p, m)
         cut = min(i1, max(i0 + 1, int(round(i0 + j * (i1 - i0) / max(1, m - 1)))))
@@ -302,12 +351,12 @@ def split_part(spec, ds, part_id, frame):
         whole = i1 - i0 + 1
         # whole frames that add up to the part's own (review 2026-12-09: lengths in seconds could round one frame off,
         # and a piece under 0.1 s was stretched to 3 frames)
-        n1 = int(round(m * (cut - i0) / whole)); n2 = m - n1; least = max(1, round(plan.fps * 0.1))
+        n1 = int(round(m * (cut - i0) / whole)); n2 = m - n1
         if n1 < least or n2 < least:
-            raise UserError("Too close to the end of the part to split it there. Move the playhead a little further in.")
+            raise UserError(TOO_CLOSE)
         first["seconds"] = n1 / plan.fps; second["seconds"] = n2 / plan.fps
     replaced(spec, part_id, [part_id, second["id"]])
-    spec["shots"][i:i + 1] = [first, second]
+    spec["shots"][i:i + 1] = [first, second]; cuts.also_in(spec, part_id, second["id"])
     _split_annotations(spec, part_id, second["id"], plan.frames[frame].get("tp"))
     return spec
 
@@ -344,7 +393,7 @@ def join_parts(spec, part_id):
             p.pop("span")  # the whole part again
     if not p.get("span") and not any(x.get("split_from") == (p.get("split_from") or p["id"]) for x in spec["shots"] if x is not q):
         p.pop("split_from", None)
-    del spec["shots"][i + 1]
+    del spec["shots"][i + 1]; cuts.not_in(spec, q["id"])
     _join_annotations(spec, p["id"], q["id"], T)
     return spec
 

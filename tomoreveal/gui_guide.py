@@ -75,7 +75,7 @@ class Snackbar(_Floating):
     def show_message(self, text, kind=None, action=None):
         """text (empty: hide), kind None / "ok" / "err", action (label, function), a list of them, or None."""
         for b in self.more:
-            b.setParent(None); b.deleteLater()
+            b.hide(); b.setParent(None); b.deleteLater()
         self.more = []
         if isinstance(action, list):
             rest = action[1:]; action = action[0] if action else None

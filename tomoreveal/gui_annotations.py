@@ -864,14 +864,14 @@ class AnnotationPanel(QtC.QObject):
             r.mark(k == aid)
         if a is None:
             if self.details is not None:
-                self.details.setParent(None); self.details.deleteLater(); self.details = None
+                self.details.hide(); self.details.setParent(None); self.details.deleteLater(); self.details = None
             self.det_id = self._det_snap = None; return
         snap = self._snap(a)
         if aid == self.det_id and snap == self._det_snap and self.details is not None:
             return
         old = self.details; self.details = self._details(a); self.det_lay.addWidget(self.details)
         if old is not None:
-            old.setParent(None); old.deleteLater()
+            old.hide(); old.setParent(None); old.deleteLater()
         self.det_id, self._det_snap = aid, snap
 
     def refresh_details(self, aid):

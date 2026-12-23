@@ -417,7 +417,7 @@ def build_gui(args):
             clip_page = QtW.QWidget(); cpl = QtW.QVBoxLayout(clip_page); cpl.setContentsMargins(0, 0, 0, 0)
             self.inspector.put("clip", clip_page)
             g, gl = self._group("Keep only a part", dpl, "insp_clip_link", True)
-            self.clip_link = QtW.QPushButton("✂ Open the clip box (Structures ▸ Cuts)")
+            self.clip_link = QtW.QPushButton("✂ Open the clip box (Movie ▸ Cuts)")
             self.clip_link.setToolTip("Keeping only a part of the tomogram is the first cut in the Movie step's Cuts "
                                       "list: Whole movie (clip box)")
             self.clip_link.clicked.connect(lambda: self.cuts_panel.open_clip()); gl.addWidget(self.clip_link)
@@ -584,7 +584,7 @@ def build_gui(args):
             df.addRow("Frames per second", self.fps_cb); df.addRow("", self.blur_cb)
             self.export.add_layers_row(df)  # 3.6: arrows and text in the movie, or as separate transparent movies
             self.go_btn = QtW.QPushButton("Make movie"); variant(self.go_btn, "filled", "l"); self.go_btn.clicked.connect(self.make_movie)
-            self.cancel_btn = QtW.QPushButton("Cancel"); self.cancel_btn.clicked.connect(self.cancel_render)
+            self.cancel_btn = QtW.QPushButton("Cancel"); self.cancel_btn.setToolTip("Stop making the movie; its unfinished files are deleted."); self.cancel_btn.clicked.connect(self.cancel_render)
             self.cancel_btn.setToolTip("Stop making the movie (the files made so far are deleted; an older movie stays)")
             mv.addSpacing(6); mv.addWidget(self.go_btn)
             from .gui_motion import WavyProgress, press_corner
@@ -930,7 +930,8 @@ def build_gui(args):
 
         def _sync_stage_bars(self):
             """What is on the picture and the Draw tools sit over the picture in the Labels step only (3.7)."""
-            on = self.spec is not None and self.steps.currentIndex() == self.STEP_LABELS
+            on = self.spec is not None and self.steps.currentIndex() == self.STEP_LABELS and not (
+                getattr(self, "photo", None) is not None and self.photo.on)
             self.toolbar.setVisible(on); self.drawbar.setVisible(on)
 
         def show_step(self, i):
@@ -993,6 +994,8 @@ def build_gui(args):
             self.prev.clear_image("Your movie is kept. Add data, or File ▸ New to start over." if kept else
                                   "Drop files to begin.\n\nA tomogram, a segmentation, or both: the preview appears here.")
             self.empty.set_kept(kept); self.right.setCurrentIndex(3); self.banner.show_text(""); self.sync_guide()
+            if hasattr(self, "editor"):
+                self.editor.refresh_buttons()  # (nothing to undo here)
 
         def set_busy(self, flag, msg=None):
             """While files are read: the Data step shows a progress line and the other tabs are disabled."""
@@ -1209,6 +1212,7 @@ def build_gui(args):
         def start_over(self):
             """Unload everything: a new, empty project (File > New)."""
             if self.busy or self.gen is not None:
+                self.say("Not while a movie is made or files are read. Press Cancel first, or wait until that is done.", "err")
                 return
             if not self.project.confirm_discard("starting over"):
                 return
@@ -1217,6 +1221,8 @@ def build_gui(args):
         def unload(self):
             """Leave the current work (whoever calls this has asked): end everything that would go on using its settings
             or its renderer, then empty the window."""
+            if self.photo.on:  # 2026-12-23: the steps and the app bar stayed away in the empty window
+                self.photo.leave()
             self.stop_play(); self.clicks.end()
             self.point_panel.close_panel()
             le, self.label_editor = self.label_editor, None
@@ -1502,8 +1508,8 @@ def build_gui(args):
             self._paint(row["colb"], sc["color"]); row["name"].setText(sc["name"])
             if row.get("lab") is not None:
                 row["lab"].setText(f"{row['why']}, so not drawn at first" if not sc["show"] else row["why"])
-            old = row["det"]; det = self._struct_details(c, sc); det.setVisible(k == self.selected_structure)
-            self.struct_settings.insertWidget(self.struct_settings.indexOf(old), det); old.setParent(None); old.deleteLater(); row["det"] = det
+            old = row["det"]; det = self._struct_details(c, sc); det.hide()
+            self.struct_settings.insertWidget(self.struct_settings.indexOf(old), det); det.setVisible(k == self.selected_structure); old.hide(); old.setParent(None); old.deleteLater(); row["det"] = det
             self._watch(k, det); self._grid_snap[k] = self._class_snap(k)
             if k == self.selected_structure:
                 self.select_structure(k)  # its name or colour in the inspector's heading
@@ -1645,7 +1651,7 @@ def build_gui(args):
                 rw.setContextMenuPolicy(QtC.Qt.CustomContextMenu)
                 rw.customContextMenuRequested.connect(lambda pos, k=k: self._struct_menu(k, pos))
                 self.struct_list.addWidget(rw)
-                det = self._struct_details(c, sc); det.setVisible(k == self.selected_structure); self.struct_settings.addWidget(det)
+                det = self._struct_details(c, sc); det.hide(); self.struct_settings.addWidget(det); det.setVisible(k == self.selected_structure)
                 row = dict(w=rw, cb=cb, colb=colb, name=name, det=det, why=why, lab=lab, mesh=bool(c["mesh"])); self._grid_rows[k] = row
                 self._watch(k, [cb, colb]); self._watch(k, det); self._grid_snap[k] = self._class_snap(k)
             box = gui_structures.removed_box(self)  # 5.3: "Removed (n)" with Bring back
@@ -1779,7 +1785,7 @@ def build_gui(args):
             cb.setToolTip("How this part shows the tomogram slice. 'As in the Look step' follows the Look step's Tomogram "
                           "settings, which hold for the whole movie.")
             op = QtW.QSpinBox(); op.setRange(0, 100); op.setSuffix(" %"); op.setValue(int(round(100 * t["opacity"])))
-            op.setToolTip("Opacity of the faded tomogram"); op.setVisible(t["mode"] == "faded")
+            op.setToolTip("Opacity of the faded tomogram"); op.setHidden(True) if t["mode"] != "faded" else None
             row.addWidget(cb); row.addWidget(op)
             low = QtW.QWidget(); row2 = FlowLayout(low)
             row2.addWidget(QtW.QLabel("It changes"))  # 2026-12-13: said as a sentence ("over the first" was unclear)
@@ -1791,9 +1797,11 @@ def build_gui(args):
                            "in the first seconds of this part (you choose how many). Slowly: the change takes the whole "
                            "part, for example a slide that reveals the segmentation while the tomogram fades away.")
             fade = QtW.QDoubleSpinBox(); fade.setRange(0, 10); fade.setSingleStep(0.25); fade.setSuffix(" s")
-            fade.setValue(float(t["fade"])); fade.setVisible(not t.get("whole"))
+            fade.setValue(float(t["fade"]))
             fade.setToolTip("How many seconds the change takes at the start of this part (0: at once)")
             row2.addWidget(how); row2.addWidget(fade)
+            if t.get("whole"):  # (never shown before it sits in the row:
+                fade.hide()  # it opened for a moment as a window of its own and took the focus away)
             line = QtW.QLabel(); line.setWordWrap(True); line.setStyleSheet(DIM)
             line.setToolTip("What happens to the tomogram at the start of this part, worked out from the movie")
             col.addWidget(top); col.addWidget(low); col.addWidget(line)
@@ -2129,6 +2137,13 @@ def build_gui(args):
             QtC.QTimer.singleShot(0, self.font_note)  # (13.2: after this picture, which may have asked for a missing font)
             if self.slices_shown():
                 self.explore._range_text(); self.explore.refresh()
+                req = self.req or {"t": self.frame / max(1, self.total - 1)}; self.req = None  # 2026-12-23: the timeline follows
+                spec = self.spec_for(); plan, i = self.st.plan_frame(spec, req)  # too (it kept showing parts already deleted)
+                self.frame, self.total = i, len(plan.frames)
+                if self.selected_part not in {p["id"] for p in self.spec["shots"]}:
+                    self.selected_part = None
+                self.timeline.set_plan(plan, self.spec, self.st.ds); self.timeline.set_frame(i); self.timeline.set_selected(self.selected_part)
+                self.parts_panel.refresh_lines(); self.go_btn.setEnabled(any(p.get("on", True) for p in self.spec["shots"]))
                 return
             spec = self.spec_for(); req = self.req or {"t": self.frame / max(1, self.total - 1)}; self.req = None
             plan, i = self.st.plan_frame(spec, req); frames = plan.frames
@@ -2587,6 +2602,9 @@ def build_gui(args):
         def make_movie(self):
             self.project.take_typing()
             if not self.st.can_show or self.gen is not None or self.busy:
+                if self.gen is None:
+                    self.say("The files are still being read. Try again in a moment." if self.busy else
+                             "There is nothing to make a movie of yet. Add a tomogram or a segmentation first.", "err")
                 return
             if not any(p.get("on", True) for p in self.spec["shots"]):
                 self.say("The movie has no parts. Add one with + Add part under the timeline.", "err"); return

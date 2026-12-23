@@ -7,6 +7,7 @@ from . import storyboard as sb
 from .paths import PATH_CAMERA, point_values
 from .gui_theme import DIM
 from .gui_clicks import PathObject
+from .gui_widgets import when_slid
 
 SIDES = (("above", "above"), ("from the left", "left"), ("from the right", "right"), ("behind, looking along it", "behind"),
          ("as the main view", "free"))
@@ -152,7 +153,7 @@ def path_rows(panel, pid, p, form):
         stc.setToolTip("How calmly the camera moves: close follows the bends of the membrane, very steady glides along its overall line")
         sl = QtW.QSlider(QtC.Qt.Horizontal); sl.setRange(0, 100); sl.setFixedWidth(110); sl.setValue(int(round(float(sv or 50))))
         sl.setEnabled(sv is not None); sl.setToolTip("Fine control, from close (left) to very steady (right)")
-        sl.sliderReleased.connect(lambda: panel.set(pid, "steadiness", float(sl.value())))
+        when_slid(sl, lambda: panel.set(pid, "steadiness", float(sl.value())))
         form.addRow("Steadiness", _row(stc, sl))
         edit = QtW.QPushButton("Edit as points"); edit.setToolTip("Turn this path into a path through points that you can adjust one by one")
         edit.clicked.connect(lambda: follow_to_points(win, pid))
@@ -199,7 +200,7 @@ def path_rows(panel, pid, p, form):
         hz.setSpecialValueText("height: the top")
         hz.setToolTip("Height (z, in slices) of the plane new points go on; 'the top' is the top of the tomogram (or of the "
                       "clip box). Change single points below, or in the strip under the preview while editing from above.")
-        hz.setVisible(plane)
+        hz.setHidden(True) if not plane else None
         wps = p.get("waypoints") or []
         if not wps:  # 2026-12-15: say how to begin
             hint = QtW.QLabel("No points yet. Seen from above, click where the camera should pass (each point goes on the "
@@ -254,7 +255,8 @@ def path_rows(panel, pid, p, form):
         from .paths import LOOK_FROM, look_from_of
         dist.setToolTip("How far the camera stays from points you clicked, looking at them from the angle chosen in Looks "
                         "from. Points made from a view keep their own camera.")
-        form.addRow("Camera distance", _row(dist, sw))
+        # (2026-12-23: a path through points made since 3.5 always starts and stops gently: its speed choice did nothing)
+        form.addRow("Camera distance", _row(dist) if p.get("interp") == 2 else _row(dist, sw))
         lf = look_from_of(p) or {}
 
         def set_look(v):
@@ -290,7 +292,8 @@ def path_rows(panel, pid, p, form):
         op.setEnabled(v != "hide"); panel.set(pid, "others", sb.set_others_choice(part().get("others"), colour=v))
     col = _combo((("unchanged", "keep"), ("grey", "grey"), ("darker", "darken"), ("hidden", "hide")), oc, colour)
     op.valueChanged.connect(lambda v: panel.set(pid, "others", sb.set_others_choice(part().get("others"), opacity=v / 100)))
-    form.addRow("Other structures", _row(col, op))
+    if kind == "follow":  # (2026-12-23: a path through points is about no structure, so there are no "others": it did nothing)
+        form.addRow("Other structures", _row(col, op))
     hb = _spin(0, 3, float(p.get("pause_before", 0) or 0), lambda v: panel.set(pid, "pause_before", float(v)), step=0.25,
                suffix=" s", decimals=2, prefix="hold at start ")
     ha = _spin(0, 3, float(p.get("pause_after", 0) or 0), lambda v: panel.set(pid, "pause_after", float(v)), step=0.25,

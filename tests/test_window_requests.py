@@ -109,10 +109,11 @@ def test_the_click_banner_shows_the_whole_message(win):
     assert not errs, errs
 
 
-def test_held_keys_are_let_go_when_the_window_is_left(win):
+def test_held_keys_are_let_go_when_the_window_is_left(win, monkeypatch):
     app, w, errs = win
+    monkeypatch.setattr(w, "isActiveWindow", lambda: False)
     w.nav.held = "x"
-    app.sendEvent(w, QtCore.QEvent(QtCore.QEvent.ActivationChange))  # (offscreen: the window is not the active one)
+    app.sendEvent(w, QtCore.QEvent(QtCore.QEvent.ActivationChange))
     assert w.nav.held is None
     assert not errs, errs
 

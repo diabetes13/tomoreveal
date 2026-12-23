@@ -56,7 +56,7 @@ class LightBall(QtW.QWidget):
 
 def _slider(lo, hi, fmt, fn):
     w = QtW.QWidget(); h = QtW.QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
-    s = QtW.QSlider(QtC.Qt.Horizontal); s.setRange(lo, hi); lab = NumberEdit(s, fmt, 44)  # type a value (3.6)
+    s = QtW.QSlider(QtC.Qt.Horizontal); s.setRange(lo, hi); lab = NumberEdit(s, fmt, 52)  # type a value (3.6)
     s.valueChanged.connect(lambda v: (lab.show_value(v), fn(v))); h.addWidget(s, 1); h.addWidget(lab)
     w.s, w.lab, w.fmt = s, lab, fmt
     return w
@@ -304,7 +304,7 @@ def style_rows(win, form, key):
         while lay.count() > 1:
             w = lay.takeAt(1).widget()
             if w is not None:
-                w.setParent(None); w.deleteLater()
+                w.hide(); w.setParent(None); w.deleteLater()
 
     def fill():
         clear(h)
@@ -361,7 +361,7 @@ def style_rows(win, form, key):
         while pl.count():
             w = pl.takeAt(0).widget()
             if w is not None:
-                w.setParent(None); w.deleteLater()
+                w.hide(); w.setParent(None); w.deleteLater()
         on = ss.colour_of(lk.style_of(win.spec, key)) is not None and bool(win.spec.get("shots"))
         if on:
             pl.addWidget(ColourParts(win, key))

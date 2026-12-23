@@ -8,6 +8,7 @@ from PySide6 import QtWidgets as QtW
 from . import clips as C
 from .common import UserError
 from .gui_theme import DIM
+from .gui_widgets import when_set
 
 
 def ask_file(win, title="Add a video clip"):
@@ -92,7 +93,7 @@ def clip_rows(panel, pid, p, form):
         if q is None:
             return
         a = C.start_of(q); panel.set_many(pid, {"seconds": round(max(0.1, float(v) - a), 4)})
-    fr.editingFinished.connect(lambda: set_from(fr.value())); to.editingFinished.connect(lambda: set_to(to.value()))
+    when_set(fr, lambda: set_from(fr.value())); when_set(to, lambda: set_to(to.value()))
     form.addRow("Use", flow_row(fr, to))
 
     fit = _combo(C.FITS, p.get("fit", "fit"), lambda v: panel.set(pid, "fit", v))

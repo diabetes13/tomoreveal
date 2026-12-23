@@ -19,11 +19,13 @@ KINDS = {"file": "Tomogram file", "session": "Dragonfly session", "dragonfly": "
 
 
 def clear_layout(lay):
-    """Remove every row of a layout at once. Each widget is stored before setParent(None): afterwards item.widget() is None."""
+    """Remove every row of a layout at once. Each widget is stored before setParent(None): afterwards item.widget() is None.
+    Hidden first (2026-12-23): a row added a moment ago is shown by Qt a little later, and without its page it opened as a
+    window of its own, which took the focus away (+ Add text closed before anything was typed)."""
     while lay.count():
         item = lay.takeAt(0); w = item.widget(); sub = item.layout()
         if w is not None:
-            w.setParent(None); w.deleteLater()
+            w.hide(); w.setParent(None); w.deleteLater()
         elif sub is not None:
             clear_layout(sub)
 

@@ -10,7 +10,7 @@ import time
 import numpy as np
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
-from . import edits, gui_steps as gs, gui_turn as gt, orient, storyboard as sb
+from . import edits, gui_ownview as ow, parts, gui_steps as gs, gui_turn as gt, orient, storyboard as sb
 
 CLICK_PX = 4          # a right press that moves less than this is a click (menu), more is a drag (move the view)
 HISTORY = 20          # view changes kept for nav.undo (3.7: the window's Undo is the one history of every change)
@@ -22,7 +22,7 @@ HELP = ("Left drag: rotate · Right drag: move · Wheel: zoom · Right click: me
         "R: roll only, Ctrl: 15° steps · Middle drag or Shift + left drag: move · Ctrl + right drag: zoom smoothly\n"
         "Double-click a structure: turn around that point (C: the middle of the segmentation again)\n"
         "Keys (click the preview first): arrows move, Shift + arrows turn 15°, Ctrl + Shift + ← / →: roll 15°,\n"
-        "+ and − zoom (a close-up's zoom is in its settings), F fits everything, Home goes back to the main view,\n"
+        "+ and − zoom, F fits everything (a close-up: its objects), Home goes back to the main view; on a step or a\nclose-up they change its own view,\n"
         "1 / 3 / 7: front / side / top view, Ctrl + 1 / 3 / 7: back / other side / bottom, 5: from the other side")
 HINT = "Left drag: rotate · Right drag: move · Wheel: zoom · Right click: menu"
 
@@ -446,6 +446,9 @@ class Navigator:
             if not e.isAutoRepeat():
                 self.hold(gt.AXES[k])
             return self.drag is not None  # (only while dragging: the letters stay free otherwise)
+        own = ow.here(self.win)  # 2026-12-23: a step or a close-up on screen: its own view, not the movie's main view
+        if own is not None and self._own_key(own, k, shift, ctrl):
+            return True
         v = self.target_view()
         arrows = {QtC.Qt.Key_Left: (-1, 0), QtC.Qt.Key_Right: (1, 0), QtC.Qt.Key_Up: (0, -1), QtC.Qt.Key_Down: (0, 1)}
         if k in arrows:
@@ -480,6 +483,54 @@ class Navigator:
             return True
         return False
 
+    def _own_key(self, part, k, shift, ctrl):
+        """The view keys on a step or a close-up (gui_ownview). True when the key was used."""
+        arrows = {QtC.Qt.Key_Left: (-1, 0), QtC.Qt.Key_Right: (1, 0), QtC.Qt.Key_Up: (0, -1), QtC.Qt.Key_Down: (0, 1)}
+        vm = gt.mode(self.win.spec)
+        if k in arrows:
+            dx, dy = arrows[k]
+            if shift and ctrl:
+                if dx:
+                    ow.turn(self.win, part, lambda fr, v: gt.key_turn(fr, v, roll=-gt.SNAP * dx, view_mode=vm))
+                return bool(dx)
+            if shift:
+                ow.turn(self.win, part, lambda fr, v: gt.key_turn(fr, v, gt.SNAP * dx, gt.SNAP * dy, view_mode=vm))
+            else:
+                w, h = self.win.st.ren.shown_size
+                ow.shift(self.win, part, self.pan_by({}, -0.05 * dx * h / w, -0.05 * dy)["pan"])
+        elif k in (QtC.Qt.Key_Plus, QtC.Qt.Key_Equal, QtC.Qt.Key_Minus, QtC.Qt.Key_Underscore):
+            ow.zoom(self.win, part, 1.25 if k in (QtC.Qt.Key_Plus, QtC.Qt.Key_Equal) else 0.8)
+        elif k in (QtC.Qt.Key_F, QtC.Qt.Key_Home):
+            ow.reset(self.win, part, angle=k == QtC.Qt.Key_Home)
+        elif k in (QtC.Qt.Key_1, QtC.Qt.Key_3, QtC.Qt.Key_7):
+            i = (QtC.Qt.Key_1, QtC.Qt.Key_3, QtC.Qt.Key_7).index(k)
+            self.look_at((("back", "other side", "bottom") if ctrl else ("front", "side", "top"))[i])
+        elif k == QtC.Qt.Key_5:
+            ow.turn(self.win, part, lambda fr, v: gt.half_turn(fr, v, vm))
+        else:
+            return False
+        return True
+
+    def look_at(self, where):
+        """Look from: the view on screen, or the step's or close-up's own."""
+        own = ow.here(self.win)
+        if own is not None:
+            ow.turn(self.win, own, lambda fr, v: gt.look_from(v, where)); return
+        self.push(force=True); self.glide(self.look(where), GLIDE)
+
+    def fit_shown(self, lo, hi):
+        """The box lo..hi fills the picture (the step's or close-up's own view, when one is on screen)."""
+        own = ow.here(self.win)
+        if own is not None:
+            ow.fit(self.win, own, lo, hi); return
+        self.push(force=True); self.glide(self.fit_box(lo, hi), GLIDE)
+
+    def centre_here(self, P):
+        own = ow.here(self.win)
+        if own is not None:
+            ow.centre(self.win, own, P); return
+        self.push(force=True); self.glide(self.centre_on(P), GLIDE)
+
     def look(self, where):
         """The view from the top, front, side, bottom, back or other side (free rotation: exact, 90° side views)."""
         v = self.view()
@@ -505,6 +556,11 @@ class Navigator:
     def set_pivot(self, P, centre=False):
         """A point I set: the view turns around P from now on (centre: also glide it to the middle of the picture)."""
         if not self.ready():
+            return
+        own = ow.here(self.win)
+        if own is not None:  # (a step or a close-up turns around the middle of its own picture)
+            if P is not None:
+                ow.centre(self.win, own, P); self.win.say("This point is in the middle now, and the view turns around it.")
             return
         t = self.target(); part = self._part(t)
         if t and part is None:
@@ -572,7 +628,10 @@ class Navigator:
 
     def straighten(self):
         """View ▸ Straighten: the tomogram's Z up or down the screen again (or straight at the viewer)."""
-        if self.ready():
+        own = ow.here(self.win) if self.ready() else None
+        if own is not None:
+            ow.turn(self.win, own, gt.straightened)
+        elif self.ready():
             v = self.view(); self.push(force=True); self.glide(self.around(v, gt.straightened(gt.framer(self.win), v)), GLIDE)
 
     def home(self):
@@ -621,18 +680,21 @@ class Navigator:
             if tip:
                 a.setToolTip(tip)
             return a
-        act("Centre here", lambda: (self.push(force=True), self.glide(self.centre_on(P), GLIDE)), P is not None)
+        act("Centre here", lambda: self.centre_here(P), P is not None)
         lk = m.addMenu("Look from")
         for t, where in (("above", "top"), ("the side", "side"), ("the front", "front"), ("below", "bottom"),
                          ("the back", "back"), ("the other side", "other side")):
-            lk.addAction(t, lambda where=where: (self.push(force=True), self.glide(self.look(where), GLIDE)))
-        act("Reset the centre\tC", self.reset_pivot, gt.set_point(self.view()) is not None,
+            lk.addAction(t, lambda where=where: self.look_at(where))
+        act("Reset the centre\tC", self.reset_pivot, gt.set_point(self.view()) is not None and ow.here(w) is None,
             "Turn around the middle of the segmentation again")
         act("Straighten", self.straighten, True, "Turn the view so the tomogram's Z points up the screen again, "
             "changing the direction you look from as little as needed")
-        act("Fit everything", lambda: (self.push(force=True), self.glide(self.home() if not w.view_part() else dict(self.view(), zoom=1.0, pan=[0, 0, 0]), GLIDE)))
+        if ow.here(w) is not None:
+            act("Fit everything", lambda: self.fit_shown(*sb.main_box(w.spec_for(), w.st.ds.shape)))
+        else:
+            act("Fit everything", lambda: (self.push(force=True), self.glide(self.home() if not w.view_part() else dict(self.view(), zoom=1.0, pan=[0, 0, 0]), GLIDE)))
         cb = sb.clip_box(w.spec_for(), w.st.ds.shape)
-        act("Fit the clip box", lambda: (self.push(force=True), self.glide(self.fit_box(np.array(cb[0], float), np.array(cb[1], float)), GLIDE)),
+        act("Fit the clip box", lambda: self.fit_shown(np.array(cb[0], float), np.array(cb[1], float)),
             cb is not None)
         if hit is not None:
             m.addSeparator(); key = hit["class"]; name = hit.get("name", "structure")
@@ -642,7 +704,7 @@ class Navigator:
             except (KeyError, IndexError, TypeError, ValueError):
                 pass
             act(f"Zoom to this {name} object" if hit.get("component") is not None else f"Zoom to {name}",
-                lambda: (self.push(force=True), self.glide(self.fit_box(*lo_hi), GLIDE)), lo_hi is not None)
+                lambda: self.fit_shown(*lo_hi), lo_hi is not None)
             act(f"Rotate around this {name}" if hit.get("component") is not None else f"Rotate around {name}",
                 lambda: self.set_pivot((np.asarray(lo_hi[0], float) + np.asarray(lo_hi[1], float)) / 2, centre=True),
                 lo_hi is not None, "Make the middle of this the turning centre: dragging, spins and rocks then turn around it")
@@ -699,8 +761,19 @@ class Navigator:
             w.say(edits.locked_message(w.spec, "part", part["id"]), "err", ("Unlock", lambda: w.editor.set_lock(part["id"], False))); return
         if edits.view_locked(part):
             w.say("The view of this part is locked. Untick 'Lock the view of this part' in the Movie step first.", "err"); return
-        v = self.view(); pos, foc, _, _, _ = w.st.ren.camera_frame()
-        if part["type"] in ("overview", "slide", "hold"):
+        own = ow.here(w)  # 2026-12-23: what is on screen may be a step's or close-up's own view, not the main view
+        angle = own.get("view") if own is not None and isinstance(own.get("view"), dict) else {}
+        if own is part and own["type"] == "focus" and angle.get("az") is None and angle.get("rot") is None:
+            own = None  # (a close-up that still follows the main view: it gets that view for itself)
+        elif own is part:
+            w.say("This is the view of the selected part already.", "ok"); return
+        v = self.view() if own is None else ow.screen_view(w); pos, foc, _, _, _ = w.st.ren.camera_frame()
+        if part.get("step_camera"):  # (a step: the camera as it is on screen)
+            fr = gt.framer(w); shown = (getattr(w.st.ren, "_shown_args", None) or [{}])[0].get("pose")
+            if shown is None:
+                return
+            part["step_camera"] = parts.camera_json(fr, shown)
+        elif part["type"] in ("overview", "slide", "hold"):
             part["view"] = dict(tilt=float(v["tilt"]), az=float(v["az"]), zoom=float(v["zoom"]),
                                 **({"pan": v["pan"]} if any(abs(x) > 1e-9 for x in v["pan"]) else {}), **orient.free_keys(v))
         elif part["type"] == "focus":  # the angle it is seen from (3.5: also the turn, which used to follow the main view)

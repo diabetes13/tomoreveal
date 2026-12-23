@@ -33,7 +33,7 @@ def label_part(win):
 
 def _slider(lo, hi, value, on_change, fmt):
     w = QtW.QWidget(); h = QtW.QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
-    s = QtW.QSlider(QtC.Qt.Horizontal); s.setRange(lo, hi); s.setValue(int(value)); lab = NumberEdit(s, fmt, 44)  # type a value (3.6)
+    s = QtW.QSlider(QtC.Qt.Horizontal); s.setRange(lo, hi); s.setValue(int(value)); lab = NumberEdit(s, fmt, 52)  # type a value (3.6)
     s.valueChanged.connect(lambda v: (lab.show_value(v), on_change(v)))
     h.addWidget(s, 1); h.addWidget(lab); w.slider, w.label, w.fmt = s, lab, fmt
     w.setToolTip = lambda t, s=s, f=w.setToolTip: (f(t), s.setToolTip(t))  # the tooltip goes to the slider too

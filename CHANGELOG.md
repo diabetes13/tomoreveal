@@ -15,6 +15,22 @@ need this version or later.
 - **The view cube on a model (2026-12-23)**: dragging it on a step turned the movie's main view; Top after Front broke a step's camera; in a camera flight, and in a close-up that spins, a click missed the face clicked; and a turn went around whatever stood in front of the model, which swung it out of the picture. Turns now go around the model (or the objects in focus) once zoomed in, and the cube keeps clear of a zoom-in's scale bar.
 - **Continue in ChimeraX, reworked (2026-12-23)**: one dialog says what comes along (models, segmentation, tomogram slice, cut as in the picture) and opens ChimeraX. The scene is the picture as drawn: colours, cuts, the slice, outlines, light, a model's form in that part and its chain colours. In ChimeraX a **TomoReveal** panel has buttons to record, turn, rock and go back to TomoReveal's view; the clip is saved beside the files and TomoReveal offers to add it after the part it came from. A model not placed yet was not in ChimeraX's view.
 - **Fills close open shapes (2026-12-23)**: a cell wall or membrane that runs out of the picture is filled up to where the segmentation ends, followed through the slices also where the wall was not segmented; so is a clicked space that is open (it was refused). Walls named OM, IM, PG or S-layer count as walls. **Fill inside** is on a structure's menu and page, without a dialog, and the menu and dialog are simpler. Fills made before are unchanged.
+- **Every button pressed (2026-12-23)**: a test of every button, menu and choice of the window; what it found is fixed.
+  - Two crashes: **Search** followed by clicks on the timeline, and the colour buttons of a title or blank card.
+  - On a step or a close-up the arrow keys, 1 / 3 / 7, 5, F, Home, double-click and the right-click menu (Look from,
+    Centre here, Straighten, Fit) change that part's own view; they changed the movie's main view. **Use this view for the
+    selected part** no longer throws away the angle of a close-up you turned.
+  - Parts: + Add a part works right after a part was deleted (also with the slices open, or while playing: an edit now
+    stops playback); the settings of a part that is gone close; Undo leaves the settings you are using on screen.
+  - **Make movie** is there while the slices are shown, and a tool that asks for a click on the picture switches to it.
+  - Models: the **turn** box works; the arrows of every number box count a moment after the click, without Return.
+  - Settings that did nothing are gone: a step's transition kind, seconds and overlap (**Change takes** sets them), and
+    Other structures and speed of a path through points. The Steadiness slider takes clicks on its bar and arrow keys.
+  - Next step and Duplicate leave the view from above. A slide's "a slice number" starts at the slice it is at.
+  - Photo mode: no Undo steps left behind, pictures go to the movie folder, File ▸ New ends it, its bar is drawn properly.
+  - Save takes the words still being typed in a text box; + Add text no longer closes by itself.
+  - Window: typed sizes are exact (2 gave 1.96), "100 %" and "unchanged colour" are not cut off, a changed look is no
+    longer ticked as Soft, it fits 1200 px with a text box selected, and small pictures are not covered by the view cube.
 - **Three looks fewer (2026-12-23)**: Illustration, On the tomogram and Ceramic with see-through membranes are no
   longer offered; they were nearly the same as Glass membranes, Soft and Ceramic. Projects, parts and saved looks that use
   them open and are drawn as before.

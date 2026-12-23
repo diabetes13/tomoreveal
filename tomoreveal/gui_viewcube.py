@@ -13,6 +13,7 @@ MARGIN = 8
 KEY = "nav/view_cube"
 AXES_KEY = "nav/axes_marker"  # 2026-12-13: the X / Y / Z marker, a widget of its own beside the cube
 AXES_SIZE = 84
+CUBE_ROOM, AXES_ROOM = (320, 190), (460, 250)  # px: the smallest picture they are shown over
 EDGE = 0.55         # a click further than this from a face's middle (in half-widths) picks its edge or corner
 AXIS_COLOURS = {"x": "#d64545", "y": "#2e9a46", "z": "#3b6fd6"}  # X red, Y green, Z blue, as in most 3D programs
 BUTTONS = {"up": ("▲", "Turn the view 90° so the top comes towards you"),
@@ -107,8 +108,15 @@ class ViewCube(QtW.QWidget):
         if getattr(self, "axes", None) is not None:
             self.axes.update()  # (the held axis lights up there)
 
+    def room(self, w, h):
+        """Is the picture on screen at least w x h pixels? (2026-12-23: in a small window the cube and the axes covered half of it)"""
+        if self.prev.image_px() is None:
+            return False
+        a, b = self.prev.to_widget(0, 0), self.prev.to_widget(1, 1)
+        return b.x() - a.x() >= w and b.y() - a.y() >= h
+
     def place(self):
-        on = self.wanted(); self.setVisible(on)
+        on = self.wanted() and self.room(*CUBE_ROOM); self.setVisible(on)
         chip = getattr(self.win, "centre_chip", None)
         if not on and (chip is None or self.win.spec is None or self.prev.image_px() is None):
             if chip is not None:
@@ -311,7 +319,7 @@ class AxesMarker(QtW.QWidget):
     def place(self, c, x, y, cube_on):
         """Beside the cube in corner c (x, y = the cube's place), towards the middle of the picture; in the corner when
         the cube is hidden."""
-        on = self.wanted(); self.setVisible(on)
+        on = self.wanted() and self.cube.room(*AXES_ROOM); self.setVisible(on)
         if not on:
             return
         a, b = self.prev.to_widget(0, 0), self.prev.to_widget(1, 1)

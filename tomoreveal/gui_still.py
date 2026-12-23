@@ -53,7 +53,8 @@ def ask_still(win):
     if d.exec() != QtW.QDialog.Accepted:
         return None
     ext = fmt.currentData()
-    folder = getattr(win, "outdir", None) or os.path.expanduser("~")
+    from .gui_photo import default_folder
+    folder = default_folder(win)
     name = (win.name_le.text().strip() if hasattr(win, "name_le") else "") or "tomoreveal"
     path, _ = QtW.QFileDialog.getSaveFileName(win, "Save picture", os.path.join(folder, f"{name}_picture.{ext}"),
                                               f"{fmt.currentText()} (*.{ext})")

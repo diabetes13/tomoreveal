@@ -8,6 +8,7 @@ from . import edits, gui_clicks as clk, moves, orient, storyboard as sb
 from .animations import fx_settings
 from .common import UserError
 from .gui_icons import set_icon
+from .gui_widgets import when_set
 from .gui_data import clear_layout
 from .gui_fold import Fold, fold_rows
 from .gui_theme import DIM, part_colour
@@ -359,9 +360,12 @@ class MovieEditor(QtC.QObject):
 
     def commit(self, select=None, show=None):
         """After an edit: one undo step, rebuild the Movie step, redraw; optionally select a part and show its start."""
+        self.win.stop_play()  # 2026-12-23: the parts change: the movie playing is no longer this one
         self.hist_timer.stop(); self._push()
         if select is not None:
             self.win.clicks.end_for(select); self.win.selected_part = select
+            from . import gui_topview
+            gui_topview.leave(self.win, select)  # (2026-12-23: Next step or Duplicate left the picture on the path from above)
         if show is not None:
             self.win.req = {"at": {"part": show, "u": 0}}
         self.win.build_controls(); self.win.schedule(0); self.refresh_buttons()
@@ -376,13 +380,18 @@ class MovieEditor(QtC.QObject):
         plan, f = self.plan, self.win.timeline.frame
         if plan is None:
             return shots[-1]["id"]
+        ids = [p["id"] for p in shots]; before = "start"
         for sg in plan.segments:
             if sg["start"] <= f < sg["start"] + sg["count"] and sg["part"]:
+                if sg["part"] not in ids:  # (2026-12-23: deleted or undone since this plan was made: after the part before it)
+                    return before
                 pid = sg["part"]; rng = sb.main_range(plan, pid)
                 if sg["phase"] == "transition" and rng and f < rng[0]:  # leading into pid: insert before it
                     i = [p["id"] for p in shots].index(pid) if pid in [p["id"] for p in shots] else 0
                     return shots[i - 1]["id"] if i > 0 else "start"
                 return pid
+            if sg["part"] in ids:
+                before = sg["part"]
         return shots[-1]["id"]
 
     def target(self, pid=None):
@@ -520,7 +529,7 @@ class MovieEditor(QtC.QObject):
             if self.is_locked(part["id"]):
                 self.spec["cuts"].pop(); return
             part["cuts"] = own; self.commit(select=part["id"])
-        self.win.say(f"{name} opens here. The cut is in Structures ▸ Cuts; its angle and where it faces can be changed there.", "ok")
+        self.win.say(f"{name} opens here. The cut is in the Cuts list of the Movie step; its angle and where it faces can be changed there.", "ok")
 
     def peel_away(self, after=None):
         """+ Add part ▸ Peel away...: a still part in which a structure fades away over the whole part."""
@@ -650,7 +659,7 @@ class MovieEditor(QtC.QObject):
         first, last, speed = got
         G.new_group(self.spec, first, last, speed); self.commit()
         g = G.group_of(self.spec, first)
-        self.win.say(f"{g['name']}: {len(g['ids'])} parts play at {speed * 100:.0f} %. Right-click its bar over the "
+        self.win.say(f"{g['name']}: {len(g['ids'])} {'part plays' if len(g['ids']) == 1 else 'parts play'} at {speed * 100:.0f} %. Right-click its bar over the "
                      "timeline to change the speed.", "ok")
 
     def group_speed(self, gid, speed):
@@ -788,7 +797,7 @@ class MovieEditor(QtC.QObject):
         pp = getattr(self.win, "parts_panel", None)
         if pp is not None:
             pp.forget_split_answer()  # (after Undo / Redo, a split piece's change asks again)
-        self.hist_timer.stop(); self.win.spec = spec; self.win._sync_thresholds()
+        self.win.stop_play(); self.hist_timer.stop(); self.win.spec = spec; self.win._sync_thresholds()
         self.win.build_controls(); self.win.schedule(0); self.refresh_buttons()
 
     # ---- timeline gestures ----
@@ -1147,6 +1156,8 @@ class PartsPanel(QtW.QWidget):
                            bool(info.get("has_tomogram")), getattr(w, "multi_pick", None)], sort_keys=True, default=str)
 
     def rebuild(self):
+        if self.open_id is not None and self.open_id not in [p["id"] for p in self.win.spec["shots"]]:
+            self.close_open()  # (2026-12-23: its settings stayed open after Undo or Delete, and did nothing)
         clear_layout(self.lay); self.rows = {}; keep = self.open_id; self.open_id = None; self._filled = None
         for i, p in enumerate(self.win.spec["shots"]):
             box = QtW.QFrame(); box.setFrameShape(QtW.QFrame.StyledPanel); box.setObjectName("part")
@@ -1181,7 +1192,7 @@ class PartsPanel(QtW.QWidget):
         if not self.win.spec["shots"]:
             lab = QtW.QLabel("The movie has no parts. Add one with + Add part."); lab.setStyleSheet(DIM); self.lay.addWidget(lab)
         if keep in self.rows:
-            self.open(keep, select=False)
+            self.open(keep, select=False, front=False)
         self.win.apply_help()
 
     def row_menu(self, pid):
@@ -1265,16 +1276,20 @@ class PartsPanel(QtW.QWidget):
         if sync:
             self.win.inspector.sync()
 
-    def open(self, pid, select=True):
-        """Open one line (closing the others); select=True also selects the part on the timeline and shows it."""
+    def open(self, pid, select=True, front=True):
+        """Open one line (closing the others); select=True also selects the part on the timeline and shows it. front=False
+        (the lines were made again, e.g. by Undo): what the inspector shows, a structure or the look, stays (2026-12-23)."""
         if pid not in self.rows:
             return
         self.win.clicks.end_for(pid)
         self.close_open(sync=False); self.open_id = pid; r = self.rows[pid]
         self.fill_details(pid); r["details"].setVisible(True)
-        if getattr(self.win, "selected_structure", None) is not None:
+        if front and getattr(self.win, "selected_structure", None) is not None:
             self.win.select_structure(None, sync=False)  # one thing in the inspector: the part chosen now
-        self._title(pid); self.win._insp_last = "part"; self.win.inspector.sync()
+        self._title(pid)
+        if front:
+            self.win._insp_last = "part"
+        self.win.inspector.sync()
         r["box"].setStyleSheet("QFrame#part { border: 1px solid palette(highlight); border-radius: 3px }")  # not its labels
         if select:
             self.win.selected_part = pid; self.win.timeline.set_selected(pid)
@@ -1685,7 +1700,9 @@ class PartsPanel(QtW.QWidget):
         secs.setToolTip("Seconds of the transition into this part; 0 cuts straight to it")
         kind = _combo(TRANSITION_KINDS, tin["kind"], lambda v: set_tr(kind=v))
         kind.setToolTip("Camera flight, a cut, a cross-dissolve, or a fade through black or white")
-        form.addRow("Kind", _hrow(kind, secs))
+        step = sb.step_of(p) is not None and bool(p.get("step_camera"))
+        if not step:  # (2026-12-23: a step flies over its own Change time: kind, seconds and overlap did nothing there)
+            form.addRow("Kind", _hrow(kind, secs))
         pic = QtW.QLabel(); pic.setPixmap(speed_picture(tin)); pic.setToolTip("Speed during the transition: high where the curve is high")
         leave = _combo(EASE_CHOICES, tin["ease_out_prev"], lambda v: set_tr(ease_out_prev=v)); leave.setToolTip("How gently the camera leaves the previous part")
         arrive = _combo(EASE_CHOICES, tin["ease_in_next"], lambda v: set_tr(ease_in_next=v)); arrive.setToolTip("How gently the camera arrives at this part")
@@ -1694,7 +1711,8 @@ class PartsPanel(QtW.QWidget):
         op.setPrefix("before "); op.setToolTip("Start the transition this many seconds before the previous part ends (its motion goes on meanwhile)")
         on = _spin(0, 10, tin["overlap_next"], lambda v: set_tr(overlap_next=v), step=0.1)
         on.setPrefix("into "); on.setToolTip("This part's own motion already starts this many seconds before the transition ends")
-        form.addRow("Overlap", _hrow(op, on))
+        if not step:
+            form.addRow("Overlap", _hrow(op, on))
         path = _combo((("straight", "straight"), ("arc (a little higher in the middle)", "arc")), tin["path"], lambda v: set_tr(path=v))
         path.setToolTip("Fly straight, or a little higher in the middle (for long moves)")
         form.addRow("Flight path", path)
@@ -1831,11 +1849,16 @@ class PartsPanel(QtW.QWidget):
             row = QtW.QWidget(); h = QtW.QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0)
             num = QtW.QSpinBox(); num.setRange(1, nz); num.setPrefix("slice " if ax == "z" else f"{ax} ")
             num.setValue((val + 1) if isinstance(val, int) else 1)
-            num.setVisible(mode == "number")
             num.valueChanged.connect(lambda v, key=key: self.set(pid, key, int(v) - 1))
-            cb = _combo(choices, mode, lambda v, key=key, num=num: (num.setVisible(v == "number"),
-                                                                     self.set(pid, key, int(num.value()) - 1 if v == "number" else v)))
-            h.addWidget(cb, 1); h.addWidget(num); form.addRow(label, row)
+
+            def pick(v, key=key, num=num):
+                if v == "number" and num.isHidden():  # 2026-12-23: from the slice it is at now (it jumped to slice 1)
+                    fs = [f for f in (self.win.editor.plan.frames if self.win.editor.plan else []) if f.get("part") == pid and f.get("phase") == "main"]
+                    k = fs[0 if key == "from" else -1].get("k" if ax == "z" else "ak") if fs else None
+                    num.blockSignals(True); num.setValue(int(round(k)) + 1 if k is not None else 1); num.blockSignals(False)
+                num.setVisible(v == "number"); self.set(pid, key, int(num.value()) - 1 if v == "number" else v)
+            cb = _combo(choices, mode, pick)
+            h.addWidget(cb, 1); h.addWidget(num); num.setVisible(mode == "number"); form.addRow(label, row)
         items = STRUCTURES if ax == "z" else tuple(("beyond the section", d) if d == "above" else (t, d) for t, d in STRUCTURES)
         form.addRow("Structures", _combo(items, p.get("structures", "keep"), lambda v: self.set(pid, "structures", v)))
         form.addRow("Pause before", _spin(0, 10, float(p.get("pause_before", 0)), lambda v: self.set(pid, "pause_before", v), step=0.25))
@@ -1853,7 +1876,7 @@ class PartsPanel(QtW.QWidget):
 
         def put():
             self.set(pid, "slice_angle", {"tilt": float(tilt.value()), "turn": float(turn.value())})
-        tilt.editingFinished.connect(put); turn.editingFinished.connect(put)
+        when_set(tilt, put); when_set(turn, put)
         cam = QtW.QPushButton("Use the camera's direction")
         cam.setToolTip("The plane faces you as the preview shows the tomogram now (the slide moves towards you)")
         cam.clicked.connect(lambda: self._angle_from_camera(pid))
@@ -1871,8 +1894,11 @@ class PartsPanel(QtW.QWidget):
         """Slice crop (10.5 D2): the slice only inside a frame drawn on it; outside hidden, dimmed or blurred."""
         from .parts import CROP_OUTSIDE
         c = sb.slice_crop(p)
-        cb = _combo((("whole slice", "none"),) + tuple((f"outside {t}", v) for t, v in CROP_OUTSIDE), c["outside"] if c else "none",
-                    lambda v: self._set_crop(pid, v))
+        def choose(v):
+            self._set_crop(pid, v)
+            if c is None:  # (2026-12-23: no frame drawn yet: Esc left the box saying "dimmed")
+                cb.setCurrentIndex(0)
+        cb = _combo((("whole slice", "none"),) + tuple((f"outside {t}", v) for t, v in CROP_OUTSIDE), c["outside"] if c else "none", choose)
         cb.setToolTip("Show only part of the slice in this part: draw a frame on it; outside the frame the slice is hidden, "
                       "dimmed or blurred. The camera does not move.")
         if c is None:
@@ -1886,7 +1912,7 @@ class PartsPanel(QtW.QWidget):
         if c["outside"] == "dim":
             dim = QtW.QSpinBox(); dim.setRange(0, 100); dim.setSuffix(" % shown"); dim.setValue(int(round(100 * float(c.get("dim", 0.3)))))
             dim.setToolTip("How much of the slice shows outside the frame (0 %: only the background)")
-            dim.editingFinished.connect(lambda: self._set_crop(pid, dim=dim.value() / 100.0)); ws.append(dim)
+            when_set(dim, lambda: self._set_crop(pid, dim=dim.value() / 100.0)); ws.append(dim)
         form.addRow("", _hrow(*ws))
         ins = c.get("inset") if isinstance(c.get("inset"), dict) else None  # 10.5.2: a zoomed-in picture in a corner
         on = QtW.QCheckBox("Inset"); on.setChecked(ins is not None)
@@ -1899,7 +1925,7 @@ class PartsPanel(QtW.QWidget):
         corner.setToolTip("The corner of the picture the inset sits in")
         size = QtW.QSpinBox(); size.setRange(10, 60); size.setSuffix(" % wide"); size.setValue(int(round(100 * float(ins.get("size", 0.3)))))
         size.setToolTip("How wide the inset is, as a share of the picture's width")
-        size.editingFinished.connect(lambda: self._set_crop(pid, inset=dict(ins, size=size.value() / 100.0)))
+        when_set(size, lambda: self._set_crop(pid, inset=dict(ins, size=size.value() / 100.0)))
         lines = QtW.QCheckBox("Lines"); lines.setChecked(bool(ins.get("lines", True)))
         lines.setToolTip("Two lines from the crop to the inset, and a line around the crop")
         lines.toggled.connect(lambda v: self._set_crop(pid, inset=dict(ins, lines=bool(v))))
@@ -1940,7 +1966,7 @@ class PartsPanel(QtW.QWidget):
             if r["x"][1] - r["x"][0] >= 2 and r["y"][1] - r["y"][0] >= 2:
                 self.set(pid, "slice_region", r)
         for _a, _j, b in boxes:
-            b.editingFinished.connect(put)
+            when_set(b, put)
         form.addRow("Region", _hrow(*[b for _a, _j, b in boxes]))
         again = QtW.QPushButton("Draw it again..."); again.setToolTip("Draw a new frame on the slice in the preview")
         again.clicked.connect(lambda: self.win.clicks.start(clk.SliceRegion(pid)))
@@ -2000,7 +2026,7 @@ class PartsPanel(QtW.QWidget):
 
         def colour(v):
             op.setEnabled(v != "hide"); self.set(pid, "others", sb.set_others_choice(self.part(pid).get("others"), colour=v))
-        col = _combo(OTHER_COLOURS, oc, colour)
+        col = _combo(OTHER_COLOURS, oc, colour); col.setMinimumContentsLength(14)  # ("unchanged colour" was cut short)
         col.setToolTip("The structures that are not in focus: grey, darker, in their own colour, or hidden")
         op.valueChanged.connect(lambda v: self.set(pid, "others", sb.set_others_choice(self.part(pid).get("others"), opacity=v / 100)))
         h.addWidget(col); h.addWidget(op); h.addStretch(1)

@@ -12,6 +12,7 @@ from PySide6 import QtWidgets as QtW
 
 from . import gui_still
 
+VIEW_KEYS = ("view", "tilt", "zoom", "step_camera")  # what turning and zooming in the picture changes in a part
 KEY = "photo/settings"
 ABOVE_MESSAGES = 76  # px from the picture's bottom: the bar stays clear of the messages (Snackbar) shown there
 DEFAULTS = dict(fmt="png", size=1, width=5000, dpi=gui_still.DPI, transparent=False, folder="")
@@ -73,7 +74,9 @@ def ask_settings(win, cur):
 
 
 def default_folder(win):
-    return getattr(win, "outdir", None) or os.path.expanduser("~")
+    """The movie's folder (Make movie ▸ Save in); 2026-12-23: the pictures went to the home folder."""
+    le = getattr(win, "folder_le", None); typed = le.text().strip() if le is not None else ""
+    return os.path.abspath(os.path.expanduser(typed or win.st.outdir))
 
 
 def next_path(folder, name, ext):
@@ -179,7 +182,7 @@ class Photo:
     """Photo mode of the window (win.photo)."""
 
     def __init__(self, win):
-        self.win = win; self.on = False; self.slice = None; self.bar = None; self._views = None; self._shown = []
+        self.win = win; self.on = False; self.slice = None; self.bar = None; self._views = self._before = None; self._shown = []
         self._ds = None
 
     # ---- in and out
@@ -192,10 +195,12 @@ class Photo:
         if w.gen is not None:
             w.say("A movie is being made: take pictures when it is finished.", "err"); self._sync_act(); return
         w.clicks.end()
+        w.editor.record_pending(); h = w.editor.history
+        self._before = (copy.deepcopy(w.spec), h, list(h.states), h.pos)  # (put back whole: photos leave no Undo steps)
         self._views, self._ds = self.views(), w.st.ds
         helpers = [w.prev.help_btn, *w.stage_btns.values()]  # (review: only what goes into the picture,
         # the view cube and this bar stay over it; the cut outlines are left out by gui_cuts.paint_frames)
-        self._shown = [(x, x.isVisible()) for x in (w.steps.rail, w.steps.panel, w.inspector, w.timeline, w.app_bar, *helpers)]
+        self._shown = [(x, x.isVisible()) for x in (w.steps.rail, w.steps.panel, w.inspector, w.timeline, w.app_bar, w.toolbar, w.drawbar, *helpers)]
         for x, _ in self._shown:
             x.setVisible(False)
         w.prev.note.setVisible(False)  # (its text may change meanwhile: Preview.set_note)
@@ -213,14 +218,14 @@ class Photo:
         for x, vis in self._shown:
             x.setVisible(vis)
         w.prev.set_note(w.prev.note.text())
-        self._shown = []
+        self._shown = []; w._sync_stage_bars()
         w.inspector.sync()
         same = w.spec is not None and w.st.ds is self._ds  # (a project opened meanwhile: its own camera stays)
         if same and not self.bar.keep.isChecked() and self._views is not None and self.views() != self._views:
             self.put_back(self._views); w.say("Left photo mode. The movie's camera is as it was.", "ok")
         else:
             w.say("Left photo mode.", "ok")
-        self._views = None; self._sync_act(); w.schedule(0)
+        self._views = self._before = None; self._sync_act(); w.schedule(0)
 
     def toggle(self, on):
         self.enter() if on else self.leave()
@@ -236,17 +241,23 @@ class Photo:
     # ---- the movie's camera
     def views(self):
         sp = self.win.spec
-        return copy.deepcopy((sp.get("view"), {p["id"]: p.get("view") for p in sp.get("shots") or []}))
+        return copy.deepcopy((sp.get("view"), {p["id"]: {k: p[k] for k in VIEW_KEYS if k in p} for p in sp.get("shots") or []}))
 
     def put_back(self, saved):
         w = self.win; main, parts = saved; w.spec["view"] = copy.deepcopy(main)
         for p in w.spec.get("shots") or []:
-            if p["id"] in parts:
-                if parts[p["id"]] is None:
-                    p.pop("view", None)
-                else:
-                    p["view"] = copy.deepcopy(parts[p["id"]])
-        w._view_hold = None; w.editor.commit()
+            if p["id"] in parts:  # (a close-up's own angle and zoom, a step's camera too)
+                for k in VIEW_KEYS:
+                    if k in parts[p["id"]]:
+                        p[k] = copy.deepcopy(parts[p["id"]][k])
+                    else:
+                        p.pop(k, None)
+        w._view_hold = None; spec0, h, states, pos = self._before or (None, None, None, None)
+        if h is w.editor.history and w.spec == spec0:  # 2026-12-23: nothing else changed: the Undo steps as they were
+            w.editor.hist_timer.stop(); h.states, h.pos = states, pos
+            w.build_controls(); w.editor.refresh_buttons(); w.project.refresh()
+        else:
+            w.editor.commit()
 
     # ---- pictures
     def state(self, s):

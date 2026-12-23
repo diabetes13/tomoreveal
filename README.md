@@ -362,7 +362,7 @@ The **Movie** step's **+ Add a part** button opens a menu of the kinds of part, 
 | Ctrl + right drag up or down | Zooms smoothly |
 | Double-click a structure | The view turns around that spot from now on; **C**, or the **Back to the middle** button that shows beside the view cube, goes back to the middle of the segmentation (Alt + double-click: a point on the slice) |
 | Right click (without moving) | A menu: centre here, look from above / the side / the front, fit everything, fit the clip box, zoom to / hide / show only / close-up of the structure under the mouse, add an arrow or text here, use this view for the selected part, undo or redo |
-| Arrow keys, Shift + arrow keys, Ctrl + Shift + ← → | Move, turn 15°, roll 15° (click the preview first) |
+| Arrow keys, Shift + arrow keys, Ctrl + Shift + ← → | Move, turn 15°, roll 15° (click the preview first). On a step or a close-up the keys and the right-click menu change its own view, not the movie's main view |
 | + and −, F, Home | Zoom in and out, fit everything, back to the main view |
 | 1, 3, 7 | Front, side, top view; with Ctrl: back, other side, bottom; 5: from the other side |
 

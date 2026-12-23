@@ -226,7 +226,7 @@ class PresetsPanel(QtC.QObject):
         while self.mine.count():
             it = self.mine.takeAt(0); w = it.widget()  # store it first: after setParent(None), it.widget() is None
             if w is not None:
-                w.setParent(None); w.deleteLater()
+                w.hide(); w.setParent(None); w.deleteLater()
         for k in [k for k in self.cards if k[0] == "mine"]:
             self.cards.pop(k)
         presets = saved_presets()

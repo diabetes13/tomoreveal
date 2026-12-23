@@ -13,7 +13,7 @@ from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 from . import fills as F
 from .gui_clicks import Mode
 from .gui_theme import DIM
-from .gui_widgets import flow_row
+from .gui_widgets import flow_row, when_set
 
 HOW = (("auto", "Automatic"), ("closed", "Closed shapes (in 3D)"), ("slices", "Holes in each slice"),
        ("bridge", "Small gaps bridged"), ("surrounded", "Mostly surrounded"),
@@ -691,7 +691,7 @@ class FillSettings(QtW.QWidget):
         if kind in ("inside", "points"):
             gap = QtW.QDoubleSpinBox(); gap.setRange(0, 200); gap.setSuffix(" nm"); gap.setValue(float(f.get("bridge_nm", 16.0)))
             gap.setToolTip("Gaps in a wall up to this size are closed before filling")
-            gap.editingFinished.connect(lambda: self.change(lambda f: f.__setitem__("bridge_nm", float(gap.value())), now=True))
+            when_set(gap, lambda: self.change(lambda f: f.__setitem__("bridge_nm", float(gap.value())), now=True))
             self.form.addRow("Close gaps up to", gap)
         if kind == "points":
             n = len(f["source"].get("points") or []); m = len(f["source"].get("lines") or [])

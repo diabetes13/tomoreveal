@@ -360,8 +360,18 @@ class ProjectManager(QtC.QObject):
         return dlg.exec() == QtW.QDialog.Accepted
 
     def take_typing(self):
-        """A number still being typed (no Enter yet) counts: the focused spin box takes its text now."""
-        w = QtW.QApplication.focusWidget()
+        """What is still being typed (no Enter yet) counts: the focused number box or text field takes its text now."""
+        from .gui_numbers import NumberEdit
+        from .gui_richtext import RichText
+        w = QtW.QApplication.focusWidget(); a = w
+        while a is not None and not isinstance(a, RichText):
+            a = a.parentWidget()
+        if a is not None:  # 2026-12-23: a text box's words (Save said Saved, but the file had the old ones)
+            a._done()
+        elif isinstance(w, NumberEdit):
+            w.apply()
+        elif w is not None and w is getattr(self.win, "label_editor", None):  # (typed on the picture itself)
+            w.editingFinished.emit()
         while w is not None and not isinstance(w, QtW.QAbstractSpinBox):
             w = w.parentWidget()
         if w is not None:

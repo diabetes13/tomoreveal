@@ -169,7 +169,7 @@ class PartEyes(QtW.QWidget):
         while self.grid.count():
             w = self.grid.takeAt(0).widget()  # stored before setParent(None)
             if w is not None:
-                w.setParent(None); w.deleteLater()
+                w.hide(); w.setParent(None); w.deleteLater()
         self.eyes = {}
         for r, c in enumerate(structs):
             k = c["key"]; eye = EyeButton(); eye.toggled.connect(lambda on, k=k: self._toggled(k, on))

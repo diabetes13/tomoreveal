@@ -6,7 +6,7 @@ from PySide6 import QtWidgets as QtW
 
 from . import gui_clicks as clk
 from . import objects as ob
-from .gui_widgets import flow_row
+from .gui_widgets import flow_row, when_set
 
 
 def _combo(items, current, tip):
@@ -62,12 +62,12 @@ def object_rows(panel, pid, p, form):
     if m["move"]["kind"] == "spin":
         turns = QtW.QDoubleSpinBox(); turns.setRange(0.5, 10); turns.setSingleStep(0.5); turns.setSuffix(" turns")
         turns.setValue(float(m["move"].get("turns", 1.0))); turns.setToolTip("How many whole turns")
-        turns.editingFinished.connect(lambda: change(lambda o: o.setdefault("move", {}).__setitem__("turns", float(turns.value()))))
+        when_set(turns, lambda: change(lambda o: o.setdefault("move", {}).__setitem__("turns", float(turns.value()))))
         ws.append(turns)
     else:
         ang = QtW.QSpinBox(); ang.setRange(1, 360); ang.setSuffix("°"); ang.setValue(int(round(m["angle"])))
         ang.setToolTip("How far they turn (rock and wobble: how far to each side)")
-        ang.editingFinished.connect(lambda: change(lambda o: o.__setitem__("angle", float(ang.value()))))
+        when_set(ang, lambda: change(lambda o: o.__setitem__("angle", float(ang.value()))))
         ws.append(ang)
     form.addRow("Move", kind); form.addRow("Axis", axis)  # one setting per row: side by side they were cut off
     form.addRow("Turns" if m["move"]["kind"] == "spin" else "How far", ws[2])
@@ -104,12 +104,12 @@ def _lift_rows(m, kind, change, form):
     far.setValue(m["height"] if lift else m["far"])
     far.setToolTip("How high they rise, in their own heights" if lift else
                    "How far each object moves, in its distance from the middle of them all (1: twice as far out as it is)")
-    far.editingFinished.connect(lambda: change(lambda o: o.__setitem__("height" if lift else "far", float(far.value()))))
+    when_set(far, lambda: change(lambda o: o.__setitem__("height" if lift else "far", float(far.value()))))
     ws = [kind, far]
     if lift:
         ang = QtW.QSpinBox(); ang.setRange(0, 720); ang.setSuffix("° turn"); ang.setValue(int(round(m["angle"])))
         ang.setToolTip("How far they turn around Z while they are up (0: no turn)")
-        ang.editingFinished.connect(lambda: change(lambda o: o.__setitem__("angle", float(ang.value()))))
+        when_set(ang, lambda: change(lambda o: o.__setitem__("angle", float(ang.value()))))
         ws.append(ang)
     form.addRow("Move", kind); form.addRow("How high" if lift else "How far", far)  # one per row (side by side: cut off)
     if lift:

@@ -71,10 +71,10 @@ class Inspector(QtW.QStackedWidget):
         """Show the page of what is selected now, or hide the pane. The inspector takes its width from the picture,
         never from the left panel."""
         w = self.win
-        if w.spec is not None and w.slices_shown():
+        if w.spec is not None and w.steps.currentIndex() == w.STEP_MAKE:  # the Make movie button is always there (2026-12-23:
+            key = "make"                                                  # also while the slices are shown)
+        elif w.spec is not None and w.slices_shown():
             key = "slices"
-        elif w.spec is not None and w.steps.currentIndex() == w.STEP_MAKE:  # the Make movie button is always there
-            key = "make"
         else:  # a part, a structure and a file may all be selected: the one chosen last
             data = w.steps.currentIndex() == w.STEP_DATA
             have = [k for k, on in (("file", data and getattr(w, "selected_file", None) is not None),

@@ -10,6 +10,7 @@ from PySide6 import QtCore as QtC, QtWidgets as QtW
 from . import edits
 from . import models as M
 from .gui_icons import set_icon
+from .gui_widgets import when_set, when_slid
 from .common import UserError
 from .gui_clicks import Mode
 
@@ -869,7 +870,7 @@ def model_rows(win, form, key):
         res = QtW.QDoubleSpinBox(); res.setRange(2.0, 40.0); res.setSingleStep(1.0); res.setDecimals(0); res.setSuffix(" Å")
         res.setValue(float(look.get("resolution") or M.RESOLUTION))
         res.setToolTip("The resolution of the molecular surface: 8 Å shows domains; 15–20 Å looks like a tomogram's density")
-        res.editingFinished.connect(lambda: put_look(resolution=float(res.value())))
+        when_set(res, lambda: put_look(resolution=float(res.value())))
         from .gui_paint import PAINTED_RESOLUTION, painted_anywhere
         paint_res = None
         if painted_anywhere(win.spec) and look.get("draw", "surface") == "surface":  # PLAN-looks 8.6
@@ -908,7 +909,7 @@ def model_rows(win, form, key):
         share = QtW.QSpinBox(); share.setRange(5, 100); share.setSuffix(" % of the picture"); share.setPrefix("from ")
         share.setValue(int(round(100 * at))); share.setEnabled(how != "same")
         share.setToolTip("How close: the change happens once the model fills this much of the picture's height")
-        share.editingFinished.connect(lambda: put_look(close_at=share.value() / 100.0))
+        when_set(share, lambda: put_look(close_at=share.value() / 100.0))
         form.addRow("Close up", flow_row(near, share))
     elif m.get("kind") == "mesh":  # 2026-12-15: a .glb's pieces and full detail close up
         try:
@@ -939,7 +940,7 @@ def model_rows(win, form, key):
             share = QtW.QSpinBox(); share.setRange(5, 100); share.setSuffix(" % of the picture"); share.setPrefix("from ")
             share.setValue(int(round(100 * at))); share.setEnabled(how != "same")
             share.setToolTip("How close: the change happens once the model fills this much of the picture's height")
-            share.editingFinished.connect(lambda: put_look(close_at=share.value() / 100.0))
+            when_set(share, lambda: put_look(close_at=share.value() / 100.0))
             form.addRow("Close up", flow_row(near, share))
     elif m.get("kind") == "map":
         try:
@@ -951,7 +952,7 @@ def model_rows(win, form, key):
         sl.setValue(int(round(1000 * (cur - lo) / span))); val = QtW.QLabel(f"{cur:.4g}"); val.setFixedWidth(64)
         sl.setToolTip("The contour level: the surface is drawn where the map is above it. Lower: more is shown")
         sl.valueChanged.connect(lambda x: val.setText(f"{lo + span * x / 1000:.4g}"))
-        sl.sliderReleased.connect(lambda: put_look(contour=round(lo + span * sl.value() / 1000, 6)))
+        when_slid(sl, lambda: put_look(contour=round(lo + span * sl.value() / 1000, 6)))
         form.addRow("Contour", flow_row(sl, val))
     lead = follow_row(win, form, mid)  # 2026-12-15: in the place of another model
     if lead is None:
@@ -991,7 +992,7 @@ def model_rows(win, form, key):
         ax.activated.connect(lambda j: restand(axis=ax.itemData(j)))
         spin = QtW.QDoubleSpinBox(); spin.setRange(-180, 180); spin.setDecimals(0); spin.setSingleStep(15); spin.setSuffix(" °"); spin.setPrefix("turn ")
         spin.setValue(float(on.get("spin", 0.0))); spin.setToolTip("Turn the model about the axis it stands on")
-        spin.editingFinished.connect(lambda: restand(spin=float(spin.value())))
+        when_set(spin, lambda: restand(spin=float(spin.value())))
         along = QtW.QPushButton("Lay along a filament…")
         along.setToolTip("Click a filament (or any long structure): the model's longest direction lies along it there, its "
                          "middle on the filament's middle line. Turn it with Rotation or Turn with the mouse afterwards.")
@@ -1017,7 +1018,7 @@ def model_rows(win, form, key):
                     p["fit"] = {**p["fit"], "moved": True}
                 put_place(p)
         for s in pos:
-            s.editingFinished.connect(moved)
+            when_set(s, moved)
         form.addRow("Position", flow_row(*pos))
         size = QtW.QDoubleSpinBox(); size.setRange(M.SCALE_MIN, M.SCALE_MAX); size.setDecimals(2); size.setSingleStep(0.1)
         size.setSuffix(" × its real size"); size.setValue(M.scale_of(place)); win._model_size = size
@@ -1035,7 +1036,7 @@ def model_rows(win, form, key):
             if p.get("centre") is None:
                 p["centre"] = [s.value() for s in pos]
             put_place(p)
-        size.editingFinished.connect(resized)
+        when_set(size, resized)
         real = QtW.QPushButton("Real size"); real.setEnabled(abs(M.scale_of(place) - 1.0) > 1e-6)
         real.setToolTip("Back to the model's real size (1 ×)")
         real.clicked.connect(lambda _=False: (size.setValue(1.0), resized()))
@@ -1056,7 +1057,7 @@ def model_rows(win, form, key):
                     p["centre"] = [s.value() for s in pos]
                 put_place(p)
         for s in rot:
-            s.editingFinished.connect(turned)
+            when_set(s, turned)
         mouse = QtW.QPushButton("Turn with the mouse"); mouse.setCheckable(True)
         mouse.setChecked(getattr(win, "model_turn", None) == mid)
         mouse.setToolTip("While this is on, a left drag on the picture turns the model itself (not the view), about its "
@@ -1077,8 +1078,8 @@ def model_rows(win, form, key):
                 except (M.UserError, OSError) as exc:
                     win.say(f"The model could not be turned: {exc}", "err")
         own.clicked.connect(lambda _=False: own_turn()); win._own_turn_btn = own; win._own_turn_by = by
-        spin = QtW.QPushButton("Spin it in this part")
-        spin.setToolTip("The selected part spins the model once about its own long axis (change the move in the "
+        spin_btn = QtW.QPushButton("Spin it in this part")  # (not `spin`: that is the turn box above, which it broke)
+        spin_btn.setToolTip("The selected part spins the model once about its own long axis (change the move in the "
                         "part's settings: turn, rock, how many turns)")
 
         def own_spin():  # 2026-12-19: the part's object move, about the model's own axis
@@ -1089,8 +1090,8 @@ def model_rows(win, form, key):
                 return
             win.parts_panel.set(pid, "object_move", ob.new_move([(key, None)], kind="spin", axis="own"), rebuild=True)
             win.say("This part now spins the model about its own axis. Its settings say how.", "ok")
-        spin.clicked.connect(lambda _=False: own_spin()); win._own_spin_btn = spin
-        form.addRow("Own axis", flow_row(own, by)); form.addRow("", spin); form.addRow("", mouse)
+        spin_btn.clicked.connect(lambda _=False: own_spin()); win._own_spin_btn = spin_btn
+        form.addRow("Own axis", flow_row(own, by)); form.addRow("", spin_btn); form.addRow("", mouse)
     form.addRow(PartsChecks(win, key))  # 3.13: only some parts of the movie (2026-12-13: a list you can see)
     marker_row(win, form, mid)  # 2026-12-15
     rm = QtW.QPushButton("Remove model"); rm.setToolTip("Remove this model from the project (the file is not touched)")
@@ -1318,7 +1319,7 @@ def swap_rows(panel, pid, p, form):
             return
         lo, hi = sorted((a.value() / 100.0, b.value() / 100.0))
         win.parts_panel.set(pid, "swap", dict(q["swap"], at=[lo, hi]))
-    a.editingFinished.connect(put); b.editingFinished.connect(put)
+    when_set(a, put); when_set(b, put)
     off = QtW.QPushButton("Keep both"); off.setToolTip("Stop the change: the segmentation and the model both show in this part")
     off.clicked.connect(lambda _=False: win.parts_panel.set(pid, "swap", None, rebuild=True))
     how = QtW.QComboBox(); how.setObjectName("swap_how")
@@ -1831,7 +1832,8 @@ def part_chain_rows(panel, pid, p, form):
             op.lineEdit().setToolTip(op.toolTip())
             op.valueChanged.connect(lambda v, c=c, key=key: set_chain_look(win, pid, key, c, opacity=v / 100.0))
             sw = QtW.QPushButton(""); sw.setFixedSize(22, 22); col = cl.get(c, {}).get("colour")
-            sw.setStyleSheet(f"background:{col}; border:1px solid palette(mid); min-height: 0px; min-width: 0px; padding: 0px" if col else "")
+            sw.setStyleSheet(f"background:{col}; border:1px solid palette(mid); min-height: 0px; min-width: 0px; padding: 0px" if col else
+                             "min-height: 0px; min-width: 0px; padding: 0px")  # (else the app's own least height cut it off)
             sw.setText("" if col else "…")
             sw.setToolTip(f"A colour of its own for {name} in this part only (right-click: back to its usual colour)")
             sw.clicked.connect(lambda _=False, c=c, key=key: pick_chain_colour(win, pid, key, c))

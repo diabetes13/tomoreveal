@@ -131,7 +131,7 @@ TEXTS = {
     "label:Smooth edges": "Smooth edges in the movie. Best looks cleanest; Off is fastest.",
     "text:Make movie": "Render the movie and save it. It first waits for surfaces, thresholds and camera paths you have just changed. "
                        "You can keep looking at the window while it runs.",
-    "text:Cancel": "Stop making the movie; its unfinished files are deleted.",
+    "text:Cancel": "Close without changing anything.",
     "text:Play movie": "Open the finished movie in your video player.",
     "text:Show folder": "Open the folder with the movie files.",
     # preview and timeline
@@ -154,23 +154,21 @@ def _clean(t):
 
 
 def _containing_layout(lay, w):
-    """The (possibly nested) layout that holds widget w directly."""
+    """The (possibly nested) layout that holds widget w directly.
+
+    2026-12-23: never through QLayout.itemAt here. PySide kept its Python objects for the items after Qt had freed them;
+    walking the window again (Search) while a part's settings were rebuilt then crashed the program."""
+    from PySide6 import QtWidgets as QtW
     if lay is None:
         return None
     if lay.indexOf(w) >= 0:
         return lay
-    for i in range(lay.count()):
-        sub = lay.itemAt(i).layout()
-        if sub is not None:
-            r = _containing_layout(sub, w)
-            if r is not None:
-                return r
-    return None
+    return next((sub for sub in lay.findChildren(QtW.QLayout) if sub.indexOf(w) >= 0), None)
 
 
 def _row_label(w):
     """The label of the form row a control sits in, or the text of a label just before it in the same row."""
-    from PySide6 import QtWidgets as QtW
+    from PySide6 import QtCore, QtWidgets as QtW
     a = w
     for _ in range(4):
         p = a.parentWidget()
@@ -179,34 +177,25 @@ def _row_label(w):
         lay = _containing_layout(p.layout(), a)
         if isinstance(lay, QtW.QFormLayout):
             lab = lay.labelForField(a)
-            if lab is None:  # the control is inside a row layout of the form
-                for r in range(lay.rowCount()):
-                    f = lay.itemAt(r, QtW.QFormLayout.FieldRole)
-                    if f is not None and f.layout() is not None and _containing_layout(f.layout(), a) is not None:
-                        li = lay.itemAt(r, QtW.QFormLayout.LabelRole); lab = li.widget() if li else None
             if isinstance(lab, QtW.QLabel) and _clean(lab.text()):
                 return _clean(lab.text())
-        if isinstance(lay, QtW.QGridLayout):
-            idx = lay.indexOf(a)
-            if idx >= 0:
-                r, c, _, _ = lay.getItemPosition(idx)
-                for cc in range(c - 1, -1, -1):
-                    it = lay.itemAtPosition(r, cc)
-                    lw = it.widget() if it else None
-                    if isinstance(lw, QtW.QLabel) and _clean(lw.text()):
-                        return _clean(lw.text())
         elif lay is not None:
-            prev = None
-            for i in range(lay.count()):
-                it = lay.itemAt(i).widget()
-                if it is a:
-                    if isinstance(prev, QtW.QLabel) and _clean(prev.text()) and len(_clean(prev.text())) < 40:
-                        return _clean(prev.text())
-                    break
-                if it is not None:
-                    prev = it
-        if isinstance(p.layout(), QtW.QFormLayout) or (lay is not None and lay is not p.layout()):
-            pass
+            idx = lay.indexOf(a)
+            beside = [(lay.indexOf(x), x) for x in p.findChildren(QtW.QWidget, options=QtCore.Qt.FindDirectChildrenOnly)]
+            if isinstance(lay, QtW.QGridLayout):
+                r, c, _, _ = lay.getItemPosition(idx); left = []
+                for i, x in beside:
+                    if i >= 0 and isinstance(x, QtW.QLabel) and _clean(x.text()):
+                        rr, cc, rs, cs = lay.getItemPosition(i)
+                        if rr <= r < rr + rs and cc < c:
+                            left.append((cc, x))
+                if left:
+                    return _clean(max(left, key=lambda t: t[0])[1].text())
+            else:
+                before = [t for t in beside if 0 <= t[0] < idx]
+                prev = max(before, key=lambda t: t[0])[1] if before else None
+                if isinstance(prev, QtW.QLabel) and _clean(prev.text()) and len(_clean(prev.text())) < 40:
+                    return _clean(prev.text())
         a = p
     return None
 

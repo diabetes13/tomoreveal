@@ -379,6 +379,8 @@ class ClickModes(QtC.QObject):
     def start(self, mode):
         """Start `mode`, ending the one before."""
         self.end()
+        if self.win.slices_shown():  # 2026-12-23: the click is on the movie's picture; on the slices nothing happened
+            self.win.show_slices(False)
         w = self.win; bar = getattr(w, "drawbar", None)
         if bar is not None and bar.tool() != "select":  # (3.6) one at a time: a drawing tool or a click mode
             w.pen.cancel(); bar.set_tool("select")

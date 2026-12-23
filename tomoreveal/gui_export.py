@@ -149,6 +149,7 @@ class ExportControls(QtC.QObject):
         on = [f for f, cb in self.fmt.items() if cb.isChecked()]
         if not on:  # at least one file
             self.fmt["mp4"].blockSignals(True); self.fmt["mp4"].setChecked(True); self.fmt["mp4"].blockSignals(False); on = ["mp4"]
+            w.say("At least one kind of file is made. Tick another one first to leave MP4 out.")
         self.set_output(formats=on)
 
     def set_output(self, **kw):

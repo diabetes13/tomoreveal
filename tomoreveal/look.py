@@ -442,6 +442,9 @@ def without_xray(spec):
     return changed
 
 
+KEPT_BY_LOOKS = ("solid_colour", "paper_colour", "families", "fit_background", "preset")  # (no look's own: apply_look)
+
+
 def set_look(spec, **kw):
     """Change one look setting; the preset becomes "custom" unless the values still match it."""
     st = spec.setdefault("look", {}).setdefault("style35", dict(style35(spec)))
@@ -449,7 +452,10 @@ def set_look(spec, **kw):
     if "background" in kw or ("paper_colour" in kw and st.get("background") in PAPERS):
         set_background(spec, st.get("background"))
     p = st.get("preset", "classic")
-    if p in LOOK_PRESETS and any(st.get(k) != v for k, v in LOOK_PRESETS[p].items()):
+    # (2026-12-23: also a setting the look leaves at its usual value, such as the shading or the brightness of Soft)
+    full = {**STYLE35_DEFAULTS, **LOOK_PRESETS.get(p, {})}
+    if p in LOOK_PRESETS and (any(st.get(k) != v for k, v in LOOK_PRESETS[p].items())
+                              or any(k in full and k not in KEPT_BY_LOOKS and v != full[k] for k, v in kw.items())):
         st["preset"] = "custom"
     return spec
 

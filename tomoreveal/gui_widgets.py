@@ -18,6 +18,33 @@ def fmt_time(t):
     return f"{t // 60} min {t % 60:02d} s" if t >= 90 else f"{t} s"
 
 
+SETTLE = 350  # ms after the last click on a number box's arrows before it counts
+
+
+def when_set(box, fn):
+    """fn() when the number in a spin box was changed: at Return or on leaving the box, and (2026-12-23) a moment after its
+    arrows were clicked; they used to change the number and nothing else until Return. For changes too heavy for every
+    single step of the arrows."""
+    box.setKeyboardTracking(False); seen = [box.value()]
+    timer = QtC.QTimer(box); timer.setSingleShot(True); timer.setInterval(SETTLE)
+
+    def go():
+        if QtW.QApplication.mouseButtons() != QtC.Qt.NoButton:  # (an arrow still held)
+            timer.start(); return
+        timer.stop()
+        if box.value() != seen[0]:
+            seen[0] = box.value(); fn()
+    box.valueChanged.connect(lambda _v: timer.start()); timer.timeout.connect(go); box.editingFinished.connect(go)
+
+
+def when_slid(slider, fn):
+    """fn() when a slider was moved: at the release of a drag, and (2026-12-23) a moment after a click on its bar or an
+    arrow key, which moved it and nothing else."""
+    timer = QtC.QTimer(slider); timer.setSingleShot(True); timer.setInterval(SETTLE); timer.timeout.connect(fn)
+    slider.valueChanged.connect(lambda _v: None if slider.isSliderDown() else timer.start())
+    slider.sliderReleased.connect(lambda: (timer.stop(), fn()))
+
+
 WHEEL_PROOF = (QtW.QComboBox, QtW.QAbstractSpinBox, QtW.QAbstractSlider)
 
 
@@ -186,7 +213,8 @@ class Preview(QtW.QLabel):
     def __init__(self):
         super().__init__(); self.setAlignment(QtC.Qt.AlignCenter); self.setWordWrap(True)
         self.setMinimumSize(320, 180); self.setSizePolicy(QtW.QSizePolicy.Ignored, QtW.QSizePolicy.Ignored)
-        self.setStyleSheet("background: palette(base); color: palette(placeholder-text); border-radius:8px; padding:6px")
+        self.setStyleSheet("Preview { background: palette(base); color: palette(placeholder-text); border-radius:8px; padding:6px }")  # (named: the
+        # photo bar and other things lying on the picture took it over too)
         self._img = None; self._press = None; self._moved = False; self.overlay = None; self._ov = False
         self.box_mode = False; self._box = None  # drawing a frame for a close-up of a region
         self.stroke = []

@@ -19,7 +19,9 @@ def _colour_button(hexc, on_pick, title="Colour"):
     b.setStyleSheet(f"background:{hexc}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px")
 
     def pick():
-        c = QtW.QColorDialog.getColor(QtG.QColor(hexc), b, title)
+        # (the window, not the button: a dialog inherits its parent's style sheet, and Qt's own colour dialog crashed with
+        # this button's zero sizes)
+        c = QtW.QColorDialog.getColor(QtG.QColor(hexc), b.window(), title)
         if c.isValid():
             b.setStyleSheet(f"background:{c.name()}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px"); on_pick(c.name())
     b.clicked.connect(pick)

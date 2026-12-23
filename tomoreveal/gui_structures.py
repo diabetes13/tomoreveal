@@ -58,7 +58,8 @@ def _set_order(win, order):
 
 def chosen(win, k):
     """The structures a menu entry acts on: the selected ones when the clicked one is among them, else the clicked."""
-    sel = [kk for kk in win.sel_structs if kk in win._grid_rows]
+    order = [c["key"] for c in listed(win)]  # (as listed: a set has no order, and Move up looked at its first)
+    sel = sorted((kk for kk in win.sel_structs if kk in win._grid_rows), key=lambda kk: order.index(kk) if kk in order else len(order))
     return sel if k in sel else [k]
 
 

@@ -25,7 +25,9 @@ class DrawBar(QtW.QWidget):
 
     def __init__(self, win):
         super().__init__(); self.win = win
-        h = QtW.QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 2); h.setSpacing(3)
+        from .gui_widgets import FlowLayout
+        h = FlowLayout(self, 3); h.setContentsMargins(0, 0, 0, 2)  # (2026-12-23: goes on in a second line: in one row it
+        # kept the window from being made narrower than 1583 px)
         lab = QtW.QLabel("Draw:"); lab.setStyleSheet(DIM); h.addWidget(lab)
         self.group = QtW.QButtonGroup(self); self.group.setExclusive(True); self.btn = {}
         for name, text, glyph, tip in TOOLS:
@@ -33,7 +35,6 @@ class DrawBar(QtW.QWidget):
             b.setToolButtonStyle(QtC.Qt.ToolButtonTextOnly); self.group.addButton(b); h.addWidget(b); self.btn[name] = b
         self.btn["select"].setChecked(True)
         self.group.buttonToggled.connect(self._tool_changed)
-        h.addStretch(1)
         self.pin = QtW.QToolButton(); self.pin.setCheckable(True)
         self.pin.setChecked(bool(win.settings.value("draw/pin", True, type=bool)))
         self.pin.setToolTip("On: the tip of a new arrow (or shape) is pinned to the structure under it and moves with it when "

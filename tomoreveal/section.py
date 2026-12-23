@@ -85,12 +85,16 @@ def section_frames(spec, ds, frames, fr):
     over the slab, wherever the (maybe moving) cut is in that frame."""
     from . import cuts as cm
     from .camera import frame_axes
+    from .frame_passes import taken_back
     parts = {p.get("id"): p for p in spec.get("shots") or [] if section_of(p)}
     if not parts:
         return
     t0 = math.tan(math.radians(fr.fov) / 2.0); narrow = _narrowing(frames, parts)
-    for i, f in enumerate(frames):
+    back = [(f, stayed) for run, stayed in taken_back(frames) for f in run]  # (what a dissolve out of one blends away)
+    for i, (f, stayed) in enumerate([(f, None) for f in frames] + back):
         p = parts.get(f.get("part"))
+        if stayed is not None and p is not None and "dr" in stayed:
+            f["dr"] = stayed["dr"]
         if f.get("card") is not None or (p is None and i not in narrow):
             continue
         pose = dict(f["pose"])
@@ -101,7 +105,7 @@ def section_frames(spec, ds, frames, fr):
             if pose.get("pos") is not None:
                 c = np.asarray(pose["c"], float); pose["pos"] = c + (np.asarray(pose["pos"], float) - c) * k
         f["pose"] = pose
-        if p is None:
+        if p is None or stayed is not None:
             continue
         cut = next((c for c in cm.active(spec, f, ds.shape) if c["id"] == section_of(p).get("cut")), None)
         if cut is None:

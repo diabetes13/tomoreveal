@@ -1479,9 +1479,31 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 sil = getattr(self, "sil_actors", {}).get(kk)
                 if sil is not None:
                     sil.GetMapper().SetClippingPlanes(act.GetMapper().GetClippingPlanes())
-        om = s.get("om")
-        if not om:
-            return translucent
+        from .objects import moves_in
+        oms = moves_in(s); alone, wholly = {}, set()  # structure -> its objects that move on their own, in any of the moves
+        for om in oms:
+            for key, comp in om["items"]:
+                k = ds.id_of(key)
+                if k is not None and comp is None:
+                    wholly.add(k)
+                elif k is not None:
+                    alone.setdefault(k, set()).add(int(comp))
+        for om in sorted(oms, key=lambda o: all(comp is not None for _k, comp in o["items"])):  # (whole structures first)
+            translucent |= self._apply_object_move(om, s, spec, L35, alone, wholly)
+        for k, cids in alone.items():  # (every object of it moves on its own: nothing of the structure is left behind)
+            if k in self.actors and self._fx_mesh(k, tuple(sorted(cids)), "rest") is None:
+                self.actors[k].SetVisibility(False)
+        return translucent
+
+    def _apply_object_move(self, om, s, spec, L35, alone, wholly):
+        """One of the frame's object moves (_apply_object_moves). alone: {structure: its objects moved on their own}: their
+        structure is drawn without all of them, also while it moves as a whole (wholly: those structures)."""
+        from .look import appearance
+        from .objects import matrix
+        ds = self.ds; translucent = False
+
+        def without(k):  # (structure k's surface without the objects that move on their own)
+            return self._fx_mesh(k, tuple(sorted(alone[k])), "rest") if alone.get(k) else self.mesh_of(k)
         R, c, n = np.asarray(om["R"], float), np.asarray(om["c"], float), om.get("cut")
         M = matrix(R, c, t=om.get("t"))  # (11.5: a lift moves them up too)
         ex = om.get("ex")  # 11.5: explode, each object its own way
@@ -1496,11 +1518,15 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             if not sa.GetVisibility():
                 continue
             if ex is not None and any(cid is None for cid in comps):  # every object of the structure moves apart
-                m = self._exploded(k, self.mesh_of(k), c, float(ex["a"]) * float(ex.get("far", 1.0)))
+                m = self._exploded(k, without(k), c, float(ex["a"]) * float(ex.get("far", 1.0)))
                 if m is not getattr(sa, "_shown_mesh", None):  # (an actor not drawn from a surface of its own yet has none)
                     sa.mapper.SetInputData(m); sa._shown_mesh = m
                 sa._rest = True; sa._moving = True
                 continue
+            if alone.get(k) and any(cid is None for cid in comps):  # (its own objects are drawn by their own moves)
+                m = without(k)
+                if m is not None:
+                    sa.mapper.SetInputData(m); sa._rest = True; sa._shown_mesh = m
             if gone > 0.0 and any(cid is None for cid in comps):  # the whole structure peels away
                 set_opacity(sa, sa.GetProperty().GetOpacity() * (1.0 - gone)); sa.SetVisibility(gone < 0.998)
                 sil = getattr(self, "sil_actors", {}).get(k)
@@ -1510,15 +1536,15 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 continue
             if any(cid is None for cid in comps):  # the whole structure turns
                 if n is not None:
-                    m = self._om_clipped((k, None), self.mesh_of(k), c, n)
+                    m = self._om_clipped((k, None), without(k), c, n)
                     sa.mapper.SetInputData(m); sa._rest = True; sa._shown_mesh = m; sa._om_cut = True
                 for a in (sa, getattr(self, "sil_actors", {}).get(k)):
                     self._set_matrix(a, M)
                 sa._moving = True
                 continue
             cids = tuple(sorted(int(x) for x in comps))
-            rest = self._fx_mesh(k, cids, "rest")  # the structure without them, so they are not seen twice
-            if rest is not None:
+            rest = without(k)  # the structure without them, so they are not seen twice
+            if rest is not None and k not in wholly:  # (else its own move put it there)
                 sa.mapper.SetInputData(rest); sa._rest = True; sa._shown_mesh = rest
             for cid in cids:
                 act = self._comp_actor(k, cid)
@@ -1770,8 +1796,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         crop = self._crop_now if self._crop_now is not None and self._crop_now.get("outside") in ("dim", "blur") else None
         bg = spec.get("style", {}).get("bg", "#000000")
         key = (key, json.dumps(crop, sort_keys=True) if crop else None, bg if crop else None)  # (10.5)
-        om = s.get("om") or {}
-        lifted = float(om.get("shadow") or 0.0) if show_slice and not on else 0.0  # 11.5: a lift's own soft shadow
+        from .objects import moves_in  # 11.5: a lift's own soft shadow (the newest one's, when several are held up)
+        om = next((o for o in reversed(moves_in(s)) if float(o.get("shadow") or 0.0) > 0), {})
+        lifted = float(om.get("shadow") or 0.0) if show_slice and not on else 0.0
         if lifted > 0.0:
             key = (key, "lift", json.dumps(om.get("items")), round(lifted, 3), int(s["k"]))
         if key == self._shadow_key and (not on or all(a is b for a, b in zip(getattr(self, "_shadow_src", []), [m for _, m in vis]))):

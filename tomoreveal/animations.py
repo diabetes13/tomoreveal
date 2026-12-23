@@ -79,6 +79,11 @@ def turned_pose(fr, base, dx, dy):
     return dict(base, tilt=float(t), az=float(az), wdir=d, pos=np.asarray(base["c"]) + base["dist"] * d, up=up)
 
 
+def _own_zoom(part):
+    z = part.get("zoom")
+    return float(z) if isinstance(z, (int, float)) and not isinstance(z, bool) else 1.0
+
+
 def closeup_animation(part, ds, fr, fp, n, fps, k0=0, nz=1, turn=None):
     """Frame function u -> state changes for a close-up's main phase with wiggle, push-in, highlight or an object effect;
     None when the close-up has none of them (it is then drawn exactly as before). turn (Phase 9): u -> the pose of
@@ -92,6 +97,8 @@ def closeup_animation(part, ds, fr, fp, n, fps, k0=0, nz=1, turn=None):
     base = fp(); obj_lo, obj_hi = focus_box(part, ds, pad=False)
     lo, hi = np.asarray(obj_lo, float) - 0.5, np.asarray(obj_hi, float) + 0.5
     centre = (lo + hi) / 2; radius = float(np.linalg.norm(hi - lo)) / 2
+    # 2026-12-24: a zoom of its own above 1 (not in a zoom-in to a model, whose push-in frames the model at its end)
+    past = _own_zoom(part) > 1.0 and not part.get("swap")
     axis = ds.main_axis(tgt) if eff["kind"] == "section" and eff.get("direction") == "axis" else None
 
     def fn(u):
@@ -115,12 +122,18 @@ def closeup_animation(part, ds, fr, fp, n, fps, k0=0, nz=1, turn=None):
         if push.get("on"):
             until = min(1.0, max(0.05, float(push.get("until") or 1.0)))  # 2026-12-16: a push-in done early (zoom first)
             z = float(push["start"]) + (float(push["end"]) - float(push["start"])) * smooth01(min(1.0, u / until))
-            if p.get("free"):  # (free rotation)
-                from .orient import pose_axes
+            if p.get("free") or p.get("pos") is not None:  # (free rotation; a wiggle: near the top its tilt and az change
+                from .orient import pose_axes              # sides from one frame to the next, and the size jumped)
                 _, nd, ns = fr.fit_dir(lo, hi, *pose_axes(fr, p), 1.02); need = dict(dist=nd, scale=ns)
             else:
                 need = fr.fit(lo, hi, p["tilt"], p["az"], 1.02)  # never so close that the objects leave the frame
-            p = dict(p, dist=max(p["dist"] / z, need["dist"]), scale=max(p["scale"] / z, need["scale"]))
+            if past and z >= 1.0:  # closer than the whole object already: a narrower view, or the push would back out to it
+                t = math.tan(math.radians(float(p.get("fov", fr.fov))) / 2) / z
+                p = dict(p, scale=p["scale"] / z, **({"dist": p["dist"] / z} if fr.ortho else {"fov": 2.0 * math.degrees(math.atan(t))}))
+            elif past:
+                p = dict(p, dist=p["dist"] / z, scale=p["scale"] / z)
+            else:
+                p = dict(p, dist=max(p["dist"] / z, need["dist"]), scale=max(p["scale"] / z, need["scale"]))
             fx["push"] = round(z, 4)
         if p.get("wdir") is not None:  # a turned (wiggle) pose: the camera position follows the distance
             p = dict(p, pos=np.asarray(p["c"]) + p["dist"] * p["wdir"])

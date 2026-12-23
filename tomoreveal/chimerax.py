@@ -57,8 +57,8 @@ def share_shown(spec, ds, frame, k, component=None):
         return 0.0
     if float((frame.get("vis") or {}).get(key, 0.0)) >= 0.5:
         return 0.0
-    om = frame.get("om") or {}
-    gone = float(om.get("fade") or 0.0) if any(q == key and c is None for q, c in om.get("items") or []) else 0.0
+    from .objects import moves_in
+    gone = max([float(om.get("fade") or 0.0) for om in moves_in(frame) if any(q == key and c is None for q, c in om["items"])], default=0.0)
     w = float((frame.get("pop") or {}).get(key, 1.0)) * closeup_factor(frame, key, component) * (1.0 - gone)
     return w if w >= 0.02 else 0.0
 

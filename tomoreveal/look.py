@@ -536,9 +536,10 @@ def presence(s, key):
     cf = closeup_factor(s, key)
     if cf < 0.999 and closeup_factor(dict(s, e=1.0), key) <= 0.002:  # on its way to hidden in this close-up
         w *= cf
-    om = s.get("om") or {}
-    if om.get("fade") and any(k == key and c is None for k, c in om.get("items") or []):  # (the whole of it peels away)
-        w *= 1.0 - float(om["fade"])
+    from .objects import moves_in
+    for om in moves_in(s):
+        if om.get("fade") and any(k == key and c is None for k, c in om.get("items") or []):  # (the whole of it peels away)
+            w *= 1.0 - float(om["fade"])
     return max(0.0, min(1.0, w))
 
 

@@ -100,6 +100,20 @@ def switched(spec, cut, pid, on):
     return None if set(on_list) >= set(ids) else [i for i in ids if i in on_list]
 
 
+def also_in(spec, pid, new):
+    """The cuts limited to some parts, `pid` among them, are on in part `new` too (its second piece, its copy)."""
+    for c in cuts_of(spec):
+        if isinstance(c.get("only_in"), list) and pid in c["only_in"] and new not in c["only_in"]:
+            c["only_in"].insert(c["only_in"].index(pid) + 1, new)
+
+
+def not_in(spec, pid):
+    """Part `pid` is gone (joined to the piece before it): no cut names it any more."""
+    for c in cuts_of(spec):
+        if isinstance(c.get("only_in"), list) and pid in c["only_in"]:
+            c["only_in"].remove(pid)
+
+
 def applies(cut, key):
     """Whether a cut applies to a structure key (or "slice", the tomogram slice)."""
     to = cut.get("applies_to", "all")
@@ -132,18 +146,28 @@ def frame_cuts(spec, frames):
     if not mv:
         return
     from .transitions import smooth01
+    from .parts import span_u
+
+    def share(pid, m, i, m0, m1):  # (2026-12-24: a piece of a split part plays its stretch of the move)
+        L = m1 - m0 + 1; part = by_id[pid]
+        u = span_u(part, 0, L) if i < m0 else (span_u(part, L - 1, L) if part.get("span") else 1.0) if i > m1 else span_u(part, i - m0, L)
+        return round(u if m.get("ease") == "steady" else smooth01(u), 5)
     for i, f in enumerate(frames):
         q = {}
         for cid, lst in mv.items():
+            left = None  # where the last part that moved it left it, when that is not its end (a piece whose rest was deleted)
             for pid, m, (a, b, m0, m1) in lst:
                 if i < a:  # before this part: at its start (only before the first that moves it; later ones end the earlier)
                     if pid == lst[0][0]:
-                        q[cid] = [pid, 0.0]
+                        q[cid] = [pid, share(pid, m, i, m0, m1)]
                     break
+                here = share(pid, m, i, m0, m1); left = None
                 if i <= b:
-                    u = 0.0 if i < m0 else 1.0 if i > m1 else (i - m0) / max(1, m1 - m0)
-                    q[cid] = [pid, round(u if m.get("ease") == "steady" else smooth01(u), 5)]
+                    q[cid] = [pid, here]
                     break
+                left = [pid, here] if here < 1.0 else None
+            if left is not None and cid not in q:
+                q[cid] = left
         if q:
             f["cutq"] = q
     _slice_shares(spec, frames)

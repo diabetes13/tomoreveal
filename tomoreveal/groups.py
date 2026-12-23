@@ -44,6 +44,46 @@ def group_of(spec, pid):
     return next((g for g in groups_of(spec) if pid in g["ids"]), None)
 
 
+def speed_of(spec, pid):
+    """The speed part pid plays at: its group's, or 1 (no group, or a clip: it plays at its own speed)."""
+    p = next((q for q in (spec or {}).get("shots") or [] if q.get("id") == pid), None)
+    g = group_of(spec, pid) if p is not None and p.get("type") != "clip" and (spec or {}).get(KEY) else None
+    return g["speed"] if g else 1.0
+
+
+def speeds_of(spec):
+    """{part id: speed} of the parts that do not play at their own speed (clips left out)."""
+    clips = {p.get("id") for p in (spec or {}).get("shots") or [] if p.get("type") == "clip"}
+    return {pid: g["speed"] for g in groups_of(spec) if abs(g["speed"] - 1.0) > 1e-9 for pid in g["ids"] if pid not in clips}
+
+
+def moved(spec, pid, before):
+    """After part pid was moved (before: the part ids in their old order): the group it was in keeps the other parts
+    it had; pid stays in it only when it still lies among them or right beside them. (2026-12-23: a group ran from its
+    first part to its last wherever they went, and took in every part between.)"""
+    order = [p.get("id") for p in spec.get("shots") or []]
+    for g in spec.get(KEY) or []:
+        ids = _ids_of(before, g) if isinstance(g, dict) else []
+        rest = [i for i in order if i in ids and i != pid]
+        if pid not in ids or not rest:
+            continue
+        a, b, at = order.index(rest[0]), order.index(rest[-1]), order.index(pid)
+        if a - 1 <= at <= b + 1:
+            a, b = min(a, at), max(b, at)
+        g["first"], g["last"] = order[a], order[b]
+
+
+def replaced(spec, pid, new):
+    """Part pid is replaced by the parts new (ids, in order): a group that starts or ends with it goes on with them."""
+    for g in spec.get(KEY) or []:
+        if isinstance(g, dict):
+            order = [p.get("id") for p in spec.get("shots") or []]
+            back = g.get("first") in order and g.get("last") in order and order.index(g["first"]) > order.index(g["last"])
+            first, last = (new[-1], new[0]) if back else (new[0], new[-1])
+            g["first"] = first if g.get("first") == pid else g.get("first")
+            g["last"] = last if g.get("last") == pid else g.get("last")
+
+
 def new_group(spec, first, last, speed=1.0, name=None):
     """A group from part first to part last (added to the spec; parts already grouped leave their old group)."""
     order = [p.get("id") for p in spec.get("shots") or []]
@@ -97,7 +137,7 @@ def tidy(spec, before):
     return changed
 
 
-def _scaled(part, f):
+def _scaled(part, f, fps=30):
     """A copy of part with every length multiplied by f (f = 1 / speed)."""
     p = copy.deepcopy(part)
     if p.get("type") == "clip":
@@ -126,9 +166,14 @@ def _scaled(part, f):
     if isinstance(p.get("speed"), (int, float)) and not isinstance(p.get("speed"), bool) and p.get("type") == "path":
         p["speed"] = float(p["speed"]) / f
     if isinstance(p.get("span"), dict):  # (a piece of a split part: its frames)
-        for k in ("of", "from", "to"):
-            if isinstance(p["span"].get(k), (int, float)):
-                p["span"][k] = int(round(float(p["span"][k]) * f))
+        sp = p["span"]
+        if all(isinstance(sp.get(k), (int, float)) for k in ("of", "from", "to")):
+            # its first frame and the one after its last, so that the next piece starts where this one stops
+            a, b = int(round(float(sp["from"]) * f)), int(round((float(sp["to"]) + 1) * f))
+            whole = abs(float(part.get("seconds", 5)) * fps - (float(sp["to"]) + 1 - float(sp["from"]))) < 1e-6
+            sp.update({"of": max(1, int(round(float(sp["of"]) * f))), "from": a, "to": max(a, b - 1)})
+            if whole:  # (as long as its stretch: exactly its frames, or the join has a frame twice or a gap)
+                p["seconds"] = max(1, b - a) / fps
     return p
 
 
@@ -138,6 +183,6 @@ def with_speeds(spec):
     if not gs:
         return spec
     f = {pid: 1.0 / g["speed"] for g in gs for pid in g["ids"]}
-    out = dict(spec)
-    out["shots"] = [_scaled(p, f[p.get("id")]) if p.get("id") in f else p for p in spec.get("shots") or []]
+    out = dict(spec); fps = int((spec.get("output") or {}).get("fps", 30))
+    out["shots"] = [_scaled(p, f[p.get("id")], fps) if p.get("id") in f else p for p in spec.get("shots") or []]
     return out

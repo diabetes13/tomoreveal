@@ -19,7 +19,7 @@ from .parts import (  # most of them are used from here by other modules and tes
     others_of, part_name, part_region, set_others_choice, shot_tomogram, slice_axis, slice_crop, slice_region, target_items, text_block, tomogram_setting)
 from .parts import plane_range, slice_angle  # (after PLAN-3.7: slides along any angle)
 from .parts import carried_frames  # (split parts)
-from .parts import step_camera, step_of  # noqa: F401 (2026-12-17 Steps)
+from .parts import span_u, step_camera, step_of  # noqa: F401 (2026-12-17 Steps)
 from .paths import PathPending, path_poses
 from .transitions import ease_curve, lerp_camera, same_camera_pose, smooth01, transition_of, with_end_ease
 
@@ -262,12 +262,10 @@ def part_visibility(spec, frames, fps):
             continue
         a, b = m[0], m[-1]; base = target[idx[0] - 1].copy() if idx[0] > 0 else np.zeros(len(keys))
         cols = [j for j, k in enumerate(keys) if k in own[p["id"]]]
-        from .parts import span_u  # (a piece of a split part peels its stretch, review 2026-12-09)
         L = len(m); q0, q1 = span_u(p, 0, L), span_u(p, L - 1, L)
         for i in idx:
             q = q0 if i < a else q1 if i >= b else span_u(p, m.index(i), L)
             target[i, cols] = np.maximum(base[cols], q)
-    from .parts import span_u
     sharp = {}  # frame index -> {model key: 0..1 sharp} (2026-12-15 "sharpen")
     for p in shots:  # 2026-12-13 "Zoom in to a model": between at[0] and at[1] of the main phase the structures in
         w = swaps.get(p["id"])  # "out" fade out and the models in "in" fade in (hidden before, shown after)
@@ -376,7 +374,8 @@ def build_plan(spec, ds):
     """Settings -> Plan. Parts may come in any order; each starts where the previous one ended, and a transition is
     inserted when the camera, the slice or the close-up emphasis must change first."""
     migrate_spec(spec)
-    from .groups import with_speeds
+    from .groups import speeds_of, with_speeds
+    speeds = speeds_of(spec)
     spec = with_speeds(spec)  # 2026-12-18: groups of parts played faster or slower (a scaled copy; spec itself unchanged)
     out = spec.get("output", {}); fps = int(out.get("fps", 30)); w, h = out.get("size", [1920, 1080])
     style, v = spec.get("style", {}), spec.get("view", {})
@@ -519,8 +518,9 @@ def build_plan(spec, ds):
             s.update(d)
             if "rng" not in d:  # (from, to, q): whose depth range the frame shows; a flight glides from one to the other
                 s["rng"] = (rown[0], rown[0], 1.0)
-            # seconds since the part's first pause or main frame: the clock of arrows and text (None where they never show)
-            s["tp"] = None if phase not in ("main", "pause") or cur["id"] is None or (s.get("card") and s.get("clip_t") is None) or ended else                 (len(frames) - tbase.setdefault(cur["id"], len(frames))) / fps
+            # seconds since the part's first pause or main frame: the clock of arrows and text (None where they never show),
+            # in the part's own time: in a faster group it runs faster, and they keep their place in the part (2026-12-23)
+            s["tp"] = None if phase not in ("main", "pause") or cur["id"] is None or (s.get("card") and s.get("clip_t") is None) or ended else                 (len(frames) - tbase.setdefault(cur["id"], len(frames))) / fps * speeds.get(cur["id"], 1.0)
             if xb is not None:
                 g = xb["offset"] + i
                 if g < xb["n"]:
@@ -718,7 +718,8 @@ def build_plan(spec, ds):
         part = with_morph_target(part)  # (2026-12-16: a close-up's morph frames both models; a copy, never written back)
         typ = part.get("type"); n = max(1, round(fps * max(0.1, float(part.get("seconds", 5)))))
         cur.update(id=part.get("id"), index=si, type=typ, owner=part.get("split_from") or part.get("id"))
-        sp = part.get("span") if isinstance(part.get("span"), dict) and typ in ("slide", "overview", "focus") else None
+        turning_step = typ == "hold" and step_of(part) is not None and moves.step_move(part) is not None
+        sp = part.get("span") if isinstance(part.get("span"), dict) and (typ in ("slide", "overview", "focus") or turning_step) else None
         split.update(span=sp, cont=bool(sp and int(sp.get("from", 0)) > 0 and part.get("split_from")), own=n)
         if sp is not None:  # its motion is worked out over the whole original (its frame count and length)
             n = max(1, int(sp.get("of", n))); part = dict(part, seconds=n / fps)
@@ -951,25 +952,31 @@ def build_plan(spec, ds):
             # step's change (the close-up's greying and the model stay: not go_to, which fades them out), then holds
             start_fade(part)
             cam = step_camera(part, fr); p0 = pose[0]; nc = round(fps * step_of(part)["change"])
+            smv = moves.step_move(part); go = None; begin = cam
+            if smv is not None:  # 2026-12-18 (the user): a step may rock or spin around what it looks at
+                rot = moves.rotation_fn(smv, moves.angle_of(part, smv["kind"]), moves.axis_vector(smv["axis"], cam["wdir"], cam["up"]))
+                ez = smooth01 if smv["kind"] == "turn" else (lambda u: u)
+                go = (lambda u, cam=cam, rot=rot, ez=ez: moves.turned_step(fr, cam, rot(ez(u))))
+                if split["cont"]:  # 2026-12-23: the next piece of a split step goes on turning; no flight when nothing is between
+                    begin = go(span_u(part, 0, split["own"]))
+                    before = next((q for q in shots if segments and q.get("id") == segments[-1]["part"]), {})
+                    if (before.get("split_from") or before.get("id")) == cur["owner"] and org.get("cam") == part.get("step_camera"):
+                        nc = 0
+                org.setdefault("cam", part.get("step_camera"))
             if rown[0] is None:
                 rown[0] = owner()
-            if nc > 0 and p0 is not None and not same_camera(fr, p0, cam):
-                def step_fn(u, p0=p0, cam=cam, nc=nc, tr=tr):
+            if nc > 0 and p0 is not None and not same_camera(fr, p0, begin):
+                def step_fn(u, p0=p0, cam=begin, nc=nc, tr=tr):
                     i = int(round(u * (nc - 1))) if nc > 1 else 0
                     return dict(pose=flight_pose(i, nc, ease_curve(u, tr["ease_out_prev"], tr["ease_in_next"]), p0, cam, (), 0, None, tr))
                 emit(nc, step_fn, "transition", None)
             pose[0] = cam
             st["caption"] = part.get("caption", "")
-            smv = moves.step_move(part)  # 2026-12-18 (the user): a step may rock or spin around what it looks at
-            if smv is None:
+            if go is None:
                 emit(n, lambda u: {}, "main", _mark_label(part))
             else:
-                ax = moves.axis_vector(smv["axis"], cam["wdir"], cam["up"])
-                rot = moves.rotation_fn(smv, moves.angle_of(part, smv["kind"]), ax)
-                ez = smooth01 if smv["kind"] == "turn" else (lambda u: u)
-                emit(n, lambda u, cam=cam, rot=rot, ez=ez: dict(pose=moves.turned_step(fr, cam, rot(ez(u)))), "main", _mark_label(part))
-                if moves.ends_turned(smv):
-                    pose[0] = moves.turned_step(fr, cam, rot(1.0))
+                emit_main(n, lambda u, go=go: dict(pose=go(u)), _mark_label(part))
+                pose[0] = frames[-1]["pose"] if moves.ends_turned(smv) else cam  # (a Turn stays turned)
         elif typ == "hold":
             vw = part.get("view") or None; A = []
             if vw:  # a view of its own (3.5): the camera flies there first

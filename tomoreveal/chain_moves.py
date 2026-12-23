@@ -84,10 +84,45 @@ def assembly_seconds(a):
 
 
 def change_seconds(part):
-    """How long a chain's own look takes to change at the start of a part: a step's Change takes, else GO_SECONDS."""
+    """How long a chain's own look (or a model's place) takes to change at the start of a part: a step's Change takes
+    (0: a cut), else GO_SECONDS."""
     st = part.get("step") if isinstance(part.get("step"), dict) else None
     ch = st.get("change") if st else None
-    return max(1e-3, float(ch)) if isinstance(ch, (int, float)) and not isinstance(ch, bool) and ch > 0 else GO_SECONDS
+    return float(ch) if isinstance(ch, (int, float)) and not isinstance(ch, bool) and ch >= 0 else GO_SECONDS
+
+
+def part_runs(shots, frames, same):
+    """{part id: (first frame, frames to the end of its own picture, the part before)}. The pieces of a split part that
+    follow each other count as one while `same(part, the piece before)`: a change begun in one goes on in the next."""
+    by_id = {p["id"]: p for p in shots}; seen = []; first, last = {}, {}
+    for i, f in enumerate(frames):
+        pid = f.get("part")
+        if f.get("card") or pid not in by_id or by_id[pid].get("type") in ("card", "clip"):
+            continue
+        if pid not in first:
+            seen.append(pid); first[pid] = i; last[pid] = i
+        if f.get("phase") == "main":
+            last[pid] = i
+    owner = lambda p: p.get("split_from") or p["id"]  # noqa: E731
+    out, run = {}, []
+    def close():
+        for pid in run:
+            out[pid] = (first[run[0]], last[run[-1]] - first[run[0]] + 1, prev)
+    prev = None
+    for pid in seen:
+        if run and owner(by_id[pid]) == owner(by_id[run[-1]]) and same(by_id[pid], by_id[run[-1]]) \
+                and not any(frames[j].get("part") != run[-1] for j in range(last[run[-1]], first[pid])):
+            run.append(pid); continue
+        close(); prev = run[-1] if run else None; run = [pid]
+    close()
+    return out
+
+
+def change_share(i, part, run, fps):
+    """0..1 of the way through the change at the start of a part, in frame i (run: from part_runs). A change longer
+    than the part ends with its last frame."""
+    dur = min(change_seconds(part), (run[1] - 1) / fps)
+    return 1.0 if dur < 0.5 / fps else ease((i - run[0]) / fps / dur)
 
 
 def _mix_hex(a, b, u):
@@ -129,6 +164,7 @@ def chain_frames(spec, frames, fps):
     order = [p["id"] for p in shots if p.get("type") not in ("card", "clip")]
     prev_of = {pid: (order[i - 1] if i > 0 else None) for i, pid in enumerate(order)}
     by_id = {p["id"]: p for p in shots}
+    runs = part_runs(shots, frames, lambda p, q: looks[p["id"]] == looks[q["id"]])
     first = {}
     main0 = {}
     for i, f in enumerate(frames):
@@ -162,8 +198,9 @@ def chain_frames(spec, frames, fps):
                     x = ease((ta - j * a["gap"]) / a["each"])
                     q = 1.0 - x if a["kind"] == "assemble" else x
                     mfx.setdefault(key, {})[c] = [a["how"], round(q, 4)]
-            lb = looks.get(prev_of.get(pid), {}) if prev_of.get(pid) else looks.get(pid, {})  # (the first part: no change)
-            u = ease(t / change_seconds(p)) if lb != looks.get(pid, {}) else 1.0  # 2026-12-17: blended, not a jump
+            was = runs[pid][2]
+            lb = looks.get(was, {}) if was else looks.get(pid, {})  # (the first part: no change)
+            u = change_share(i, p, runs[pid], fps) if lb != looks.get(pid, {}) else 1.0  # 2026-12-17: blended, not a jump
             ln = looks.get(pid, {})
             for key in set(ln) | (set(lb) if u < 1.0 else set()):  # see-through or own colour (on their own actors)
                 for c in set(ln.get(key, {})) | (set(lb.get(key, {})) if u < 1.0 else set()):

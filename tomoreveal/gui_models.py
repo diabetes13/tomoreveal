@@ -65,16 +65,26 @@ def remove(win, mid):
             p["each"] = {k: v for k, v in p["each"].items() if k != key}
             if not p["each"]:
                 p.pop("each")
-        for name in ("chains_hidden", "chains_go", "assemble", "chain_look"):  # (2026-12-16)
+        for name in ("chains_hidden", "chains_go", "assemble", "chain_look", "model_place", "opacity"):  # (2026-12-16, -23)
             if isinstance(p.get(name), dict) and key in p[name]:
                 p[name] = {k: v for k, v in p[name].items() if k != key}
                 if not p[name]:
                     p.pop(name)
         lk = p.get("look")  # (2026-12-17: its own form in a part)
-        if isinstance(lk, dict) and isinstance(lk.get("models"), dict) and key in lk["models"]:
-            lk["models"] = {k: v for k, v in lk["models"].items() if k != key}
-            if not lk["models"]:
-                lk.pop("models")
+        for name in ("models", "model_colours", "styles"):
+            if isinstance(lk, dict) and isinstance(lk.get(name), dict) and key in lk[name]:
+                lk[name] = {k: v for k, v in lk[name].items() if k != key}
+                if not lk[name]:
+                    lk.pop(name)
+        if isinstance(lk, dict) and not lk:
+            p.pop("look")
+        om = p.get("object_move")
+        if isinstance(om, dict) and isinstance(om.get("items"), list):
+            left = [it for it in om["items"] if not (isinstance(it, dict) and it.get("structure") == key)]
+            if len(left) < len(om["items"]):
+                om["items"] = left
+                if not left:
+                    p.pop("object_move")
         mo = p.get("morph")
         if isinstance(mo, dict) and key in (mo.get("from"), mo.get("to")):  # (2026-12-16 stress test: a morph to a removed model)
             p.pop("morph")
@@ -82,9 +92,30 @@ def remove(win, mid):
             sw["in"] = [k for k in sw.get("in") or [] if k != key]; sw["out"] = [k for k in sw.get("out") or [] if k != key]
             if not sw["in"]:
                 p.pop("swap")
+    _drop_cuts(win.spec, key)
     win.editor.commit()
     if gone:
         win.say(f"Removed the model and its zoom-in ({gone} part{'s' if gone > 1 else ''}). Undo brings them back.", "ok")
+
+
+def _drop_cuts(spec, key):
+    """Cuts made only for the structure `key` go with it; the others no longer name it (2026-12-23)."""
+    cuts = spec.get("cuts") if isinstance(spec.get("cuts"), list) else []
+    named = [c for c in cuts if isinstance(c, dict) and isinstance(c.get("applies_to"), list) and key in c["applies_to"]]
+    for c in named:
+        c["applies_to"] = [k for k in c["applies_to"] if k != key]
+    gone = [c for c in named if not c["applies_to"]]; ids = {c.get("id") for c in gone}
+    if not gone:
+        return
+    spec["cuts"] = [c for c in cuts if not any(c is g for g in gone)]
+    if not spec["cuts"]:
+        spec.pop("cuts")
+    for p in spec.get("shots") or []:
+        own = p.get("cuts") if isinstance(p.get("cuts"), dict) and not edits.part_locked(p) else {}
+        if isinstance(own.get("on"), list):
+            own["on"] = [i for i in own["on"] if i not in ids]
+        if isinstance(own.get("move"), dict):
+            own["move"] = {i: m for i, m in own["move"].items() if i not in ids}
 
 
 def keep_inside(win):

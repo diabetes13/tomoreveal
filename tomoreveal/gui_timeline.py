@@ -231,6 +231,11 @@ class TimelineCanvas(QtW.QWidget):
             out.append(cur)
         return [(ids, x0, max(x1, x0 + MIN_BLOCK)) for ids, x0, x1 in out]
 
+    def speed(self, pid):
+        """How fast a part plays (its group's speed): a second of the movie is this many of the part's own."""
+        from .groups import speed_of
+        return speed_of(self.spec or {}, pid)
+
     def ann_bars(self):
         """Bars of the arrows and text boxes: [(annotation id, part id, x0, x1, lane, start s, end s)], in lanes so that
         overlapping items never hide each other."""
@@ -248,7 +253,7 @@ class TimelineCanvas(QtW.QWidget):
                 i0, i1 = bisect.bisect_left(ts, s0 - 1e-9), len(ts) if s1 is None else bisect.bisect_right(ts, s1 + 1e-9)  # (as shown_at)
                 if i1 <= i0:
                     continue
-                end = s1 if s1 is not None else round(ts[-1] + 1.0 / fps, 2)  # without an end time: to the end of the part
+                end = s1 if s1 is not None else round(ts[-1] + self.speed(pid) / fps, 2)  # without an end time: to the end of the part
                 bars.append([a["id"], pid, self.x_of(js[i0]), self.x_of(js[i1 - 1] + 1), 0, s0, end, a])
         bars.sort(key=lambda b: b[2]); ends = []
         for b in bars:
@@ -376,7 +381,7 @@ class TimelineCanvas(QtW.QWidget):
         if d0 and d0.get("kind") == "tedge" and d0.get("last") is not None:
             r = [rr for sg, rr in self.segment_rects() if sg is d0["sg"]]
             if r:
-                fps = self.plan.fps; dv = (d0["last"] - d0["base"]) * fps * self.ppf
+                fps = self.plan.fps; dv = (d0["last"] - d0["base"]) * fps * self.ppf / self.speed(d0["pid"])
                 x = r[0].right() + dv if d0["key"] == "overlap_next" else r[0].left() - dv
                 p.setPen(QtG.QPen(pal.color(QtG.QPalette.Highlight), 2, QtC.Qt.DashLine))
                 p.drawLine(QtC.QPointF(x, ROW_TOP - 2), QtC.QPointF(x, ROW_TOP + self.row_h + 2))
@@ -657,7 +662,7 @@ class TimelineCanvas(QtW.QWidget):
         elif d["kind"] == "playhead":
             self._move_playhead(self.frame_at(pos.x()))
         elif d["kind"] == "ann":
-            fps = self.plan.fps if self.plan else 30; dt = (pos.x() - d["x0"]) / (self.ppf * fps)
+            fps = self.plan.fps if self.plan else 30; dt = (pos.x() - d["x0"]) / (self.ppf * fps) * self.speed(d["bar"][1])
             step = 0.5 if e.modifiers() & QtC.Qt.ShiftModifier else 0.1
             s0, s1 = d["s0"], d["s1"]; drawn = max(0.0, s0)  # (a start before the part, left by a split: drawn at 0)
             snap = lambda x: round(round(x / step) * step, 2)
@@ -670,7 +675,7 @@ class TimelineCanvas(QtW.QWidget):
             self.update()
         elif d["kind"] == "tedge":
             step = 0.5 if e.modifiers() & QtC.Qt.ShiftModifier else 0.1
-            dt = (pos.x() - d["x0"]) / (self.ppf * (self.plan.fps if self.plan else 30))
+            dt = (pos.x() - d["x0"]) / (self.ppf * (self.plan.fps if self.plan else 30)) * self.speed(d["pid"])
             v = d["base"] + (dt if d["key"] == "overlap_next" else -dt)  # right end to the right / left end to the left: more overlap
             v = min(10.0, max(0.0, round(round(v / step) * step, 2)))
             if v != d["last"]:
@@ -678,9 +683,7 @@ class TimelineCanvas(QtW.QWidget):
         elif d["kind"] == "resize":
             step = 0.5 if e.modifiers() & QtC.Qt.ShiftModifier else 0.1
             part = self.part(d["pid"]) or {}; hi = 120.0
-            from .groups import group_of  # (2026-12-18: in a faster or slower group the block follows the mouse)
-            g = group_of(self.spec or {}, d["pid"]) if part.get("type") != "clip" else None
-            secs = d["secs"] + (pos.x() - d["x0"]) / (self.ppf * (self.plan.fps if self.plan else 30)) * (g["speed"] if g else 1.0)
+            secs = d["secs"] + (pos.x() - d["x0"]) / (self.ppf * (self.plan.fps if self.plan else 30)) * self.speed(d["pid"])  # (2026-12-18: the block follows the mouse)
             if part.get("type") == "clip" and part.get("duration"):  # (15: never past the end of the file)
                 hi = max(0.2, float(part["duration"]) - float(part.get("from") or 0))
             secs = min(hi, max(0.2, round(round(secs / step) * step, 2)))

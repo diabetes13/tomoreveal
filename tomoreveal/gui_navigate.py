@@ -177,6 +177,8 @@ class Navigator:
 
     # ---- smooth moves ----
     def glide(self, target, seconds=EASE):
+        if self._anim is None and self.win.locked_part():  # (2026-12-23: a locked part's cube and keys moved the main view)
+            return
         from .gui_motion import less_motion
         if less_motion():  # 3.7 (View > Less motion): the view jumps
             seconds = 0

@@ -221,12 +221,10 @@ def close_mesh(mf, how, look=None):
     sel = M.residue_atoms(mf, look.get("sticks_for"))
     if not own and sel is None:
         return _one(mf, how, look)
-    if isinstance(how, tuple):  # (fine pieces: only with one look for every chain)
-        how = "same"
     import pyvista as pv
     hows = {i: own.get(i, how) for i in range(len(mf.chains))}
     parts = []
-    for h in sorted(set(hows.values())):
+    for h in sorted(set(hows.values()), key=str):  # (a tuple: the fine pieces, 2026-12-23 for these models too)
         if h == "hidden":
             continue
         idx = [i for i, x in hows.items() if x == h]

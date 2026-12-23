@@ -29,7 +29,7 @@ def next_step(win, pid=None):
         win.say("This part is not in the movie (it is switched off or still being worked out).", "err")
         return None
     from .gui_turn import framer
-    step = parts.new_step(base, parts.camera_json(framer(win), fs[-1]["pose"]))
+    step = parts.new_step(parts.carried(win.spec["shots"], base), parts.camera_json(framer(win), fs[-1]["pose"]))
     ed.insert(step, pid)
     show_main(win, step["id"])
     n = [p["id"] for p in win.spec["shots"]].index(step["id"]) + 1

@@ -1,6 +1,6 @@
 """The five important findings of the review of 3.15.0 (REVIEW-3.15.md, 2026-12-23): fills are cut with the structures
 (1), a fill that can't be made is tried once and said (2), a fill is made again when what it is worked out from changes (8),
-lengths in groups played faster or slower (9), one broken fill does not stop the others (11)."""
+arrows keep their moment in groups played faster or slower (9), one broken fill does not stop the others (11)."""
 import copy
 
 import mrcfile
@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 import tomoreveal as tr
-from tomoreveal import cuts as cm, fills as F, groups as G, look as lk, methods, storyboard as sb
+from tomoreveal import annotations as an, cuts as cm, edits, fills as F, groups as G, look as lk, methods, storyboard as sb
 
 pytest.importorskip("PySide6.QtCore")
 import tomoreveal.gui_fills as gf  # noqa: E402
@@ -175,12 +175,62 @@ def test_a_fill_follows_a_new_threshold_voxel_size_and_name(tmp_path, monkeypatc
     st.set_threshold(key, 0.5); assert F.key_of(spec, ds, f) != k0
 
 
-# ---- 9. lengths in groups (the arrows themselves: test_review_fixes.py)
-def test_the_parts_list_says_how_long_a_grouped_part_takes(window):
+# ---- 9. arrows in groups
+def _arrow_movie(ds, speed):
+    spec = tr.default_spec(ds); a = sb.new_part("overview", motion="none", seconds=6.0); b = sb.new_part("overview", motion="none", seconds=2.0)
+    spec["shots"] = [a, b]
+    arrow = _arrow(a["id"])
+    spec["annotations"] = [arrow]
+    if speed != 1.0:
+        G.new_group(spec, a["id"], a["id"], speed)
+    return spec, a, arrow
+
+
+def _arrow(pid):
+    a = an.new_text("Here", parts=[pid]); a["id"] = "arrow1"
+    a["show"].update(start=4.0, end=5.5, fade=0.4, appear="fade")
+    return a
+
+
+def _share(plan, pid):
+    """The stretch of the part an arrow shows in, as shares of its main frames."""
+    fr = [f for f in plan.frames if f["part"] == pid and f["phase"] == "main"]
+    on = [i for i, f in enumerate(fr) if "arrow1" in f.get("ann", {})]
+    return (on[0] / len(fr), on[-1] / len(fr)) if on else None
+
+
+@pytest.mark.parametrize("speed", [2.0, 0.5, 3.0])
+def test_an_arrow_shows_at_the_same_moment_of_its_part_at_any_speed(studio, speed):
+    ds = studio.ds; spec, a, _ = _arrow_movie(ds, 1.0); plain = _share(sb.build_plan(copy.deepcopy(spec), ds), a["id"])
+    spec, a, _ = _arrow_movie(ds, speed); got = _share(sb.build_plan(copy.deepcopy(spec), ds), a["id"])
+    assert plain is not None and got == pytest.approx(plain, abs=0.03)
+
+
+def test_a_part_in_a_faster_group_is_split_at_the_playhead_with_its_arrows(studio):
+    ds = studio.ds; spec, a, _ = _arrow_movie(ds, 2.0); plan = sb.build_plan(copy.deepcopy(spec), ds)
+    s0, n = sb.main_range(plan, a["id"]); at = s0 + n // 2
+    before = [(f.get("ann") or {}).get("arrow1") for f in plan.frames]
+    edits.split_part(spec, ds, a["id"], at)
+    assert [p["seconds"] for p in spec["shots"][:2]] == pytest.approx([3.0, 3.0], abs=0.1), "at the playhead"
+    after = sb.build_plan(copy.deepcopy(spec), ds).frames
+    n_after = sum(1 for f in after if f.get("ann")); assert abs(n_after - sum(1 for x in before if x)) <= 1
+
+
+def test_the_timeline_of_a_faster_part_shows_and_moves_an_arrow_where_the_mouse_is(window):
     app, win, errors = window
-    win.show_step(win.STEP_MOVIE); p = win.spec["shots"][0]; p["seconds"] = 6.0
-    G.new_group(win.spec, p["id"], p["id"], 2.0); win.editor.commit(select=p["id"]); pump(app)
-    assert win.parts_panel.rows[p["id"]]["dur"].text() == "3.0 s"
+    win.show(); win.show_step(win.STEP_MOVIE); pump(app)
+    p = next(q for q in win.spec["shots"] if q["type"] == "overview"); p["seconds"] = 6.0
+    win.spec["annotations"] = [_arrow(p["id"])]; G.new_group(win.spec, p["id"], p["id"], 2.0); win.editor.commit(); pump(app)
+    assert win.parts_panel.rows[p["id"]]["dur"].text() == "3.0 s", "the list says how long it takes in the movie"
+    cv = win.timeline.canvas; bar = next(b for b in cv.ann_bars() if b[0] == "arrow1")
+    assert (bar[3] - bar[2]) == pytest.approx(0.75 * cv.plan.fps * cv.ppf, abs=2.5 * cv.ppf), "1.5 s of the part, played in 0.75 s"
+    from PySide6 import QtCore as QtC
+    from PySide6.QtTest import QTest
+    y = int(cv.lanes_top() + 5); x = int((bar[2] + bar[3]) / 2); dx = -int(0.5 * cv.plan.fps * cv.ppf)
+    QTest.mousePress(cv, QtC.Qt.LeftButton, QtC.Qt.NoModifier, QtC.QPoint(x, y))
+    QTest.mouseMove(cv, QtC.QPoint(x + dx, y)); QTest.mouseRelease(cv, QtC.Qt.LeftButton, QtC.Qt.NoModifier, QtC.QPoint(x + dx, y)); pump(app)
+    sh = an.find(win.spec, "arrow1")["show"]
+    assert sh["start"] == pytest.approx(3.0, abs=0.16), "half a second of the movie is a second of the part"
     assert not errors, errors
 
 

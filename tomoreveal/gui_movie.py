@@ -735,6 +735,8 @@ class MovieEditor(QtC.QObject):
         for key, comp in items:
             q = copy.deepcopy(p); q["id"] = sb.new_id(); q["target"] = sb.make_target([(key, comp)])
             q["caption"] = sb.closeup_caption([(key, comp)], name); new.append(q)
+        from .groups import replaced
+        replaced(self.spec, pid, [q["id"] for q in new])
         self.spec["shots"][i:i + 1] = new
         self.commit(select=new[0]["id"], show=new[0]["id"])
         self.win.say(f"{len(new)} close-ups, one for each object. Undo brings the single close-up back.", "ok")
@@ -1230,9 +1232,8 @@ class PartsPanel(QtW.QWidget):
 
     def _played(self, p):
         """Seconds of the movie a part takes: its own length, by the speed of its group."""
-        from .groups import group_of
-        g = group_of(self.win.spec, p["id"]) if p.get("type") != "clip" else None  # (a clip plays at its own speed)
-        return float(p.get("seconds", 5)) / (g["speed"] if g else 1.0)
+        from .groups import speed_of
+        return float(p.get("seconds", 5)) / speed_of(self.win.spec, p["id"])
 
     def _title(self, pid):
         """The inspector's heading for the selected part: its number, name, kind and length, in its timeline colour."""

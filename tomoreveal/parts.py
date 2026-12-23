@@ -465,9 +465,12 @@ def closeup_others(part):
     if isinstance(w, dict) and isinstance(m, dict) and others_of(m) != ("keep", 1.0):
         # 2026-12-23: the structures that turn into the model are not among the others that fade (they go in the swap)
         stay = [k for k in w.get("out") or [] if isinstance(k, str)]
-    if not each and not stay:
+    soft = bool(part.get("soft_others")) and isinstance(m, dict)
+    if not each and not stay and not soft:
         return m
     c, o = others_choice(m); out = dict(colour=c, opacity=o)
+    if soft:
+        out["lines"] = "fade"
     if each:
         out["each"] = each
     if stay:
@@ -727,6 +730,7 @@ def window_part_defaults(part, has_tomogram):
     if has_tomogram and part.get("type") in WINDOW_TOMOGRAM_PARTS and shot_tomogram(part).get("mode", "default") == "default":
         part["tomogram"] = tomogram_setting("hidden")
     if part.get("type") == "focus" and part.get("others") == "grey":
+        part["soft_others"] = True  # (their outlines fade with them: at full strength a busy cell stayed as busy)
         part["others"] = {"colour": "grey", "opacity": WINDOW_OTHERS}  # 2026-12-24: at 100 % the dark grey outweighed the
         # structure in focus, most of all on white (the same settings with another opacity; its box is in the part's settings)
     if part.get("type") == "focus" and part.get("motion") == "orbit" and "move" not in part:

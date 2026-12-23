@@ -1481,6 +1481,7 @@ class PartsPanel(QtW.QWidget):
 
     def _effects_rows(self, pid, p, form):
         """Effects in this part only (3.5): shadows, outlines, depth fade, membranes. "As in the Look step" = the whole movie."""
+        from .look import OLD_LOOKS
         own = sb.part_look(p); n = len(own)
         fd = Fold(f"Look and effects in this part ({n} changed)" if n else "Look and effects in this part", key="part_effects",
                   tip="A look of its own for this part (for example Ceramic in the overview and see-through membranes in a "
@@ -1509,10 +1510,11 @@ class PartsPanel(QtW.QWidget):
             fd.button.setText(fd._text)
         for label, name in self.EFFECT_ROWS:
             cb = QtW.QComboBox(); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(8)
-            choices = sb.PART_LOOK[name]
+            choices = sb.PART_LOOK[name]; cur = own.get(name)
+            if name == "style":  # a look no longer offered stays in the list only where the part uses it
+                old = {d for _, d in OLD_LOOKS}; choices = tuple(c for c in choices if c[1] not in old or c[1] == cur)
             for t, d in choices:
                 cb.addItem(t)
-            cur = own.get(name)
             cb.setCurrentIndex(next((i for i, (_, d) in enumerate(choices) if d == cur and (cur is not None or i == 0)), 0))
             cb.activated.connect(lambda j, name=name, choices=choices: choose(name, choices[j][1])); combos[name] = cb
             cb.setToolTip("A whole look for this part only (the background stays the movie's); the rows below can still "

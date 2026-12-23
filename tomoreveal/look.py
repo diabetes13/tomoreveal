@@ -189,13 +189,15 @@ def vignette_weight(W, H, cx, cy, size, softness, shape="round"):
 # 3.5 phase 7: segmentation looks like ChimeraX and Amira (spec["look"]["style35"])
 # ---------------------------------------------------------------------------------------------------------------
 LOOKS = (("Soft", "soft"), ("Soft on black", "dark"), ("Ceramic", "ceramic"),  # (PLAN-looks 11: the gallery's order)
-         ("Ceramic with see-through membranes", "ceramic_glass"), ("Glass membranes", "glass"),
+         ("Glass membranes", "glass"),
          ("Clay with colour", "clay"), ("Shiny", "shiny"), ("Warm–cool", "warmcool"), ("Wax", "wax"),
-         ("Illustration", "illustration"), ("Cel shading", "cel"), ("Cartoon", "cartoon"), ("Pastel poster", "pastel_poster"),
-         ("Painted", "painted"), ("On the tomogram", "tomogram"), ("Classic", "classic"))
-LOOK_GROUPS = (("Lit", ("soft", "dark", "ceramic", "ceramic_glass", "glass", "clay", "shiny", "warmcool", "wax")),  # the gallery's headings
-               ("Drawn", ("illustration", "cel", "cartoon", "pastel_poster", "painted")),
-               ("Classic", ("tomogram", "classic")))
+         ("Cel shading", "cel"), ("Cartoon", "cartoon"), ("Pastel poster", "pastel_poster"),
+         ("Painted", "painted"), ("Classic", "classic"))
+# 2026-12-23: near copies of Ceramic, Glass and Soft, no longer offered; projects and parts that use one are drawn as before
+OLD_LOOKS = (("Ceramic with see-through membranes", "ceramic_glass"), ("Illustration", "illustration"), ("On the tomogram", "tomogram"))
+LOOK_GROUPS = (("Lit", ("soft", "dark", "ceramic", "glass", "clay", "shiny", "warmcool", "wax")),  # the gallery's headings
+               ("Drawn", ("cel", "cartoon", "pastel_poster", "painted")),
+               ("Classic", ("classic",)))
 LOOK_NOTES = {
     "classic": "As in earlier versions: lit colours on black.",
     "soft": "White background, soft shadows in creases, thin outlines.",

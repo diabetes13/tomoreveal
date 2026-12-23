@@ -46,8 +46,9 @@ def taken_back(frames):
 # no part with one) = the Look step everywhere, as before. A change between parts is blended over LOOK_BLEND seconds.
 # ---------------------------------------------------------------------------------------------------------------
 def _part_styles():
-    from .look import LOOKS
-    return (("as in the Look step", None),) + tuple((t, d) for t, d in LOOKS if d != "tomogram")
+    """Every look a part may have; the old ones at the end (the window offers those only where they are in use)."""
+    from .look import LOOKS, OLD_LOOKS
+    return (("as in the Look step", None),) + tuple((t, d) for t, d in LOOKS + OLD_LOOKS if d != "tomogram")
 
 
 PART_LOOK = {  # setting -> choices (the first is "as in the Look step", stored by leaving the setting out)

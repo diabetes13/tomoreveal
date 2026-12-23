@@ -543,9 +543,11 @@ In the **Look** step, click one of the pictures: each is a look, drawn from your
 
 The looks come in three groups:
 
-- **Lit**: **Soft** (white background, soft shadows in creases, thin outlines, far things paler; new projects start with Soft), **Soft on black**, **Ceramic** (matte, like porcelain), **Ceramic and glass**, **Glass membranes** (pale, see-through membranes), **Clay with colour**, **Shiny**, **Warm–cool** and **Wax**.
-- **Drawn**: **Illustration** (thick black outlines), **Cel shading**, **Cartoon**, **Pastel poster** and **Painted**.
-- **Classic**: **On the tomogram** (the structures over the grey slice) and **Classic** (as in earlier versions).
+- **Lit**: **Soft** (white background, soft shadows in creases, thin outlines, far things paler; new projects start with Soft), **Soft on black**, **Ceramic** (matte, like porcelain; **Membranes ▸ Show as ▸ see-through** shows what is inside), **Glass membranes** (pale, see-through membranes), **Clay with colour**, **Shiny**, **Warm–cool** and **Wax**.
+- **Drawn**: **Cel shading**, **Cartoon**, **Pastel poster** and **Painted**.
+- **Classic**: **Classic** (as in earlier versions).
+
+**Illustration**, **On the tomogram** and **Ceramic with see-through membranes** are no longer offered: they were nearly the same as Glass membranes, Soft and Ceramic. Projects that use them are drawn as before.
 
 The five newest:
 
@@ -590,7 +592,7 @@ The settings of the look are on the right, in sections: **Membranes**, **Shadows
 - You can change **Soft shadows** (strength and reach; they are part of the surfaces, so they never flicker in movies), **Outlines** (thin, medium, thick; dark, black or a darker shade; also between touching structures), **See-through membranes** (which structures count as membranes: **Treat as membrane** in a structure's settings, Structures step), **Depth fade**, **Richer colours on white backgrounds** and **Matte lighting**. The look is then your own: **Save this look...** keeps it under **My looks**, for every project. **Background**, the row of swatches under the looks, offers black, white, light grey, dark grey, a gradient, the tomogram slice, sky blue, cream paper or warm grey.
 - **Opacity** of a structure (Structures step) makes it see-through, and its outline fades with it.
 
-![The five looks](docs/images/21-looks.png)
+![Classic, Soft and Glass membranes](docs/images/21-looks.png)
 
 - **Lighting** (its own section): the choice **Lighting**: Default is the lighting of earlier versions. Simple uses one light; Soft adds soft shadows in creases (ambient occlusion; it works on the whole picture); Full adds slice shadows; Flat shows colours only. Set the **direction** with the sliders or by dragging on the ball, and **Brightness**, **Fill light**, **Ambient** and **Shininess**. **Light moves with the camera** keeps the light where the viewer is; without it, the light stays in place and highlights move when the camera turns.
 - **Shadows**: **Structures cast shadows on the tomogram slice**, with **Strength** and **Softness**, lit from the direction above. **Shadows between structures** needs a graphics card and is offered only where TomoReveal's test of the graphics card passes.

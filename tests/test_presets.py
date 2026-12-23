@@ -11,7 +11,7 @@ from test_tidy_panels import pump, window  # noqa: F401 (fixture)
 
 
 def test_every_look_has_a_note_and_new_settings_default_to_the_old_drawing():
-    assert {d for _, d in lk.LOOKS} == set(lk.LOOK_PRESETS) == set(lk.LOOK_NOTES)
+    assert {d for _, d in lk.LOOKS + lk.OLD_LOOKS} == set(lk.LOOK_PRESETS) == set(lk.LOOK_NOTES)
     old = lk.style35({"look": {"style35": dict(preset="glass", glass=True)}})
     assert old["glass_outline"] == "all" and old["material"] == "normal" and not old["pastel"] and old["membrane_colour"] is None
     spec = {}; lk.apply_look(spec, "ceramic")

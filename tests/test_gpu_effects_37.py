@@ -76,7 +76,7 @@ def test_a_movie_never_uses_the_card(own, monkeypatch):
 def test_the_card_gives_the_same_pictures(own, needs_cuda):
     ren = own.ren; worst = 0
     try:
-        for _, name in lk.LOOKS:
+        for _, name in lk.LOOKS + lk.OLD_LOOKS:
             spec, frames = frames_of(own, name)
             for f in frames:
                 ren.effects_on = "cpu"; a = ren.show(f, spec, SIZE, preview=True)

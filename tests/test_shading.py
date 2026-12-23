@@ -135,7 +135,7 @@ def test_the_id_picture_is_the_same_in_every_look_and_with_every_shading(studio,
     ds, ren = studio.ds, studio.ren
     spec, f = plain(ds)
     ren.draw(f, spec, SIZE); ref = ren._id_pass(SIZE)[0].copy()
-    tries = [dict(look=n) for _, n in lk.LOOKS] + [dict(shading=k, highlight=h) for k in ("bands", "flat", "matcap")
+    tries = [dict(look=n) for _, n in lk.LOOKS + lk.OLD_LOOKS] + [dict(shading=k, highlight=h) for k in ("bands", "flat", "matcap")
                                                   for h in ("none", "spot", "rim")]
     for t in tries:
         sp = copy.deepcopy(spec)

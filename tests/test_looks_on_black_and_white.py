@@ -9,7 +9,7 @@ from tomoreveal import look as lk
 from tomoreveal import storyboard as sb
 from tomoreveal.common import hex2rgb
 
-FITTED = [k for _t, k in lk.LOOKS if k != "classic"]
+FITTED = [k for _t, k in lk.LOOKS + lk.OLD_LOOKS if k != "classic"]
 
 
 def _spec(ds, look, bg, colours=None):

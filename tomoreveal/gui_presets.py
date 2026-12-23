@@ -19,10 +19,9 @@ PIC = (140, 88)
 KEY = "presets/looks"
 
 # short names and one line for the tiles (the whole note is the tooltip)
-TILE_NAMES = {"ceramic_glass": "Ceramic and glass"}
+TILE_NAMES = {}
 TILE_LINES = {"classic": "Lit colours on black", "soft": "White, soft shadows", "dark": "Soft shadows on black",
-              "ceramic": "Matte, like porcelain", "ceramic_glass": "See-through membranes", "glass": "Pale see-through membranes",
-              "illustration": "Thick outlines, flat light", "tomogram": "Over the tomogram slice",
+              "ceramic": "Matte, like porcelain", "glass": "Pale see-through membranes",
               "cel": "Light in flat steps, dark outlines", "cartoon": "Bright and flat, bold outlines",
               "clay": "Grey clay, your pick in colour", "pastel_poster": "Pastels, soft outlines, paper",
               "shiny": "Glossy, like plastic or jelly", "painted": "Watercolour, ink lines, paper",
@@ -268,8 +267,11 @@ class PresetsPanel(QtC.QObject):
         for k, t in self.cards.items():
             if t.isChecked() != (k == cur):
                 t.setChecked(k == cur)
-        self.now_lbl.setText("" if cur is not None else "You changed the look. Save it under My looks to use it again.")
-        self.now_lbl.setVisible(cur is None)
+        old = next((t for t, d in lk.OLD_LOOKS if d == L["preset"]), None)  # (2026-12-23: opened from an older project)
+        self.now_lbl.setText(f"This movie uses the look {old}, which is no longer in the list. It is drawn as before; save it "
+                             "under My looks to use it again." if old else
+                             "" if cur is not None else "You changed the look. Save it under My looks to use it again.")
+        self.now_lbl.setVisible(cur is None or old is not None)
         kind = L["background"]
         if kind not in lk.BG_COLOURS:
             bg = w.spec.get("style", {}).get("bg", "#000000").lower()

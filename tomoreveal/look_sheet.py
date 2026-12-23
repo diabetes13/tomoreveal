@@ -37,7 +37,7 @@ def make_sheet(ren, spec, ds, size=(640, 360), looks=None, aa="fxaa", log=print)
     from PIL import Image, ImageDraw
     from . import look as lk
     from .render import get_font
-    names = dict((v, n) for n, v in lk.LOOKS)
+    names = dict((v, n) for n, v in lk.LOOKS + lk.OLD_LOOKS)
     looks = [x for x in (looks or [v for _, v in lk.LOOKS])]
     unknown = [x for x in looks if x not in names]
     if unknown:

@@ -40,6 +40,33 @@ def read_json(path):
         return json.load(f)
 
 
+def short_name(text, most=150):
+    """text cut to at most `most` bytes, as file systems count a name (255 at most, endings included)."""
+    text = str(text); raw = text.encode("utf-8", "surrogateescape")
+    return text if len(raw) <= most else raw[:most].decode("utf-8", "ignore").rstrip()
+
+
+def replace_file(path, data):
+    """Write bytes beside a file, then put them in its place: a full disk leaves the old file whole."""
+    path = os.path.realpath(path); tmp = path + ".tmp"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data); f.flush(); os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def check_room(name, need, hint="Close other programs, or make a smaller copy of the file (binned by 2) and open that.", free=None):
+    """A plain error when `need` bytes are more than the memory free now (free: that number; None: it can't be told)."""
+    if free is not None and need > free:
+        raise UserError(f"{name} needs {need / 1e9:.1f} GB of memory, but only {free / 1e9:.1f} GB is free. {hint}")
+
+
 def hex2rgb(c):
     from PIL import ImageColor
     return tuple(v / 255.0 for v in ImageColor.getrgb(c)[:3])

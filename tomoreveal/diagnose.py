@@ -155,7 +155,7 @@ def plain_filters():
     """VTK's own filters instead of the "accelerated" Viskores ones that VTK 9.6 puts in their place where it was built
     with them (contours, thresholds, clips). The triangles a Viskores contour gives are turned into ordinary ones by the
     first thread that reads them; the next filter (smoothing, normals) reads them with 24 threads at once, and one of
-    them found the array half made: "pure virtual method called", and the whole program was gone (exit 134; now and
+    them found the array half made: "pure virtual method called", and the whole program was gone (exit 134, or a segmentation fault, 139; now and
     then, for weeks, until 24 Dec 2026; benchmarks/vtk_abort.py). True when they were there and are off now."""
     try:
         from vtkmodules.vtkAcceleratorsVTKmFilters import vtkmFilterOverrides

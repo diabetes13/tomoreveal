@@ -256,6 +256,8 @@ class Rotator:
         q = _pose(self.fr, pos, self.c, R @ self.up0, az_from_up=True)
         if self.fr.ortho:
             q["scale"] = self.p0["scale"] * self.D / self.p0["dist"]
+        elif self.p0.get("fov") is not None:  # (a deep zoom narrows the view: it was lost, 2026-12-24)
+            q["fov"] = self.p0["fov"]
         if self.free:
             q.update(free=True, wdir=d)
         return q

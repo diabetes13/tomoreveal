@@ -90,9 +90,9 @@ def _turn(axis, deg):
     return np.eye(3) + s * K + (1 - c) * (K @ K)
 
 
-def axis_turn_poses(fr, p0, axis, angles, lo, hi, centre=None):
-    """Camera poses turned around the volume's x or y axis (through the rotation centre of p0) by each angle. The
-    distance is the one that frames lo..hi at every angle reached, so nothing leaves the picture on the way round."""
+def axis_turner(fr, p0, axis, angles, lo, hi, centre=None):
+    """angle -> the camera pose turned around the volume's x or y axis (through the rotation centre of p0) by it. The
+    distance is the one that frames lo..hi at every one of `angles`, so nothing leaves the picture on the way round."""
     from .paths import _pose
     from .orient import pose_axes
     d0, up0 = pose_axes(fr, p0); c = np.asarray(p0["c"], float)  # (a free view's own camera: free rotation)
@@ -101,14 +101,14 @@ def axis_turn_poses(fr, p0, axis, angles, lo, hi, centre=None):
     zoom = p0["dist"] / max(1e-9, fr.fit_dir(lo, hi, d0, up0, 1.07, centre)[1])  # the view's own zoom (and pan)
     samples = np.linspace(min(angles), max(angles), 25) if len(angles) else [0.0]
     D = max(fr.fit_dir(lo, hi, _turn(axis, a) @ d0, _turn(axis, a) @ up0, 1.07, centre)[1] for a in samples) * zoom
-    out = []
-    for a in angles:
+
+    def at(a):
         R = _turn(axis, a); pos = c + D * (R @ d0)
         q = _pose(fr, pos, c, R @ up0, az_from_up=True)  # a top view keeps its turn (3.6, user's Y-spin report)
         if fr.ortho:
             q["scale"] = p0["scale"] * D / p0["dist"]
-        out.append(q)
-    return out
+        return q
+    return at
 
 
 def view_pan(view):
@@ -370,6 +370,7 @@ def build_plan(spec, ds):
     inserted when the camera, the slice or the close-up emphasis must change first."""
     migrate_spec(spec)
     from .groups import speeds_of, with_speeds
+    from .section import section_frames, section_of
     speeds = speeds_of(spec)
     spec = with_speeds(spec)  # 2026-12-18: groups of parts played faster or slower (a scaled copy; spec itself unchanged)
     out = spec.get("output", {}); fps = int(out.get("fps", 30)); w, h = out.get("size", [1920, 1080])
@@ -470,19 +471,25 @@ def build_plan(spec, ds):
     cur = dict(id=None, index=-1, type=None); shown = {}  # shown: the last part that drew frames
     tbase, ended = {}, []  # the first pause or main frame of each part (for "tp"); set once the flight back has begun
     rown = [None]  # whose depth range the frames show now (a part id, or OVERVIEW); see "rng" in emit and depth_ranges
-    split = dict(span=None, cont=False)  # PLAN-3.7 Phase 7: the stretch of its original a split part plays (see docs/dev/split.md)
+    split = dict(span=None, cont=False, on=False, piece=False)  # PLAN-3.7 Phase 7: the stretch of its original a split part plays (see docs/dev/split.md)
     begun = {}  # per original part: where it began (the slice, a slide's range), for its later pieces
 
     def owner():
         """Whose depth range a part shows: a piece of a split part shows its original's."""
         return cur.get("owner") or cur["id"]
 
+    def cut_short():
+        """The part ends before its motion does: a piece of a split part. What comes next goes on from its last picture (its
+        next piece, or, when that was deleted, any other part: it used to jump back to where the motion began, 2026-12-24)."""
+        sp = split["span"]
+        return sp is not None and int(sp.get("to", 0)) < int(sp.get("of", 1)) - 1
+
     def start_fade(part, fade=None):
-        if split["cont"] and split["same_tomo"]:  # the next piece of a split part: the fade begun before carries on
+        if split["on"] and split["same_tomo"]:  # the next piece of a split part: the fade begun before carries on
             return
         t = shot_tomogram(part); f = t["fade"] if fade is None else fade
         if fade is None and t.get("whole"):  # fade gently over the whole part (for example while the segmentation is revealed)
-            own = carried_frames(shots, cur["index"], split["own"], fps) if split["span"] is not None else None
+            own = carried_frames(shots, cur["index"], split["own"], fps) if split["piece"] else None
             secs = (own / fps) if own is not None else float(part.get("seconds", 5))
             f = secs + float(part.get("pause_before") or 0)
         ramp.clear(); ramp.update(made=0, s0=st["slice"], s1=target_of(part), n=max(1, round(fps * max(0.0, float(f)))))
@@ -577,7 +584,8 @@ def build_plan(spec, ds):
             return []
         A = take_previous(min(round(fps * tr["overlap_prev"]), n))
         if A:
-            st.update({k: A[0][k] for k in st}); pose[0] = A[0]["pose"]
+            side = ("reveal", "cut") if A[0].get("ax") else ()  # (these belong to its own axis: side_slide says what stays shown)
+            st.update({k: A[0][k] for k in st if k not in side}); pose[0] = A[0]["pose"]
         return A
 
     def flight_pose(i, n, q, p0, p1, A, m2, nxt, tr):
@@ -716,13 +724,19 @@ def build_plan(spec, ds):
         turning_step = typ == "hold" and step_of(part) is not None and moves.step_move(part) is not None
         sp = part.get("span") if isinstance(part.get("span"), dict) and (typ in ("slide", "overview", "focus") or turning_step) else None
         split.update(span=sp, cont=bool(sp and int(sp.get("from", 0)) > 0 and part.get("split_from")), own=n)
+        piece = part.get("span") if isinstance(part.get("span"), dict) else {}  # (a Hold's too: only its fades use it)
+        before = next((q for q in shots if segments and q.get("id") == segments[-1]["part"]), {})
+        split.update(piece=bool(piece), on=bool(int(piece.get("from", 0)) > 0 and part.get("split_from")
+                                               and (before.get("split_from") or before.get("id")) == cur["owner"]))  # goes right on
         if sp is not None:  # its motion is worked out over the whole original (its frame count and length)
             n = max(1, int(sp.get("of", n))); part = dict(part, seconds=n / fps)
-        if split["cont"]:  # the next piece of a split part carries on: no flight, pause or fade into it
+        if split["on"] and split["cont"]:  # the next piece of a split part carries on: no flight, pause or fade into it
             part = dict(part, transition=0.0, auto_flight=False, pause_before=0.0, transition_in=dict(kind="cut"))
-        org = begun.setdefault(cur["owner"], {}) if sp is not None else {}
+        org = begun.setdefault(cur["owner"], {}) if piece else {}
         split["same_tomo"] = org.get("tomo") == shot_tomogram(part); org["tomo"] = shot_tomogram(part)
         tr = transition_of(part)
+        if typ in ("slide", "overview") and st["e"] > 0 and segments and segments[-1]["type"] in ("card", "clip"):
+            st.update(e=0.0, target=None); pose[0] = ov(); rown[0] = OVERVIEW  # (2026-12-24: after a card the close-up came back)
         if typ == "slide" and (slice_axis(part) != "z" or slice_angle(part) is not None):  # PLAN-3.7 10.2: X, Y or any angle
             side_slide(part, n, tr)
         elif typ == "slide":
@@ -782,11 +796,11 @@ def build_plan(spec, ds):
                 rr = moves.Rotator(fr, p0, rot, lo, hi, oc)
                 main = (lambda u, rr=rr: dict(pose=rr(u)))
                 start_pose = rr(0.0)
-            elif axis in ("x", "y", "screen"):  # turning around another axis (3.5; the screen's vertical 3.6): poses worked out once
+            elif axis in ("x", "y", "screen"):  # turning around another axis (3.5; the screen's vertical 3.6): one distance
                 uu = [i / (n - 1) if n > 1 else 1.0 for i in range(n)]
-                tp = axis_turn_poses(fr, ov(0.0, vw, oc), axis, [turn(u) for u in uu], lo, hi, oc)
-                main = (lambda u, tp=tp, n=n: dict(pose=tp[int(round(min(1.0, max(0.0, u)) * (n - 1)))]))
-                start_pose = tp[0]
+                tp = axis_turner(fr, ov(0.0, vw, oc), axis, [turn(u) for u in uu], lo, hi, oc)
+                main = (lambda u, tp=tp, turn=turn: dict(pose=tp(turn(min(1.0, max(0.0, u))))))  # (at its own angle, not the
+                start_pose = tp(turn(uu[0]))  # nearest frame's: a spin that starts gently stood still, then hopped, 2026-12-24)
             else:
                 steady = None; ku = bool(part.get("keep_upright"))  # free rotation: a Z spin with the roll taken out
                 if part.get("steady_zoom") and m in ("rock", "spin", "turn"):  # 3.6: one size for every angle of the turn
@@ -813,7 +827,7 @@ def build_plan(spec, ds):
                 start_fade(part, fade=0)  # the flight back from the close-up already faded the tomogram
             st["caption"] = part.get("caption", "")
             emit_main(n, main, _mark_label(part), skip, ep)
-            pose[0] = frames[-1]["pose"] if m == "turn" and frames else start_pose  # (a Turn stays turned)
+            pose[0] = frames[-1]["pose"] if (m == "turn" or cut_short()) and frames else start_pose  # (a Turn stays turned)
         elif typ == "focus":
             tgt = part.get("target") or {}
             try:
@@ -939,7 +953,8 @@ def build_plan(spec, ds):
             rown[0] = owner()
             start_fade(part, fade=0)  # the fly-in already faded the tomogram
             emit_main(n, anim, label, m2, ep)
-            pose[0] = fp() if tpose is None else frames[-1]["pose"] if mv["kind"] == "turn" and frames else tpose(0.0)
+            pose[0] = frames[-1]["pose"] if cut_short() and frames else fp() if tpose is None else \
+                frames[-1]["pose"] if mv["kind"] == "turn" and frames else tpose(0.0)
             if frames and frames[-1].get("part") == part["id"] and (fx_settings(part)["push"] or {}).get("on"):
                 pose[0] = dict(frames[-1]["pose"])  # (2026-12-17, the user: a Hold after a push-in zoomed back out)
         elif typ == "hold" and step_of(part) is not None and step_camera(part, fr) is not None:
@@ -954,7 +969,6 @@ def build_plan(spec, ds):
                 go = (lambda u, cam=cam, rot=rot, ez=ez: moves.turned_step(fr, cam, rot(ez(u))))
                 if split["cont"]:  # 2026-12-23: the next piece of a split step goes on turning; no flight when nothing is between
                     begin = go(span_u(part, 0, split["own"]))
-                    before = next((q for q in shots if segments and q.get("id") == segments[-1]["part"]), {})
                     if (before.get("split_from") or before.get("id")) == cur["owner"] and org.get("cam") == part.get("step_camera"):
                         nc = 0
                 org.setdefault("cam", part.get("step_camera"))
@@ -982,6 +996,8 @@ def build_plan(spec, ds):
                 go_to(ov(0.0, vw), k1, t, tr=tr, A=A)
             elif rown[0] is None:  # (without a view of its own it shows the depth range of what came before)
                 rown[0] = owner()
+            if section_of(part):  # (2026-12-24: after a slide without structures the cross-section was an empty picture)
+                need_structures()
             st["caption"] = part.get("caption", "")
             emit(n, lambda u: {}, "main", _mark_label(part))
         elif typ == "path":
@@ -1044,7 +1060,7 @@ def build_plan(spec, ds):
                 return d
             emit(n, card, "main", _mark_label(part))
             st.update(card=None, card_fade=1.0, dissolve=0.0, caption="")
-    if st["e"] > 0 and spec.get("return_to_overview", True):
+    if st["e"] > 0 and spec.get("return_to_overview", True) and segments[-1]["type"] not in ("card", "clip"):  # (an end card is last)
         ramp.clear(); cur.update(shown, index=len(shots)); ended.append(True)  # the flight back belongs to the last part shown
         p0, e0, s0, ra = pose[0], st["e"], st["slice"], rown[0]
         emit(round(fps * CLOSEUP_TRANSITION), lambda u: dict(pose=lerp_camera(fr, p0, ov(), smooth01(u)), e=e0 * (1 - smooth01(u)),
@@ -1078,7 +1094,6 @@ def build_plan(spec, ds):
     model_frames(spec, frames, fps, shape)  # 2026-12-17 Steps stage 2: a model placed its own way in some parts  # hidden (3.6) / see-through in some parts
     from .cuts import frame_cuts
     frame_cuts(spec, frames)  # PLAN-3.7 10.1: the cuts that are on in each part (only when the movie has cuts)
-    from .section import section_frames
     section_frames(spec, ds, frames, fr)  # PLAN-looks 8.4: painted cross-sections (after the cuts: theirs may move)
     from .parts import thickness_of
     ths = {p.get("id"): thickness_of(spec, p) for p in spec.get("shots") or []}

@@ -71,3 +71,13 @@ def test_the_tours_title_dissolves_into_the_movie(studio):
     fr = sb.build_plan(spec, ds).frames; size = (320, 180)
     means = [float(studio.ren.draw(f, spec, size).mean()) for f in fr[70:100:2]]
     assert max(abs(a - b) for a, b in zip(means, means[1:])) < 25, "no hard jump from the title to the movie"
+
+
+def test_clear_colours_for_every_structure(window):
+    from tomoreveal import gui_structures as gs
+    from tomoreveal.common import CLEAR_COLOURS
+    app, win, errors = window; before = {k: c["color"] for k, c in win.spec["classes"].items()}
+    k = list(win._grid_rows)[0]; next(a for a in gs.menu_for(win, k).actions() if a.text() == "Give all clear colours").trigger(); pump(app)
+    now = [win.spec["classes"][c["key"]]["color"] for c in win.listed_structures() if not c.get("background")]
+    assert now == CLEAR_COLOURS[:len(now)] and len(set(CLEAR_COLOURS)) == len(CLEAR_COLOURS)
+    win.editor.undo(); pump(app); assert {k: c["color"] for k, c in win.spec["classes"].items()} == before and not errors

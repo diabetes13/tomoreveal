@@ -188,6 +188,16 @@ def row_renamed(win, k):
     QtC.QTimer.singleShot(0, win, lambda: (win.sname_le.edit.setFocus(), win.sname_le.edit.selectAll()))
 
 
+def clear_colours(win):
+    """Every structure gets the next colour of common.CLEAR_COLOURS, in the window's order; one Undo step."""
+    from .common import CLEAR_COLOURS
+    keys = [c["key"] for c in win.listed_structures() if not c.get("background")]
+    for i, k in enumerate(keys):
+        win.spec["classes"].setdefault(k, {})["color"] = CLEAR_COLOURS[i % len(CLEAR_COLOURS)]
+    win.editor.commit()
+    win.say(f"{len(keys)} structures have new colours that are easy to tell apart, also for colour-blind readers.", "ok", ("Undo", lambda: win.editor.undo()))
+
+
 def menu_for(win, k):
     """The right-click menu of a structure's row (built here so tests can trigger its actions)."""
     row = win._grid_rows.get(k)
@@ -208,6 +218,8 @@ def menu_for(win, k):
                                ("Move to top", "top", "", first), ("Move to bottom", "bottom", "", last)):
         a = m.addAction(text + ("\t" + sc if sc else ""), lambda how=how: move(win, keys, how)); a.setEnabled(not off)
         a.setToolTip("Lists, menus and the legend follow this order; the picture is not changed")
+    a = m.addAction("Give all clear colours", lambda: clear_colours(win))
+    a.setToolTip("New colours for every structure that are easy to tell apart, also for colour-blind readers. Undo brings yours back.")
     sub = m.addMenu("Sort all"); sub.setToolTipsVisible(True)
     for text, by in SORTS:
         a = sub.addAction(text, lambda by=by: sort(win, by)); a.setToolTip("Put every structure in this order")

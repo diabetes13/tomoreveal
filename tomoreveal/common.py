@@ -11,6 +11,11 @@ PALETTE = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc948", "#b
            "#9c755f", "#bab0ac", "#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#17becf", "#bcbd22"]
 
 
+# Easy to tell apart, also for colour-blind readers (Okabe and Ito's set, then Paul Tol's muted one)
+CLEAR_COLOURS = ["#0072b2", "#e69f00", "#009e73", "#cc79a7", "#56b4e9", "#d55e00", "#f0e442", "#332288", "#882255", "#44aa99",
+                 "#999933", "#117733", "#aa4499", "#88ccee", "#ddcc77", "#661100"]
+
+
 VIEWS = {  # name: (tilt from the top view in degrees, azimuth about z in degrees)
     "top": (0, 0), "steep": (25, 0), "oblique": (42, 0), "low": (62, 0),
     "oblique-left": (42, 35), "oblique-right": (42, -35), "end-on": (55, 90), "corner": (50, 135),

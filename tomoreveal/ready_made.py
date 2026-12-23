@@ -90,6 +90,8 @@ def make(kind, spec, ds, title=""):
         raise ValueError(kind)
     for p in out:
         P.window_part_defaults(p, tomo)
+        if kind == "tour" and p["type"] in ("focus", "overview"):
+            p["overlays"] = {**(p.get("overlays") or {}), "scale_bar": "show"}  # (a scientist looks for it)
         if kind == "loop" and tomo and not seg:
             p["tomogram"] = P.tomogram_setting("shown")
     return out

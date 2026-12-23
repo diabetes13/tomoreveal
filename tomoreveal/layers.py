@@ -78,7 +78,8 @@ def blend(a, b, q, via="dissolve", transparent=False):
             else:
                 out[k] = _mix(a[k], b[k], q, via, False)
         return out
-    return _as_picture(_mix(_seen(a), _seen(b), q, via, True))
+    from .look import bands, in_threads  # (in bands of rows, in threads: the same numbers)
+    return np.concatenate(in_threads(lambda r: _as_picture(_mix(_seen(a[r[0]:r[1]]), _seen(b[r[0]:r[1]]), q, via, True)), bands(a.shape[0])))
 
 
 def composite(base, layers):

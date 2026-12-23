@@ -35,6 +35,12 @@ def from_matrix(R):
     return normalise(q)
 
 
+def cross3(a, b):
+    """np.cross of two 3-vectors, the same numbers without its overhead (a movie's plan needs thousands)."""
+    a0, a1, a2 = (float(v) for v in a); b0, b1, b2 = (float(v) for v in b)
+    return np.array([a1 * b2 - a2 * b1, a2 * b0 - a0 * b2, a0 * b1 - a1 * b0])
+
+
 def from_axes(back, up):
     """The orientation of a camera looking along -back with this up (up is made square to back)."""
     b = np.asarray(back, float); b = b / (np.linalg.norm(b) or 1.0)
@@ -42,7 +48,7 @@ def from_axes(back, up):
     if n < 1e-9:  # up along the view: any square direction will do
         u = np.cross(b, [1.0, 0, 0] if abs(b[0]) < 0.9 else [0, 1.0, 0]); n = float(np.linalg.norm(u))
     u = u / n
-    return from_matrix(np.column_stack([np.cross(u, b), u, b]))
+    return from_matrix(np.array([cross3(u, b), u, b]).T)
 
 
 def axes(q):

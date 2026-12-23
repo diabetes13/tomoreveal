@@ -491,6 +491,15 @@ def view_pose(win, v):
     return p
 
 
+def with_depth_range(win, state):
+    """state with the range of the depth fade of its own camera (the plan's is the view's before it was turned)."""
+    from .frame_passes import _range_of
+    from .storyboard import main_box
+    if not state.get("dr") or state.get("pose") is None or float(state.get("e", 0) or 0) > 0:
+        return state
+    return dict(state, dr=_range_of(framer(win), state["pose"], *main_box(win.spec_for(), win.st.ds.shape)))
+
+
 def as_view(win, state, v):
     """state drawn with the camera of the view v itself, when its own camera differs (a rock, a spin, a flight, a
     steady zoom): a turn then goes around the turning centre on screen, as it does in the view."""

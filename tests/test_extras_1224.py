@@ -62,3 +62,12 @@ def test_a_part_that_shows_nothing_is_named(studio):
     p = spec["shots"][2]; p["tomogram"] = dict(mode="hidden", opacity=0.4, fade=0.0)
     p["each"] = {c["key"]: "hide" for c in ds.classes.values()}
     assert empty_parts(spec, ds, sb.build_plan(copy.deepcopy(spec), ds)) == [p["id"]]
+
+
+def test_the_tours_title_dissolves_into_the_movie(studio):
+    from tomoreveal import look as lk
+    ds = studio.ds; spec = tr.default_spec(ds); lk.apply_look(spec, "soft"); spec["shots"] = rm.make("tour", spec, ds, "my_cell_01")
+    card = spec["shots"][0]; assert card["blocks"][0]["text"] == "my cell 01" and card["background"]["color"] == spec["style"]["bg"]
+    fr = sb.build_plan(spec, ds).frames; size = (320, 180)
+    means = [float(studio.ren.draw(f, spec, size).mean()) for f in fr[70:100:2]]
+    assert max(abs(a - b) for a, b in zip(means, means[1:])) < 25, "no hard jump from the title to the movie"

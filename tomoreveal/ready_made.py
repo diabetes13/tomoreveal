@@ -49,12 +49,24 @@ def best_object(ds, k):
     return int(real[int(np.argmax(score))]) + 1
 
 
+def title_card(spec, title):
+    """A title in the movie's own background colour that dissolves into the first picture (a black card before a white
+    movie ended in a hard jump); the file name's underscores as spaces."""
+    from .look import is_dark
+    bg = (spec.get("style") or {}).get("bg") or "#000000"; ink = "#ffffff" if is_dark(bg) else "#15181c"
+    p = P.new_part("title_card", title=(title or "Title").replace("_", " "), seconds=3, fade_in=0.0, transition_to_next="dissolve")
+    p["background"] = dict(p["background"], color=bg)
+    for b in p["blocks"]:
+        b["color"] = ink
+    return p
+
+
 def make(kind, spec, ds, title=""):
     """The parts of a ready-made movie, for spec["shots"]."""
     tomo, seg = ds.tomo is not None, bool(shown_structures(spec, ds))
     out = []
     if kind == "tour":
-        out.append(P.new_part("title_card", title=title or "Title", seconds=3))
+        out.append(title_card(spec, title))
         if tomo:
             out.append(P.new_part("slide_up", seconds=6))
         if seg:

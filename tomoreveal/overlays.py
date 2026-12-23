@@ -351,6 +351,11 @@ def _short(v):
     return f"{v:.0f}" if a >= 100 else f"{v:.3g}"
 
 
+def one_line(text):
+    """A name on one line: a line break pasted into it can't be measured, and stopped the picture (2026-12-24)."""
+    return " ".join(str(text).split("\n")).strip() if "\n" in str(text or "") else text
+
+
 def _size(item):
     return min(SIZE_RANGE[1], max(SIZE_RANGE[0], float(item.get("size", 1.0))))
 
@@ -405,6 +410,8 @@ class Painter:
         """The part's caption. Options (3.5): box dark (see-through, as before) / light / outline / none, colour, bold;
         alpha < 1 while it fades in or out."""
         s = _size(item); px = self.px * s / 1.4; bold = bool(item.get("bold"))
+        if not (item.get("font") or item.get("italic") or runs):  # (those draw several lines)
+            text = one_line(text)
 
         def font(size):
             try:
@@ -471,6 +478,7 @@ class Painter:
     def legend(self, item, rows, shown):
         """rows: [(name, colour)], [(name, colour, alpha)] (3.6 'fixed': every row keeps its place, leaving rows fade) or
         [(name, colour, alpha, height)] (3.7 1.3: height 0..1 of the row's place; a hidden row's place closes smoothly)."""
+        rows = [(one_line(r[0]), *r[1:]) for r in rows]
         s = _size(item); fixed = bool(item.get("fixed")) or self.exact  # exact: whole-pixel fonts made it 10 % narrower on Windows
         if fixed:
             px = self.px * s; f = self._font_exact(px)
@@ -560,6 +568,7 @@ class Painter:
         """PLAN-3.7 12: entries = [(title, lo, hi, colour_at(t) -> rgb 0..1)]: one bar per structure coloured by a
         measurement, its name and units above, its lowest and highest value under the ends. Its own place is under the
         legend (below: the legend's lower edge, when the legend is shown at its own place)."""
+        entries = [(one_line(e[0]), *e[1:]) for e in entries]
         s = _size(item); px = self.px * s; f = self._font_exact(px * 0.9); fs = self._font_exact(px * 0.8)
         if item.get("font"):  # 13.2: a font of its own
             from .fonts import face

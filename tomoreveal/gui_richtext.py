@@ -32,8 +32,9 @@ class _Edit(QtW.QTextEdit):
     def focusOutEvent(self, e):  # noqa: N802
         super().focusOutEvent(e); self.done.emit()
 
-    def insertFromMimeData(self, src):  # noqa: N802  (pasted text arrives plain)
-        self.insertPlainText(src.text())
+    def insertFromMimeData(self, src):  # noqa: N802  (pasted text arrives plain; 2026-12-24: on one line in a one-line
+        t = src.text()  # field: a spreadsheet cell ends with a line break, which stopped every picture and the movie)
+        self.insertPlainText(" ".join(t.split()) if self.single and "\n" in t else t)
 
 
 class RichText(QtW.QWidget):

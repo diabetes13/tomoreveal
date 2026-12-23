@@ -93,6 +93,10 @@ conda install -n tomoreveal -c conda-forge cupy-core cuda-nvrtc
 
 TomoReveal then uses the card by itself (Edit ▸ Preferences ▸ Picture effects). Movies are the same either way.
 
+### Laptops with a graphics card (Windows)
+
+Many laptops draw with the graphics built into the processor and keep the graphics card for games. The installer asks Windows to start TomoReveal on the card; otherwise TomoReveal offers it once at the bottom of the window. Only TomoReveal is moved to the card: other programs keep the graphics Windows chose for them. Help ▸ Performance switches it back and forth (restart TomoReveal to see the change).
+
 If `tomoreveal` is not found, this does the same:
 
 ~~~text

@@ -3,7 +3,35 @@ import threading
 
 from PySide6 import QtCore as QtC, QtWidgets as QtW
 
-from . import diagnose
+from . import diagnose, gpu_choice
+
+DECLINED_KEY = "gpu/faster_card_declined"  # "Not now" was pressed: never asked again on this computer
+OFFER_AFTER_MS = 11000  # after "Your movie is ready to play." (its Play button stays 10 s), not in place of it
+
+
+def offer_faster_card(win, renderer):
+    """Windows draws TomoReveal with the graphics built into the processor, and this computer has a graphics card:
+    ask once whether TomoReveal should use the card from its next start (gpu_choice). Not asked when it is already
+    set (the setting did not take: asking again would not help), after "Not now", or with software rendering."""
+    card = gpu_choice.faster_card() if gpu_choice.WINDOWS and diagnose.built_in(renderer) else None
+    if not card or gpu_choice.is_set() or win.settings.value(DECLINED_KEY, False, type=bool):
+        return None
+
+    def use():
+        try:
+            gpu_choice.use_faster(True)
+        except OSError as exc:
+            win.say(f"Could not change the setting ({exc}). Windows Settings ▸ System ▸ Display ▸ Graphics can do it.", "err")
+            return
+        win.say(f"Done. Restart TomoReveal to draw with your {card}.", "ok")
+
+    def not_now():
+        win.settings.setValue(DECLINED_KEY, True)  # (Help ▸ Performance can still switch it)
+
+    QtC.QTimer.singleShot(OFFER_AFTER_MS, win, lambda: win.say(
+        f"Drawing with the graphics built into your processor. This computer also has an {card}, which is much faster.",
+        None, [("Use the faster card", use), ("Not now", not_now)]))
+    return card
 
 
 class PerformanceDialog(QtW.QDialog):
@@ -17,7 +45,10 @@ class PerformanceDialog(QtW.QDialog):
         row = QtW.QHBoxLayout()
         self.measure_btn = QtW.QPushButton("Time one movie frame")
         self.measure_btn.setToolTip("Draws the frame shown in the preview at the movie's size and shows where the time goes")
-        self.measure_btn.clicked.connect(self.measure); row.addWidget(self.measure_btn); row.addStretch(1)
+        self.measure_btn.clicked.connect(self.measure); row.addWidget(self.measure_btn)
+        self.card = gpu_choice.faster_card() if gpu_choice.WINDOWS else None  # (a laptop's graphics card)
+        self.card_btn = QtW.QPushButton(""); self.card_btn.setVisible(bool(self.card)); self.card_btn.clicked.connect(self.switch_card)
+        row.addWidget(self.card_btn); row.addStretch(1)
         close = QtW.QPushButton("Close"); close.setToolTip("Close this window"); close.clicked.connect(self.close); row.addWidget(close)
         v.addLayout(row)
         self._gpu = None; self._busy = False
@@ -66,7 +97,22 @@ class PerformanceDialog(QtW.QDialog):
         if backend:
             lines.append(f"<b>VTK threads:</b> {n} ({backend})")
         lines.append("<b>Video encoder:</b> processor (x264); encoding takes about 5 ms per HD frame")
+        if self.card:
+            on = gpu_choice.is_set()
+            lines.append(f"<b>Graphics card:</b> {self.card}, " + ("asked for (when TomoReveal starts)" if on else
+                                                                     "not asked for; Windows chooses"))
+            self.card_btn.setText("Let Windows choose" if on else "Use the faster card")
+            self.card_btn.setToolTip("Draw with the graphics built into the processor (uses less battery)" if on else
+                                     f"Draw with your {self.card} from TomoReveal's next start (much faster)")
         self.text.setText("<br>".join(lines))
+
+    def switch_card(self):
+        """Ask Windows for the graphics card, or let it choose again; either applies from TomoReveal's next start."""
+        try:
+            gpu_choice.use_faster(not gpu_choice.is_set())
+        except OSError as exc:
+            self.win.say(f"Could not change the setting ({exc}).", "err"); return
+        self.win.say("Restart TomoReveal for the change to take effect.", "ok"); self.refresh()
 
     def measure(self):
         w = self.win

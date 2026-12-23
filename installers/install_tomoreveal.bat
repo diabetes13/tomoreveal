@@ -32,6 +32,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "  $s = $w.CreateShortcut((Join-Path $d 'TomoReveal.lnk'));" ^
   "  $s.TargetPath = (Join-Path $a 'env\pythonw.exe'); $s.Arguments = '-m tomoreveal';" ^
   "  $s.IconLocation = (Join-Path $a 'tomoreveal.ico'); $s.WorkingDirectory = $env:USERPROFILE; $s.Save() }" || goto :fail
+rem Laptops with a graphics card besides the processor's graphics: TomoReveal draws with the card (much faster), as
+rem Settings > System > Display > Graphics > High performance would. Only TomoReveal's own Python; not needed to work.
+"%APP%\env\python.exe" -c "from tomoreveal import gpu_choice as g; c = g.faster_card(); c and g.use_faster() and print('Drawing with your', c)" 2>nul
 echo.
 echo Done. Double-click TomoReveal on your desktop or in the Start menu.
 pause

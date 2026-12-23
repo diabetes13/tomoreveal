@@ -11,6 +11,9 @@ that. Movie pieces kept for reuse are made again once: balls, sticks and ribbons
 before. Projects that use steps, part groups, a model's own place or form per part, or turns about a model's own axis
 need this version or later.
 
+- **The faster graphics card (Windows):** on a laptop that draws with the graphics built into the processor but also
+  has a graphics card, the installer asks Windows to start TomoReveal on the card, and the window offers it once if
+  that was not done. Help ▸ Performance switches it back and forth. Other programs are left alone.
 - **Fixes from the review (2026-12-23)**, all in what is new since 3.15.0 unless said otherwise:
   - Groups: **Split** cuts at the playhead in a faster or slower group, both pieces stay in the group and the join no
     longer hitches; arrows and text keep their place in a part when its group plays faster or slower (their times are the

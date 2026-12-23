@@ -2190,6 +2190,8 @@ def build_gui(args):
                 print(f"Drawing with: {in_plain_words(rs, type(self.st.ren.pl.ren_win).__name__)} [{rs}]", flush=True)
                 if "nvidia" not in rs.lower():
                     self.check_nvidia()  # 3.7: an NVIDIA card that can't be used until the computer restarts
+                from .gui_performance import offer_faster_card
+                offer_faster_card(self, rs)  # Windows laptops: the built-in graphics draw, a graphics card waits
             self._make_part_surfaces()
             from .gui_models import make_details
             make_details(self)  # 2026-12-13: models' close-up meshes, made in a thread

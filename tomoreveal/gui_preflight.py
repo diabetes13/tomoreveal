@@ -18,6 +18,12 @@ def human_mb(b):
     return f"{b / 1e6:.0f} MB" if b >= 10e6 else f"{b / 1e6:.1f} MB"
 
 
+def breakable(text):
+    """The text with places where a long file name may go on in the next line (after _ - . /)."""
+    import re
+    return re.sub(r"(?<=\w)([_\-./])(?=\w)", "\\1\u200b", str(text))
+
+
 class Preflight(QtW.QWidget):
     def __init__(self, win):
         super().__init__(); self.win = win; self._shown = None; self.rows = []
@@ -111,9 +117,10 @@ class Preflight(QtW.QWidget):
             mark, col = MARKS[state]
             m = QtW.QLabel(mark); m.setFixedWidth(16); m.setAlignment(QtC.Qt.AlignTop | QtC.Qt.AlignHCenter)
             m.setStyleSheet(f"color:{col}; font-weight:bold" if col else DIM)
-            lab = QtW.QLabel(text); lab.setWordWrap(True); h.addWidget(m); h.addWidget(lab, 1)
-            if action:
-                b = QtW.QPushButton(action); b.setToolTip(text); b.clicked.connect(fn); h.addWidget(b, 0, QtC.Qt.AlignTop)
+            lab = QtW.QLabel(breakable(text)); lab.setWordWrap(True); h.addWidget(m, 0, QtC.Qt.AlignTop)
+            col_ = QtW.QVBoxLayout(); col_.setSpacing(4); h.addLayout(col_, 1); col_.addWidget(lab)
+            if action:  # under its text: beside it, a long file name pushed the page wider than the panel
+                b = QtW.QPushButton(action); b.setToolTip(text); b.clicked.connect(fn); col_.addWidget(b, 0, QtC.Qt.AlignLeft)
             r.setObjectName(f"check_{key}"); r.setProperty("state", state); self.box_lay.addWidget(r)
 
     def _ready_text(self):

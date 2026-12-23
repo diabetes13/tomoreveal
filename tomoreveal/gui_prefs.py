@@ -62,7 +62,9 @@ class Preferences(QtW.QDialog):
         self._movie_rows(lay)  # PLAN-3.7 16
         bb = QtW.QDialogButtonBox(QtW.QDialogButtonBox.Close); bb.rejected.connect(self.reject); lay.addWidget(bb)
         bb.button(QtW.QDialogButtonBox.Close).setToolTip("Close Preferences (changes are kept at once)")
-        self.resize(500, 300)
+        self.setMinimumWidth(500); self.adjustSize()
+        need = lay.heightForWidth(500) if lay.hasHeightForWidth() else lay.sizeHint().height()
+        self.resize(500, max(need, lay.sizeHint().height()))
 
     def _movie_rows(self, lay):
         """Making movies: reuse unchanged parts (off at first), how much to keep, where, and Clear now."""

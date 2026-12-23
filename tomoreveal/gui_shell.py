@@ -185,6 +185,7 @@ class AppBar(QtW.QWidget):
                               "(Ctrl+Shift+P). Click again or press Esc to leave.")
         self.make = QtW.QPushButton("Make movie"); self.make.setObjectName("app_make"); variant(self.make, "filled")
         self.make.setToolTip("Go to the last step: choose what the movie is for and make it")
+        self.make_tip, self.photo_tip = self.make.toolTip(), self.photo.toolTip()
         for b in (self.undo, self.redo, self.theme, self.photo, self.make):
             b.setFocusPolicy(QtC.Qt.TabFocus); lay.addWidget(b)
         self.undo.clicked.connect(lambda: win.editor.undo()); self.redo.clicked.connect(lambda: win.editor.redo())

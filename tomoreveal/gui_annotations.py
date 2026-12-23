@@ -635,6 +635,13 @@ class LabelEditor(QtW.QLineEdit):
         super().keyPressEvent(e); e.accept()
 
 
+def end_label(win):
+    """Keep what was typed in the line over the picture and close it (another step, the slices, photo mode)."""
+    le = getattr(win, "label_editor", None)
+    if le is not None:
+        le.finish()
+
+
 def edit_label(win, aid):
     """A line to type in, over the preview at the item (Enter keeps it, Esc cancels)."""
     a = an.find(win.spec, aid)
@@ -642,21 +649,26 @@ def edit_label(win, aid):
         return
     cur = (a.get("label") or {}).get("text", "") if a["kind"] != "text" else a.get("text", "")
     le = LabelEditor(win.prev); le.setText(cur); le.setPlaceholderText("type the label"); le.setMinimumWidth(200)
+    end_label(win)
+    if win.prev_timer.isActive() and win.st.ren is not None:  # its place on screen comes from the picture with it in it
+        win.prev_timer.stop(); win.do_preview()
     od = win.prev.overlay; r = od.rects().get(f"anntail:{aid}") or od.rects().get(f"ann:{aid}") if od is not None else None
     pt = win.prev.to_widget(r[0][0], r[0][1]).toPoint() if r and win.prev.image_px() else QtC.QPoint(40, 40)
     le.move(max(4, min(pt.x(), win.prev.width() - 210)), max(4, min(pt.y(), win.prev.height() - 30))); le.show(); le.setFocus(); le.selectAll()
     win.label_editor = le
 
     def done():
-        b = an.find(win.spec, aid) if win.spec else None
-        if b is not None and le.isVisible() and not le.cancelled:
+        if getattr(win, "label_editor", None) is not le:
+            return
+        win.label_editor = None; b = an.find(win.spec, aid) if win.spec else None
+        if b is not None and not le.isHidden() and not le.cancelled:
             tgt = b.setdefault("label", {}) if b["kind"] != "text" else b
             if tgt.get("text", "") != le.text():  # 13.2: a plain field: styled words of an older text are dropped
                 tgt.pop("runs", None)
             tgt["text"] = le.text()
             commit(win)
-        le.hide(); le.deleteLater(); win.label_editor = None
-    le.returnPressed.connect(done); le.editingFinished.connect(done)
+        le.hide(); le.deleteLater()
+    le.finish = done; le.returnPressed.connect(done); le.editingFinished.connect(done)
 
 
 def part_on_screen(win):
@@ -668,6 +680,23 @@ def part_on_screen(win):
     if part is not None and part["type"] == "card":
         win.say("A card shows no arrows or text. Move the playhead to another part first.", "err"); return False, None
     return True, (part["id"] if part else None)
+
+
+def to_where_it_shows(win, aid):
+    """The playhead to the first frame that shows a new arrow or text in full: at its part's first frame it is only
+    beginning to fade in, so nothing seemed to happen (2026-12-24)."""
+    plan = win.timeline.canvas.plan; a = an.find(win.spec, aid)
+    if plan is None or a is None or not 0 <= win.frame < len(plan.frames):
+        return
+    pid = plan.frames[win.frame].get("part"); tp = plan.frames[win.frame].get("tp"); fade = float((a.get("show") or {}).get("fade") or 0.0)
+    if tp is None or tp >= fade:
+        return
+    for i in range(win.frame + 1, len(plan.frames)):
+        g = plan.frames[i]
+        if g.get("part") != pid or g.get("tp") is None:
+            return
+        if g["tp"] >= fade:
+            win.timeline.set_frame(i); win.req = {"frame": i}; win.schedule(0); return
 
 
 def add_arrow_at(win, f):
@@ -690,7 +719,7 @@ def add_arrow_at(win, f):
     win.spec.setdefault("annotations", []).append(a); commit(win, select=pid)  # its part is selected: it is in the list
     if hasattr(win, "select_label"):  # 3.7: its settings in the inspector
         win.select_label(("ann", a["id"]))
-    QtC.QTimer.singleShot(0, win, lambda: edit_label(win, a["id"]))
+    to_where_it_shows(win, a["id"]); QtC.QTimer.singleShot(0, win, lambda: edit_label(win, a["id"]))
     win.say("Arrow added. Type its label, drag its tail to turn it, or right-click it for more.", "ok")
     return a
 
@@ -703,7 +732,7 @@ def add_text_at(win, f):
     win.spec.setdefault("annotations", []).append(a); commit(win, select=pid)
     if hasattr(win, "select_label"):  # 3.7: its settings in the inspector
         win.select_label(("ann", a["id"]))
-    QtC.QTimer.singleShot(0, win, lambda: edit_label(win, a["id"]))
+    to_where_it_shows(win, a["id"]); QtC.QTimer.singleShot(0, win, lambda: edit_label(win, a["id"]))
     return a
 
 

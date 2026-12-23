@@ -181,7 +181,8 @@ def start(win, pid):
         win.parts_panel.fill_details(pid)
     strip(win).show(); strip(win).update()
     win.req = {"at": {"part": pid, "u": 0.0}}; win.schedule(0)
-    win.say("Seen from above. Click to add points (each on the top surface under the mouse), drag a point to move it, "
+    win.say("Seen from above. Click to add points (" + ("on a flat plane" if on_plane(part) else "each on the top "
+            "surface under the mouse") + "), drag a point to move it, "
             "or press 'Draw the path' and draw it. Esc or 'Edit from above' again goes back.", "ok")
 
 
@@ -308,8 +309,10 @@ class HeightStrip(QtW.QWidget):
             p.setPen(dim); p.drawText(QtC.QRectF(0, y - 7, x0 - 8, 14), QtC.Qt.AlignRight | QtC.Qt.AlignVCenter, f"z {int(round(z))}")
         p.setPen(dim)
         unit = f", {top * vox / 10:.0f} nm thick" if vox else ""
-        p.drawText(QtC.QRectF(x0, y1 + 1, x1 - x0, 14), QtC.Qt.AlignLeft, "height of each point, in slices (drag up or down)")
-        p.drawText(QtC.QRectF(x0, y1 + 1, x1 - x0, 14), QtC.Qt.AlignRight, f"bottom 0, top {int(top)}{unit}")
+        left, right = "height of each point, in slices (drag up or down)", f"bottom 0, top {int(top)}{unit}"
+        p.drawText(QtC.QRectF(x0, y1 + 1, x1 - x0, 14), QtC.Qt.AlignLeft, left)
+        if p.fontMetrics().horizontalAdvance(left + "   " + right) <= x1 - x0:  # (in a narrow window they lay over each other)
+            p.drawText(QtC.QRectF(x0, y1 + 1, x1 - x0, 14), QtC.Qt.AlignRight, right)
         if not n:
             p.end(); return
         pts = [self._xy(i, n, z) for i, z in enumerate(zs)]

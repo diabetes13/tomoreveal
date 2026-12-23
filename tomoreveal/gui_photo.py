@@ -228,6 +228,9 @@ class Photo:
         self._views = self._before = None; self._sync_act(); w.schedule(0)
 
     def toggle(self, on):
+        if on:
+            from .gui_annotations import end_label
+            end_label(self.win)
         self.enter() if on else self.leave()
 
     def _sync_act(self):

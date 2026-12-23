@@ -168,6 +168,7 @@ FILLS = ("folder_open", "category", "label")  # icons that read well filled (the
 def set_icon(widget, name, size=20, role="on-surface-variant", filled=False):
     """Give a button an icon that follows the theme."""
     widget.setIcon(icon(name, size, role, filled)); widget.setIconSize(QtC.QSize(size, size))
+    _USERS[:] = [u for u in _USERS if u[0]() is not None and u[0]() is not widget]  # (one entry per button)
     _USERS.append((weakref.ref(widget), name, dict(size=size, role=role, filled=filled)))
 
 

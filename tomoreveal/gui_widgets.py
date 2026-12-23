@@ -141,7 +141,7 @@ class FlowLayout(QtW.QLayout):
         text needs, up to the whole line (2026-12-17: "as in the Structures step" showed as "as in the Struc")."""
         hint = it.sizeHint(); w = it.widget()
         if isinstance(w, QtW.QComboBox) and w.sizeAdjustPolicy() == QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon:
-            need = w.fontMetrics().horizontalAdvance(w.currentText()) + 32
+            need = w.fontMetrics().horizontalAdvance(w.currentText()) + 40
             if not w.itemIcon(w.currentIndex()).isNull():
                 need += w.iconSize().width() + 4
             hint = QtC.QSize(max(hint.width(), min(need, room)), hint.height())
@@ -149,16 +149,21 @@ class FlowLayout(QtW.QLayout):
 
     def _place(self, rect, move):
         m = self.contentsMargins(); r = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())
-        x, y, line = r.x(), r.y(), 0
+        x, y, line = r.x(), r.y(), 0; row = []
+
+        def put():  # everything on a line around its middle (labels sat above the boxes beside them)
+            for it, x0, hint in row if move else ():
+                it.setGeometry(QtC.QRect(QtC.QPoint(x0, y + (line - hint.height()) // 2), hint))
+            row.clear()
         for it in self._items:
             if it.isEmpty():
                 continue
             hint = self._hint(it, r.width())
             if x > r.x() and x + hint.width() > r.right() + 1:  # no room left on this line: start the next one
-                x = r.x(); y += line + self._gap; line = 0
-            if move:
-                it.setGeometry(QtC.QRect(QtC.QPoint(x, y), hint))
+                put(); x = r.x(); y += line + self._gap; line = 0
+            row.append((it, x, hint))
             x += hint.width() + self._gap; line = max(line, hint.height())
+        put()
         return y + line - r.y() + m.top() + m.bottom()
 
 
@@ -234,7 +239,7 @@ class Preview(QtW.QLabel):
     def set_note(self, text):
         """A line in the preview corner, e.g. which part's view dragging changes."""
         photo = getattr(getattr(self.nav, "win", None), "photo", None) if self.nav is not None else None
-        self.note.setText(text or ""); self.note.adjustSize(); self.note.setVisible(bool(text) and not getattr(photo, "on", False))
+        self.note.setText(text or ""); self._fit_note(); self.note.setVisible(bool(text) and not getattr(photo, "on", False))
 
     def set_image(self, qimg):
         self._img = qimg; self._rescale()
@@ -257,7 +262,15 @@ class Preview(QtW.QLabel):
             self.cube.place()
 
     def resizeEvent(self, e):
-        super().resizeEvent(e); self._rescale(); self.help_btn.move(self.width() - 30, 8)
+        super().resizeEvent(e); self._rescale(); self.help_btn.adjustSize()
+        self.help_btn.move(self.width() - self.help_btn.width() - 8, 8); self._fit_note()
+
+    def _fit_note(self):
+        """The line in the corner in as many lines as it needs, left of the "?"."""
+        room = max(120, self.help_btn.x() - 20); self.note.setWordWrap(False); self.note.setMaximumWidth(16777215); self.note.adjustSize()
+        if self.note.width() > room:
+            self.note.setWordWrap(True); self.note.setFixedWidth(room); self.note.adjustSize()
+            self.note.setMinimumWidth(0)
 
     def show_help(self):
         from .gui_navigate import HELP

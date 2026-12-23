@@ -6,7 +6,7 @@ from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 from .storyboard import part_name
 from .edits import ann_locked, part_locked
 
-from .gui_theme import TYPE_COLOURS  # noqa: E402 (readable in both themes; also used by the Movie step)
+from .gui_theme import TYPE_COLOURS, ink_on, part_colour  # noqa: E402 (readable in both themes; also used by the Movie step)
 PLAYHEAD = "#ff9f1c"  # (before 3.7; the playhead now takes the design's token "playhead" of the theme)
 
 
@@ -400,7 +400,7 @@ class TimelineCanvas(QtW.QWidget):
             lr = self.lock_rect(pid)
             if lr is not None:
                 p.drawPixmap(lr.toRect(), pixmap("lock", int(lr.width()), "#ffffff"))
-        p.setPen(QtG.QColor("#ffffff")); fm = p.fontMetrics()
+        fm = p.fontMetrics()
         for pid, d in self.parts.items():
             if not d["main"] or pid in merged:
                 continue
@@ -412,6 +412,7 @@ class TimelineCanvas(QtW.QWidget):
             r = QtC.QRectF(x0 + 3, ROW_TOP, max(0.0, x1 - x0 - 6), self.row_h)
             text = num if fm.horizontalAdvance(num + "  ") + fm.horizontalAdvance("Abc…") > r.width() else fm.elidedText(label, QtC.Qt.ElideRight, int(r.width()))
             if fm.horizontalAdvance(text) <= r.width() + 1:
+                p.setPen(QtG.QColor(ink_on(part_colour(part))))
                 p.drawText(r, QtC.Qt.AlignVCenter | QtC.Qt.AlignLeft, text)
         if self.selected in self.parts:
             pen = QtG.QPen(pal.color(QtG.QPalette.Highlight), 2.5); p.setPen(pen); p.setBrush(QtC.Qt.NoBrush)
@@ -940,7 +941,7 @@ class Timeline(QtW.QWidget):
         self.strip = OverviewStrip(self.canvas); self.strip.setVisible(False); lay.addWidget(self.strip)
         lay.addWidget(self.canvas)
         self.scroll = QtW.QScrollBar(QtC.Qt.Horizontal); self.scroll.setVisible(False); lay.addWidget(self.scroll)
-        self.buttons = QtW.QHBoxLayout(); lay.addLayout(self.buttons)
+        self.buttons = QtW.QHBoxLayout(); self.buttons.setContentsMargins(8, 0, 8, 0); lay.addLayout(self.buttons)
         # the zoom bar: [-] ----o---- [+]  [Fit all]  [Zoom to part]  [Compact]
         zb = QtW.QWidget(); zl = QtW.QHBoxLayout(zb); zl.setContentsMargins(0, 0, 0, 0); zl.setSpacing(3); self.zoom_bar = zb
 
@@ -961,7 +962,7 @@ class Timeline(QtW.QWidget):
         self.compact_btn.setToolTip("Lower blocks, for long movies."); self.compact_btn.toggled.connect(self.canvas.set_compact); zl.addWidget(self.compact_btn)
         self._syncing = False
         self.buttons.addStretch(1)
-        self.info_row = QtW.QHBoxLayout(); lay.addLayout(self.info_row)  # (the zoom row is here, not in the buttons: G-21)
+        self.info_row = QtW.QHBoxLayout(); self.info_row.setContentsMargins(8, 0, 8, 4); lay.addLayout(self.info_row)  # (the zoom row is here, not in the buttons: G-21)
         self.info = ElidedLabel(""); self.info.setStyleSheet("color: palette(placeholder-text)")
         self.info_row.addWidget(self.info, 1); self.info_row.addWidget(zb)
         c = self.canvas

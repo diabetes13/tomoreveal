@@ -127,8 +127,10 @@ def build_gui(args):
             QtC.QTimer.singleShot(500, self, self._test_real_shadows)
             # playback in the preview (real time: frames are skipped when drawing is slower than the frame rate)
             self.play_btn = QtW.QPushButton("Play"); self.play_btn.setToolTip("Play the movie in the preview from the playhead (Space)")
-            self.play_btn.clicked.connect(self.toggle_play); self.timeline.buttons.addWidget(self.play_btn)
+            self.play_btn.clicked.connect(self.toggle_play); variant(self.play_btn, "tonal")
+            self.timeline.info_row.insertWidget(0, self.play_btn)  # beside the time, where a player has it
             self.play_timer = QtC.QTimer(self); self.play_timer.setInterval(5); self.play_timer.timeout.connect(self._play_step)
+            self._show_playing(False)
             self.playing = None  # dict(t0, f0, spec, frames, size, drawn) while playing
             self.timeline.part_selected.connect(lambda _p: self.stop_play())
             self._sync_theme()
@@ -685,7 +687,12 @@ def build_gui(args):
             self.playing = dict(t0=time.monotonic(), f0=f0, spec=spec, frames=plan.frames, fps=plan.fps,
                                 size=(w * 2 // 3, h * 2 // 3), drawn=0, last=None)
             self.playing.update(full=self.playing["size"], small=(w // 2, h // 2))
-            self.play_btn.setText("Stop"); self.prev_timer.stop(); self.play_timer.start()
+            self._show_playing(True); self.prev_timer.stop(); self.play_timer.start()
+
+        def _show_playing(self, on):
+            """The Play button says what a click does now."""
+            from .gui_icons import set_icon
+            self.play_btn.setText("Stop" if on else "Play"); set_icon(self.play_btn, "pause" if on else "play_arrow", 20, "on-secondary-container")
 
         def play_part(self, pid):
             """Play only one part in the preview (from its start to its end)."""
@@ -703,7 +710,7 @@ def build_gui(args):
         def stop_play(self):
             if not self.playing:
                 return
-            last = self.playing["last"]; self.playing = None; self.play_timer.stop(); self.play_btn.setText("Play")
+            last = self.playing["last"]; self.playing = None; self.play_timer.stop(); self._show_playing(False)
             if self.prev.note.text() == SKIP_NOTE:
                 self.prev.set_note("")
             if last is not None:  # leave the preview on the frame it stopped at, at full quality
@@ -809,6 +816,8 @@ def build_gui(args):
 
         def _tab_changed(self, i):
             """Another step was opened (3.7: the rail)."""
+            from .gui_annotations import end_label
+            end_label(self)
             if i != self.STEP_MOVIE and getattr(self, "top_edit", None) is not None:  # (2026-12-19)
                 from . import gui_topview
                 gui_topview.leave(self)
@@ -949,7 +958,8 @@ def build_gui(args):
             self.stage_btns["slices" if on else "movie"].setChecked(True)
             if on == self.slices_shown():
                 return
-            self.stop_play(); self.right.setCurrentIndex(1 if on else 0); self.inspector.sync()
+            from .gui_annotations import end_label
+            end_label(self); self.stop_play(); self.right.setCurrentIndex(1 if on else 0); self.inspector.sync()
             if on:
                 self.explore.view.setFocus()
             self.schedule(0)
@@ -983,6 +993,12 @@ def build_gui(args):
                 self._insp_last = "file" if key is not None else "data"
             self.inspector.sync()
 
+        def sync_app_bar(self):
+            """Make movie and Photo at the top need data."""
+            on = self.spec is not None; bar = self.app_bar
+            for b, tip in ((bar.make, bar.make_tip), (bar.photo, bar.photo_tip)):
+                b.setEnabled(on); b.setToolTip(tip if on else "Add a tomogram or a segmentation first")
+
         def show_empty(self):
             for i in range(self.STEP_STRUCTURES, self.STEP_MAKE + 1):
                 self.steps.setTabVisible(i, False)
@@ -993,7 +1009,7 @@ def build_gui(args):
             kept = hasattr(self, "project") and self.project.kept is not None
             self.prev.clear_image("Your movie is kept. Add data, or File ▸ New to start over." if kept else
                                   "Drop files to begin.\n\nA tomogram, a segmentation, or both: the preview appears here.")
-            self.empty.set_kept(kept); self.right.setCurrentIndex(3); self.banner.show_text(""); self.sync_guide()
+            self.sync_app_bar(); self.empty.set_kept(kept); self.right.setCurrentIndex(3); self.banner.show_text(""); self.sync_guide()
             if hasattr(self, "editor"):
                 self.editor.refresh_buttons()  # (nothing to undo here)
 
@@ -1275,6 +1291,7 @@ def build_gui(args):
                 self.name_le.setText(re.sub(r"\.[^.]+$", "", info.get("tomo_name") or "tomogram")[:60] + "_reveal")
             for i in range(self.STEP_STRUCTURES, self.STEP_MAKE + 1):
                 self.steps.setTabVisible(i, True)
+            self.sync_app_bar()
             self.stage_btns["slices"].setEnabled(True)
             self._sync_thresholds(); self.explore.set_data(info)
             self.timeline.setVisible(True); self.go_btn.setEnabled(True); self._sync_stage_bars()

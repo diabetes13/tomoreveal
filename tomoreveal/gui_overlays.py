@@ -94,7 +94,7 @@ class OverlayControls(QtC.QObject):
             rb = QtW.QPushButton("Reset position"); rb.setToolTip("Put it back where it was at first")
             rb.clicked.connect(lambda _=False, n=n: self.reset(n))
             pl = QtW.QComboBox(); pl.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); pl.setMinimumContentsLength(10)
-            pl.addItem("where I dragged it", None)
+            pl.addItem("its own place", None)
             for a in ov.ANCHORS:
                 pl.addItem(ov.PLACE_NAMES[a], a)
             pl.setToolTip(f"Put the {LONG[n].lower()} in one of nine places (or drag it on the picture)")

@@ -25,10 +25,10 @@ REVEAL_ENTRIES = (("Slide back, revealing the segmentation", "reveal"), ("A wall
 REVEAL_TIPS = {"reveal": "The slice slides down through the tomogram and the structures appear above it",
                "reveal_x": "A side section of the tomogram sweeps along X and the structures appear behind it",
                "reveal_y": "A side section of the tomogram sweeps along Y and the structures appear behind it",
-               "walls_close": "A new box cut closes in from the edges of the volume to the middle half. Change the box in "
-                              "the Structures step to choose where the walls stop.",
-               "box_open": "A new box cut opens a hole in the middle of everything, growing from nothing. Change the box "
-                           "in the Structures step to choose how big the hole gets."}
+               "walls_close": "A new box cut closes in from the edges of the volume to the middle half. Change its box "
+                              "under Cuts (Movie step) to choose where the walls stop.",
+               "box_open": "A new box cut opens a hole in the middle of everything, growing from nothing. Change its "
+                           "box under Cuts (Movie step) to choose how big the hole gets."}
 CARD_ENTRIES = (("Title card", "title_card"), ("End card (thank you)", "end_card"), ("Blank card", "card"))
 
 
@@ -179,6 +179,8 @@ class MovieEditor(QtC.QObject):
         self.redo_btn = self._btn("Redo", "Redo (Ctrl+Shift+Z)", self.redo)
         for i, b in enumerate((self.add_btn, self.step_btn, self.split_btn, self.dup_btn, self.del_btn, self.undo_btn, self.redo_btn)):
             tl.buttons.insertWidget(i, b)
+        for b in (self.undo_btn, self.redo_btn):  # (they are in the bar at the top of the window)
+            b.hide()
         tl.resizing.connect(self.resizing); tl.resized.connect(self.resized); tl.moved.connect(self.moved)
         tl.trimming.connect(self.trimming); tl.trimmed.connect(self.trimmed)  # PLAN-3.7 15
         tl.ann_context.connect(self.ann_menu)
@@ -473,8 +475,8 @@ class MovieEditor(QtC.QObject):
         part["cuts"] = {"move": {c["id"]: move}}
         self.insert(part, after)
         self.win.say(("Added walls that close in. " if kind == "walls_close" else "Added a hole that opens. ")
-                     + "The cut waits at its start before this part and stays open after it. Change its box in the "
-                     "Structures step.", "ok")
+                     + "The cut waits at its start before this part and stays open after it. Change its box under "
+                     "Cuts, in the Movie step.", "ok")
 
     # ---- PLAN-3.7 10.3: reveal the inside ----
     def _structure_choices(self):
@@ -1134,7 +1136,7 @@ class PartsPanel(QtW.QWidget):
         sig = (id(spec), tuple(p["id"] for p in spec["shots"]), bool(info.get("has_tomogram")), bool(info.get("has_segmentation")),
                tuple(c["key"] for c in self.win.listed_structures()))  # (5.1 / 5.3: their order, the removed ones)
         if force or sig != self._sig:
-            self._sig = sig; self.rebuild()
+            self._sig = sig; self.rebuild(keep_rows=not force)
         else:
             self.refresh_lines()
             # its boxes may show values that a timeline drag, undo or threshold changed; 3.6: made again only then, so
@@ -1155,45 +1157,61 @@ class PartsPanel(QtW.QWidget):
                            [(c.get("id"), c.get("name")) for c in (w.spec.get("cuts") or []) if isinstance(c, dict)],
                            bool(info.get("has_tomogram")), getattr(w, "multi_pick", None)], sort_keys=True, default=str)
 
-    def rebuild(self):
+    def rebuild(self, keep_rows=False):
+        """The list of lines. keep_rows: the lines of parts still there stay as they are (a movie of 70 parts made every
+        line again for one new part); a line finds its part by its id, so also after Undo, which brings new dicts)."""
         if self.open_id is not None and self.open_id not in [p["id"] for p in self.win.spec["shots"]]:
             self.close_open()  # (2026-12-23: its settings stayed open after Undo or Delete, and did nothing)
-        clear_layout(self.lay); self.rows = {}; keep = self.open_id; self.open_id = None; self._filled = None
+        keep = self.open_id; self.close_open(sync=False)
+        types = {p["id"]: p["type"] for p in self.win.spec["shots"]}
+        if keep_rows and self.rows and types:
+            for pid in [i for i, r in self.rows.items() if types.get(i) != r["type"]]:
+                box = self.rows.pop(pid)["box"]; self.lay.removeWidget(box); box.hide(); box.setParent(None); box.deleteLater()
+        else:
+            clear_layout(self.lay); self.rows = {}
         for i, p in enumerate(self.win.spec["shots"]):
-            box = QtW.QFrame(); box.setFrameShape(QtW.QFrame.StyledPanel); box.setObjectName("part")
-            v = QtW.QVBoxLayout(box); v.setContentsMargins(4, 2, 4, 2); v.setSpacing(2)
-            head = ClickableHeader(); h = QtW.QHBoxLayout(head); h.setContentsMargins(0, 0, 0, 0)
-            head.setToolTip("Click to see the settings of this part on the right of the picture; right-click to duplicate, "
-                            "move or delete it")
-            head.setCursor(QtC.Qt.PointingHandCursor)
-            from .gui_motion import Switch
-            tick = Switch(); tick.setToolTip("Switch off to leave this part out of the movie without deleting it")
-            num = QtW.QLabel(f"{i + 1}"); num.setFixedWidth(18)
-            name = QtW.QLabel(""); dur = QtW.QLabel(""); dur.setStyleSheet(DIM)
-            pid = p["id"]
-            head.setContextMenuPolicy(QtC.Qt.CustomContextMenu)  # 3.7: the ⋮ menu is the right-click menu
-            head.customContextMenuRequested.connect(lambda pos, pid=pid, head=head: self.row_menu(pid).exec(head.mapToGlobal(pos)))
-            stripe = QtW.QFrame(); stripe.setFixedWidth(5); stripe.setObjectName("stripe")  # 3.6: as on the timeline
-            stripe.setStyleSheet(f"QFrame#stripe {{ background: {part_colour(p)}; border-radius: 2px }}")
-            stripe.setToolTip(f"All {TYPE_NAMES.get(p['type'], 'parts of this kind')} have this colour, here and on the timeline")
-            pad = QtW.QLabel(); pad.setToolTip("This part is locked. Select it and click its padlock to change it.")
-            from .gui_icons import pixmap
-            pad.setPixmap(pixmap("lock", 16)); pad.setVisible(False)
-            for w, stretch in ((stripe, 0), (num, 0), (name, 1), (pad, 0), (dur, 0), (tick, 0)):
-                h.addWidget(w, stretch)
-            head.clicked.connect(lambda pid=pid: self.toggle(pid))
-            tick.toggled.connect(lambda on, pid=pid: self.set_on(pid, on))
-            note = QtW.QLabel(""); note.setStyleSheet(DIM); note.setWordWrap(True); note.setContentsMargins(28, 0, 0, 0)
-            v.addWidget(head); v.addWidget(note)
-            self.lay.addWidget(box)
-            self.rows[pid] = dict(box=box, head=head, stripe=stripe, on=tick, num=num, name=name, dur=dur, note=note, pad=pad,
-                                  details=self.details, form=self.form)
-            self.refresh_line(pid)
+            r = self.rows.get(p["id"])
+            if r is None:
+                r = self.rows[p["id"]] = self._new_row(p); self.lay.insertWidget(i, r["box"])
+            elif self.lay.indexOf(r["box"]) != i:
+                self.lay.removeWidget(r["box"]); self.lay.insertWidget(i, r["box"])
+            r["num"].setText(f"{i + 1}")
+            self.refresh_line(p["id"])
         if not self.win.spec["shots"]:
             lab = QtW.QLabel("The movie has no parts. Add one with + Add part."); lab.setStyleSheet(DIM); self.lay.addWidget(lab)
         if keep in self.rows:
             self.open(keep, select=False, front=False)
         self.win.apply_help()
+
+    def _new_row(self, p):
+        """One part's line: its colour, number, name, padlock, length and switch, and the reason when it is left out."""
+        from .gui_icons import pixmap
+        from .gui_motion import Switch
+        pid = p["id"]
+        box = QtW.QFrame(); box.setFrameShape(QtW.QFrame.StyledPanel); box.setObjectName("part")
+        v = QtW.QVBoxLayout(box); v.setContentsMargins(4, 2, 4, 2); v.setSpacing(2)
+        head = ClickableHeader(); h = QtW.QHBoxLayout(head); h.setContentsMargins(0, 0, 0, 0)
+        head.setToolTip("Click to see the settings of this part on the right of the picture; right-click to duplicate, "
+                        "move or delete it")
+        head.setCursor(QtC.Qt.PointingHandCursor)
+        tick = Switch(); tick.setToolTip("Switch off to leave this part out of the movie without deleting it")
+        num = QtW.QLabel(""); num.setFixedWidth(18)
+        name = QtW.QLabel(""); dur = QtW.QLabel(""); dur.setStyleSheet(DIM)
+        head.setContextMenuPolicy(QtC.Qt.CustomContextMenu)  # 3.7: the ⋮ menu is the right-click menu
+        head.customContextMenuRequested.connect(lambda pos: self.row_menu(pid).exec(head.mapToGlobal(pos)))
+        stripe = QtW.QFrame(); stripe.setFixedWidth(5); stripe.setObjectName("stripe")  # 3.6: as on the timeline
+        stripe.setStyleSheet(f"QFrame#stripe {{ background: {part_colour(p)}; border-radius: 2px }}")
+        stripe.setToolTip(f"All {TYPE_NAMES.get(p['type'], 'parts of this kind')} have this colour, here and on the timeline")
+        pad = QtW.QLabel(); pad.setToolTip("This part is locked. Select it and click its padlock to change it.")
+        pad.setPixmap(pixmap("lock", 16)); pad.setVisible(False)
+        for w, stretch in ((stripe, 0), (num, 0), (name, 1), (pad, 0), (dur, 0), (tick, 0)):
+            h.addWidget(w, stretch)
+        head.clicked.connect(lambda: self.toggle(pid))
+        tick.toggled.connect(lambda on: self.set_on(pid, on))
+        note = QtW.QLabel(""); note.setStyleSheet(DIM); note.setWordWrap(True); note.setContentsMargins(28, 0, 0, 0)
+        v.addWidget(head); v.addWidget(note)
+        return dict(box=box, head=head, stripe=stripe, on=tick, num=num, name=name, dur=dur, note=note, pad=pad,
+                    details=self.details, form=self.form, type=p["type"])
 
     def row_menu(self, pid):
         """Duplicate, move or delete one part (the outline's right-click menu)."""

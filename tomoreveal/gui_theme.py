@@ -15,6 +15,15 @@ def part_colour(part):
     return TYPE_COLOURS.get((part or {}).get("type", ""), "#888888")
 
 
+def ink_on(colour):
+    """White or near-black, whichever reads better on `colour` (WCAG contrast; white where both do)."""
+    def lum(c):
+        c = QtG.QColor(c); v = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in (c.redF(), c.greenF(), c.blueF())]
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+    L = lum(colour); white, dark = 1.05 / (L + 0.05), (L + 0.05) / (lum("#101418") + 0.05)
+    return "#ffffff" if white >= 4.3 or white >= dark else "#101418"
+
+
 def part_icon(part, size=12):
     """A small square of the part's colour, for menus that list parts."""
     pm = QtG.QPixmap(size, size); pm.fill(QtG.QColor(part_colour(part)))
@@ -60,7 +69,7 @@ QPushButton { color: %(on-surface)s; background: %(surface-container-low)s; bord
               border-radius: 8px; padding: 4px 12px; min-height: 20px; }
 QPushButton:hover { background: %(surface-container-hover)s; }
 QPushButton:pressed { background: %(surface-pressed)s; border-radius: 6px; }
-QPushButton:checked { background: %(secondary-container)s; color: %(on-secondary-container)s; border-color: %(secondary-container)s; }
+QPushButton:checked { background: %(secondary-container)s; color: %(on-secondary-container)s; border-color: %(primary)s; }
 QPushButton:disabled { color: %(disabled-content)s; background: %(disabled-container)s; border-color: %(disabled-container)s; }
 QPushButton:flat { background: transparent; border: 0px; color: %(primary)s; }
 QPushButton:flat:hover { background: %(surface-hover)s; }
@@ -82,7 +91,7 @@ QToolButton { color: %(on-surface)s; background: %(surface-container-low)s; bord
               border-radius: 8px; padding: 2px 6px; }
 QToolButton:hover { background: %(surface-container-hover)s; }
 QToolButton:pressed { background: %(surface-pressed)s; }
-QToolButton:checked { background: %(secondary-container)s; color: %(on-secondary-container)s; border-color: %(secondary-container)s; }
+QToolButton:checked { background: %(secondary-container)s; color: %(on-secondary-container)s; border-color: %(primary)s; }
 QToolButton:disabled { color: %(disabled-content)s; background: %(disabled-container)s; border-color: %(disabled-container)s; }
 QToolButton[autoRaise="true"] { background: transparent; border: 0px; }
 QToolButton[autoRaise="true"]:hover { background: %(surface-hover)s; }
@@ -102,6 +111,40 @@ QLineEdit { background: %(surface)s; border: 1px solid %(outline-variant)s; bord
             selection-background-color: %(primary)s; selection-color: %(on-primary)s; }
 QLineEdit:focus { border: 2px solid %(primary)s; padding: 2px 5px; }
 QLineEdit:disabled { color: %(disabled-content)s; background: %(surface-container-low)s; }
+QComboBox, QAbstractSpinBox { background: %(surface)s; color: %(on-surface)s; border: 1px solid %(field-edge)s; border-radius: 4px;
+                              min-height: 20px; selection-background-color: %(primary)s; selection-color: %(on-primary)s; }
+QComboBox { padding: 1px 20px 1px 6px; }
+QAbstractSpinBox { padding: 1px 0px 1px 2px; }
+QComboBox:hover, QAbstractSpinBox:hover { border-color: %(primary)s; }
+QComboBox:focus, QAbstractSpinBox:focus { border: 1px solid %(primary)s; }
+QComboBox:disabled, QAbstractSpinBox:disabled { color: %(disabled-content)s; background: %(surface-container-low)s;
+                                                border-color: %(disabled-container)s; }
+QComboBox::drop-down { border: 0px; width: 18px; }
+QComboBox::down-arrow { image: url(%(down-image)s); width: 10px; height: 10px; }
+QComboBox::down-arrow:disabled { image: url(%(down-off-image)s); }
+QComboBox QAbstractItemView { background: %(surface-container)s; color: %(on-surface)s; border: 1px solid %(outline-variant)s;
+                              selection-background-color: %(secondary-container)s; selection-color: %(on-secondary-container)s; }
+QAbstractSpinBox QLineEdit, QComboBox QLineEdit { border: 0px; padding: 0px; background: transparent; }
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { subcontrol-origin: border; width: 16px; border: 0px; background: transparent; }
+QAbstractSpinBox::up-button { subcontrol-position: top right; margin-top: 1px; }
+QAbstractSpinBox::down-button { subcontrol-position: bottom right; margin-bottom: 1px; }
+QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover { background: %(surface-container-high)s; }
+QAbstractSpinBox::up-arrow { image: url(%(up-image)s); width: 8px; height: 8px; }
+QAbstractSpinBox::down-arrow { image: url(%(down-image)s); width: 8px; height: 8px; }
+QAbstractSpinBox::up-arrow:disabled, QAbstractSpinBox::up-arrow:off { image: url(%(up-off-image)s); }
+QAbstractSpinBox::down-arrow:disabled, QAbstractSpinBox::down-arrow:off { image: url(%(down-off-image)s); }
+QScrollBar { background: transparent; border: 0px; }
+QScrollBar:vertical { width: 12px; }
+QScrollBar:horizontal { height: 12px; }
+QScrollBar::handle { background: %(outline-variant)s; border-radius: 4px; margin: 2px; }
+QScrollBar::handle:hover, QScrollBar::handle:pressed { background: %(outline)s; }
+QScrollBar::handle:vertical { min-height: 28px; }
+QScrollBar::handle:horizontal { min-width: 28px; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0px; height: 0px; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QDialog QPushButton:default { background: %(primary)s; color: %(on-primary)s; border-color: %(primary)s; font-weight: 600; }
+QDialog QPushButton:default:hover { background: %(primary-hover)s; }
+QDialog QPushButton:default:disabled { background: %(disabled-container)s; color: %(disabled-content)s; border-color: %(disabled-container)s; }
 QGroupBox { border: 0px; border-top: 1px solid %(outline-variant)s; margin-top: 14px; padding-top: 6px; }
 QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 0px; padding: 0px 4px 0px 0px;
                    color: %(on-surface)s; font-weight: 600; }
@@ -147,10 +190,16 @@ QRadioButton::indicator:disabled { border-color: %(disabled-content)s; }
 def style_sheet(dark):
     """The one application style sheet (design guide-5: level 1), from the colour tokens of the theme."""
     from . import gui_tokens as tk
-    return STYLE % {**tk.theme(dark), "check-image": check_image(tk.colour("on-primary", dark))}
+    t = tk.theme(dark); arrow, off = t["on-surface-variant"], t["disabled-content"]
+    return STYLE % {**t, "field-edge": t["outline"], "check-image": check_image(t["on-primary"]),
+                    "up-image": check_image(arrow, "up"), "down-image": check_image(arrow, "down"),
+                    "up-off-image": check_image(off, "up"), "down-off-image": check_image(off, "down")}
 
 
-def check_image(colour):
+MARKS = {"tick": ((10, 25), (20, 35), (38, 14)), "up": ((8, 33), (24, 16), (40, 33)), "down": ((8, 15), (24, 32), (40, 15))}
+
+
+def check_image(colour, mark="tick"):
     """A tick drawn in `colour`, as a picture file the style sheet can name (2026-12-17: Fusion's tick boxes were
     near-black on the dark window, so unticked boxes could not be seen; the boxes are now drawn by the style sheet,
     which takes the tick only as a file). Kept in TomoReveal's own folder; "" when it cannot be written."""
@@ -158,12 +207,12 @@ def check_image(colour):
     from .project import data_dir
     try:
         folder = os.path.join(data_dir(), "theme"); os.makedirs(folder, exist_ok=True)
-        path = os.path.join(folder, f"tick-{colour.lstrip('#')}.png")
+        path = os.path.join(folder, f"{mark}-{colour.lstrip('#')}.png")
         if not os.path.exists(path):
             img = QtG.QImage(48, 48, QtG.QImage.Format_ARGB32); img.fill(QtC.Qt.transparent)
             p = QtG.QPainter(img); p.setRenderHint(QtG.QPainter.Antialiasing)
             pen = QtG.QPen(QtG.QColor(colour), 7); pen.setCapStyle(QtC.Qt.RoundCap); pen.setJoinStyle(QtC.Qt.RoundJoin); p.setPen(pen)
-            p.drawPolyline([QtC.QPointF(10, 25), QtC.QPointF(20, 35), QtC.QPointF(38, 14)]); p.end()
+            p.drawPolyline([QtC.QPointF(*q) for q in MARKS[mark]]); p.end()
             tmp = path + ".tmp.png"
             if not img.save(tmp, "PNG"):
                 return ""

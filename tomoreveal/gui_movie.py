@@ -479,7 +479,7 @@ class MovieEditor(QtC.QObject):
         else:
             c = cm.new_cut("box", ds.shape, name=f"Cut {n} (hole)", keep="outside")
             move = {"kind": "grow", "ease": "gentle"}; caption = ""
-        self.spec.setdefault("cuts", []).append(c)
+        self.spec.setdefault("cuts", []).append(c); cm.on_everywhere(self.spec, c["id"])
         part = sb.new_part("overview", motion="none", seconds=5.0, caption=caption)
         part["cuts"] = {"move": {c["id"]: move}}
         self.insert(part, after)

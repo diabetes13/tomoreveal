@@ -1156,7 +1156,7 @@ def main_range(plan, part_id):
 DOLLY_MAX = 4.0  # 2026-12-16: a zoom above this narrows the field of view instead of moving the camera closer
 CLOSEUP_ZOOM_MAX = 50.0
 
-JSON_KEYS = ("om", "vgo", "crop", "cutq", "vis", "pop", "swq", "mch", "mfx", "mor", "mpl")
+JSON_KEYS = ("om", "om2", "vgo", "crop", "cutq", "vis", "pop", "swq", "mch", "mfx", "mor", "mpl")
 
 
 def state_key(s):

@@ -27,7 +27,7 @@ DEFAULT_GB = 20
 BOOKKEEPING = ("id", "split_from")  # a part's keys that change no picture
 # frame fields that are only there when some part uses them: empty, they draw exactly as when missing (a first part
 # look gives every frame "lk": {}), so the other parts keep their keys
-EMPTY_AS_MISSING = ("lk", "lkfrom", "vis", "near", "ann", "om", "vgo", "cutq", "cuts", "pop", "mch", "mfx", "mor", "mpl")
+EMPTY_AS_MISSING = ("lk", "lkfrom", "vis", "near", "ann", "om", "om2", "vgo", "cutq", "cuts", "pop", "mch", "mfx", "mor", "mpl")
 
 
 def _default(o):

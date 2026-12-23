@@ -270,6 +270,7 @@ value). `methods._tomogram_words` states it, with nm when the voxel size is know
   `ds.targets_box` of the items), an optional cut `{"normal"}` and an ease (gentle = `smooth01` for turn and spin).
 - `objects.frame_moves` gives the part's frames `om` = {items, R (3×3), c, cut}; before the main phase R is the start,
   after it the end. A **turn** keeps its end R in the following frames until another part moves the same objects.
+  While other objects move, the moves still held are in `om2` (a list, oldest first); `objects.moves_in(frame)` gives them all.
   The camera is never touched: plans differ from the same plan without the move only by `om`.
 - The renderer turns actors, not meshes: `objects.matrix(R, c)` as the VTK user matrix of the object's own actor
   (`_comp_actor`) and its outline actor; the structure shows its `_fx_mesh(k, cids, "rest")`, so the object is not seen

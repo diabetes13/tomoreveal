@@ -18,6 +18,30 @@ def human_mb(b):
     return f"{b / 1e6:.0f} MB" if b >= 10e6 else f"{b / 1e6:.1f} MB"
 
 
+def empty_parts(spec, ds, plan):
+    """Ids of the parts whose picture stays empty all the way through: no slice and no structure. (Every tenth
+    frame, after the first third: what the part before showed is still fading out there.)"""
+    from .storyboard import main_range
+    from .parts import class_spec
+    shown = [c["key"] for k, c in ds.classes.items() if class_spec(spec, ds, k).get("show", True) and not c.get("background")]
+    full, seen, skip = set(), [], {}
+    for i, f in list(enumerate(plan.frames))[::10]:
+        pid = f.get("part")
+        if f.get("phase") != "main" or pid is None:
+            continue
+        if pid not in skip:
+            r = main_range(plan, pid); skip[pid] = r[0] + r[1] // 3 if r is not None and r[1] > 30 else 0
+        if i < skip[pid]:
+            continue
+        if pid not in seen:
+            seen.append(pid)
+        vis = f.get("vis") or {}
+        some = f.get("reveal") and any(float(vis.get(key, 0.0)) < 0.98 for key in shown)
+        if f.get("card") is not None or float(f.get("slice", 0.0) or 0.0) > 0.02 or some:
+            full.add(pid)
+    return [pid for pid in seen if pid not in full] if not (spec.get("fills") or spec.get("models")) else []
+
+
 def breakable(text):
     """The text with places where a long file name may go on in the next line (after _ - . /)."""
     import re
@@ -49,6 +73,10 @@ class Preflight(QtW.QWidget):
             i, p, why = bad[0]; more = f" (and {len(bad) - 1} more)" if len(bad) > 1 else ""
             out.append(("parts", "warn", f"Part {i} can't be drawn and is left out: {why}{more}.", "Go to part",
                         lambda pid=p["id"]: (w.show_step(w.STEP_MOVIE), w.select_part(pid))))
+        elif plan is not None and empty_parts(sp, w.st.ds, plan):
+            pid = empty_parts(sp, w.st.ds, plan)[0]; i = [p.get("id") for p in sp["shots"]].index(pid) + 1
+            out.append(("parts", "warn", f"Part {i} shows nothing: the tomogram is hidden in it and so is every structure.", "Go to part",
+                        lambda: (w.show_step(w.STEP_MOVIE), w.select_part(pid))))
         else:
             out.append(("parts", "ok", "All parts can be drawn.", None, None))
         from . import overlays as ov

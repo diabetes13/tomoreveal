@@ -293,7 +293,7 @@ def card_for(win, step_key, closed):
                     actions=[("Set the voxel size", lambda: win.goto_voxel())])
     if step_key in TIPS and f"tip:{step_key}" not in closed:
         title, text = TIPS[step_key]
-        acts = [("Play", win.start_play)] if step_key == "movie" else []
+        acts = [("Play", win.start_play), ("Ready-made movies", lambda: win.show_ready_made())] if step_key == "movie" else []
         return dict(key=f"tip:{step_key}", tone="tip", title=title, text=text, actions=acts)
     return None
 

@@ -130,6 +130,9 @@ class ProjectManager(QtC.QObject):
         m.addSeparator()
         from . import gui_still
         self.act_picture = m.addAction("Save picture...", lambda: gui_still.save_picture(self.win))
+        self.act_sheet = m.addAction("Save contact sheet...", lambda: gui_still.save_sheet(self.win))
+        self.act_sheet.setToolTip("One page with a numbered picture of every part, its name and its time: for a supplementary "
+                                  "figure or to show someone the movie at a glance")
         self.act_picture.setToolTip("Save the frame at the playhead as a PNG, TIFF or SVG picture, drawn like the movie")
         self.act_merge = m.addAction("Merge layer movies...", lambda: self.win.export.merge_dialog())
         self.act_merge.setToolTip("Lay separate arrow and label movies back over their 3D movie, into one MP4 (no drawing again)")

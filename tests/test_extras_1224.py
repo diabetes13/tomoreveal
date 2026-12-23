@@ -1,0 +1,64 @@
+"""Additions of 2026-12-24: ready-made movies, the contact sheet, and the check for parts that show nothing."""
+import copy
+import json
+
+import numpy as np
+import pytest
+
+import tomoreveal as tr
+from tomoreveal import contact_sheet as cs, ready_made as rm, storyboard as sb
+
+QtCore = pytest.importorskip("PySide6.QtCore")
+from test_navigate import pump, window  # noqa: E402,F401 (fixture)
+
+
+@pytest.mark.parametrize("kind", [k for k, _, _ in rm.KINDS])
+def test_every_ready_made_movie_plays(studio, kind):
+    ds = studio.ds; spec = tr.default_spec(ds); spec["shots"] = rm.make(kind, spec, ds, "Demo")
+    json.dumps(spec); plan = sb.build_plan(copy.deepcopy(spec), ds)
+    assert not plan.problems and len({p["id"] for p in spec["shots"]}) == len(spec["shots"])
+    assert {f["part"] for f in plan.frames} >= {p["id"] for p in spec["shots"]}
+    secs = len(plan.frames) / plan.fps
+    assert {"tour": (25, 60), "teaser": (12, 18), "loop": (11, 14)}[kind][0] <= secs <= {"tour": (25, 60), "teaser": (12, 18), "loop": (11, 14)}[kind][1]
+
+
+def test_the_tour_visits_every_structure_and_picks_one_object(studio):
+    ds = studio.ds; spec = tr.default_spec(ds); shots = rm.make("tour", spec, ds, "Demo")
+    close = [p for p in shots if p["type"] == "focus"]
+    assert [p["caption"] for p in close] == [n for _, _, n in rm.shown_structures(spec, ds)]
+    ves = next(p for p in close if p["caption"] == "vesicles"); mem = next(p for p in close if p["caption"] == "membrane")
+    assert ves["target"].get("component"), "one vesicle, not all of them"
+    lo, hi = ds.target_box(ves["target"], pad=False); assert min(lo[:2]) > 1 and hi[0] < ds.shape[2] - 2
+    assert mem["target"]["class"] and all(p["others"]["opacity"] < 1 for p in close)
+    hidden = copy.deepcopy(spec); hidden["classes"][ves["target"]["class"]]["show"] = False
+    assert "vesicles" not in [p.get("caption") for p in rm.make("tour", hidden, ds)]
+
+
+def test_the_loop_ends_where_it_began(studio):
+    ds = studio.ds; spec = tr.default_spec(ds); spec["shots"] = rm.make("loop", spec, ds); spec["return_to_overview"] = False
+    fr = sb.build_plan(spec, ds).frames; a, b = fr[0]["pose"], fr[-1]["pose"]
+    assert abs((b["az"] - a["az"]) % 360.0) < 1e-6 or abs((b["az"] - a["az"]) % 360.0 - 360.0) < 1e-6
+    step = np.diff([f["pose"]["az"] for f in fr]); assert np.allclose(step, step[0], atol=1e-6), "an even speed"
+
+
+def test_in_the_window(window, tmp_path, monkeypatch):
+    import tomoreveal.gui_still as gs
+    from PIL import Image
+    app, win, errors = window; before = json.dumps(win.spec["shots"])
+    loop = QtCore.QEventLoop(); win.ready_acts["tour"].trigger(); win.worker.finished.connect(loop.quit)
+    if win.worker.isRunning():
+        loop.exec()
+    pump(app, 40)
+    assert win.spec["shots"][0]["type"] == "card" and len(win.spec["shots"]) >= 7 and win.spec["return_to_overview"] is False
+    monkeypatch.setattr(gs, "ask_sheet", lambda w: str(tmp_path / "sheet.png")); win.prev_timer.stop(); win.do_preview()
+    assert gs.save_sheet(win) == str(tmp_path / "sheet.png")
+    im = Image.open(tmp_path / "sheet.png"); assert im.size[0] == 3000 and np.asarray(im).std() > 10
+    win.editor.undo(); pump(app); assert json.dumps(win.spec["shots"]) == before and not errors
+
+
+def test_a_part_that_shows_nothing_is_named(studio):
+    from tomoreveal.gui_preflight import empty_parts
+    ds = studio.ds; spec = tr.default_spec(ds); plan = sb.build_plan(copy.deepcopy(spec), ds); assert empty_parts(spec, ds, plan) == []
+    p = spec["shots"][2]; p["tomogram"] = dict(mode="hidden", opacity=0.4, fade=0.0)
+    p["each"] = {c["key"]: "hide" for c in ds.classes.values()}
+    assert empty_parts(spec, ds, sb.build_plan(copy.deepcopy(spec), ds)) == [p["id"]]

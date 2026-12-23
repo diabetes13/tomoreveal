@@ -761,6 +761,33 @@ class MovieEditor(QtC.QObject):
         p = self.spec["shots"][[q["id"] for q in self.spec["shots"]].index(pid)]
         p["on"] = not p.get("on", True); self.commit(select=pid)
 
+    def ready_made(self, kind):
+        """⋮ ▸ Ready-made movies (ready_made.py): the parts are replaced by a movie made for these data, one Undo step. The
+        objects for its close-ups are looked for in a worker: seconds with a large segmentation."""
+        from . import ready_made as rm
+        import os
+        if self.spec is None or self.win.st.ds is None or not self.free():
+            return
+        if any(edits.part_locked(p) for p in self.spec["shots"]):
+            self.win.say("A part is locked. Unlock it first: a ready-made movie replaces every part.", "err"); return
+        info = self.win.info or {}; got = {}
+        title = os.path.splitext(info.get("tomo_name") or "")[0]
+
+        def put():
+            if got.get("shots") and self.spec is not None:
+                self.spec["shots"] = got["shots"]; first = got["shots"][0]["id"]
+                self.commit(select=first, show=first)
+                name = next(n for k, n, _ in rm.KINDS if k == kind)
+                self.win.say(f"{name}: {len(got['shots'])} parts, ready to change. Undo brings your own parts back.", "ok",
+                             [("Play", lambda: self.win.toggle_play()), ("Undo", lambda: self.undo())], stay=True)
+
+        def job(_log):
+            got["shots"] = rm.make(kind, self.spec, self.win.st.ds, title); return self.win.st.info()
+
+        def then():
+            QtC.QTimer.singleShot(0, self, put); return ""
+        self.win.run_job(job, "Making a movie for your data ...", then)
+
     def reset_default(self):
         self.spec["shots"] = sb.default_parts(rock=False); self.commit(select=None)
         self.win.say("The movie is back to the three default parts. Undo brings your parts back.", "ok")

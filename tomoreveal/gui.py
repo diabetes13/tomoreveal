@@ -317,6 +317,11 @@ def build_gui(args):
             if plan is not None and not self.length_sb.hasFocus():
                 self._setv(self.length_sb, round(seconds_of(plan), 1))
 
+        def show_ready_made(self):
+            """The tip card's button: the menu of ready-made movies, under the mouse."""
+            from .gui_movie import exec_menu
+            exec_menu(self.ready_menu, QtG.QCursor.pos())
+
         def show_side_panel(self, on):
             """View ▸ Side panel (F9): the step's own panel, or its room for the picture (2026-12-24, small windows)."""
             sizes = self.hsplit.sizes()
@@ -1584,8 +1589,13 @@ def build_gui(args):
             self.movie_more = QtW.QToolButton(); self.movie_more.setAutoRaise(True); self.movie_more.setAccessibleName("More")
             from .gui_icons import set_icon
             set_icon(self.movie_more, "more_vert", 20)
-            self.movie_more.setPopupMode(QtW.QToolButton.InstantPopup); self.movie_more.setStyleSheet("QToolButton::menu-indicator { image: none; }"); self.movie_more.setToolTip("More: start the movie again from the default parts")
+            self.movie_more.setPopupMode(QtW.QToolButton.InstantPopup); self.movie_more.setStyleSheet("QToolButton::menu-indicator { image: none; }"); self.movie_more.setToolTip("More: ready-made movies for your data, or start again from the default parts")
             m = QtW.QMenu(self.movie_more); self.movie_more.setMenu(m); m.setToolTipsVisible(True)
+            from .ready_made import KINDS as READY
+            rm = m.addMenu("Ready-made movies"); rm.setToolTipsVisible(True); self.ready_acts, self.ready_menu = {}, rm
+            for kind, name, tip in READY:
+                a = rm.addAction(name, lambda kind=kind: self.editor.ready_made(kind)); self.ready_acts[kind] = a
+                a.setToolTip(tip + ". It replaces the parts you have; Undo brings them back.")
             self.reset_parts_act = m.addAction("Reset to the default movie", lambda: self.editor.reset_default())
             self.reset_parts_act.setToolTip("Slide up, slide back revealing the segmentation, overview. Undo brings your parts back.")
             row.addWidget(self.movie_more); ml.addLayout(row)

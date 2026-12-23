@@ -5,6 +5,7 @@ import base64
 import io
 import os
 
+from PySide6 import QtCore as QtC
 from PySide6 import QtWidgets as QtW
 
 FORMATS = (("PNG picture (.png)", "png"), ("TIFF picture (.tif), for journals", "tif"),
@@ -142,4 +143,52 @@ def save_picture(win):
     finally:
         win.schedule()
     win.say(f"Picture saved: {os.path.basename(path)} ({size[0]} × {size[1]}, {dpi} dpi)", "ok")
+    return path
+
+
+def ask_sheet(win):
+    """Where to save the contact sheet (.png), or None. Tests replace this."""
+    from .gui_photo import default_folder
+    name = (win.name_le.text().strip() if hasattr(win, "name_le") else "") or "tomoreveal"
+    path, _ = QtW.QFileDialog.getSaveFileName(win, "Save contact sheet", os.path.join(default_folder(win), f"{name}_contact_sheet.png"),
+                                              "PNG picture (*.png)")
+    if path and not path.lower().endswith(".png"):
+        path += ".png"
+        if os.path.exists(path):  # (the file dialog asked about the name without its ending)
+            from . import gui_widgets as gw
+            if gw.question(win, "Save contact sheet", f"{os.path.basename(path)} already exists. Replace it?", "Replace") != QtW.QMessageBox.Yes:
+                return None
+    return path or None
+
+
+def save_sheet(win):
+    """File ▸ Save contact sheet...: a picture of every part on one page."""
+    import tomoreveal.gui_still as me
+    from . import contact_sheet as cs
+    from .common import UserError
+    if win.spec is None or win.st.ren is None or not win.st.can_show:
+        win.say("Load data first: the sheet shows the parts of the movie.", "err"); return None
+    if win.gen is not None:
+        win.say("A movie is being made: save the sheet when it is finished.", "err"); return None
+    path = me.ask_sheet(win)
+    if not path:
+        return None
+    win.stop_play(); spec = win.spec_for(); plan = win.st.plan_frame(spec, win.here_req())[0]; ren = win.st.ren
+    d = QtW.QProgressDialog("Drawing the parts ...", "Cancel", 0, 100, win); d.setWindowTitle("Contact sheet")
+    d.setWindowModality(QtC.Qt.WindowModal); d.setMinimumDuration(500)
+
+    def step(i, n):
+        d.setMaximum(n); d.setValue(i); d.setLabelText(f"Drawing part {i + 1} of {n} ...")
+        if d.wasCanceled():
+            raise UserError("Cancelled: no contact sheet was saved.")
+    old = ren.text_ref_h; ren.text_ref_h = None
+    try:
+        img = cs.draw(ren, spec, plan, win.st.ds, step=step); write(img, path, "png", False)
+    except OSError as exc:
+        win.say(f"The contact sheet could not be saved: {exc.strerror or exc}", "err"); return None
+    except UserError as exc:
+        win.say(str(exc), None if d.wasCanceled() else "err"); return None
+    finally:
+        ren.text_ref_h = old; d.reset(); d.deleteLater(); win.schedule(0)
+    win.say(f"Contact sheet saved: {path}", "ok")
     return path

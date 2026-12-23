@@ -501,7 +501,7 @@ class ProjectManager(QtC.QObject):
         text = why if name in why and "could not be opened" in why else f"{name} could not be opened: {why}"
         there = bool(path) and os.path.isfile(pj.previous_path(path))
         self.win.say(text + (" An earlier version of it was kept." if there else ""), "err",
-                     ("Open the earlier version", lambda: self.open_previous(path)) if there else None)
+                     ("Open the earlier version", lambda: self.open_previous(path)) if there else None, stay=there)
         return False
 
     def open_previous(self, path=None):

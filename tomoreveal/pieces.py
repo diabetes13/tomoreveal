@@ -130,14 +130,17 @@ def piece_key(spec, frames, a, b, ctx, blur=False, digests=None):
     names = digests if digests is not None else part_digests(spec)
     order = [p["id"] for p in spec.get("shots") or [] if p.get("on", True)]
     anns = {x.get("id"): x for x in spec.get("annotations") or [] if isinstance(x, dict)}
-    body = []
+    from .overlays import NAMES, part_choice
+    body = []; labels = {}
     for i in range(a, b):
         f = frames[i]; pid = f.get("part")
+        if pid not in labels:  # (a Hold shows the labels of the parts before it: its own settings do not say which)
+            labels[pid] = [part_choice(spec, pid, n) for n in NAMES]
         before = None
         if f.get("phase") == "transition" and pid in order and order.index(pid) > 0:
             before = names.get(order[order.index(pid) - 1])
         shown = sorted((f.get("ann") or {}).keys()) if isinstance(f.get("ann"), dict) else []
-        item = dict(f=_renamed(_plain(f), names), before=before,
+        item = dict(f=_renamed(_plain(f), names), before=before, labels=labels[pid],
                     ann=[_renamed(anns.get(x), names) for x in shown])
         if blur and i + 1 < len(frames):
             item["next"] = _renamed(_plain(frames[i + 1]), names)

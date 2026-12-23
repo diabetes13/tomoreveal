@@ -285,16 +285,17 @@ def add_bar_lengths(frames, spec, ds, w, h, fov, ortho):
             per_part[pid] = auto_length(px_per_voxel(pose, h, fov, ortho) * 10.0 / vox, w) if pid in first or last is None else last
         last = per_part[pid]
     rechoose = {p["id"] for p in spec.get("shots") or [] if isinstance(p, dict) and zooms_in(p)}
-    own = {}  # 2026-12-16: in a zoom-in the bar keeps fitting the picture: a new length once it leaves 7–35 % of the width
+    owner = {p.get("id"): p.get("split_from") or p.get("id") for p in spec.get("shots") or [] if isinstance(p, dict)}
+    own, held = {}, {}  # (held: the last length of a split part, for its next piece) 2026-12-16: in a zoom-in the bar keeps fitting the picture: a new length once it leaves 7–35 % of the width
     for f in frames:  # (its frames after the main phase keep the last length)
         pid = f.get("part")
         if pid not in rechoose or not f.get("pose"):
             continue
         if f.get("phase") == "main":
-            L = own.get(pid, per_part[pid]); ppn = px_per_voxel(f["pose"], h, fov, ortho) * 10.0 / vox
+            L = own.get(pid, held.get(owner.get(pid), per_part[pid])); ppn = px_per_voxel(f["pose"], h, fov, ortho) * 10.0 / vox
             if L is None or not (BAR_LOW * w <= L * ppn <= BAR_HIGH * w):
                 L = auto_length(ppn, w)
-            own[pid] = L
+            own[pid] = held[owner.get(pid)] = L
         if pid in own:
             f["_bar"] = own[pid]
     from .frame_passes import each_state

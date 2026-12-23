@@ -869,6 +869,7 @@ def merge_settings(spec, new, same_grid=True):
                 p["object_move"]["centre"] = None
             p.pop("slice_region", None)  # 10.5: so did a region or a crop of the slice (the part shows the whole slice)
             p.pop("slice_crop", None)
+            p.pop("model_place", None)  # (as the models' own places above)
     return spec
 
 

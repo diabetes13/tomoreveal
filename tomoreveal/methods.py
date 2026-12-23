@@ -267,6 +267,12 @@ def _model_words(spec, ds):
     return out
 
 
+def _and(names):
+    """'A', 'A and B', 'A, B and C'."""
+    names = [str(n) for n in names]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1] if names else ""
+
+
 def _look_words(spec, ds):
     """PLAN-looks 12: a sentence when the look changes what the picture shows: Clay with colour draws every structure
     but the chosen ones in one grey (in the whole movie, or in some parts)."""
@@ -286,6 +292,12 @@ def _look_words(spec, ds):
     elif any(lk.part_style35(spec, (p.get("look") or {})).get("palette") == "clay"
              for p in spec.get("shots") or [] if isinstance(p, dict) and isinstance(p.get("look"), dict)):
         out.append("In some parts, structures other than the ones chosen were drawn in one grey.")
+    painted = [float(x.get(k, 0.0) or 0.0) > 0 for x in [L] + [lk.part_style35(spec, p["look"]) for p in spec.get("shots") or []
+                                                              if isinstance(p, dict) and isinstance(p.get("look"), dict)]
+               for k in ("granulation", "edge_pool", "paper")]
+    if any(painted):  # PLAN-looks 12 (Painted)
+        out.append("Surfaces were drawn in a painted style: their texture and darker edges are for illustration and do not "
+                   "show density.")
     if float(L.get("glow", 0.0) or 0.0) > 0:  # PLAN-looks 9.5 (Wax)
         out.append("Thin parts of the structures were drawn lighter, as if light shone through them; this is for "
                    "illustration and does not show density.")
@@ -312,8 +324,9 @@ def _fill_words(spec, ds):
         src = f["source"]; frm = src.get("from"); kk = ds.id_of(frm) if frm and hasattr(ds, "id_of") else None
         where = (f"the label \"{class_spec(spec, ds, kk).get('name', frm)}\"" if kk is not None
                  else "the space not taken by any structure")
-        n = len([k for k in src.get("leave_out") or [] if not hasattr(ds, "id_of") or ds.id_of(k) is not None])
-        left = f", without the insides of {n} vesicle and organelle structure{'s' if n != 1 else ''}" if n else ""
+        gone = [ds.id_of(k) for k in src.get("leave_out") or []] if hasattr(ds, "id_of") else []
+        gone = [str(class_spec(spec, ds, kk).get("name")) for kk in gone if kk is not None]
+        left = f", without the inside of {_and(gone)}" if gone else ""
         shown = "a soft see-through cloud" if f.get("in_3d") == "cloud" else "a flat colour"
         out.append(f"The space around the structures ({where}{left}) was shown as {shown} for illustration; it is not part of the "
                    "segmentation.")

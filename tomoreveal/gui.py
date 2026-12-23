@@ -11,7 +11,7 @@ import numpy as np
 
 from .common import UserError, VIEWS
 from .demo import make_demo
-from . import edits
+from . import edits, fills as _fills
 from .edits import whole_structure
 from .movie import poster_path
 from .paths import missing_paths, work_out
@@ -1091,7 +1091,7 @@ def build_gui(args):
                 for anc in [a.get("anchor"), a.get("pin")] + list(a.get("more") or []):
                     if isinstance(anc, dict) and anc.get("structure") is not None and anc.get("component") is not None:
                         out.append((anc, "structure"))
-            return out
+            return out + _fills.object_refs(self.spec)
 
         def flip_volume(self, axes):
             """Show the volume flipped (Data step, 3.5). The settings change when the data have."""
@@ -1177,6 +1177,9 @@ def build_gui(args):
                     ref["component"] = int(cid)
                 else:
                     lost += 1
+                    if ref.get("fill") is not None:
+                        ref["lost"] = True
+            _fills.put_refs([ref for ref, _, _ in fix])
             return f"{lost} object{'s' if lost != 1 else ''} in focus could not be found again after the {what}; " \
                    "choose them again in their close-up." if lost else ""
 

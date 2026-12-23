@@ -666,7 +666,7 @@ class FillSettings(QtW.QWidget):
         tex = QtW.QSpinBox(); tex.setRange(0, 100); tex.setSuffix(" %"); tex.setValue(int(round(100 * float(f.get("texture", 0.0) or 0.0))))
         tex.setToolTip("Paint texture: an uneven, painted surface instead of a flat colour")
         tex.valueChanged.connect(lambda v: self.change(lambda f: f.__setitem__("texture", v / 100.0)))
-        self.form.addRow("Opacity", flow_row(op, QtW.QLabel("Paint texture"), tex))
+        self.form.addRow("Opacity", op); self.form.addRow("Paint texture", tex)
         leg = QtW.QLineEdit(f.get("legend") or ""); leg.setPlaceholderText("No row in the legend")
         leg.setToolTip("Type a name to give the fill a row in the legend, under its structure. It ends in "
                        "\"(illustration)\".")

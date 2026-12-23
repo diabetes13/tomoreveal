@@ -277,6 +277,8 @@ def imported(spec, data, mapping, positions="scale", take_look=False, after=None
                 own["on"] = [cut_ids.get(i, i) for i in own["on"]]
             if isinstance(own.get("move"), dict):
                 own["move"] = {cut_ids.get(k, k): v for k, v in own["move"].items()}
+        if isinstance(p.get("section"), dict) and p["section"].get("cut") in cut_ids:  # (its own copy of the cut)
+            p["section"]["cut"] = cut_ids[p["section"]["cut"]]
     have_ann = {a.get("id") for a in spec.get("annotations") or [] if isinstance(a, dict)}
     for a in piece["annotations"]:
         if a.get("id") in have_ann:

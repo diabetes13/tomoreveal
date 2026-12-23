@@ -81,7 +81,7 @@ def leaves_inside(name):
     mitochondria, nuclei."""
     import re
     words = re.findall(r"[a-z]+", str(name).lower())
-    return vesicle_like(name) or any(w in INSIDE_WORDS or w.startswith(("mito", "endopl")) for w in words)
+    return vesicle_like(name) or any(w in INSIDE_WORDS or w.startswith(("mitoch", "endopl")) for w in words)
 
 
 def new_around(spec, ds, **kw):
@@ -666,7 +666,8 @@ def save_cached(key, mask, report):
 
 def rescale(spec, to_point, to_length, to_index):
     """Positions of every fill moved (parts.rescale_spec and flips): points, lines, polygons and slice ranges (kept in
-    order). Objects switched off by hand are switched on again: the objects are numbered afresh on the new grid."""
+    order). Objects chosen by hand are numbered afresh on the new grid: the window finds them again (`object_refs`);
+    without it every object is filled."""
     for f in fills_of(spec):
         s = f["source"]
         if s.get("points"):
@@ -679,6 +680,38 @@ def rescale(spec, to_point, to_length, to_index):
             s["z"] = sorted(to_index(v, "z") for v in s["z"])
         if isinstance(s.get("objects"), list):
             s["objects"] = "all"
+
+
+def object_refs(spec):
+    """[(ref, "structure")] of every object a fill names by its number (the two of a "between" fill, the ones chosen by
+    hand of an inside fill), for the window to find again after a flip or Open smaller; `put_refs` writes them back."""
+    out = []
+    for f in fills_of(spec):
+        s = f["source"]
+        for side in ("a", "b"):
+            if s.get("kind") == "between" and isinstance(s.get(side), (list, tuple)) and len(s[side]) == 2:
+                out.append(({"structure": s[side][0], "component": s[side][1], "fill": f, "side": side}, "structure"))
+        if s.get("kind") == "inside" and isinstance(s.get("objects"), list) and len(s.get("structures") or []) == 1:
+            out += [({"structure": s["structures"][0], "component": c, "fill": f, "side": "objects"}, "structure")
+                    for c in s["objects"]]
+    return out
+
+
+def put_refs(refs):
+    """Write the objects found again (`object_refs`, "lost" ones left out) into their fills."""
+    lists = {}
+    for r in refs:
+        if r.get("fill") is None:
+            continue
+        s = r["fill"]["source"]
+        if r["side"] == "objects":
+            got = lists.setdefault(id(s), (s, []))[1]
+            if not r.get("lost"):
+                got.append(int(r["component"]))
+        elif not r.get("lost"):
+            s[r["side"]] = [r["structure"], int(r["component"])]
+    for s, ids in lists.values():
+        s["objects"] = sorted(set(ids)) or "all"
 
 
 def _xy(to_point, q):
@@ -853,7 +886,7 @@ def compute(spec, ds, f, cancelled=None):
                                                 bridge_nm=f.get("bridge_nm", 16.0), gap=0, open=False), cancelled)  # (no ring left)
             lum = np.zeros(ds.shape, bool) if lum is None else lum
         out = around_mask(base, occ, lum)
-        report = {"filled": int(out.sum()), "from": "label" if base is not None else "free"}
+        report = {"filled": int(out.sum()), "from": "label" if base is not None else "free", "left_out": bool(keep)}
         save_cached(key, out, report)
         return out, report
     elif kind == "drawn":
@@ -871,7 +904,7 @@ def summary(report):
     """'206 objects filled, 48 not' for the inside of structures; '' otherwise."""
     if report.get("from") in ("label", "free"):
         return ("From the background label" if report["from"] == "label"
-                else "The space no structure takes") + ", without the insides of vesicles and organelles"
+                else "The space no structure takes") + (", without the insides of vesicles and organelles" if report.get("left_out", True) else "")
     whole = int(report.get("whole", 0))
     n = sum(v for k, v in report.items() if k in METHODS) - whole; none = int(report.get("none", 0))
     if whole:

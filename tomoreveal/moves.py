@@ -261,16 +261,6 @@ class Rotator:
         return q
 
 
-def turn_poses(fr, base_pose, move, us, lo, hi, ang, centre=None, object_axis=None, margin=1.07):
-    """Poses of the move at each u of us around base_pose's centre (Turn, Spin, Rock, Wobble, Bank around any axis),
-    at one distance for all of them. (Z turns of overviews and close-ups refit per angle in `build_plan`, as before.)"""
-    from .orient import pose_axes
-    back, up = pose_axes(fr, base_pose)
-    rot = rotation_fn(move, ang, axis_vector(move["axis"], back, up, object_axis))
-    r = Rotator(fr, base_pose, rot, lo, hi, centre, margin)
-    return [r(u) for u in us]
-
-
 def part_axis(fr, part, pose, ds=None):
     """(centre, unit axis, kind) of the turn of an overview or close-up whose first main frame has `pose`, for
     View ▸ Show rotation axis (Phase 9.5); None for still parts, wiggles and other kinds of part. The screen's

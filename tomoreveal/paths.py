@@ -235,17 +235,6 @@ def resample(line, n=RAIL_POINTS):
     return np.array([np.interp(t, cum, line[:, i]) for i in range(3)]).T
 
 
-def _spline_rail(line, factor):
-    """Smoothing spline with s = factor * (number of points), resampled evenly."""
-    from scipy.interpolate import splev, splprep
-    line = np.asarray(line, float)
-    keep = np.r_[True, np.linalg.norm(np.diff(line, axis=0), axis=1) > 1e-6]; line = line[keep]
-    if len(line) < 4:
-        return resample(line)
-    tck, _ = splprep(line.T, s=factor * len(line), k=3)
-    return resample(np.array(splev(np.linspace(0, 1, RAIL_POINTS * 3), tck)).T)
-
-
 def _poly_rail(line, degree=3):
     """A polynomial of the position along the line's main direction: very steady, follows only the overall bend."""
     line = np.asarray(line, float); c = line.mean(0)

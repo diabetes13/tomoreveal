@@ -48,7 +48,7 @@ def _things(win):
         out.append(Hit("Structure", nm, "its settings: colour, opacity, smoothing, outline",
                        lambda k=c["key"]: (win.show_step(win.STEP_STRUCTURES), win.select_structure(k))))
     from . import cuts as cm
-    from .gui_cuts import CLIP, select_cut
+    from .gui_cuts import select_cut
     out.append(Hit("Cut", "Whole movie (clip box)", "keep only a part of the tomogram in every part",
                    lambda: win.cuts_panel.open_clip(), "clip crop keep only a part"))
     for c in cm.cuts_of(sp):

@@ -78,10 +78,6 @@ class Framer:
         return c, dist, scale
 
 
-SPIN_AXES = (("around Z (up and down through the slices)", "z"), ("around X", "x"), ("around Y", "y"),
-             ("around the screen's up-down line", "screen"))
-
-
 def _turn(axis, deg):
     """Rotation matrix of deg degrees around the x, y or z axis of the volume, or around any vector (3.6, Rodrigues)."""
     a = math.radians(deg); c, s = math.cos(a), math.sin(a)
@@ -91,9 +87,6 @@ def _turn(axis, deg):
     k = np.asarray(axis, float); k = k / (np.linalg.norm(k) or 1.0)
     K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
     return np.eye(3) + s * K + (1 - c) * (K @ K)
-
-
-CENTRES = (("middle of what is shown", "shown"), ("middle of the whole tomogram", "volume"))  # overview "centre" (3.6)
 
 
 def axis_turn_poses(fr, p0, axis, angles, lo, hi, centre=None):

@@ -1,5 +1,4 @@
 """Settings of a title / end / blank card in the Movie step: background, text and picture blocks, fades."""
-import copy
 import os
 
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
@@ -179,5 +178,3 @@ def card_rows(panel, pid, p, form):
     form.addRow("Fades", _row(fi, fo, then))
 
 
-def copy_blocks(p):
-    return copy.deepcopy(p.get("blocks", []))

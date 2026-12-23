@@ -81,7 +81,7 @@ class Block:
     def draw(self, img, x, y, fill, align="left", box_w=None, stroke=0, stroke_fill=None, shadow=None):
         """Draw onto the RGBA image img with the block's top left at (x, y); box_w: the width to align within.
         shadow: None or (opacity 0..1, blur px): a soft dark shadow under the text."""
-        from PIL import Image, ImageDraw, ImageFilter
+        from PIL import Image, ImageFilter
         if shadow:
             sh = Image.new("RGBA", img.size, (0, 0, 0, 0))
             off = max(1.0, self.px * 0.08)

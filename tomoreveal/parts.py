@@ -61,9 +61,6 @@ def part_region(part):
     return np.minimum(lo, hi), np.maximum(np.maximum(lo, hi), np.minimum(lo, hi) + 1.0)
 
 
-SLICE_AXES = ("z", "x", "y")
-
-
 def span_u(part, j, n):
     """Where the j-th of a part's n main frames is in its whole motion (0..1). A piece of a split part plays its stretch of
     the original's frames (part["span"], docs/dev/split.md), resampled to its own n; a whole part goes from 0 to 1."""
@@ -144,9 +141,6 @@ def slice_region(p):
         return None
     (x0, x1), (y0, y1) = sorted(map(float, r["x"])), sorted(map(float, r["y"]))
     return (x0, y0), (x1, y1)
-
-
-THICKNESSES = (1, 3, 5, 7, 9)  # PLAN-3.7 10.6: slices averaged
 
 
 def thickness_of(spec, part=None):
@@ -561,10 +555,6 @@ def tomo_change(spec, plan, pid, has_tomo=True):
 # Never address a part by its position in the list: use its id.
 # ---------------------------------------------------------------------------------------------------------------
 PART_TYPES = ("slide", "overview", "focus", "hold", "card", "path", "clip")
-PRESETS = ("slide_up", "reveal", "overview", "view", "focus", "hold", "title_card", "end_card", "card", "path")
-CARD_TRANSITIONS = ("fade", "dissolve", "cut")
-
-
 def text_block(text, role="text", size=1.2, x=0.5, y=0.5, anchor="middle-center", color="#ffffff", bold=False, align="center"):
     return dict(kind="text", text=text, role=role, size=size, x=x, y=y, anchor=anchor, color=color, bold=bold, align=align)
 

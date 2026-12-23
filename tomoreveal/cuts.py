@@ -535,10 +535,6 @@ def flip_cuts(spec, grid, axes):
             c["start"] = t0 % 360.0
 
 
-def bin_cuts(spec, r, grid=None):
-    rescale_cuts(spec, lambda p: [float(v) * r for v in p], lambda d: float(d) * r, lambda v, a: v * r, grid)
-
-
 def rescale_cuts(spec, to_point, to_length, to_index, grid=None):
     """Cuts moved with the rest of the settings (parts.rescale_spec)."""
     top = None if grid is None else {"x": grid[2] - 1, "y": grid[1] - 1, "z": grid[0] - 1}
@@ -600,10 +596,6 @@ def reach_of(spec, ds, s=None):
             lo = (1 - share) * np.maximum(lo - m, 0.0) + m; hi = (1 - share) * np.minimum(hi + m, top) + share * top - m
         return lo, hi
     return reach
-
-
-def uses_cuts(spec):
-    return bool(cuts_of(spec))
 
 
 # ---- PLAN-3.7 10.3: cut it open

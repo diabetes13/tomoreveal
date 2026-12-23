@@ -1061,7 +1061,6 @@ SLIDE_ENDS = (("first slice", "first"), ("last slice", "last"), ("where the slic
 SLIDE_AXES = (("Z (through the slices)", "z"), ("X (a side section)", "x"), ("Y (a side section)", "y"),
               ("any angle", "any"))
 STRUCTURES = (("hidden", "none"), ("above the slice", "above"), ("all", "all"), ("leave as they are", "keep"))
-MOTIONS = (("still", "none"), ("rock", "rock"), ("full spin", "spin"))
 # rows of a part's settings that go under "More settings" (3.5), by part type; the unnamed rows after one go with it
 SLICE_MORE = ("Slice crop", "Slice thickness")  # PLAN-3.7 10.5 / 10.6
 MORE_ROWS = {
@@ -1074,13 +1073,11 @@ MORE_ROWS = {
     "clip": ("Caption", "On the picture"),
 }
 EACH_CHOICES = (("as above", ""), ("see-through", "glass"), ("hidden", "hide"))
-FOCUS_MOTIONS = (("orbit around it", "orbit"), ("rock", "rock"), ("wiggle", "wiggle"), ("hold still", "none"))
 HIGHLIGHTS = (("none", "none"), ("pulse (brighter and back)", "pulse"), ("glowing outline", "glow"))
 EFFECTS = (("none", "none"), ("grow in", "grow"))
 OLD_SECTION = ("cross-section sweep (old)", "section")  # (2026-12-15: offered no more, a cut does it; old projects keep it)
 SECTION_DIRS = (("through the slices, top to bottom", "slices"), ("from the viewer's side", "viewer"), ("along the object's longest axis", "axis"))
 GROW_HOW = (("build up from the bottom", "bottom"), ("build up from the slice", "slice"), ("fade in", "fade"))
-OTHERS = (("grey", "grey"), ("hidden", "hide"), ("unchanged", "keep"))
 OTHER_COLOURS = (("grey", "grey"), ("darker", "darken"), ("unchanged colour", "keep"), ("hidden", "hide"))
 
 

@@ -223,9 +223,6 @@ GLASS_OUTLINES = (("all edges", "all"), ("outer edge only", "outer"), ("none", "
 MATERIALS = (("normal", "normal"), ("ceramic (matte, soft sheen)", "ceramic"))  # (PLAN-looks 1: X-ray removed, without_xray)
 MEMBRANE_LOOKS = (("their own colour", "own"), ("see-through (glass)", "glass"), ("solid colour (ceramic)", "cream"))
 CREAM = "#efe7d4"
-BACKGROUNDS = (("black", "black"), ("white", "white"), ("light grey", "lightgrey"), ("gradient (light grey to white)", "gradient"),
-               ("the tomogram slice", "tomogram"), ("sky blue", "sky"), ("cream paper", "paper"), ("warm grey", "clay"),
-               ("warm paper", "paper_warm"))
 PAPERS = ("paper", "paper_warm")  # backgrounds that are paper: Paper colour, Fade into the paper
 BG_COLOURS = {"black": "#000000", "white": "#ffffff", "lightgrey": "#e6e7ea", "darkgrey": "#1c1f26", "gradient": "#ffffff", "tomogram": "#ffffff",
               "sky": "#dcecf7", "paper": "#f6efdf", "clay": "#e9e7e3",
@@ -266,8 +263,6 @@ STYLE35_DEFAULTS = dict(preset="classic", background=None, shadow="none", reach=
                             # 2026-12-23: colours, see-through membranes, outlines and Clay's floor shadow suited to the
                             # background (apply_look switches it on; missing in older projects: drawn as before)
                             "fit_background": False})
-SHADINGS = (("smooth", "smooth"), ("in steps", "bands"), ("flat", "flat"), ("shiny material", "matcap"),
-            ("warm and cool", "warmcool"), ("soft, like wax", "wrap"))
 HIGHLIGHTS = (("none", "none"), ("a shiny spot", "spot"), ("a light rim", "rim"))
 PALETTES = (("their own", "own"), ("pastel", "pastel"), ("bright", "bright"), ("clay (grey)", "clay"),
             ("watercolour", "watercolour"))
@@ -281,7 +276,6 @@ LOOK_LIGHTS = {"front": (((0.0, 0.0, 1.0), 0.7), ((-1.0, 1.0, 1.0), 0.3)),  # a 
                "upper_left": (((-0.35, 0.45, 0.82), 0.7), ((0.0, 0.0, 1.0), 0.3))}
 SLICE_TONES = (("as it is", "none"), ("in the background colour", "background"), ("in clay", "clay"),
                ("darker", "dim"), ("hidden", "hide"))
-DEPTH_TINTS = (("none", "none"), ("towards the background", "paper"), ("towards a pale haze", "haze"))
 LOOK_PRESETS = {
     "classic": dict(background="black", shadow="none", outline="off", between=False, glass=False, depth_fade="off", lighting=False, richer=False),
     "soft": dict(background="white", shadow="medium", outline="thin", outline_colour="dark", between=True, glass=False, depth_fade="medium",

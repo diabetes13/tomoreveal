@@ -62,10 +62,6 @@ def set_item(spec, name, **kw):
     ensure(spec)[name].update(kw)
 
 
-def reset_position(spec, name):
-    d = DEFAULTS[name]; set_item(spec, name, x=d["x"], y=d["y"], anchor=d["anchor"])
-
-
 def ensure(spec):
     """spec["overlays"] with every item present (for the window, which edits it in place)."""
     spec["overlays"] = overlay_settings(spec)

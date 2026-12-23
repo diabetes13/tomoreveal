@@ -4,6 +4,7 @@ import base64
 import contextlib
 import functools
 import io
+import json
 import os
 import queue
 import re
@@ -648,9 +649,23 @@ class Studio:
         return d
 
     # ---- preview / pick ----
+    def _plan_key(self, spec):
+        """What a plan is made from: the dataset's own objects (it replaces them, never edits them) and the settings.
+        Movies with video clips also depend on those files: never the same."""
+        ds = self.ds
+        clips = object() if any(isinstance(p, dict) and p.get("type") == "clip" for p in spec.get("shots") or []) else None
+        return ((ds, ds.tomo, ds.bbox, ds.classes, ds.path_cache, ds.scores, ds.params, clips),
+                (json.dumps(spec, default=repr), len(ds.path_cache), ds.path_async, ds.vox))
+
     def plan_frame(self, spec, req):
-        """(Plan, index of the frame asked for)."""
-        plan = build_plan(spec, self.ds)
+        """(Plan, index of the frame asked for). The last plan is kept while the settings and the data are the same:
+        moving through a long movie worked out every frame of it again for each picture (30 ms with 21 parts)."""
+        data, sig = self._plan_key(spec); kept = getattr(self, "_plan", None)
+        if kept is not None and kept[1] == sig and all(a is b for a, b in zip(kept[0], data)):
+            plan = kept[2]
+        else:
+            plan = build_plan(spec, self.ds)
+            self._plan = (*self._plan_key(spec), plan)  # (building it may have added settings or paths)
         frames, marks, i = self._pick_frame(plan.frames, plan.marks, req)
         return plan, i
 

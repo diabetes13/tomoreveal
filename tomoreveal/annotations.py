@@ -54,7 +54,6 @@ HEADS = (("arrowhead at the end", "end"), ("arrowheads at both ends", "both"), (
          ("no arrowhead", "none"))
 LAYERS = (("Arrows and text", "arrows"), ("Legend and scale bar", "labels"))  # separate transparent movies (6.3)
 DRAW_ON = 1.0  # seconds for a shape to draw itself on ("draw on")
-BEHIND = (("draw normally", "normal"), ("draw faintly", "faint"), ("hide", "hide"))
 GROW = 0.4  # seconds for the shaft to draw from tail to tip
 
 

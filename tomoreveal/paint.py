@@ -99,10 +99,6 @@ def wet_edge(out, idimg, bg, amount, H, xp, nd):
     return out
 
 
-def _host(a):
-    return a.get() if hasattr(a, "get") else a
-
-
 _FIELDS = {}
 
 

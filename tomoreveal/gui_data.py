@@ -6,7 +6,7 @@ selected it shows the settings of the data (Scale, Orientation, Size, Keep only 
 `flip_w`, `size_w` and its own rows); a clicked file shows its own page (`file_box`: Rename, Use as ..., Remove)."""
 import os
 
-from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
+from PySide6 import QtCore as QtC, QtWidgets as QtW
 
 from .gui_theme import DIM
 VOLUMES = ("Volumes (*.mrc *.MRC *.rec *.map *.mrcs *.st *.tif *.tiff *.TIF *.TIFF);;All files (*)")

@@ -396,7 +396,6 @@ class FillFaces:
         """(point grid of the cover 0..1, binned and smoothed) of a mask (z, y, x) in voxel coordinates. The grid is as
         coarse as CLOUD_CELLS allows while it keeps CLOUD_KEEP of the fill (small insides, vesicles, need a finer one),
         and never more than CLOUD_MOST cells."""
-        from scipy import ndimage as nd
         nz, ny, nx = m.shape; total = max(1, int(m.sum()))
         coarse = max(1, int(np.ceil(max(nx, ny) / CLOUD_CELLS)))
         least = max(1, int(np.ceil((nx * ny * nz / CLOUD_MOST) ** (1 / 3))))

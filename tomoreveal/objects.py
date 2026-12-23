@@ -21,7 +21,6 @@ unless "back" (default off for a fade).
 part["go"] = "fade" (missing: as always) / "shrink" / "sink" / "pop": how the structures the part hides go (and come
 back); frames get "vgo" = {key: style} where a structure is on its way, only when some part chooses other than fade.
 """
-import math
 
 import numpy as np
 

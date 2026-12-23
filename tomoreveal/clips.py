@@ -16,23 +16,10 @@ import numpy as np
 
 from .common import UserError
 
-VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".mpg", ".mpeg")
 DIALOG_FILTER = "Movies (*.mp4 *.mov *.m4v *.avi *.mkv *.webm *.mpg *.mpeg)"
 FITS = (("fit (whole picture)", "fit"), ("fill (edges cut off)", "fill"))
 LABELS = (("hide this movie's labels", "hide"), ("show them over the clip", "show"))
 SKIP_AHEAD = 90  # frames: further ahead than this, FFmpeg starts again at the time wanted instead of reading on
-
-
-def is_video(path):
-    return str(path).lower().endswith(VIDEO_EXTS)
-
-
-def clip_of(spec, pid):
-    return next((p for p in spec.get("shots") or [] if p.get("id") == pid and p.get("type") == "clip"), None)
-
-
-def clips_of(spec):
-    return [p for p in spec.get("shots") or [] if isinstance(p, dict) and p.get("type") == "clip"]
 
 
 def start_of(part):
@@ -142,12 +129,6 @@ def reader(path, use="movie"):
                 _READERS.pop(p).close()
         r = _READERS[key] = Reader(path)
     return r
-
-
-def close_all():
-    for r in _READERS.values():
-        r.close()
-    _READERS.clear()
 
 
 def placed(img, size, fit="fit", bg=(0, 0, 0)):

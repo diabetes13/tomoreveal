@@ -113,17 +113,6 @@ class AnnotationMouse:
         (tx, ty), front = ren.project(a["anchor"]["xyz"])
         return (tx, ty) if front else None
 
-    def put_tip(self, a, f):
-        """Move an arrow's tip to f: on the picture (2D), or onto the 3D spot under f (3D; nothing there: unchanged)."""
-        w = self.win
-        if an.is_2d(a):
-            a["tip2d"] = [round(min(1.0, max(0.0, f[0])), 4), round(min(1.0, max(0.0, f[1])), 4)]; return True
-        anc = pick_anchor(w, f)
-        if anc is None:
-            return False
-        a["anchor"] = anc
-        return True
-
     def _follow(self, a, f):
         """During a drag the tip follows the mouse on the picture (2D); it is pinned again on release (3.6, R16)."""
         a["place"] = "2d"; a["tip2d"] = [round(min(1.0, max(0.0, f[0])), 4), round(min(1.0, max(0.0, f[1])), 4)]

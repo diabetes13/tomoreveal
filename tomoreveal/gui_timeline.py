@@ -7,7 +7,6 @@ from .storyboard import part_name
 from .edits import ann_locked, part_locked
 
 from .gui_theme import TYPE_COLOURS, ink_on, part_colour  # noqa: E402 (readable in both themes; also used by the Movie step)
-PLAYHEAD = "#ff9f1c"  # (before 3.7; the playhead now takes the design's token "playhead" of the theme)
 
 
 def playhead_colour():

@@ -33,17 +33,6 @@ def simplify(points, tol=SIMPLIFY_PX):
     return P[keep]
 
 
-def drop_close(points, min_gap=0.5):
-    """Points closer than min_gap to the last kept one are left out (a mouse that holds still sends repeats)."""
-    out = []
-    for p in points:
-        if not out or math.hypot(p[0] - out[-1][0], p[1] - out[-1][1]) >= min_gap:
-            out.append((float(p[0]), float(p[1])))
-    if len(points) and out[-1] != (float(points[-1][0]), float(points[-1][1])):
-        out.append((float(points[-1][0]), float(points[-1][1])))
-    return out
-
-
 def smooth(points, samples=10):
     """A Catmull-Rom curve through the points (the kept points of a freehand stroke)."""
     from .paths import catmull_rom

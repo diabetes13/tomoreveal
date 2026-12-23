@@ -115,10 +115,6 @@ class GalleryTile(QtW.QAbstractButton):
         self.setSizePolicy(QtW.QSizePolicy.Expanding, QtW.QSizePolicy.Fixed); self.setAccessibleName(name)
         self._pics = {}
 
-    def set_why(self, why):
-        """Greyed out with the reason on its line ("Needs a segmentation"), or usable again (why="")."""
-        self.why = why; self.setEnabled(not why); self.update()
-
     def sizeHint(self):  # noqa: N802 (Qt name)
         fm = self.fontMetrics()
         return QtC.QSize(self.pic_w + 40, 6 + self.pic_h + 4 + fm.height() + 2 * QtG.QFontMetrics(self._small()).height() + 8)
@@ -311,48 +307,6 @@ PURPOSE_TIPS = {"talk": "An MP4 in HD (1920 x 1080): plays everywhere, in PowerP
                 "slide": "A .mov with a see-through background, to lay over a coloured slide (Keynote, PowerPoint on a Mac)",
                 "editing": "A large, high-quality .mov (ProRes) for video editing programs",
                 "quick": "A small, fast draft (960 x 540) to check the movie before making it properly"}
-
-
-def purpose_picture(kind, w=PIC_W, h=PIC_H):
-    """A small drawing of what the movie is for."""
-    dpr = 2
-    pm = QtG.QPixmap(w * dpr, h * dpr); pm.setDevicePixelRatio(dpr); pm.fill(QtC.Qt.transparent)
-    p = QtG.QPainter(pm); p.setRenderHint(QtG.QPainter.Antialiasing)
-    p.scale(w / DRAW_W, h / DRAW_H); w, h = DRAW_W, DRAW_H
-    path = QtG.QPainterPath(); path.addRoundedRect(QtC.QRectF(0, 0, w, h), 6, 6); p.fillPath(path, QtG.QColor(STAGE))
-    light = QtG.QColor("#d9dce1"); accent = QtG.QColor(TYPE_COLOURS["overview"]); blue = QtG.QColor(TYPE_COLOURS["slide"])
-    pen = QtG.QPen(light, 2); pen.setCapStyle(QtC.Qt.RoundCap); pen.setJoinStyle(QtC.Qt.RoundJoin)
-    if kind == "talk":  # a screen with a play button
-        p.setPen(pen); p.setBrush(QtC.Qt.NoBrush); p.drawRoundedRect(QtC.QRectF(16, 9, 54, 32), 3, 3)
-        p.drawLine(QtC.QPointF(43, 41), QtC.QPointF(43, 47)); p.drawLine(QtC.QPointF(33, 47), QtC.QPointF(53, 47))
-        p.setPen(QtC.Qt.NoPen); p.setBrush(accent)
-        p.drawPolygon(QtG.QPolygonF([QtC.QPointF(38, 17), QtC.QPointF(51, 25), QtC.QPointF(38, 33)]))
-    elif kind == "paper":  # a page with text and a figure
-        p.setPen(QtC.Qt.NoPen); p.setBrush(light); p.drawRect(QtC.QRectF(28, 6, 30, 42))
-        p.setBrush(blue); p.drawRect(QtC.QRectF(32, 11, 22, 13))
-        p.setPen(QtG.QPen(QtG.QColor("#8a8f98"), 1.5))
-        for y in (29, 33, 37, 41):
-            p.drawLine(QtC.QPointF(32, y), QtC.QPointF(54 if y != 41 else 45, y))
-    elif kind == "slide":  # a slide, see-through where the movie has no structures
-        p.setPen(QtC.Qt.NoPen); p.setBrush(QtG.QColor("#3a6ea5")); p.drawRoundedRect(QtC.QRectF(12, 8, 62, 38), 3, 3)
-        for i in range(5):
-            for j in range(3):
-                if (i + j) % 2 == 0:
-                    p.setBrush(QtG.QColor(255, 255, 255, 50)); p.drawRect(QtC.QRectF(32 + i * 6, 16 + j * 7, 6, 7))
-        p.setBrush(accent); p.drawEllipse(QtC.QPointF(47, 27), 9, 9)
-    elif kind == "editing":  # a film strip
-        p.setPen(QtC.Qt.NoPen); p.setBrush(light); p.drawRect(QtC.QRectF(10, 13, 66, 28))
-        p.setBrush(QtG.QColor(STAGE))
-        for x in range(13, 74, 8):
-            p.drawRect(QtC.QRectF(x, 15, 4, 3)); p.drawRect(QtC.QRectF(x, 36, 4, 3))
-        for i, c in enumerate((blue, accent, QtG.QColor(TYPE_COLOURS["focus"]))):
-            p.setBrush(c); p.drawRect(QtC.QRectF(14 + i * 21, 20, 18, 14))
-    else:  # a quick look: a stopwatch
-        p.setPen(pen); p.setBrush(QtC.Qt.NoBrush); p.drawEllipse(QtC.QPointF(43, 29), 15, 15)
-        p.drawLine(QtC.QPointF(43, 10), QtC.QPointF(43, 14)); p.drawLine(QtC.QPointF(39, 9), QtC.QPointF(47, 9))
-        p.setPen(QtG.QPen(accent, 2.5, QtC.Qt.SolidLine, QtC.Qt.RoundCap)); p.drawLine(QtC.QPointF(43, 29), QtC.QPointF(51, 22))
-    p.end()
-    return pm
 
 
 class PurposeGallery(QtW.QWidget):

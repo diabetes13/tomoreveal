@@ -14,7 +14,6 @@ chooses the data, opening the Look step the look).
 
 The pages are made once. A page's body is filled by its owner (PartsPanel fills the part form, the structures grid
 fills the structure box) and updated in place on a commit, as before (no rebuild on every edit)."""
-from PySide6 import QtCore as QtC
 from PySide6 import QtWidgets as QtW
 
 from .gui_theme import DIM

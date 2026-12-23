@@ -54,8 +54,6 @@ COLOURS = {
 }
 
 CORNER = {'corner-none': 0, 'corner-xs': 4, 'corner-sm': 8, 'corner-md': 12, 'corner-lg': 16, 'corner-lg-inc': 20, 'corner-xl': 28, 'corner-xl-inc': 32, 'corner-xxl': 48, 'corner-full': 999}
-SPACE = {'space-1': 4, 'space-2': 8, 'space-3': 12, 'space-4': 16, 'space-5': 20, 'space-6': 24, 'space-8': 32, 'space-10': 40, 'space-12': 48, 'space-16': 64}
-SIZE = {'control-xs': 32, 'control-sm': 40, 'control-md': 56, 'row': 48, 'icon': 20, 'icon-lg': 24, 'appbar-height': 56, 'rail-width': 96, 'panel-width': 320, 'timeline-part': 40, 'min-target': 32}
 DURATION = {'dur-fast-spatial': 350, 'dur-default-spatial': 500, 'dur-slow-spatial': 650, 'dur-fast-effects': 150, 'dur-default-effects': 200, 'dur-slow-effects': 300}
 
 

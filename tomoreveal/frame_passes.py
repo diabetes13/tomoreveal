@@ -2,7 +2,7 @@
 depth range of the depth fade and the opacity of structures in single parts."""
 import numpy as np
 
-from .parts import chains_hidden_in, focus_box, goes_on, opacity_in, step_of
+from .parts import focus_box, goes_on, opacity_in, step_of
 
 
 OVERVIEW = "(overview)"  # the owner of the depth range after the flight back: the overview of the whole movie

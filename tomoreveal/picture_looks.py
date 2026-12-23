@@ -379,7 +379,7 @@ class PictureLooks:
 
     def _outlines_and_fade(self, img, s, spec, size, L35, transparent):
         xp, nd = self._fx_mods()
-        from .look import FADE_AMOUNT, OUTLINE_PX
+        from .look import FADE_AMOUNT
         W, H = size; out = xp.asarray(img).astype(xp.float32)
         cam = self.pl.renderer.GetActiveCamera(); n, f = cam.GetClippingRange(); ortho = cam.GetParallelProjection()
 

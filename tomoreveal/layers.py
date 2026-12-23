@@ -7,7 +7,6 @@ they are written as straight (not premultiplied) RGBA, which is what FFmpeg's ov
 """
 import json
 import os
-import subprocess
 
 import numpy as np
 

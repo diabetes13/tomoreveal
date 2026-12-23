@@ -415,9 +415,11 @@ class MovieEditor(QtC.QObject):
         from .parts import window_part_defaults
         window_part_defaults(part, bool((self.win.info or {}).get("has_tomogram")))  # (a part made in the window)
         from . import models as M  # 2026-12-16: a model left out of every part (a box marks it) stays out of a new one
-        on = [p for p in self.spec["shots"] if p.get("on", True)]
         for m in M.models_of(self.spec):
             k = M.key_of(m)
+            if k in edits.about(part):
+                continue  # (a close-up of the model itself: it was left out of it, and a grey wall was all there was)
+            on = [p for p in self.spec["shots"] if p.get("on", True) and k not in edits.about(p)]
             if on and all((p.get("each") or {}).get(k) == "hide" for p in on) and k not in (part.get("each") or {}):
                 part["each"] = {**(part.get("each") or {}), k: "hide"}
         edits.insert_part(self.spec, part, after=after)
@@ -979,6 +981,9 @@ class ClickableHeader(QtW.QWidget):
         if e.button() == QtC.Qt.LeftButton:
             self.clicked.emit()
 
+    def mouseDoubleClickEvent(self, e):
+        e.accept()  # (the second click of a double-click closed the settings the first one opened)
+
 
 def _combo(items, current, on_change):
     """A drop-down list of (text, value); on_change(value) when the user picks one."""
@@ -1141,6 +1146,7 @@ class PartsPanel(QtW.QWidget):
                 self.lay.removeWidget(r["box"]); self.lay.insertWidget(i, r["box"])
             r["num"].setText(f"{i + 1}")
             self.refresh_line(p["id"])
+        self.rows = {p["id"]: self.rows[p["id"]] for p in self.win.spec["shots"]}  # (in the movie's order)
         if not self.win.spec["shots"]:
             lab = QtW.QLabel("The movie has no parts. Add one with + Add part."); lab.setStyleSheet(DIM); self.lay.addWidget(lab)
         if keep in self.rows:
@@ -1243,7 +1249,11 @@ class PartsPanel(QtW.QWidget):
 
     # ---- opening and closing ----
     def toggle(self, pid):
-        if self.open_id == pid:
+        plan = self.win.timeline.canvas.plan
+        if self.open_id == pid and plan is not None and sb.part_at_frame(plan, self.win.timeline.frame) != pid \
+                and sb.main_range(plan, pid) is not None:  # (selected, but the picture shows another part: go to it)
+            self.win.req = {"at": {"part": pid, "u": 0}}; self.win.schedule(0)
+        elif self.open_id == pid:
             self.win.clicks.end_for(None); self.close_open(); self.win.selected_part = None; self.win.timeline.set_selected(None)
         else:
             self.open(pid)
@@ -1778,7 +1788,8 @@ class PartsPanel(QtW.QWidget):
         form.addRow("Zoom", slider("zoom", 30, 800, 100, lambda x: f"{x / 100:.2f}x"))
         from .gui_viewcube import AngleRow
         self.angle_row = AngleRow(self.win, pid); self.angle_row.setEnabled(not locked)
-        form.addRow("Turn", self.angle_row)  # typed angles (free rotation Phase 4)
+        fine = Fold("Exact angles", "exact_angles", tip="The same view as typed turns around X, Y and Z")
+        fine.form.addRow(self.angle_row); form.addRow(fine)  # typed angles (free rotation Phase 4)
         for s, val, _, _ in self.view_sliders.values():
             s.setEnabled(not locked)
 

@@ -124,7 +124,7 @@ def save_picture(win):
     if got is None:
         return None
     path, ext, want, transparent, *more = got; dpi = int(more[0]) if more else DPI
-    spec = win.spec_for(); plan, i = win.st.plan_frame(spec, {"t": win.frame / max(1, win.total - 1)})
+    spec = win.spec_for(); plan, i = win.st.plan_frame(spec, win.here_req())
     size = picture_size(win, spec, want); ren = win.st.ren
     win.say("Drawing the picture ...")
     try:

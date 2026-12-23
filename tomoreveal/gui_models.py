@@ -651,7 +651,8 @@ def offer_zoom(win, mid, first):
     shown = [p for p in win.spec.get("shots") or [] if p.get("on", True) and (p.get("each") or {}).get(M.key_of(m)) != "hide"]
     text = (first + " " if first else "") + ("The model itself shows in a zoom-in: add one to see it." if not shown else
                                               "Move or turn it in its settings (Movie step, Models).")
-    win.say(text.strip(), "ok", ("Zoom into it", lambda: win.editor.zoom_to_model(mid, win.editor.anchor())) if not shown else None)
+    win.say(text.strip(), "ok", ("Zoom into it", lambda: win.editor.zoom_to_model(mid, win.editor.anchor())) if not shown else None,
+            stay=not shown)
 
 
 def fit_model(win, mid, structure, point, then=None):

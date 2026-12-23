@@ -22,7 +22,7 @@ from .dragonfly import OrsSession, guess_roi
 from .matching import apply_match, match_volume
 from .movie import render_movie
 from .render import Renderer
-from .storyboard import build_plan, build_timeline, class_spec, default_spec
+from .storyboard import build_plan, build_timeline, class_spec, default_spec, frame_of_place
 from .volumes import (Dataset, bin_volume, binned_shape, clean_labels, guess_kind, load_volume, looks_like_scores, new_version,
                       regrid, score_scale, sidecar_classes)
 
@@ -683,6 +683,8 @@ class Studio:
             i = idx[min(len(idx) - 1, int(float(req["at"].get("u", 0.5)) * len(idx)))] if idx else n - 1
         elif req.get("frame") is not None:
             i = int(req["frame"])
+        elif req.get("place"):  # the same moment of the same part, after an edit (storyboard.place_in)
+            i = frame_of_place(frames, req["place"])
         else:
             i = int(round(float(req.get("t", 0.5)) * (n - 1)))
         return frames, marks, max(0, min(n - 1, i))

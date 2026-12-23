@@ -199,6 +199,9 @@ def build_gui(args):
             for t, d in THEMES:
                 a = QtG.QAction(t, self, checkable=True); a.triggered.connect(lambda _=False, d=d: self.set_theme(d))
                 self.theme_group.addAction(a); tm.addAction(a); self.theme_acts[d] = a
+            a = QtG.QAction("Side panel", self, checkable=True); a.setChecked(True); a.setShortcut(QtG.QKeySequence("F9"))
+            a.setToolTip("Show or hide the panel on the left, so the picture has more room (F9). A step at the left edge brings it back.")
+            a.setStatusTip(a.toolTip()); a.toggled.connect(self.show_side_panel); view.addAction(a); self.panel_act = a
             nm = view.addMenu("Moving around in the preview")
             for key, text in (("nav/swap_buttons", "Swap left and right drag (rotate with the right button)"),
                               ("nav/invert_wheel", "Turn the mouse wheel the other way to zoom in")):
@@ -292,6 +295,19 @@ def build_gui(args):
                     self.say("Double-click a structure to choose the point the view turns around.")
                 self.editor.record()
             self.sync_turning(); self.prev.update()
+
+        def show_side_panel(self, on):
+            """View ▸ Side panel (F9): the step's own panel, or its room for the picture (2026-12-24, small windows)."""
+            sizes = self.hsplit.sizes()
+            if on == (not self.steps.panel.isHidden()):
+                return
+            if on:
+                w = getattr(self, "_panel_w", self.steps.panel.minimumWidth())
+                self.steps.panel.setVisible(True); self.hsplit.setSizes([w, max(200, sizes[1] - w), sizes[2]])
+            else:
+                self._panel_w = sizes[0]
+                self.steps.panel.setVisible(False); self.hsplit.setSizes([0, sizes[0] + sizes[1], sizes[2]])
+            self.schedule(0)
 
         def set_turning(self, key):
             """View ▸ Turning: free or upright, stored in the project (one undo step)."""
@@ -642,11 +658,11 @@ def build_gui(args):
             self.last_movie = None
 
         # ---------- messages and state ----------
-        def say(self, text, kind=None, action=None):
+        def say(self, text, kind=None, action=None, stay=False):
             """A message at the bottom of the stage (3.7: the Snackbar; one place, no status bar). kind None, "ok" or
             "err"; action: (label, function) for one natural next thing, such as Play."""
             self._msg = (text, kind); self._style_message()
-            self.snack.show_message(text or "", kind, action)
+            self.snack.show_message(text or "", kind, action, stay)
 
         def _style_message(self):
             col = message_color(getattr(self, "_msg", ("", None))[1], on_snackbar=True)
@@ -1625,6 +1641,8 @@ def build_gui(args):
 
         def _struct_closeup(self, k=None):
             k = self.selected_structure if k is None else k
+            if k is not None and str(k).startswith("model:"):  # a model: the zoom-in made for models
+                self.editor.zoom_to_model(k[6:].split("#")[0], self.editor.anchor()); return
             if k is not None and self.spec is not None and k in self.spec["classes"]:
                 self.add_focus({"class": k}, self.spec["classes"][k]["name"])
 
@@ -1699,7 +1717,10 @@ def build_gui(args):
                 if self.sname_le.text() != sc.get("name", "") and not self.sname_le.hasFocus() or self.sname_le.property("key") != k:
                     self.sname_le.blockSignals(True); self.sname_le.set_content(sc.get("name", ""), sc.get("name_runs")); self.sname_le.blockSignals(False)
                 self.sname_le.setProperty("key", k); self._paint(self.scol_btn, sc.get("color", "#888888"))
-                self.sclose_btn.setEnabled(rows[k]["mesh"])
+                self.sclose_btn.setEnabled(rows[k]["mesh"]); model = str(k).startswith("model:")
+                self.sclose_btn.setText("Zoom into it" if model else "Add close-up"); self.sfill_btn.setVisible(not model)
+                self.sclose_btn.setToolTip("Add a zoom-in: the camera flies in, and what lies under the model fades into it" if model else
+                                           "Add a close-up of this structure to the movie (after the part under the playhead)")
             for key, row in rows.items():
                 row["w"].mark(key == k or key in self.sel_structs); row["det"].setVisible(key == k)
             if hasattr(self, "cuts_panel"):
@@ -2148,8 +2169,15 @@ def build_gui(args):
 
         def screen_state(self, spec):
             """(state, spec) of the frame at the playhead as the preview shows it (photo mode saves exactly that)."""
-            plan, i = self.st.plan_frame(spec, {"t": self.frame / max(1, self.total - 1)})
+            plan, i = self.st.plan_frame(spec, self.here_req())
             return self._held(plan.frames[i], i), spec
+
+        def here_req(self):
+            """The place on screen, for a picture of the changed movie: the same moment of the same part (2026-12-24; it was
+            the same share of the whole movie, so a new length put another part in the picture and the next edit seemed to
+            do nothing)."""
+            from .storyboard import place_in
+            return {"place": place_in(self.timeline.canvas.plan, self.frame)}
 
         def do_preview(self, quick=False, rough=None):
             """Draw the picture at the playhead (or self.req). quick: 2/3 size while something moves, and with rough
@@ -2160,7 +2188,7 @@ def build_gui(args):
             QtC.QTimer.singleShot(0, self.font_note)  # (13.2: after this picture, which may have asked for a missing font)
             if self.slices_shown():
                 self.explore._range_text(); self.explore.refresh()
-                req = self.req or {"t": self.frame / max(1, self.total - 1)}; self.req = None  # 2026-12-23: the timeline follows
+                req = self.req or self.here_req(); self.req = None  # 2026-12-23: the timeline follows
                 spec = self.spec_for(); plan, i = self.st.plan_frame(spec, req)  # too (it kept showing parts already deleted)
                 self.frame, self.total = i, len(plan.frames)
                 if self.selected_part not in {p["id"] for p in self.spec["shots"]}:
@@ -2168,7 +2196,7 @@ def build_gui(args):
                 self.timeline.set_plan(plan, self.spec, self.st.ds); self.timeline.set_frame(i); self.timeline.set_selected(self.selected_part)
                 self.parts_panel.refresh_lines(); self.go_btn.setEnabled(any(p.get("on", True) for p in self.spec["shots"]))
                 return
-            spec = self.spec_for(); req = self.req or {"t": self.frame / max(1, self.total - 1)}; self.req = None
+            spec = self.spec_for(); req = self.req or self.here_req(); self.req = None
             plan, i = self.st.plan_frame(spec, req); frames = plan.frames
             w, h = self.st._psize(spec); size = (w * 2 // 3, h * 2 // 3) if quick else (w, h)
             self.st.ren.preview_part = self.selected_part

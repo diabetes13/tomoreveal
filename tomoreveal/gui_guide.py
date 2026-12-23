@@ -23,6 +23,7 @@ from .gui_icons import pixmap, set_icon
 from .gui_theme import is_dark, restyle, variant
 
 SNACK_MS, SNACK_ACTION_MS, SNACK_PROBLEM_MS = 4000, 10000, 8000
+SNACK_OFFER_MS = 120000  # an offer that is the natural next step (Zoom into it): it went away before it was read
 
 
 def _bold(label, factor=1.0):
@@ -72,7 +73,7 @@ class Snackbar(_Floating):
         self.more = []  # (2026-12-16: further choices beside the first, e.g. Fade / Fly away / Shrink / Sink)
         self._h = h
 
-    def show_message(self, text, kind=None, action=None):
+    def show_message(self, text, kind=None, action=None, stay=False):
         """text (empty: hide), kind None / "ok" / "err", action (label, function), a list of them, or None."""
         for b in self.more:
             b.hide(); b.setParent(None); b.deleteLater()
@@ -91,7 +92,7 @@ class Snackbar(_Floating):
         else:
             self._fn = None; self.action.hide()
         self.show(); self.place()
-        self.timer.start(SNACK_ACTION_MS if action else SNACK_PROBLEM_MS if kind == "err" else SNACK_MS)
+        self.timer.start(SNACK_OFFER_MS if stay else SNACK_ACTION_MS if action else SNACK_PROBLEM_MS if kind == "err" else SNACK_MS)
         self.setAccessibleName(text)  # read out as a status
 
     def place(self):

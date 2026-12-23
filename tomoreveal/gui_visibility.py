@@ -91,7 +91,8 @@ def refresh_eyes(win):
                                        f"{win.spec['shots'].index(part) + 1}: {sb.part_name(part, win.spec, win.st.ds)}")
         win.vis_scope.part_lbl.setStyleSheet("")
     else:
-        win.vis_scope.part_lbl.setText("Select a part on the timeline to hide structures in that part only."
+        win.vis_scope.part_lbl.setText("No part is selected, so the eyes act on the whole movie. Select a part on the timeline to "
+                                       "hide structures in that part only."
                                        if win.vis_scope.combo.currentData() == "part" else "")
         win.vis_scope.part_lbl.setStyleSheet(DIM)
     hiding = {p["id"]: sb.hidden_in(p) for p in win.spec["shots"]}
@@ -108,7 +109,7 @@ def refresh_eyes(win):
         else:
             gone = k in hiding.get(part["id"], set())
             if not on:
-                row["cb"].set_state(False, enabled=False, tip="Hidden in the whole movie: switch the eyes to 'the whole movie' to show it")
+                row["cb"].set_state(False, tip="Hidden in the whole movie; click to show it in this part only")
             else:
                 row["cb"].set_state(not gone, dot=gone, tip=("Hidden in this part only; click to show it here" if gone else
                                                              "Shown in this part; click to hide it in this part only"))
@@ -121,9 +122,56 @@ def eye_toggled(win, c, on):
     part = _part(win) if win.vis_scope.scope() == "part" else None
     if part is None:
         win._show_set(c, on); win.editor.record()
+    elif not (win.spec["classes"].get(c["key"]) or {}).get("show", True):
+        show_only(win, part["id"], c["key"])
     else:
         set_hidden(win, part["id"], c["key"], not on)
+        _say_where(win, part["id"], c["key"], not on)
     refresh_eyes(win)
+
+
+def _name(win, key):
+    return (win.spec["classes"].get(key) or {}).get("name", key)
+
+
+def _say_where(win, pid, key, hidden):
+    """After an eye in the Structures step: in which part, and a button for the whole movie."""
+    p = win.parts_panel.part(pid)
+    if p is None or not hidden:
+        return
+    n = win.spec["shots"].index(p) + 1
+
+    def everywhere():
+        q = win.parts_panel.part(pid)
+        if q is not None and (q.get("each") or {}).get(key) == "hide":
+            each = {k: v for k, v in q["each"].items() if k != key}
+            if each:
+                q["each"] = each
+            else:
+                q.pop("each")
+        win.spec["classes"].setdefault(key, {})["show"] = False; win.editor.commit(); refresh_eyes(win)
+    win.say(f"{_name(win, key)} is hidden in part {n} only.", "ok", ("Hide in the whole movie", everywhere))
+
+
+def show_only(win, pid, key):
+    """The structure in part pid and in no other part (2026-12-24): switched on in the movie and hidden in the other
+    parts, one Undo step."""
+    spec = win.spec; p = win.parts_panel.part(pid)
+    if p is None:
+        return
+    others = [q for q in spec["shots"] if q["id"] != pid and q["type"] not in ("card", "clip")]
+    if any(edits.part_locked(q) for q in [p] + others):
+        win.say("A part is locked. Unlock it to change what it shows.", "err"); refresh_eyes(win); return
+    spec["classes"].setdefault(key, {})["show"] = True
+    for q in others:
+        q["each"] = {**(q.get("each") or {}), key: "hide"}
+    own = {k: v for k, v in (p.get("each") or {}).items() if not (k == key and v == "hide")}
+    if own:
+        p["each"] = own
+    else:
+        p.pop("each", None)
+    win.editor.commit(); refresh_eyes(win)
+    win.say(f"{_name(win, key)} now shows in part {spec['shots'].index(p) + 1} only.", "ok")
 
 
 def set_hidden(win, pid, key, hide):
@@ -176,6 +224,8 @@ class PartEyes(QtW.QWidget):
         for r, c in enumerate(structs):
             k = c["key"]; eye = EyeButton(); eye.toggled.connect(lambda on, k=k: self._toggled(k, on))
             eye.setToolTip("Shown in the selected part; click to hide it in this part only")
+            eye.setContextMenuPolicy(QtC.Qt.CustomContextMenu)
+            eye.customContextMenuRequested.connect(lambda pos, k=k, eye=eye: self._menu(k, eye.mapToGlobal(pos)))
             sw = QtW.QLabel(""); sw.setFixedSize(12, 12); name = QtW.QLabel("")
             op = QtW.QSpinBox(); op.setRange(0, 100); op.setSuffix(" %"); op.setValue(100); op.setKeyboardTracking(False)
             op.setToolTip("Opacity of this structure in the selected part only, as a share of its opacity in the movie "
@@ -212,7 +262,7 @@ class PartEyes(QtW.QWidget):
             if part is None:
                 e["eye"].set_state(on, enabled=False, tip="Select a part on the timeline first")
             elif not on:
-                e["eye"].set_state(False, enabled=False, tip="Hidden in the whole movie (Structures step)")
+                e["eye"].set_state(False, tip="Hidden in the whole movie; click to show it in this part only")
             else:
                 gone = k in hidden
                 e["eye"].set_state(not gone, dot=gone, tip=("Hidden in this part only; click to show it here" if gone else
@@ -225,6 +275,16 @@ class PartEyes(QtW.QWidget):
 
     def _toggled(self, k, on):
         part = _part(self.win)
-        if part is not None:
+        if part is not None and not (self.win.spec["classes"].get(k) or {}).get("show", True):
+            show_only(self.win, part["id"], k)
+        elif part is not None:
             set_hidden(self.win, part["id"], k, not on)
         refresh_eyes(self.win)
+
+    def _menu(self, k, pos):
+        part = _part(self.win)
+        if part is None:
+            return
+        m = QtW.QMenu(self)
+        m.addAction("Show only in this part", lambda: show_only(self.win, part["id"], k))
+        m.exec(pos)

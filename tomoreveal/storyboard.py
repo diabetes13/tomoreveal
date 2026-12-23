@@ -812,7 +812,13 @@ def build_plan(spec, ds):
                         angles = [va + turn(k / 72) for k in range(73)]
                         fits = [fr.fit(lo, hi, vt, a2, 1.07, oc) for a2 in angles]
                         steady = (max(f["dist"] for f in fits), max(f["scale"] for f in fits))
-                main = (lambda u, turn=turn, vw=vw, oc=oc, steady=steady, ku=ku: dict(pose=ov(turn(u), vw, oc, steady, ku)))
+                poses = {}  # by angle: a still overview is one pose, not worked out again for each of its frames
+
+                def main(u, turn=turn, vw=vw, oc=oc, steady=steady, ku=ku, poses=poses):
+                    d = turn(u)
+                    if d not in poses:
+                        poses[d] = ov(d, vw, oc, steady, ku)
+                    return dict(pose=dict(poses[d]))
                 start_pose = ov(0.0, vw, oc, steady, ku)
             main = with_start_ease(main, part)  # 3.6: a rock or spin starts gently
             ep = part if m in ("spin", "turn") else None  # "slow down at the end" suits a spin, not a rock (it already ends at rest)

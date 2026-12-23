@@ -62,6 +62,27 @@ def keep_free(v, tilt, az, rot):
                          or (az is not None and abs(float(az) - float(v.get("az", 0))) > 1e-6)):
         v.pop("rot")
 
+_LIBRARIES = None
+
+
+def libraries():
+    """The thread that loads the 3D and image libraries (once per program): started when the window is there, so that the
+    first files do not wait for it and the window does not stand still while its renderer is made (0.4 s)."""
+    global _LIBRARIES
+    if _LIBRARIES is None:
+        import importlib
+        import threading
+
+        def load():
+            for name in ("pyvista", "pyvista.plotting", "scipy.ndimage", "skimage.measure"):
+                try:
+                    importlib.import_module(name)
+                except Exception:  # (said where it is needed)
+                    traceback.print_exc()
+        _LIBRARIES = threading.Thread(target=load, daemon=True); _LIBRARIES.start()
+    return _LIBRARIES
+
+
 def build_gui(args):
     from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
     from .gui_data import DataPanel, clear_layout
@@ -1105,6 +1126,7 @@ def build_gui(args):
                         raise UserError("Cancelled: nothing was changed.")
                     log(m)
                 checked.cancelled = lambda: self._job_cancel  # flat sheets made during a load check it (3.7 3.2.2)
+                libraries().join()  # (never two threads loading them at once)
                 with st._rollback():
                     return fn(checked)
             self.worker = Worker(job); self._then = then
@@ -2202,6 +2224,19 @@ def build_gui(args):
                         state = gui_turn.as_view(self, state, v)
             return self.photo.state(state) if getattr(self, "photo", None) is not None else state
 
+        def _turned_plan(self):
+            """(plan, frame) for the quick pictures of a drag that turns the view, or None: the plan on screen. The
+            picture shows the turned view itself (`_held`), so the movie need not be planned again for every move of the
+            mouse (70 ms with 15 parts); the full picture after the drag plans it."""
+            hold = getattr(self, "_view_hold", None); plan = self.timeline.canvas.plan
+            if self._drag0 is None or self._drag0[0] == "closeup" or hold is None or plan is None or \
+                    self.fresh is not None or self.top_edit is not None or not hold[0] == self.shown_frame() == self.frame or \
+                    self.req not in (None, {"frame": hold[0]}) or not 0 <= hold[0] < len(plan.frames) or \
+                    plan.frames[hold[0]].get("card"):
+                return None
+            self.req = None
+            return plan, hold[0]
+
         def screen_state(self, spec):
             """(state, spec) of the frame at the playhead as the preview shows it (photo mode saves exactly that)."""
             plan, i = self.st.plan_frame(spec, self.here_req())
@@ -2231,11 +2266,21 @@ def build_gui(args):
                 self.timeline.set_plan(plan, self.spec, self.st.ds); self.timeline.set_frame(i); self.timeline.set_selected(self.selected_part)
                 self.parts_panel.refresh_lines(); self.go_btn.setEnabled(any(p.get("on", True) for p in self.spec["shots"]))
                 return
-            spec = self.spec_for(); req = self.req or self.here_req(); self.req = None
-            plan, i = self.st.plan_frame(spec, req); frames = plan.frames
+            spec = self.spec_for(); turned = self._turned_plan() if quick else None
+            if turned is not None:
+                plan, i = turned
+            else:
+                asked = self.req is not None; req = self.req or self.here_req(); self.req = None
+                plan, i = self.st.plan_frame(spec, req); hold = getattr(self, "_view_hold", None)
+                if hold is not None and not asked and hold[0] == self.shown_frame() == self.frame:  # the same place, with another number: flights
+                    self._view_hold = (i, hold[1])  # before it got longer (the turned view was let go, and the picture jumped)
+            frames = plan.frames
             w, h = self.st._psize(spec); size = (w * 2 // 3, h * 2 // 3) if quick else (w, h)
             self.st.ren.preview_part = self.selected_part
             state, dspec = self._held(frames[i], i), spec; self._shown_i = i
+            if turned is not None:
+                from .gui_turn import with_depth_range
+                state = with_depth_range(self, state)
             from . import cuts as _cuts
             self._shown_cuts = _cuts.active(dspec, state, self.st.ds.shape, _cuts.reach_of(dspec, self.st.ds, state))  # (the cut outlines drawn over this frame)
             if self.top_edit is not None:  # 3.6: the path being edited, seen from above (the settings are unchanged)
@@ -2862,7 +2907,7 @@ def build_gui(args):
     setup_crash_log()
     from . import fonts
     fonts.warm()  # PLAN-3.7 13.2: the fonts of this computer, found in the background (cached in TomoReveal's folder)
-    win = Main(); win.show()
+    win = Main(); win.show(); QtC.QTimer.singleShot(300, win, libraries)
     if not getattr(args, "headless", False):
         win._hang_watch = start_hang_watch(win)
 

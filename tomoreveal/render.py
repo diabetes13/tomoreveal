@@ -501,8 +501,14 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             fr_img = self._apply_vignette(fr_img, self._vig, transparent)
         if float(L35.get("paper", 0.0) or 0.0) > 0 and not transparent:  # PLAN-looks 8: paper grain, fixed to the picture
             from .paint import apply_paper
-            xp, _ = self._fx_mods(); a = xp.asarray(fr_img).astype(xp.float32)
-            fr_img = xp.clip(xp.round(apply_paper(a, float(L35["paper"]), xp)), 0, 255).astype(xp.uint8)
+            from .look import THREADS, bands, in_threads
+            from .paint import paper_grain
+            xp, _ = self._fx_mods(); H = fr_img.shape[0]; paper_grain(fr_img.shape[1], H)  # (made once, not in every thread)
+
+            def rows(ab):
+                a = xp.asarray(fr_img[ab[0]:ab[1]]).astype(xp.float32)
+                return xp.clip(xp.round(apply_paper(a, float(L35["paper"]), xp, (ab[0], H))), 0, 255).astype(xp.uint8)
+            got = in_threads(rows, bands(H, THREADS if xp is np else 1)); fr_img = got[0] if len(got) == 1 else np.concatenate(got)
         return to_host(fr_img)
 
     def draw_card(self, s, spec, size, aa=False, transparent=False, annotate=True):

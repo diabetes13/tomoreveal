@@ -56,7 +56,9 @@ def blend(a, b, q, via="dissolve", transparent=False):
             else:
                 out[k] = _mix(a[k], b[k], q, via, False)
         return out
-    return np.clip(np.round(_mix(a.astype(np.float32), b.astype(np.float32), q, via, True)), 0, 255).astype(np.uint8)
+    from .look import bands, in_threads  # (in bands of rows, in threads: the same numbers)
+    return np.concatenate(in_threads(lambda r: np.clip(np.round(_mix(a[r[0]:r[1]].astype(np.float32), b[r[0]:r[1]].astype(np.float32),
+                                                                     q, via, True)), 0, 255).astype(np.uint8), bands(a.shape[0])))
 
 
 def composite(base, layers):

@@ -31,6 +31,12 @@ def fmt_time(t):
     return f"{t // 60} min {t % 60:02d} s" if t >= 90 else f"{t} s"
 
 
+def run_menu(menu, pos):
+    """Show a menu made for this one click, and delete it afterwards (2026-12-24: every right-click left its menu in the
+    window)."""
+    menu.exec(pos); menu.deleteLater()
+
+
 SETTLE = 350  # ms after the last click on a number box's arrows before it counts
 
 

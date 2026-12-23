@@ -216,12 +216,16 @@ def duplicate_part(spec, part_id):
     p = copy.deepcopy(spec["shots"][i]); p["id"] = new_id(); p.pop("lock", None); p.pop("split_from", None)  # the copy can be changed
     section_was = (p.get("section") or {}).get("cut") if isinstance(p.get("section"), dict) else None
     own = _own_section_cut(spec, p)
-    cuts.also_in(spec, part_id, p["id"])
+    same_things(spec, part_id, p["id"])
     if own is not None:  # (only its own copy of the cross-section's cut is on in it)
         was = cuts.find(spec, section_was); was["only_in"] = [x for x in cuts.parts_of(was) or [part_id] if x != p["id"]]; spec["cuts"].append(own)
-    _duplicate_annotations(spec, part_id, p["id"])
     spec["shots"].insert(i + 1, p)
     return spec
+
+
+def same_things(spec, pid, new):
+    """Part `new`, made from part `pid`, has the cuts, arrows and text made for that one."""
+    cuts.also_in(spec, pid, new); _duplicate_annotations(spec, pid, new)
 
 
 def _own_section_cut(spec, p):
@@ -511,6 +515,13 @@ class History:
         """The state shown now differs from the stored one (locked parts kept their settings over an undo): store that."""
         if self.pos >= 0:
             self.states[self.pos] = copy.deepcopy(spec)
+
+    def called_off(self, spec):
+        """The newest change was taken back because its job was cancelled or failed: spec is what holds now, and a step
+        that then changes nothing goes."""
+        self.replace_current(spec)
+        if self.pos > 0 and self.states[self.pos - 1] == self.states[self.pos]:
+            del self.states[self.pos]; self.pos -= 1
 
     @property
     def current(self):

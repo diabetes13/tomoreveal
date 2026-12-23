@@ -97,6 +97,8 @@ class CutsPanel(QtW.QWidget):
         if pid is not None:  # 2026-12-13: a cut is for a moment of the movie; the clip box is for all of it
             c["only_in"] = [pid]
         w.spec.setdefault("cuts", []).append(c)
+        if pid is None:
+            cm.on_everywhere(w.spec, c["id"])
         w.editor.commit(); select_cut(w, c["id"])
         where = f"on in {where_words(w, c)} only" if pid is not None else "on in every part (no part was selected)"
         w.say(f"Added {c['name']}, {where}. Choose what it cuts and where on the right.", "ok")
@@ -117,6 +119,8 @@ class CutsPanel(QtW.QWidget):
         if pid is not None:
             c["only_in"] = [pid]
         w.spec.setdefault("cuts", []).append(c)
+        if pid is None:
+            cm.on_everywhere(w.spec, c["id"])
         w.editor.commit(); w.show_step(w.STEP_MOVIE); select_cut(w, c["id"])
         return c
 
@@ -171,6 +175,11 @@ class CutSettings(QtW.QWidget):
                 own["on"].remove(c["id"])
         if not w.spec["cuts"]:
             w.spec.pop("cuts")
+            for p in w.spec.get("shots") or []:  # (no cut left: no list of the ones that are on, which would leave out new ones)
+                if isinstance(p.get("cuts"), dict) and not p.get("lock"):
+                    p["cuts"].pop("on", None)
+                    if not p["cuts"]:
+                        p.pop("cuts")
         w.selected_cut = None; w._insp_last = "structure"; w.editor.commit(); w.inspector.sync()
         w.say(f"Deleted {c.get('name') or 'the cut'}.", None)
 
@@ -186,7 +195,8 @@ class CutSettings(QtW.QWidget):
     # -- the form
     def fill(self, cid, force=False):
         self.cid = cid; c = self.cut(); w = self.win
-        sig = json.dumps([c, sorted((w.spec or {}).get("classes", {})), (w.st.ds.shape if w.st.ds is not None else None)],
+        sig = json.dumps([c, sorted((w.spec or {}).get("classes", {})), (w.st.ds.shape if w.st.ds is not None else None),
+                          [p.get("id") for p in (w.spec or {}).get("shots") or []]],
                          default=str)
         if not force and sig == self._sig:
             return
@@ -300,7 +310,7 @@ class CutSettings(QtW.QWidget):
 
         def chosen(c):
             if every.isChecked():
-                c.pop("only_in", None)
+                c.pop("only_in", None); cm.on_everywhere(w.spec, c["id"])
             else:
                 c["only_in"] = [b.property("pid") for b in boxes if b.isChecked()]
         every.toggled.connect(lambda on: ([b.setEnabled(not on) for b in boxes], self.change(chosen)))
@@ -405,7 +415,7 @@ def part_rows(panel, pid, p, form):
         return copy.deepcopy(cur.get("cuts")) if isinstance(cur.get("cuts"), dict) else {}
 
     def store(d):
-        d = {k: v for k, v in d.items() if v}
+        d = {k: v for k, v in d.items() if v or k == "on"}  # ("on": [] = no cut here; left out it means every cut)
         panel.set(pid, "cuts", d or None)
 
     def put(on, b):  # 2026-12-13: a cut limited to some parts gains or loses this part there

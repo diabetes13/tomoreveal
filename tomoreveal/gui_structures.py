@@ -6,6 +6,7 @@ from PySide6 import QtGui as QtG
 from PySide6 import QtWidgets as QtW
 
 from .gui_theme import DIM
+from .gui_widgets import run_menu
 
 SORTS = (("by name", "name"), ("by size", "size"), ("as in the file", "file"))
 
@@ -163,7 +164,10 @@ def sync_removed(win):
                 out = st.build_structure(key, log=log, make_renderer=False)
             return out
         names = ", ".join((win.spec["classes"].get(k) or {}).get("name", k) for k in need)
-        win.run_job(build, f"Bringing back {names} ...")
+
+        def back():
+            win.spec["removed"] = [k for k in win.spec.get("removed") or [] if k not in need] + need; st.set_removed(win.spec["removed"])
+        win.run_job(build, f"Bringing back {names} ...", back=back)
 
 
 # ---- the Structures panel ----
@@ -221,7 +225,7 @@ def menu_for(win, k):
 def show_menu(win, k, pos):
     row = win._grid_rows.get(k)
     if row is not None:
-        menu_for(win, k).exec(row["w"].mapToGlobal(pos))
+        run_menu(menu_for(win, k), row["w"].mapToGlobal(pos))
 
 
 def removed_box(win):

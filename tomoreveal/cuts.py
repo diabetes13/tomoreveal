@@ -73,9 +73,18 @@ def on_in(spec, part):
     pid = (part or {}).get("id")  # (10.3: a cut "already open" in one close-up is on only there)
     ids = [c["id"] for c in cuts_of(spec) if not isinstance(c.get("only_in"), list) or pid in c["only_in"]]
     own = (part or {}).get("cuts")
-    if isinstance(own, dict) and isinstance(own.get("on"), list):
-        return [i for i in ids if i in own["on"]]
+    if isinstance(own, dict) and isinstance(own.get("on"), list):  # (its own list is about the cuts of every part: one made
+        mine = {c["id"] for c in cuts_of(spec) if isinstance(c.get("only_in"), list)}  # for this part later is not in it)
+        return [i for i in ids if i in own["on"] or i in mine]
     return ids
+
+
+def on_everywhere(spec, cid):
+    """A cut that is on in every part now: also in the parts with a list of their own (locked ones keep theirs)."""
+    for p in spec.get("shots") or []:
+        own = p.get("cuts")
+        if isinstance(own, dict) and isinstance(own.get("on"), list) and cid not in own["on"] and not p.get("lock"):
+            own["on"].append(cid)
 
 
 def parts_of(cut):

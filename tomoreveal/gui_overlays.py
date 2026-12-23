@@ -8,6 +8,7 @@ from .gui_widgets import swatch_css
 from .gui_numbers import NumberEdit
 from . import edits, overlays as ov
 from .gui_theme import DIM
+from .gui_widgets import run_menu
 
 SNAP = 0.015      # fraction of the frame within which an item snaps to an edge, a corner or a centre line
 MARGIN = 0.02     # the edges an item snaps to sit this far inside the frame
@@ -770,7 +771,7 @@ class OverlayDrag(QtC.QObject):
 
             def delete():
                 del p["waypoints"][i]; w.editor.commit(select=p["id"])
-            m.addAction(f"Delete point {i + 1}", delete); m.exec(gpos)
+            m.addAction(f"Delete point {i + 1}", delete); run_menu(m, gpos)
             return True
         m = QtW.QMenu(w); item = self.item(name)
 
@@ -782,7 +783,7 @@ class OverlayDrag(QtC.QObject):
             m.addAction("Bigger", lambda: act(lambda: item.update({fld: min(hi, val * 1.2)})))
             m.addAction("Smaller", lambda: act(lambda: item.update({fld: val / 1.2})))
             m.addSeparator(); m.addAction("Delete", lambda: act(lambda: c["blocks"].pop(i)))
-            m.exec(gpos)
+            run_menu(m, gpos)
             if w.parts_panel.open_id == c["id"]:
                 w.parts_panel.fill_details(c["id"])
             return True
@@ -790,7 +791,7 @@ class OverlayDrag(QtC.QObject):
             locked = edits.label_locked(w.spec, name)
             m.addAction("Unlock" if locked else "Lock", lambda: w.editor.set_lock(item=name, on=not locked))
             if locked:
-                m.exec(gpos); return True
+                run_menu(m, gpos); return True
             m.addSeparator()
         pid = label_part(w)  # 5.2: the part's own place, when Changes apply to: this part
         m.addAction("Hide", lambda: act(lambda: ov.set_show(w.spec, name, False)))
@@ -806,7 +807,7 @@ class OverlayDrag(QtC.QObject):
             m.addAction("Two columns", lambda: act(lambda: ov.set_place(w.spec, name, pid, columns=2)))
             m.addAction("Box off" if item.get("box", True) else "Box on",
                         lambda: act(lambda: ov.set_item(w.spec, name, box=not item.get("box", True))))
-        m.exec(gpos)
+        run_menu(m, gpos)
         return True
 
     def double(self, f):

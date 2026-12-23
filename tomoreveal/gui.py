@@ -898,7 +898,7 @@ def build_gui(args):
             if ed is None or not hasattr(self, "act_undo"):  # (while the window is built)
                 return
             ok = self._can_edit(); sel = ed.target() if ok else None
-            self.act_undo.setEnabled(ok and ed.history.can_undo); self.act_redo.setEnabled(ok and ed.history.can_redo)
+            self.act_undo.setEnabled(ok and ed.can_undo); self.act_redo.setEnabled(ok and ed.history.can_redo)
             self.act_split.setEnabled(ok and ed.can_split()); self.act_dup.setEnabled(bool(sel))
             self.act_del.setEnabled(bool(sel) and not edits.part_locked(self.parts_panel.part(sel)))
             self.act_step.setEnabled(ed.can_step())
@@ -1091,9 +1091,11 @@ def build_gui(args):
             elif paths:
                 e.acceptProposedAction(); self.load(paths=paths)
 
-        def run_job(self, fn, msg="Reading the files and building 3D surfaces. This can take a minute for large tomograms ...", then=None):
+        def run_job(self, fn, msg="Reading the files and building 3D surfaces. This can take a minute for large tomograms ...", then=None, back=None):
             """Run a Studio call that returns info() in the Worker thread; the renderer is made afterwards on this thread.
-            then: what has to change together with the data, done here first, only if the job succeeds; returns a problem or ""."""
+            then: what has to change together with the data, done here first, only if the job succeeds; returns a problem or "".
+            back: for a job whose settings were changed before it: puts them back when it is cancelled or fails (returns a
+            message instead of the usual one, or None)."""
             if self.busy or self.gen is not None:
                 return
             self.editor.record_pending(); self.project.hold(); self._job_cancel = False; self.set_busy(True, msg)
@@ -1107,12 +1109,14 @@ def build_gui(args):
                 checked.cancelled = lambda: self._job_cancel  # flat sheets made during a load check it (3.7 3.2.2)
                 with st._rollback():
                     return fn(checked)
-            self.worker = Worker(job); self._then = then
+            self.worker = Worker(job); self._then, self._back = then, back
             self.worker.log.connect(while_alive(self, lambda m: (self.say(m), self.data.log(m), self.loading.label.setText(m))))
             self.worker.done.connect(self._loaded); self.worker.failed.connect(self._load_failed)
             self.worker.start()
 
         def load(self, paths=(), roi=None, image=None, features=()):
+            if self.busy or self.gen is not None:
+                self.not_now(); return
             st, paths, features = self.st, list(paths), list(features)
             self.run_job(lambda log: st.load(paths, roi=roi, image=image, log=log, as_features=features, make_renderer=False))
 
@@ -1238,7 +1242,8 @@ def build_gui(args):
                    "choose them again in their close-up." if lost else ""
 
         def _loaded(self, info):
-            then, self._then = self._then, None
+            then, self._then = self._then, None; self._back = None
+            self.frame_store.clear()  # (2026-12-24: kept pictures hold the data they were drawn from: every tomogram stayed in memory)
             try:
                 problem = then() if then is not None else ""
             except Exception as exc:  # the data are there all the same
@@ -1259,6 +1264,10 @@ def build_gui(args):
         def _load_failed(self, msg):
             cancelled = getattr(self, "_job_cancel", False); self._job_cancel = False
             self._then = None; self.set_busy(False); msg = ("" if cancelled else self.project.load_failed()) + msg
+            back, self._back = getattr(self, "_back", None), None
+            if back is not None and self.spec is not None:
+                said = back(); msg = said if cancelled and said else msg
+                self.editor.history.called_off(self.spec)
             try:
                 self.st.ensure_renderer()
                 self.apply_info(self.st.info(), keep_message=True)
@@ -1266,11 +1275,14 @@ def build_gui(args):
                 traceback.print_exc()
             self.say(msg, None if cancelled else "err")
 
+        def not_now(self):
+            """Opening, loading or starting over while a movie is made or files are read."""
+            self.say("Not while a movie is made or files are read. Press Cancel first, or wait until that is done.", "err")
+
         def start_over(self):
             """Unload everything: a new, empty project (File > New)."""
             if self.busy or self.gen is not None:
-                self.say("Not while a movie is made or files are read. Press Cancel first, or wait until that is done.", "err")
-                return
+                self.not_now(); return
             if not self.project.confirm_discard("starting over"):
                 return
             self.unload(); self.project.autosave.remove(); self.say("")
@@ -1281,6 +1293,8 @@ def build_gui(args):
             if self.photo.on:  # 2026-12-23: the steps and the app bar stayed away in the empty window
                 self.photo.leave()
             self.stop_play(); self.clicks.end()
+            from .gui_fills import forget_jobs
+            forget_jobs(self); self.frame_store.clear()
             self.point_panel.close_panel()
             le, self.label_editor = self.label_editor, None
             if le is not None:
@@ -1746,6 +1760,8 @@ def build_gui(args):
             selected rows selected (5.3: Ctrl- and Shift-click), else k alone is selected."""
             rows = getattr(self, "_grid_rows", {}) or {}
             k = k if k in rows else None
+            if k is not None and k != self.selected_structure == self.sname_le.property("key"):
+                self.sname_le._done()  # (its styled words are stored before the field shows another name)
             self.selected_structure = k
             if not keep:
                 self.sel_structs = {k} if k is not None else set()
@@ -1843,7 +1859,8 @@ def build_gui(args):
             self._class_set(c["key"], "show", v)
             if v and not c["mesh"]:  # e.g. a background structure: its surface is built only when asked for
                 self.run_job(lambda log: self.st.build_structure(c["key"], log=log, make_renderer=False),
-                             f"Building the surface of {self.spec['classes'][c['key']]['name']} ...")
+                             f"Building the surface of {self.spec['classes'][c['key']]['name']} ...",
+                             back=lambda: self.spec["classes"][c["key"]].__setitem__("show", False))
 
         def _class_set(self, k, key, v):
             self.spec["classes"][k][key] = v; self.schedule()
@@ -2772,6 +2789,13 @@ def build_gui(args):
             else:
                 self.export.sync()  # the size and codec of ProRes files can't be chosen
                 self.presets.resume()
+                QtC.QTimer.singleShot(0, self, self._place_models)
+
+        def _place_models(self):
+            """A model moved while a movie was made (a fit that ended) is placed now."""
+            if self.spec is not None and not self.project.closed:
+                from .gui_models import sync
+                sync(self)
 
         def _render_step(self):
             try:
@@ -2822,6 +2846,7 @@ def build_gui(args):
             extra = (f"\nSettings and a methods paragraph for your paper: {os.path.basename(job.methods[1])}"
                      if getattr(job, "methods", None) else "")  # (PLAN-3.7 Phase 8)
             self.done_file.setText(f"{os.path.basename(self.last_movie)} \u00b7 {secs:.1f} s \u00b7 {sizes}\n{os.path.dirname(self.last_movie)}{extra}")
+            self.done_title.setText("Your movie is saved")
             self.saved_movie_spec = self.spec_key(); self.sync_guide(); self.show_done(True)
 
         def _open(self, path):

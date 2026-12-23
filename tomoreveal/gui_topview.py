@@ -194,7 +194,7 @@ def stop(win):
         win.req = {"at": {"part": pid, "u": 0.0}}  # (the path just laid out, not the end of the movie)
     if getattr(win, "_top_strip", None) is not None:
         win._top_strip.hide()
-    if win.parts_panel.open_id == pid:
+    if part is not None and win.parts_panel.open_id == pid:  # (2026-12-24: not one that was just deleted)
         win.parts_panel.fill_details(pid)
     win.schedule(0)
 

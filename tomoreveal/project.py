@@ -353,6 +353,20 @@ def source_state(st):
                 segmentation_enabled={s["key"]: bool(s["enabled"]) for s in st.seg_sources})
 
 
+def with_skipped(state, skipped):
+    """source_state with the files that were skipped when the project was opened ([(entry, {source key: was on})]), so that
+    saving does not forget them; not those that are loaded again (a file of the same name)."""
+    have = {os.path.basename(e["path"]) for e in state["sources"] if e.get("kind") not in EXTRA_KINDS}
+    more = [(e, on) for e, on in skipped if os.path.basename(e["path"]) not in have]
+    if not more:
+        return state
+    enabled = {}
+    for _e, on in more:
+        enabled.update(on)
+    return dict(state, sources=list(state["sources"]) + [dict(e) for e, _on in more],
+                segmentation_enabled={**enabled, **state["segmentation_enabled"]})
+
+
 def card_pictures(spec):
     """Paths of the pictures used on cards (backgrounds and picture blocks)."""
     out = []

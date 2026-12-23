@@ -1315,6 +1315,10 @@ def build_gui(args):
                     apply_look(self.spec, "soft")
                     set_item(self.spec, "legend", fixed=True, empty_rows="close")  # 3.6: one box size; rows that leave fade (legend_fixed); 3.7: hidden rows close up
                     self.spec["view_mode"] = "free"  # free rotation: new projects turn like a ball (the user's answer)
+                    from .look import is_membrane, membrane_name
+                    for key, sc in self.spec["classes"].items():  # OM, IM, S-layer ...: ticked as membranes from the start
+                        if membrane_name(sc.get("name")) and not is_membrane(self.spec, key, sc.get("name")):
+                            sc["membrane"] = True
                     self.spec["return_to_overview"] = False  # the movie ends on its last part (the user's choice)
                     for part in self.spec.get("shots", []):  # and still overviews (3.5: the user's choice)
                         if part.get("type") == "overview" and part.get("motion") == "rock" and part.get("view") is None:

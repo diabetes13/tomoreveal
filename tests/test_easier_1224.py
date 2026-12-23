@@ -190,3 +190,10 @@ def test_a_long_part_name_leaves_its_switch_in_view(window):
     win.editor.add_closeup(key, ""); pump(app); r = win.parts_panel.rows[win.selected_part]
     assert "long" in r["name"].text() and r["on"].mapTo(r["box"], QtCore.QPoint(r["on"].width(), 0)).x() <= r["box"].width()
     assert r["box"].width() <= win.steps.panel.width() and not errors
+
+
+def test_the_usual_short_names_are_membranes():
+    from tomoreveal.look import is_membrane, membrane_name
+    assert all(membrane_name(n) for n in ("OM", "IM", "Slayer", "S-layer", "Vescile", "dark vesciles", "light ves", "Extra membrane", "ER", "OMM 2"))
+    assert not any(membrane_name(n) for n in ("Flagella", "Ribosomes", "actin", "PG", "MT", "int fila", "Omega", "image", "BACK", ""))
+    assert not is_membrane({}, "k", "OM"), "projects made before are drawn as they were"

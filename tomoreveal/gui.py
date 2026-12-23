@@ -9,7 +9,7 @@ import traceback
 
 import numpy as np
 
-from .common import UserError, VIEWS
+from .common import UserError, VIEWS, short_name
 from .demo import make_demo
 from . import edits, fills as _fills
 from .edits import whole_structure
@@ -2636,7 +2636,7 @@ def build_gui(args):
         def movie_name(self):
             """The movie's file name from the Name box (.mp4; the other kinds of file take their own ending)."""
             name = re.sub(r"[^\w\-. ]+", "_", self.name_le.text().strip()).strip() or "tomogram_reveal"
-            return re.sub(r"\.(mp4|mov)$", "", name, flags=re.I) + ".mp4"
+            return (short_name(re.sub(r"\.(mp4|mov)$", "", name, flags=re.I)) or "tomogram_reveal") + ".mp4"  # (255 bytes at most, endings too)
 
         def show_done(self, on):
             """The finished state on the stage: Your movie is saved, Play movie, Show folder (3.7 phase 3.6)."""
@@ -2665,6 +2665,11 @@ def build_gui(args):
             if spec["output"].get("layers") == "separate":  # 3.6: the layer movies and their list are replaced too
                 from . import layers as _lay
                 outs.update(output_paths(path, [_lay.FORMAT_OF[n] for n in _lay.wanted(spec)])); outs["layers.json"] = _lay.info_path(path)
+            from .clips import refuse_over_clip
+            try:
+                refuse_over_clip(spec, outs.values())
+            except UserError as exc:
+                self.say(str(exc), "err"); return
             if in_use(path):  # 2026-12-24
                 self.say(f"Another TomoReveal window is making {os.path.basename(path)}. Wait until it is finished, or give this movie another name.", "err"); return
             part = read_partial(path)

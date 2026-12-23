@@ -166,6 +166,16 @@ def frame_at(part, t, size, bg=(0, 0, 0)):
     return img
 
 
+def refuse_over_clip(spec, paths, on_only=False):
+    """2026-12-24: a movie is never saved over a recording that is in it (on_only: parts that are switched off don't count)."""
+    here = {os.path.normcase(os.path.realpath(p)) for p in paths}
+    for p in spec.get("shots") or []:
+        f = p.get("path") if p.get("type") == "clip" and (p.get("on", True) or not on_only) else None
+        if f and os.path.normcase(os.path.realpath(f)) in here:
+            raise UserError(f"{os.path.basename(f)} is a video clip in this movie, so the movie can't be saved over it. "
+                            "Give the movie another name.")
+
+
 def new_clip(path):
     """A clip part of the whole file."""
     from .parts import new_part

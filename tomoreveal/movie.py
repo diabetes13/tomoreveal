@@ -136,6 +136,8 @@ class MovieJob:
         for n in self.layers:
             formats[lay.FORMAT_OF[n]] = encode.video_args("mov-transparent")
         self.paths = encode.output_paths(out, formats)
+        from .clips import refuse_over_clip
+        refuse_over_clip(spec, self.paths.values(), on_only=True)
         self.settings = encode.settings_hash(spec, ren.ds)
         chunk = int(chunk_frames or encode.CHUNK_FRAMES); start_chunk = 0
         old = encode.read_partial(out)

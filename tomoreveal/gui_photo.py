@@ -282,7 +282,7 @@ class Photo:
         want = gui_still.SIZES[int(s["size"])][1]
         want = (int(s["width"]), None) if want == "custom" else want
         folder = s["folder"] or default_folder(w)
-        name = (w.name_le.text().strip() if hasattr(w, "name_le") else "") or "tomoreveal"
+        name = gui_still.picture_name(w)
         spec = w.spec_for(); state, dspec = w.screen_state(spec)
         size = gui_still.picture_size(w, spec, want); ren = w.st.ren
         try:

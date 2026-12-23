@@ -261,7 +261,8 @@ def _range_of(fr, p, lo_, hi_):
     dvec = np.asarray(p["c"], float) - cpos; dvec /= np.linalg.norm(dvec) or 1.0
     corners = np.array([[x, y, z] for x in (lo_[0], hi_[0]) for y in (lo_[1], hi_[1]) for z in (lo_[2], hi_[2])])
     dd = (corners - cpos) @ dvec
-    return (float(max(1e-3, dd.min())), float(max(dd.max(), dd.min() + 1)))
+    near = max(1e-3, dd.min())  # (everything behind the camera: a range all the same, 2026-12-24)
+    return (float(near), float(max(dd.max(), dd.min() + 1, near)))
 
 
 def _between(ra, rb, q):

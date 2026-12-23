@@ -326,11 +326,17 @@ def _dashed(p, a, b, on=6, off=5):
         p.drawLine(a + u * t, a + u * min(L, t + on)); t += on + off
 
 
-def paint_path(p, prev, view, selected=None, hover=None, more=(), insert_at=None):
+def paint_path(p, prev, view, selected=None, hover=None, more=(), insert_at=None, above=False):
     """Path lines 2 px (white with a dark edge, 70 %), dashed where hidden, chevrons every 80 px; numbered markers
-    (S green, E red), a camera mark towards the look-at crosshair, the selected point ringed in yellow."""
+    (S green, E red), a camera mark towards the look-at crosshair, the selected point ringed in yellow. above: seen from
+    above the camera itself is often out of sight (behind this view's own): the numbers and the line go to the points
+    that were clicked, so their order can be seen while laying the path out."""
     if not view or not prev.image_px():
         return
+    if above:
+        view = dict(lines=[dict(ln, kind="cam" if ln["kind"] == "look" else "look") for ln in view["lines"] if ln["kind"] == "look" or
+                           not any(q[3] for q in ln["pts"])] or view["lines"],
+                    marks=[m if m["cam"][3] and not m["look"][3] else dict(m, cam=m["look"], look=(*m["look"][:3], False)) for m in view["marks"]])
     p.setRenderHint(QtG.QPainter.Antialiasing)
     for line in view["lines"]:
         pts = [(prev.to_widget(x, y), vis) for x, y, vis, ok in line["pts"] if ok]

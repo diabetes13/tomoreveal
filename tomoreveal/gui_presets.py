@@ -362,7 +362,7 @@ class PresetsPanel(QtC.QObject):
                 return
             apply_preset(sp, p)
         try:
-            plan, i = w.st.plan_frame(sp, {"t": w.frame / max(1, w.total - 1)})
+            plan, i = w.st.plan_frame(sp, w.here_req())
             img = w.st.ren.draw(plan.frames[i], sp, THUMB, aa="fxaa", annotate=False)  # no smoothing setting here: Fast
         except Exception:  # a picture is a nicety: never stop the window for it
             return

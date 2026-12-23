@@ -1,6 +1,8 @@
 """PLAN-3.7 Phase 5 in the window (R17, R21): one order for the structures, selecting several, removing structures from
 the project and bringing them back. The settings: spec["order"] (structure keys, the rest after them by number) and
 spec["removed"] (keys; the files are never changed). Every change is one undo step (`win.editor.record`)."""
+import time
+
 from PySide6 import QtCore as QtC
 from PySide6 import QtGui as QtG
 from PySide6 import QtWidgets as QtW
@@ -177,8 +179,11 @@ def row_clicked(win, k):
     elif mods & QtC.Qt.ShiftModifier and getattr(win, "_sel_anchor", None) in order:
         i, j = sorted((order.index(win._sel_anchor), order.index(k)))
         win.sel_structs = set(order[i:j + 1]); win.select_structure(k, keep=True)
+    elif getattr(win, "_row_click", (None, 0.0))[0] == k and time.monotonic() - win._row_click[1] < QtW.QApplication.doubleClickInterval() / 1000.0:
+        win._row_click = (None, 0.0); win.select_structure(k)  # a double-click: type a new name
+        win.sname_le.edit.setFocus(); win.sname_le.edit.selectAll()
     else:
-        win._sel_anchor = k
+        win._row_click = (k, time.monotonic()); win._sel_anchor = k
         win.select_structure(None if win.selected_structure == k and win.sel_structs == {k} else k)
 
 
@@ -190,7 +195,7 @@ def menu_for(win, k):
         return m
     keys = chosen(win, k); several = len(keys) > 1
     m.addAction("Settings", lambda: win.select_structure(k))
-    a = m.addAction("Add close-up", lambda: win._struct_closeup(k)); a.setEnabled(row["mesh"])
+    a = m.addAction("Zoom into it" if str(k).startswith("model:") else "Add close-up", lambda: win._struct_closeup(k)); a.setEnabled(row["mesh"])
     from . import gui_fills  # 2026-12-23: one click, without the dialog
     a = m.addAction("Fill inside", lambda: gui_fills.add_one(win, k)); a.setEnabled(row["mesh"])
     a.setToolTip("Fill the space inside this structure with a soft see-through colour, for illustration. An open shape is "

@@ -59,13 +59,26 @@ class NewCloseup(Mode):
     def __init__(self, after=None):
         self.after = after
 
+    @staticmethod
+    def turned(win):
+        """The fresh scene's view when the user turned it to find the structure (else None: seen from the top)."""
+        import json
+        v = (getattr(win, "fresh", None) or {}).get("view"); old = win.spec["view"]
+        same = v is None or json.dumps([v.get(k) for k in ("tilt", "az", "rot")]) == json.dumps([old.get(k) for k in ("tilt", "az", "rot")])
+        return None if same else v
+
     def click(self, win, fx, fy):
         p = _pick(win, fx, fy)
         if p is None:
             return True
         extra = f" (one object, {p['voxels']:,} voxels)" if p.get("component") is not None else ""
         target = {"class": p["class"], "component": p["component"]} if p.get("component") is not None else {"class": p["class"]}
-        win.clicks.end(); win.add_focus(target, p["name"], self.after)
+        from .parts import focus_shot
+        view = self.turned(win); win.clicks.end(); part = focus_shot(target, p["name"])
+        if view is not None:
+            from .gui_turn import set_closeup_view
+            set_closeup_view(part, view)
+        win.editor.insert(part, self.after)
         win.say(f"Added a close-up of {p['name']}{extra}.", "ok")
 
 

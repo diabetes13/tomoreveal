@@ -242,6 +242,19 @@ def piece_of(part):
     return part.get("split_from") or part.get("id")
 
 
+def about(part):
+    """The structure keys a close-up is about: its target, and what a swap or a morph turns into."""
+    if (part or {}).get("type") != "focus":
+        return set()
+    from .parts import target_items
+    keys = {k for k, _c in target_items(part.get("target"))}
+    for w in (part.get("swap"), part.get("morph")):
+        if isinstance(w, dict):
+            keys |= set(w.get("in") or []) if isinstance(w.get("in"), (list, tuple)) else set()
+            keys |= {w[x] for x in ("from", "to") if isinstance(w.get(x), str)}
+    return keys
+
+
 def split_part(spec, ds, part_id, frame):
     """Split a part at a frame of its main phase into two pieces joined at that frame (PLAN-3.7 Phase 7,
     docs/dev/split.md). Slides, overviews and close-ups: each piece plays its stretch of the original's frames

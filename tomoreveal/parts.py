@@ -717,12 +717,18 @@ def new_step(base, camera):
     return p
 
 
+WINDOW_OTHERS = 0.25  # how much of the other structures a new close-up made in the window leaves
+
+
 def window_part_defaults(part, has_tomogram):
     """What a part added in the window starts with (the user's choice, 2026-12-10): a close-up, overview, hold or path
     shows only the segmentation, so its tomogram starts hidden. A part that asks for the slice itself (mode "shown",
     the close-up of a slice) keeps it; the command line and old movies are not touched."""
     if has_tomogram and part.get("type") in WINDOW_TOMOGRAM_PARTS and shot_tomogram(part).get("mode", "default") == "default":
         part["tomogram"] = tomogram_setting("hidden")
+    if part.get("type") == "focus" and part.get("others") == "grey":
+        part["others"] = {"colour": "grey", "opacity": WINDOW_OTHERS}  # 2026-12-24: at 100 % the dark grey outweighed the
+        # structure in focus, most of all on white (the same settings with another opacity; its box is in the part's settings)
     if part.get("type") == "focus" and part.get("motion") == "orbit" and "move" not in part:
         part["motion"] = "none"  # 2026-12-17, the user: every new part holds still (no orbit or wiggle) until asked
     if part.get("type") == "path" and (part.get("source") or {}).get("kind") == "points" and not part.get("waypoints") \

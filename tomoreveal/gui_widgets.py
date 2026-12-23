@@ -330,6 +330,8 @@ class Preview(QtW.QLabel):
             for col, dash in ((QtG.QColor(0, 0, 0), QtC.Qt.SolidLine), (QtG.QColor(255, 210, 63), QtC.Qt.DashLine)):
                 pen = QtG.QPen(col, 2 if dash == QtC.Qt.SolidLine else 1.5, dash); p.setPen(pen); p.drawRect(r)
             p.end()
+        if self.nav is not None and self.image_px() and getattr(self.nav.win, "gen", None) is not None:
+            return  # a movie is being made: its own picture, without the path, cut frames and handles of the selected part
         if self.nav is not None and self.image_px():
             w = self.nav.win; ren = w.st.ren
             from .gui_topview import paint_plane  # 2026-12-15: the plane new path points go on, under the path
@@ -341,7 +343,7 @@ class Preview(QtW.QLabel):
                 hov = int(hn.split(":")[1]) if hn and hn.startswith("marker:") else None
                 from .gui_points import selected as _psel
                 more = [i for i in _psel(w, w.parts_panel.part(w.selected_part)) if i != sel] if hasattr(w, "_path_more") else []
-                p = QtG.QPainter(self); paint_path(p, self, ren.shown_path, sel, hov, more=more, insert_at=getattr(w, "_line_hover", None)); p.end()
+                p = QtG.QPainter(self); paint_path(p, self, ren.shown_path, sel, hov, more=more, insert_at=getattr(w, "_line_hover", None), above=getattr(w, "top_edit", None) is not None); p.end()
             from .gui_topview import paint_inset  # 2026-12-15: the camera's picture while editing a path from above
             p = QtG.QPainter(self); paint_inset(p, self, w); p.end()
             from .gui_annotations import paint_selection

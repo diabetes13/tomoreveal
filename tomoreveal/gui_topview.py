@@ -189,7 +189,9 @@ def start(win, pid):
 def stop(win):
     if getattr(win, "top_edit", None) is None:
         return
-    pid = win.top_edit["pid"]; win.top_edit = None; win._cam_inset = None
+    pid = win.top_edit["pid"]; win.top_edit = None; win._cam_inset = None; part = win.parts_panel.part(pid)
+    if part is not None and win.selected_part == pid and win.req is None and len(part.get("waypoints") or []) > 1:
+        win.req = {"at": {"part": pid, "u": 0.0}}  # (the path just laid out, not the end of the movie)
     if getattr(win, "_top_strip", None) is not None:
         win._top_strip.hide()
     if win.parts_panel.open_id == pid:

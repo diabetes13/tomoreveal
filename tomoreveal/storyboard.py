@@ -1124,6 +1124,27 @@ def part_at_frame(plan, frame):
     return None
 
 
+def place_in(plan, f):
+    """Where frame f is, in words that outlive an edit: {"part", "phase", "k" frames into that phase, "t" share of the movie}."""
+    if plan is None or not 0 <= f < len(plan.frames):
+        return {"t": 0.5}
+    pid, phase = plan.frames[f].get("part"), plan.frames[f].get("phase")
+    k = sum(1 for s in plan.frames[:f] if s.get("part") == pid and s.get("phase") == phase)  # (a part may pause twice)
+    return {"part": pid, "phase": phase, "k": k, "t": f / max(1, len(plan.frames) - 1)}
+
+
+def frame_of_place(frames, place):
+    """The frame at a place (`place_in`) in a movie that may have changed: the same moment of the same part, its last one
+    when it became shorter; where the part is gone, the same share of the movie."""
+    n = len(frames); pid = place.get("part")
+    if pid is not None:
+        idx = [i for i, s in enumerate(frames) if s.get("part") == pid and s.get("phase") == place.get("phase")] \
+            or [i for i, s in enumerate(frames) if s.get("part") == pid and s.get("phase") == "main"][:1]
+        if idx:
+            return idx[min(len(idx) - 1, int(place.get("k", 0)))]
+    return max(0, min(n - 1, int(round(float(place.get("t", 0.5)) * (n - 1)))))
+
+
 def main_range(plan, part_id):
     """(first frame, number of frames) of a part's main phase, or None when it is not in the movie."""
     for sg in plan.segments:

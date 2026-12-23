@@ -13,7 +13,7 @@ One dict per frame, `frame["pose"]`:
 | `tilt`, `az` | turntable angles (°) around `Framer.u` and z | framings, `paths.tilt_az` for free cameras |
 | `dist` | camera distance (perspective) | `Framer.fit_dir` |
 | `scale` | half height of the picture in voxels (orthographic) | `Framer.fit_dir`: in-plane size only, **not** `dist·tan(fov/2)` |
-| `pos`, `up` | free camera (paths, 3.5 wiggle, X/Y spins, free views) | `paths._pose`, `animations.turned_pose`, `storyboard.axis_turn_poses`, `ov` for a view with `rot` |
+| `pos`, `up` | free camera (paths, 3.5 wiggle, X/Y spins, free views) | `paths._pose`, `animations.turned_pose`, `storyboard.axis_turner`, `ov` for a view with `rot` |
 | `free` | the pose comes from a view with `rot` (free rotation): the arc of a flight lifts along its own up | `ov` |
 | `fov` | own field of view (path points) | `paths.points_poses` |
 | `wdir` | wiggle direction | `animations.turned_pose` |
@@ -52,7 +52,7 @@ nearest turntable view (`orient.to_tilt_az`) for older readers and the browser v
 | `orient.upright(back, up)` | the roll taken out (overview `keep_upright`: a Z spin of a rolled view) |
 
 In `build_plan`, `ov(d, view, centre, steady, keep_upright)` turns a free view by `d` around the volume's Z and frames it
-with `Framer.fit_dir`; a part view without its own `rot`, `tilt` or `az` takes the main view's. `axis_turn_poses` starts
+with `Framer.fit_dir`; a part view without its own `rot`, `tilt` or `az` takes the main view's. `axis_turner` starts
 from the pose's own camera. In the window, `set_view` / `set_part_view` take `rot`; left out, a new tilt or az (the
 sliders) ends the free orientation (`gui.keep_free`); `Navigator.apply` passes the view's `rot` through and
 `_lerp_view` slerps it.
@@ -142,7 +142,7 @@ dropped by `merge_settings` on a new grid; a direction of one's own is flipped b
 | `angle_fn(move, ang)` | u → degrees (turn a·u, spin 360·turns·u, rock and bank a·sin 2πcu) |
 | `axis_vector(axis, back, up, object_axis)` | the axis as a vector from the camera at the start (`screen_side` = up × back) |
 | `rotation_fn(move, ang, axis)` | u → 3×3; Wobble = a turn by a·env(u) around a line square to the axis that circles c times (smootherstep envelope over 20 % at each end) |
-| `Rotator(fr, p0, rot, lo, hi, centre, margin, free)` | poses around p0's centre at **one** distance fitted over 49 samples (like `axis_turn_poses`); `free=True` (close-ups) adds `free` and `wdir`, so a push-in moves along the turned direction |
+| `Rotator(fr, p0, rot, lo, hi, centre, margin, free)` | poses around p0's centre at **one** distance fitted over 49 samples (like `axis_turner`); `free=True` (close-ups) adds `free` and `wdir`, so a push-in moves along the turned direction |
 | `turn_poses(...)` | the plan's API: the poses of a move at given u |
 
 In `build_plan`: overviews with a move around Z (turn, spin, rock) use `ov` with the angle function (refit per angle, or
@@ -302,7 +302,7 @@ matrix scaling about the structure's middle; sink = its own top clip plane lower
 | `storyboard.build_plan` → `ov(d, view)` (≈ line 590) | overview / slide / hold pose: `fit` + zoom + `view["pan"]` | **refits every frame of a Z spin or rock** → distance pumps (R14) |
 | `storyboard.main_box` | framing box: clip box when "Fit the view" is on, else the whole volume | centre far from the kept part when Fit is off (R2) |
 | `storyboard.view_framing` | zoom and pan that frame a box, relative to the main view | used by Navigator `fit_box` |
-| `storyboard.axis_turn_poses` | X/Y spins: one distance for every angle | already steady |
+| `storyboard.axis_turner` | X/Y spins: one distance for every angle | already steady |
 | `animations.steady_framing` | close-ups: one distance over the angles reached | already steady |
 | `animations.closeup_animation` (≈ line 109) | push-in / keeps objects in frame (`fit` again) | — |
 | `animations.turned_pose` | 3.5 wiggle: turns the view direction, gives `pos`/`up` | — |

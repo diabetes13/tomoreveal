@@ -200,9 +200,82 @@ def drag_centre(win, default):
         if all(ok and -0.02 <= x <= 1.02 and -0.02 <= y <= 1.02 for (x, y), ok in seen):
             return default
         p = ren.pick_point(0.5, 0.5, fast=True)
+        box = looked_at(win)  # 2026-12-23 (the user: the cube acts weird on a model): around the model, not around a
+        if box is not None:   # faded structure that happens to lie in front of it
+            lo, hi = box; pad = 0.05 * (hi - lo) + 1.0
+            if p is None or np.any(np.asarray(p, float) < lo - pad) or np.any(np.asarray(p, float) > hi + pad):
+                p = (lo + hi) / 2
     except Exception:  # (no frame drawn yet: the usual centre)
         return default
     return default if p is None else np.asarray(p, float)
+
+
+def looked_at(win):
+    """(lo, hi) voxels of what the picture is about: the objects in focus of a close-up (or of a step or hold that goes
+    on with it), else the model selected in the list while its middle is in the picture; None for neither."""
+    ren = win.st.ren; ds = win.st.ds; s = (getattr(ren, "_shown_args", None) or [{}])[0]
+    from .parts import make_target, target_items
+    items = target_items(s.get("target")) if float(s.get("e") or 0.0) > 0 else []
+    focus = bool(items)
+    if not items:
+        key = getattr(win, "selected_structure", None)
+        if not (isinstance(key, str) and key.startswith("model:")) or ds.id_of(key) is None:
+            return None
+        items = [(key, None)]
+    try:
+        lo, hi = (np.asarray(v, float) for v in ds.targets_box(make_target(items), pad=False))
+    except (KeyError, IndexError, TypeError, ValueError):  # (an object that is no longer there)
+        return None
+    M = ren.model_matrix(ds.id_of(items[0][0])) if len(items) == 1 else None
+    if M is not None:  # (a step moved the model)
+        P = np.array([[(lo, hi)[i][0], (lo, hi)[j][1], (lo, hi)[k][2]] for i in (0, 1) for j in (0, 1) for k in (0, 1)])
+        P = P @ M[:3, :3].T + M[:3, 3]; lo, hi = P.min(0), P.max(0)
+    (x, y), ok = ren.project((lo + hi) / 2)
+    return (lo, hi) if ok and (focus or (0 <= x <= 1 and 0 <= y <= 1)) and -0.5 <= x <= 1.5 and -0.5 <= y <= 1.5 else None
+
+
+class CloseupTurn:
+    """2026-12-23: one turn of a close-up (or of a hold that goes on with it), a drag or a click on the view cube. It is
+    worked out from the picture on screen: a close-up that spins or rocks turns from where it is now, and what it is
+    about keeps its place in the picture."""
+
+    def __init__(self, win, part):
+        from . import moves
+        self.win, self.pid = win, part["id"]
+        frames = win.timeline.canvas.plan.frames; here = frames[win.frame].get("part")
+        idx = [i for i, f in enumerate(frames) if f.get("part") == here and f.get("phase") == "main"]
+        if idx and win.frame < idx[0]:  # in the camera flight the picture is between two views: at the part's own one
+            win.timeline.set_frame(idx[0]); win.frame = idx[0]; win.req = {"frame": idx[0]}; win.do_preview(quick=True)
+        u = (win.frame - idx[0] + 0.5) / len(idx) if idx else 0.0
+        self.at = {"part": here, "u": min(0.9999, max(0.0, u))}  # (a new angle may change the flight's length)
+        self.fr = framer(win); self.v0 = closeup_view(win, part)
+        pos, self.foc, right, up, d = win.st.ren.camera_frame()
+        shown = np.column_stack([right, up, -np.asarray(d, float)]); base = orient.matrix(rot_of(self.fr, self.v0))
+        mv = moves.move_of(part); self.pre = self.post = np.eye(3)  # shown = pre @ base @ post
+        if mv["kind"] not in ("none", "wiggle"):
+            if mv["axis"] in ("screen", "screen_side", "view"):
+                self.post = base.T @ shown
+            else:
+                self.pre = shown @ base.T
+            self.v0 = free_view(self.fr, self.v0, orient.from_matrix(shown))
+        self.moving = mv["kind"] not in ("none", "wiggle")
+        self.P = drag_centre(win, None)
+        self.pan0 = np.asarray((part.get("view") or {}).get("pan") or [0.0, 0.0, 0.0], float)
+
+    def show(self, v):
+        """The close-up seen as view v (v0 turned)."""
+        win = self.win; part = win.parts_panel.part(self.pid)
+        if part is None:
+            return
+        R1 = orient.matrix(rot_of(self.fr, v)); base = v
+        if self.moving:
+            base = free_view(self.fr, v, orient.from_matrix(self.pre.T @ R1 @ self.post.T))
+        set_closeup_view(part, base)
+        if self.P is not None:
+            R = R1 @ orient.matrix(rot_of(self.fr, self.v0)).T
+            part["view"]["pan"] = [round(float(a), 4) for a in self.pan0 + (np.eye(3) - R) @ (self.P - self.foc)]
+        win.parts_panel.refresh_line(part["id"]); win.editor.changed()
+        win.req = {"at": dict(self.at)}; win.do_preview(quick=True)
 
 
 def shown_box(win):

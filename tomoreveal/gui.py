@@ -2516,22 +2516,10 @@ def build_gui(args):
                 return
             from . import gui_turn as gt
             if self._drag0 is None and self.view_part() is None and gt.closeup_part(self) is not None:
-                cu = gt.closeup_part(self); _pos, foc, *_r = self.st.ren.camera_frame()
-                self._drag0 = ("closeup", cu["id"], gt.closeup_view(self, cu), np.asarray(foc, float),
-                               gt.drag_centre(self, None), list((cu.get("view") or {}).get("pan") or [0.0, 0.0, 0.0]))
+                self._drag0 = ("closeup", gt.CloseupTurn(self, gt.closeup_part(self)))
             if self._drag0 is not None and self._drag0[0] == "closeup":  # 2026-12-16: a close-up turns its own angle
-                cu = self.parts_panel.part(self._drag0[1])
-                if cu is None:
-                    return
-                v0, foc, P, pan0 = self._drag0[2:]
-                v = gt.turned(gt.framer(self), v0, how, dx, dy, roll, gt.ctrl_held(), gt.mode(self.spec))
-                gt.set_closeup_view(cu, v)
-                if P is not None:  # 2026-12-18: zoomed in, it turns around the surface at the middle (moved sideways)
-                    from . import orient
-                    fr = gt.framer(self); R = orient.matrix(gt.rot_of(fr, v)) @ orient.matrix(gt.rot_of(fr, v0)).T
-                    cu["view"]["pan"] = [round(float(a + b), 4) for a, b in zip(pan0, (np.eye(3) - R) @ (P - foc))]
-                self.parts_panel.refresh_line(cu["id"]); self.editor.changed()
-                self.req = {"frame": self.frame}; self.do_preview(quick=True); return
+                t = self._drag0[1]
+                t.show(gt.turned(t.fr, t.v0, how, dx, dy, roll, gt.ctrl_held(), gt.mode(self.spec))); return
             if self._drag0 is None:  # the view it changes is taken when it starts, and the point it turns around
                 part = self.view_part(); v0 = dict(part["view"] if part else self.spec["view"]); self.hold_view(part)
                 P = gt.pivot_of(self, v0)  # (2026-12-18: zoomed in, around the surface at the middle, like ChimeraX)

@@ -184,8 +184,9 @@ class Navigator:
             seconds = 0
         who = self.target() if self._anim is None else self._anim["target"]  # the view it started on
         start = self.view(who) if self._anim is None else self._anim["now"]
+        P = getattr(self, "_turn_about", None) if self._anim is None else None; self._turn_about = None
         fa, fb = gt.filled(gt.framer(self.win), start, target)  # free rotation: a glide with a free view takes the short way
-        self._anim = dict(a=start, b=target, fa=fa, fb=fb, t0=time.monotonic(), T=max(1e-3, seconds), now=start, target=who)
+        self._anim = dict(a=start, b=target, fa=fa, fb=fb, t0=time.monotonic(), T=max(1e-3, seconds), now=start, target=who, about=P)
         if seconds <= 0:
             self._anim = None; self.apply(target, quick=False, target=who); return
         self.anim.start()
@@ -202,6 +203,8 @@ class Navigator:
             self.anim.stop(); return
         u = min(1.0, (time.monotonic() - a["t0"]) / a["T"]); q = u * u * (3 - 2 * u)
         a["now"] = _lerp_view(a.get("fa", a["a"]), a.get("fb", a["b"]), q)
+        if a.get("about") is not None:  # (the point turned around stays put on the way too)
+            a["now"] = gt.about(self.win, a["a"], a["now"], a["about"])
         if u >= 1.0:
             self.anim.stop(); self._anim = None; self.apply(a["b"], quick=False, target=a["target"])
         else:
@@ -486,7 +489,14 @@ class Navigator:
     def around(self, v0, v1):
         """v1 (v0 turned) moved so that the turn goes around the turning centre (the view itself is shown meanwhile)."""
         self.win.hold_view(self._part(self.target()))
-        return gt.about(self.win, v0, v1, gt.pivot_of(self.win, v0))
+        self._turn_about = P = self.turn_point(v0)
+        return gt.about(self.win, v0, v1, P)
+
+    def turn_point(self, v):
+        """What the keys and the view cube turn around: as a drag does (2026-12-23: zoomed in on a model, they turned
+        around the middle of everything, so the model left the picture)."""
+        P = gt.pivot_of(self.win, v)
+        return P if gt.set_point(v) is not None or self._anim is not None else gt.drag_centre(self.win, P)
 
     def pivot_point(self, target=_NOW):
         """The point the view on screen turns around (voxels)."""
@@ -535,12 +545,12 @@ class Navigator:
         win = self.win
         st = gs.here(win)
         if st is not None:
-            gs.put(win, st, step_turn(dict(st["step_camera"]))); win.editor.record_pending(); return True
+            gs.at_main(win, st); cam = dict(st["step_camera"]); P = gt.drag_centre(win, None)
+            gs.put(win, st, gs.kept_at(cam, step_turn(cam), P)); win.editor.record_pending(); return True
         cu = gt.closeup_part(win) if win.view_part() is None else None
         if cu is not None:
-            v = closeup_turn(gt.framer(win), gt.closeup_view(win, cu))
-            gt.set_closeup_view(cu, v); win.parts_panel.refresh_line(cu["id"]); win.editor.changed(); win.editor.record_pending()
-            win.req = {"frame": win.frame}; win.do_preview(quick=True); win.parts_panel.sync(); return True
+            t = gt.CloseupTurn(win, cu); t.show(closeup_turn(t.fr, t.v0)); win.editor.record_pending()
+            win.schedule(0); win.parts_panel.sync(); return True
         return False
 
     def look_along(self, back):
@@ -548,12 +558,11 @@ class Navigator:
         from . import orient
         b = np.asarray(back, float); b = b / np.linalg.norm(b)
         def own(fr, v):
-            u = orient.axes(gt.rot_of(fr, v))[1] if abs(b[2]) > 0.99 else orient.upright(b, [0, 0, 1.0])
-            return gt.free_view(fr, v, orient.from_axes(b, u))
+            return gt.free_view(fr, v, orient.from_axes(b, orient.up_from(b, *orient.axes(gt.rot_of(fr, v)))))
         if not self.ready() or self._turn_own(own, lambda cam: gs.looking_along(cam, b)):
             return
         v = self.target_view(); fr = gt.framer(self.win)
-        up = orient.axes(gt.rot_of(fr, v))[1] if abs(b[2]) > 0.99 else orient.upright(b, [0, 0, 1.0])
+        up = orient.up_from(b, *orient.axes(gt.rot_of(fr, v)))
         self.push(force=True); self.glide(self.around(v, gt.free_view(fr, v, orient.from_axes(b, up))), GLIDE)
 
     def reset_pivot(self):

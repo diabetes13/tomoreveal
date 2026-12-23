@@ -107,9 +107,8 @@ def put(win, part, cam):
 
 def press(nav, part, kind, pos):
     """Navigator.press: a drag on a step moves its camera (turn / pan / zoom), seen at its own picture."""
-    win = nav.win; plan = win.editor.plan
-    if plan is not None and 0 <= win.frame < len(plan.frames) and plan.frames[win.frame].get("phase") != "main":
-        show_main(win, part["id"])
+    win = nav.win
+    at_main(win, part)
     from .gui_turn import drag_centre
     nav.drag = dict(kind="step_" + kind, button=None, start=pos, last=pos, f=None, moved=False, depth=None, pushed=True,
                     pid=part["id"], cam0=dict(part["step_camera"]),
@@ -146,9 +145,25 @@ def looking_along(cam, back):
     """The view cube's faces (2026-12-18): the step's camera looking from direction back (what it looks at -> camera)."""
     from . import orient
     c, pos, d, up, _right = _axes(cam); b = np.asarray(back, float); b = b / (np.linalg.norm(b) or 1.0)
-    new_up = up - b * float(up @ b) if abs(b[2]) > 0.99 else np.asarray(orient.upright(b, [0, 0, 1.0]), float)
-    new_up = new_up / (np.linalg.norm(new_up) or 1.0)
+    new_up = orient.up_from(b, -d, up)  # (2026-12-23: Top after Front left no up at all, and the movie broke)
     return dict(cam, pos=[float(v) for v in c + float(np.linalg.norm(pos - c)) * b], up=[float(v) for v in new_up])
+
+
+def kept_at(cam0, cam1, P):
+    """cam1 (cam0 turned around what it looks at) moved so that the turn goes around the point P (None: as it is)."""
+    if P is None:
+        return cam1
+    a, b = (np.column_stack([r, u, -d]) for _c, _p, d, u, r in (_axes(cam0), _axes(cam1)))
+    c0 = np.asarray(cam0["c"], float); shift = (np.eye(3) - b @ a.T) @ (np.asarray(P, float) - c0)
+    return dict(cam1, c=[float(v) for v in np.asarray(cam1["c"], float) + shift],
+                pos=[float(v) for v in np.asarray(cam1["pos"], float) + shift])
+
+
+def at_main(win, part):
+    """A turn starts from the step's own picture (not from the flight to it)."""
+    plan = win.editor.plan
+    if plan is not None and 0 <= win.frame < len(plan.frames) and plan.frames[win.frame].get("phase") != "main":
+        show_main(win, part["id"])
 
 
 def wheel(win, part, factor):

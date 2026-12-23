@@ -467,11 +467,18 @@ def chains_hidden_in(part):
 def closeup_others(part):
     """The others setting a close-up's frames carry. Without per-structure choices it is the part's own setting
     (old projects draw exactly as before); with them, a dict that also holds "each"."""
-    m = part.get("others", "grey"); each = each_of(part)
-    if not each:
+    m = part.get("others", "grey"); each = each_of(part); w = part.get("swap"); stay = []
+    if isinstance(w, dict) and isinstance(m, dict) and others_of(m) != ("keep", 1.0):
+        # 2026-12-23: the structures that turn into the model are not among the others that fade (they go in the swap)
+        stay = [k for k in w.get("out") or [] if isinstance(k, str)]
+    if not each and not stay:
         return m
-    c, o = others_choice(m)
-    return dict(colour=c, opacity=o, each=each)
+    c, o = others_choice(m); out = dict(colour=c, opacity=o)
+    if each:
+        out["each"] = each
+    if stay:
+        out["stay"] = stay
+    return out
 
 
 def closeup_caption(items, name_of):

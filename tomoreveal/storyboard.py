@@ -165,6 +165,7 @@ SWAP_STYLES = ("crossfade", "sharpen", "ghost")
 GHOST_HIDE = 0.7
 
 
+ZOOM_OTHERS = 0.12  # 2026-12-23 (the user): in a zoom into a model the other structures fade to this, not only what turns into it
 ZOOM_FIRST_AT = (0.55, 0.9)  # 2026-12-16 "zoom first, then it fades in": the swap after the push-in, which ends at
 ZOOM_FIRST_PUSH = 0.5       # this share of the main phase (part["push"]["until"])
 

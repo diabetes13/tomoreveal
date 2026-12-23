@@ -144,6 +144,19 @@ def upright(back, up, z=(0.0, 0.0, 1.0)):
     return zz / n if n > 1e-6 else np.asarray(up, float)
 
 
+def up_from(back, old_back, old_up):
+    """The up of a view from direction back, chosen on a view cube: the tomogram's Z up; from the top or the bottom the
+    turn the picture had is kept, and coming from the side it tips over (what was in front ends at the lower edge)."""
+    b = np.asarray(back, float); b = b / (np.linalg.norm(b) or 1.0)
+    if abs(b[2]) <= 0.99:
+        return upright(b, [0.0, 0.0, 1.0])
+    for u in (np.asarray(old_up, float), -np.asarray(old_back, float) * np.sign(b[2])):
+        w = u - b * float(u @ b); n = float(np.linalg.norm(w))
+        if n > 1e-3:
+            return w / n
+    return axes(from_axes(b, [0.0, 1.0, 0.0]))[1]
+
+
 def view_axes(fr, view, tilt=42.0, az=0.0):
     """(back, up) of a view: its free orientation, else its tilt and az (with these defaults)."""
     q = view_rot(view)

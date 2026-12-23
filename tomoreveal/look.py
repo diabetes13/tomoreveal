@@ -494,7 +494,8 @@ def closeup_factor(s, key, component=None):
     items = [(k, None if c is None else int(c)) for k, c in target_items(s.get("target"))]
     if e <= 0:
         return 1.0
-    focus = (key, None) in items or (component is not None and (key, int(component)) in items)
+    focus = (key, None) in items or (component is not None and (key, int(component)) in items) \
+        or (isinstance(mode, dict) and key in (mode.get("stay") or ()))
     if not isinstance(mode, dict):  # older settings: grey / hide / keep
         return 0.0 if mode == "hide" and e >= 0.999 and items and not focus else 1.0
     ocol, oop = others_of(mode); f = 1.0
@@ -570,7 +571,8 @@ def appearance(spec, ds, L35, s, k, component=None):
     legacy = not isinstance(mode, dict); ocol, oop = others_of(mode)
     keep = (mode == "keep") if legacy else (ocol == "keep" and oop >= 0.999)
     focus = (key, None) in items or (component is not None and (key, int(component)) in items)
-    if e > 0 and items and not keep and not focus:  # one of the others: towards grey, darker, or the background
+    stays = not legacy and key in (mode.get("stay") or ())  # (it turns into the model of this close-up)
+    if e > 0 and items and not keep and not focus and not stays:  # one of the others: towards grey, darker, or the background
         if legacy:
             to = (0.27, 0.27, 0.27) if mode == "grey" else hex2rgb(spec.get("style", {}).get("bg", "#000000"))
         else:

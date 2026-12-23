@@ -682,6 +682,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self._tone_slice(L35, bg)  # (after stage A) the slice in the look's colours, or hidden
         # structures
         e, tgt, mode = float(s["e"]), s["target"], s["others"]
+        from .look import closeup_factor
+        self._fill_rest = closeup_factor(s, "") if isinstance(mode, dict) else 1.0  # (fills of no structure fade with the others)
         items = self._focus_items(tgt)
         legacy = not isinstance(mode, dict); ocol, oop = others_of(mode)
         keep = (mode == "keep") if legacy else (ocol == "keep" and oop >= 0.999)
@@ -1841,7 +1843,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
 
         def leaves(kk):  # in a close-up, the rows of the structures that are greyed or hidden
             hid = isinstance(mode, dict) and (mode.get("each") or {}).get(ds.classes[kk]["key"]) == "hide"
-            return hid or bool(focused and not keep and kk not in focused), hid
+            stays = isinstance(mode, dict) and ds.classes[kk]["key"] in (mode.get("stay") or ())
+            return hid or bool(focused and not keep and kk not in focused and not stays), hid
         if items["legend"].get("fixed"):  # 3.6: every row keeps its place; leaving rows fade (to faint, or out if hidden)
             q = min(1.0, max(0.0, (e - 0.25) / 0.5)); q = q * q * (3 - 2 * q)
             close = items["legend"].get("empty_rows") == "close"  # 3.7 1.3 (R16): hidden rows give up their place
@@ -1861,8 +1864,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         else:
             row_keys = [kk for kk in ov.legend_order(spec, ds, self.actors) if class_spec(spec, ds, kk).get("show", True)
                         and pvis.get(ds.classes[kk]["key"], 0.0) <= 0.5
-                        and not (focused and e > 0.5 and not keep and kk not in focused)
-                        and not (e > 0.5 and isinstance(mode, dict) and (mode.get("each") or {}).get(ds.classes[kk]["key"]) == "hide")]
+                        and not (e > 0.5 and leaves(kk)[0])]
             rows = [(class_spec(spec, ds, kk).get("name", ds.classes[kk]["name"]), legend_colour(kk)) for kk in row_keys]
         rows, row_keys = self._fill_legend(spec, rows, row_keys, with_keys=True)  # PLAN-looks 10.7: a named fill's row
         rows = self._model_legend(spec, rows, row_keys)  # 2026-12-15: a model's chains, each on a row of its own

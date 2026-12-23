@@ -566,7 +566,7 @@ class MovieEditor(QtC.QObject):
         key = M.key_of(m); along = (m.get("place") or {}).get("along")
         outs = [along] if along in (self.spec.get("classes") or {}) else model_swap_parts(self.win, key)
         part = sb.focus_shot({"items": [{"structure": key, "component": None}]}, m.get("name") or "Model",
-                             others={"colour": "keep", "opacity": 1.0}, motion="none", seconds=8.0,
+                             others={"colour": "keep", "opacity": sb.ZOOM_OTHERS}, motion="none", seconds=8.0,
                              push={"on": True, "start": 0.15, "end": 1.6})
         part["swap"] = {"out": outs, "in": [key], "at": list(sb.SWAP_AT)}
         if order == "first":  # 2026-12-16: the camera zooms in to the box first, then the model fades in
@@ -577,10 +577,8 @@ class MovieEditor(QtC.QObject):
             from . import flythrough as fl, gui_turn as gt
             v = self.spec["view"]; c = [(box[2].start + box[2].stop) / 2, (box[1].start + box[1].stop) / 2, (box[0].start + box[0].stop) / 2]
             reach = 0.5 * float(np.linalg.norm(np.array(ds.shape, float)))
-            t, a, n = fl.clear_view(self.spec, ds, gt.framer(self.win), c, set(outs) | {key}, (max(float(v.get("tilt", 42)), 50.0), float(v.get("az", 0.0))), reach)
+            t, a, _n = fl.clear_view(self.spec, ds, gt.framer(self.win), c, set(outs) | {key}, (max(float(v.get("tilt", 42)), 50.0), float(v.get("az", 0.0))), reach)
             part["tilt"] = t; part["view"] = {"az": a}
-            if n:  # (no side is clear: the rest is see-through in this part, so the model is not hidden)
-                part["others"] = {"colour": "keep", "opacity": 0.3}
         part["tomogram"] = dict(part.get("tomogram") or {}, mode="hidden")
         look = dict(m.get("look") or {})
         if M.kind_of(m["path"]) == "atoms" and look.get("close", "same") == "same":
@@ -591,9 +589,7 @@ class MovieEditor(QtC.QObject):
         first = " The camera zooms in first, then" if order == "first" else ""
         self.win.say(f"Added a zoom-in to {m.get('name') or 'the model'}:{first} " + (f"{', '.join(names)} fade{'s' if len(names) == 1 else ''} "
                      "out as the model fades in." if names else "no structure lies under the model, so it only fades in.")
-                     + (" Other structures stand in front of it from every side, so they are see-through in this part."
-                        if (part.get("others") or {}).get("opacity", 1.0) < 1.0 else "")
-                     + " Change it in the part's settings.", "ok")
+                     + " The other structures fade too; Other structures in the part's settings says how much.", "ok")
 
     def pick_closeup(self, after=None):
         self.win.clicks.start(clk.NewCloseup(after or self.anchor()))

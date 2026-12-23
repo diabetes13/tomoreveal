@@ -5,7 +5,7 @@ a view (Turn around X / Y / Z, Roll)."""
 import numpy as np
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
-from . import edits, gui_turn as gt
+from . import edits, gui_steps as gs, gui_turn as gt
 from . import gui_tokens as tk
 
 SIZE = 128          # the widget (pixels); the cube is drawn about half of it
@@ -41,7 +41,9 @@ def corner(win):
         ov = overlay_settings(win.spec_for())
     except Exception:
         ov = {}
-    used = {(ov.get(n) or {}).get("anchor") for n in ("legend", "axes", "scale_bar") if (ov.get(n) or {}).get("show")}
+    parts_ = [p.get("overlays") or {} for p in (win.spec or {}).get("shots") or []]  # (2026-12-23: a zoom-in shows its
+    used = {(ov.get(n) or {}).get("anchor") for n in ("legend", "axes", "scale_bar")  # scale bar itself; one place for all parts)
+            if (ov.get(n) or {}).get("show") or any(o.get(n) == "show" for o in parts_)}
     for c in ("bottom-right", "top-left", "bottom-left", "top-right"):
         if c not in used:
             return c
@@ -91,7 +93,7 @@ class ViewCube(QtW.QWidget):
                         "turn by 90°, ↺ ↻ roll. The coloured arrows beside it (or in it, when View ▸ XYZ axes is off) are the "
                         "tomogram's X (red), Y (green) and Z (blue): hold that letter while dragging the picture to turn around it. Only in the preview, never in "
                         "the movie (View ▸ View cube hides it).")
-        self._press = None; self._drag = False; self._hover = None; self.setVisible(False)
+        self._press = None; self._drag = False; self._step = None; self._hover = None; self.setVisible(False)
         self.axes = AxesMarker(prev, win, self)  # 2026-12-13: the X / Y / Z marker apart from the cube
 
     # ---- where it is and what it shows ----
@@ -184,8 +186,15 @@ class ViewCube(QtW.QWidget):
         if self._press is not None:
             d = pos - self._press
             if not self._drag and abs(d.x()) + abs(d.y()) > 3:
-                self._drag = True; nav = self.win.nav; nav.push(force=True); self.win._drag0 = None
-            if self._drag:
+                self._drag = True; nav = self.win.nav; nav.finish(); self._step = None
+                step = gs.here(self.win) if nav.ready() else None
+                if step is not None:  # (2026-12-23: the cube on a step turned the movie's main view instead)
+                    gs.press(nav, step, "turn", self._press); self._step = nav.drag; nav.drag = None
+                else:
+                    nav.push(force=True); self.win._drag0 = None
+            if self._drag and self._step is not None:
+                gs.move(self.win.nav, self._step, pos); self.update()
+            elif self._drag:
                 self.win.on_drag(d.x(), d.y()); self.update()
             return
         h = self.hit(pos); hv = None if h is None else (h[1] if h[0] == "button" else tuple(np.round(h[1], 3)))

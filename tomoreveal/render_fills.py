@@ -113,7 +113,7 @@ class FillFaces:
         """How much of the fill shows in this frame (0..1): its structures' own opacity as drawn now."""
         keys = F.parents(f)
         if not keys:
-            return 1.0
+            return float(getattr(self, "_fill_rest", 1.0))  # (a close-up fades it with the other structures)
         best = 0.0
         for key in keys:
             k = self.ds.id_of(key); a = self.actors.get(k) if k is not None else None

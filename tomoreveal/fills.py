@@ -37,6 +37,7 @@ WALL_SHARE = 0.5         # ... along this share of its edge
 TOWARDS_WHITE = 0.55     # the default colour: the parent's, this far towards white
 NO_PARENT = "#e0b060"    # without a parent: a warm sand that shows on dark and light (a pale grey vanished)
 CACHE_VERSION = b"bg-fills-1"
+OBJECT_GONE = "one of the two objects it lies between is no longer there"
 
 
 class Leak(UserError):
@@ -401,6 +402,36 @@ def compute_key(f, data_fp):
     return h.hexdigest()
 
 
+def key_of(spec, ds, f):
+    """The key of fill f on the shown data: its own settings and everything else its mask is worked out from: the voxels,
+    the thresholds of score structures (not in the data's fingerprint), the voxel size (bridged gaps are in nm), and what
+    the structures' names decide (which are vesicle-like, which are walls)."""
+    src = f.get("source") or {}; kind = src.get("kind")
+    facts = [ds.fingerprint(), list(ds.shape), {c["key"]: c.get("threshold") for c in ds.classes.values() if c.get("kind") == "score"}]
+    if kind in ("inside", "around", "points"):
+        facts.append(round(_vox_nm(spec, ds), 6))
+    if kind in ("inside", "around"):
+        facts.append({k: vesicle_like(_name_of(spec, ds, k)) for k in src.get("structures" if kind == "inside" else "leave_out") or []})
+    if kind == "points" and src.get("walls", "membranes") == "membranes":
+        facts.append(sorted(ds.classes[k]["key"] for k in _walls_of(spec, ds, "membranes")))
+    return compute_key(f, facts)
+
+
+def _name_of(spec, ds, key):
+    k = ds.id_of(key)
+    return ((spec.get("classes") or {}).get(key) or {}).get("name", ds.classes[k].get("name", "") if k is not None else "")
+
+
+def cut_by(cut, f, keys):
+    """Whether a cut takes away from fill f as well: a cut of everything does; a cut of some structures cuts the fills
+    made from them, and a fill of no structure (the space around, a drawn region) when every structure in keys is cut."""
+    from .cuts import applies
+    ps = parents(f)
+    if ps:
+        return any(applies(cut, k) for k in ps)
+    return cut.get("applies_to", "all") == "all" or (bool(keys) and all(applies(cut, k) for k in keys))
+
+
 def cache_path(key):
     from .project import data_dir
     return os.path.join(data_dir(), "fills", key[:2], key + ".npz")
@@ -491,19 +522,49 @@ def _vox_nm(spec, ds):
 
 
 def wall_mask(spec, ds, walls):
-    """The walls of a clicked fill: the structures named, or (\"membranes\") every membrane and vesicle-like one."""
-    from .look import is_membrane
+    """The walls of a clicked fill: the structures named, or ("membranes") every membrane and vesicle-like one."""
     out = np.zeros(ds.shape, bool)
+    for k in _walls_of(spec, ds, walls):
+        out[ds.bbox[k]] |= ds.mask(k, ds.bbox[k])
+    return out
+
+
+def _walls_of(spec, ds, walls):
+    from .look import is_membrane
+    out = []
     for k, c in ds.classes.items():
         if c.get("kind") == "model" or k in getattr(ds, "_models", {}) or c.get("background") or ds.bbox.get(k) is None:
             continue
-        name = ((spec.get("classes") or {}).get(c["key"]) or {}).get("name", c.get("name", ""))
+        name = _name_of(spec, ds, c["key"])
         if walls == "membranes":
             ok = is_membrane(spec, c["key"], name) or vesicle_like(name)
         else:
             ok = c["key"] in (walls or [])
         if ok:
-            out[ds.bbox[k]] |= ds.mask(k, ds.bbox[k])
+            out.append(k)
+    return out
+
+
+def objects_gone(ds, f):
+    """A "between" fill that lost one of its two objects: nothing to fill (it is kept, and skipped)."""
+    s = f.get("source") or {}
+    return s.get("kind") == "between" and _between_ends(ds, s) is None
+
+
+def _between_ends(ds, s):
+    """[(structure id, object number)] of the two objects of a "between" fill, or None when one is no longer there (its
+    file is switched off, or "Open smaller" or a new threshold left fewer objects)."""
+    out = []
+    for q in (s.get("a"), s.get("b")):
+        if not isinstance(q, (list, tuple)) or len(q) != 2:
+            return None
+        k = ds.id_of(q[0])
+        if k is None or ds.bbox.get(k) is None:
+            return None
+        objs = ds.components(k)[1]; cid = int(q[1])
+        if not 1 <= cid <= len(objs) or objs[cid - 1] is None:
+            return None
+        out.append((k, cid))
     return out
 
 
@@ -513,7 +574,10 @@ def compute(spec, ds, f, cancelled=None):
     clicked fill that runs out."""
     if not usable(spec, f):
         return None, {"skipped": "its structure was removed"}
-    key = compute_key(f, [ds.fingerprint(), list(ds.shape)])
+    ends = _between_ends(ds, f["source"]) if f["source"].get("kind") == "between" else None
+    if objects_gone(ds, f):
+        return None, {"skipped": OBJECT_GONE}
+    key = key_of(spec, ds, f)
     hit = load_cached(key, ds.shape)
     if hit is not None:
         return hit
@@ -525,8 +589,7 @@ def compute(spec, ds, f, cancelled=None):
             if k is None:
                 continue
             _, objs, _ = ds.components(k)
-            name = ((spec.get("classes") or {}).get(skey) or {}).get("name", ds.classes[k].get("name", ""))
-            surr = vesicle_like(name)
+            surr = vesicle_like(_name_of(spec, ds, skey))
             for cid in range(1, len(objs) + 1):
                 if cancelled is not None and cancelled():
                     raise UserError("Cancelled.")
@@ -541,9 +604,7 @@ def compute(spec, ds, f, cancelled=None):
                 each.append([skey, cid, how])
         report["each"] = each
     elif kind == "between":
-        a, b = s.get("a"), s.get("b")
-        ka, kb = ds.id_of(a[0]), ds.id_of(b[0])
-        ma, bxa = object_mask(ds, ka, int(a[1])); mb, bxb = object_mask(ds, kb, int(b[1]))
+        ma, bxa = object_mask(ds, *ends[0]); mb, bxb = object_mask(ds, *ends[1])
         A = np.zeros(ds.shape, bool); B = np.zeros(ds.shape, bool); A[bxa] = ma; B[bxb] = mb
         out = between(A, B, ~occ); report = {"filled": int(out.sum())}
     elif kind == "points":

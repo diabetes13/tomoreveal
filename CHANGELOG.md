@@ -31,6 +31,20 @@ turns about a model's own axis need this version or later.
 
 - **A Hold keeps a zoomed-in close-up (2026-12-17)**: a **Hold** right after a close-up now goes on with its last picture. After a push-in (as in **Zoom in to a model**) it zoomed back out, and after a zoom-in that turns the segmentation into a model the segmentation came back. The scale bar shown in the close-up stays too, unless the Hold chooses otherwise.
 
+### Fills: fixes from the review of 3.15.0 (2026-12-23)
+
+- **Cuts take fills away too.** A soft cloud, a solid fill and the tint on the slice are cut like the structures: by boxes,
+  half cuts, tilted boxes, slabs and wedges. A cut of only some structures cuts only their fills. "Space around the
+  structures" is cut when everything shown is. Movies with a fill and a cut look different from 3.15.0.
+- A box cut that starts at the tomogram's edge no longer leaves thin slivers of the walls there (structures too).
+- **A fill that can't be made** is tried once, and a message says why; its settings say so too. The other fills are still
+  made. Before, it was tried again without end and without a word, and one broken fill stopped them all.
+- A fill **between two objects** whose object or file is no longer there is left out, with a message.
+- A fill is **made again** when a structure's threshold, the voxel size or a name that matters to it changes. Fills kept
+  from 3.15.0 are worked out once more.
+- The parts list shows how long a part in a faster or slower group takes in the movie, and the methods text names the right
+  seconds for a clip after such a group.
+
 ## 3.15.0 (2026-12-22)
 
 New looks (Cel shading, Cartoon, Clay with colour, Pastel poster, Shiny, Painted, Warm–cool, Wax), painted

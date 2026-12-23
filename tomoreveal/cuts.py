@@ -319,6 +319,13 @@ def box_frame(cut, grid):
     return m, R, out
 
 
+def box_faces(cut, grid):
+    """[[lo, hi]] * 3 of a straight box's faces (between voxels, +-0.5). A side at the edge of the tomogram is open:
+    surfaces end exactly there, and a face on them left slivers of their walls."""
+    top = np.array(grid[::-1], float) - 1.0
+    return [[-BIG if lo <= 0 else lo - 0.5, BIG if hi >= top[i] else hi + 0.5] for i, (lo, hi) in enumerate(box_range(cut, grid))]
+
+
 def on_gpu(cut):
     """A cut drawn by tightening the clip box planes: a box keeping its inside, or a plane along X, Y or Z (not one
     limited to a box of its own, "within", 10.3)."""
@@ -330,11 +337,11 @@ def on_gpu(cut):
 
 
 def gpu_bounds(cuts, key, grid):
-    """[x0, x1, y0, y1, z0, z1] (voxels, inclusive) that the box-like cuts applying to key keep, or None when they keep
-    everything."""
+    """[x0, x1, y0, y1, z0, z1] (voxels, inclusive) that the box-like cuts applying to key keep (key None: every cut
+    given), or None when they keep everything."""
     big = 1e9; b = [-big, big, -big, big, -big, big]; any_ = False
     for c in cuts:
-        if not on_gpu(c) or not applies(c, key):
+        if not on_gpu(c) or (key is not None and not applies(c, key)):
             continue
         any_ = True
         if c["shape"] == "box":  # (a side left at the whole range cuts nothing, as the clip box)
@@ -375,6 +382,37 @@ def within_range(cut, grid):
     if not isinstance(w, dict):
         return None
     return box_range({"box": w}, grid)
+
+
+def kept_distance(cut, x, y, z, grid):
+    """How far points (arrays x, y, z in voxels that broadcast together) lie inside what the cut keeps: positive kept,
+    negative taken away, 0 on the cut face. For what is not a surface (fills); the same shapes as Renderer._cpu_cut."""
+    f32 = lambda v: np.asarray(v, np.float32)  # noqa: E731
+    x, y, z = f32(x), f32(y), f32(z)
+
+    def along(p, n):
+        return (x - f32(p[0])) * f32(n[0]) + (y - f32(p[1])) * f32(n[1]) + (z - f32(p[2])) * f32(n[2])
+
+    def out_of(ranges, m=(0.0, 0.0, 0.0), R=np.eye(3)):  # (distance out of a box: negative inside)
+        d = None
+        for i, (lo, hi) in enumerate(ranges):
+            v = along(m, R[:, i]); e = np.maximum(f32(lo) - v, v - f32(hi))
+            d = e if d is None else np.maximum(d, e)
+        return d
+    keep_in = cut.get("keep", "inside") == "inside"
+    if cut["shape"] == "box":
+        m, R, bounds = box_frame(cut, grid)
+        d = out_of(box_faces(cut, grid)) if R is None else out_of(bounds, m, R)
+    elif cut["shape"] == "plane":
+        d = -along(point_of(cut, grid), normal_of(cut))
+    elif cut["shape"] == "slab":
+        d = np.abs(along(point_of(cut, grid), normal_of(cut))) - float(cut.get("width", 10.0)) / 2.0
+    else:
+        p, n1, n2 = wedge_planes(cut, grid)
+        d = (np.maximum if float(cut.get("angle", 90.0)) <= 180.0 else np.minimum)(along(p, n1), along(p, n2))
+    kept = -d if keep_in else d
+    wr = within_range(cut, grid)
+    return kept if wr is None else np.maximum(kept, out_of(wr))  # (10.3: outside its own box everything stays)
 
 
 def wedge_planes(cut, grid):

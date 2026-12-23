@@ -1684,8 +1684,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 M = np.eye(4); M[:3, :3] = R.T; M[:3, 3] = -R.T @ m  # world -> the box's frame (its middle at 0)
                 t = vtk.vtkTransform(); t.SetMatrix([float(v) for v in M.ravel()]); fn.SetTransform(t)
             elif c["shape"] == "box":  # (a box that keeps its inside is drawn with planes)
-                fn = vtk.vtkBox(); (x0, x1), (y0, y1), (z0, z1) = cutm.box_range(c, self.shape)
-                fn.SetBounds(x0 - 0.5, x1 + 0.5, y0 - 0.5, y1 + 0.5, z0 - 0.5, z1 + 0.5)
+                fn = vtk.vtkBox(); fn.SetBounds(*[v for lo_hi in cutm.box_faces(c, self.shape) for v in lo_hi])
             elif c["shape"] == "plane":  # keeps the side the normal points to (inside); outside: the other side
                 fn = vtk.vtkPlane(); fn.SetOrigin(*cutm.point_of(c, self.shape)); fn.SetNormal(*(-cutm.normal_of(c)))
             else:

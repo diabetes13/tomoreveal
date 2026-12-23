@@ -1221,18 +1221,25 @@ class PartsPanel(QtW.QWidget):
             return
         r["on"].blockSignals(True); r["on"].setChecked(bool(p.get("on", True))); r["on"].blockSignals(False)
         r["pad"].setVisible(edits.part_locked(p)); r["on"].setEnabled(not edits.part_locked(p))
-        r["name"].setText(sb.part_name(p, self.win.spec, self.win.st.ds)); r["dur"].setText(f"{float(p.get('seconds', 5)):.1f} s")
+        r["name"].setText(sb.part_name(p, self.win.spec, self.win.st.ds)); r["dur"].setText(f"{self._played(p):.1f} s")
         why = self._reason(p)
         r["note"].setText(why); r["note"].setVisible(bool(why))
         r["name"].setStyleSheet(DIM if why else ""); r["on"].setToolTip(why or "Untick to leave this part out of the movie without deleting it")
         if pid == self.open_id:
             self._title(pid)
 
+    def _played(self, p):
+        """Seconds of the movie a part takes: its own length, by the speed of its group."""
+        from .groups import group_of
+        g = group_of(self.win.spec, p["id"]) if p.get("type") != "clip" else None  # (a clip plays at its own speed)
+        return float(p.get("seconds", 5)) / (g["speed"] if g else 1.0)
+
     def _title(self, pid):
         """The inspector's heading for the selected part: its number, name, kind and length, in its timeline colour."""
         p = self.part(pid); n = [q["id"] for q in self.win.spec["shots"]].index(pid) + 1
         why = self._reason(p)
-        sub = f"{TYPE_NAMES.get(p['type'], p['type'] + 's')[:-1].capitalize()} · {float(p.get('seconds', 5)):.1f} s" + (f" · {why}" if why else "")
+        sub = f"{TYPE_NAMES.get(p['type'], p['type'] + 's')[:-1].capitalize()} · {float(p.get('seconds', 5)):.1f} s" + (
+            f", played in {self._played(p):.1f} s" if abs(self._played(p) - float(p.get("seconds", 5))) > 1e-6 else "") + (f" · {why}" if why else "")
         self.win.inspector.title("part", f"Part {n}: {sb.part_name(p, self.win.spec, self.win.st.ds)}", sub, part_colour(p))
         self.sync_lock(pid)
 

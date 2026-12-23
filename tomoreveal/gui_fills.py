@@ -5,6 +5,7 @@ render_fills.py. Every change is one Undo step (MovieEditor.commit). Fills are n
 masks are made in a thread (`make_pending`) and the picture is drawn again."""
 import json
 import threading
+import traceback
 
 import numpy as np
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
@@ -103,6 +104,10 @@ def wait(win):
     QtW.QApplication.processEvents()
 
 
+def _sentence(text):
+    return text[:1].upper() + text[1:] + "."
+
+
 def make_pending(win):
     """Make the masks the last picture asked for (ren.fills_pending), then draw again."""
     ren = win.st.ren
@@ -111,12 +116,18 @@ def make_pending(win):
     jobs = dict(ren.fills_pending); spec = json.loads(json.dumps(win.spec)); ds = win.st.ds
 
     def work(cancelled):
-        out = {}
+        out = {}  # key -> (mask or None, why not)
         for key, f in jobs.items():
             try:
-                out[key] = F.compute(spec, ds, f, cancelled)[0]
-            except F.UserError:
-                out[key] = None
+                m, rep = F.compute(spec, ds, f, cancelled)
+                out[key] = (m, _sentence(rep["skipped"]) if rep.get("skipped") == F.OBJECT_GONE else None)
+            except F.UserError as exc:
+                out[key] = (None, None if cancelled() else str(exc))
+            except MemoryError:
+                out[key] = (None, "The computer ran out of memory. Close other programs, or open the data smaller (Data step).")
+            except Exception as exc:  # noqa: BLE001 (this fill is left out; the others go on)
+                traceback.print_exc()
+                out[key] = (None, f"Something unexpected went wrong ({type(exc).__name__}). Delete it and add it again.")
         return out
 
     def then(res):
@@ -125,8 +136,17 @@ def make_pending(win):
             if r is not None:
                 r.fills_pending = {}
             return
-        for key, m in res.items():
-            r.put_fill(key, m)
+        lost = []
+        for key, (m, why) in res.items():  # (one that can't be made is kept as None: not asked for again and again)
+            r.put_fill(key, m, why)
+            if why:
+                lost.append((jobs[key], why))
+        if lost:
+            f, why = lost[0]; more = len(lost) - 1
+            win.say(f"\"{f.get('name') or 'Fill'}\" isn't drawn. {why}"
+                    + (f" {more} other fill{'s are' if more > 1 else ' is'} left out too (see their settings)." if more else ""), "err")
+            if any(g["id"] == win.selected_fill for g, _w in lost):
+                win.fill_settings.fill(win.selected_fill, force=True)
         win.schedule(0)
     run(win, work, then, "Making the fills ..." if len(jobs) > 0 else None)
 
@@ -652,12 +672,16 @@ class FillSettings(QtW.QWidget):
         if not F.usable(w.spec, f):
             gone = QtW.QLabel("Its structure was removed, so the fill is skipped. Bring the structure back to see it.")
             gone.setWordWrap(True); gone.setStyleSheet(DIM); self.form.addRow(gone)
+        elif w.st.ren is not None and w.st.ds is not None:
+            why = getattr(w.st.ren, "fill_notes", {}).get(F.key_of(w.spec, w.st.ds, f))
+            if why:
+                note = QtW.QLabel("Not drawn. " + why); note.setWordWrap(True); note.setStyleSheet(DIM); self.form.addRow(note)
         rm = QtW.QPushButton("Delete this fill"); rm.setToolTip("Delete the fill (Edit ▸ Undo brings it back)")
         rm.clicked.connect(self.delete); self.form.addRow("", rm)
 
     def _report(self):
         f = self.fill_(); w = self.win
-        key = F.compute_key(f, [w.st.ds.fingerprint(), list(w.st.ds.shape)])
+        key = F.key_of(w.spec, w.st.ds, f)
         hit = F.load_cached(key, w.st.ds.shape)
         return hit[1] if hit is not None else None
 

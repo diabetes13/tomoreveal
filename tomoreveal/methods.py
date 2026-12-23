@@ -220,8 +220,9 @@ def _clip_words(spec):
     """PLAN-3.7 15: one sentence per clip part: where it is in the movie and which file (and project) it came from."""
     from .clips import read_note
     from .storyboard import build_timeline  # noqa: F401 (the times come from the parts' lengths)
+    from .groups import with_speeds
     out, t = [], 0.0
-    for p in spec.get("shots") or []:
+    for p in with_speeds(spec).get("shots") or []:  # (groups played faster or slower)
         if not isinstance(p, dict) or not p.get("on", True):
             continue
         secs = float(p.get("seconds") or 0)
@@ -300,7 +301,7 @@ def _fill_words(spec, ds):
     are an illustration, not part of the segmentation."""
     from . import fills as F
     from .parts import class_spec
-    fl = [f for f in F.fills_of(spec) if f.get("on", True) and F.usable(spec, f)]
+    fl = [f for f in F.fills_of(spec) if f.get("on", True) and F.usable(spec, f) and not (hasattr(ds, "id_of") and F.objects_gone(ds, f))]
     if not fl:
         return []
     cyto = [f for f in fl if f["source"].get("kind") == "around"]

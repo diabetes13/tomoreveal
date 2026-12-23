@@ -60,6 +60,19 @@ def log_exception(exc_type, exc, tb):
     return path
 
 
+def with_ending(parent, path, ext, also=()):
+    """The path chosen in a Save dialog with its ending; None for no path. The dialog asked about the name as typed: when
+    adding the ending meets a file that exists, ask here (2026-12-24: it was replaced without a word)."""
+    if not path or path.lower().endswith((ext, *also)):
+        return path or None
+    path += ext
+    from . import gui_widgets as gw
+    if os.path.exists(path) and gw.question(parent, "TomoReveal", f"{os.path.basename(path)} already exists. Replace it?",
+                                            "Replace") != QtW.QMessageBox.Yes:
+        return None
+    return path
+
+
 class RelinkDialog(QtW.QDialog):
     """One list of every data file of a project that is missing or has changed, with Locate / Skip / Use it anyway."""
 
@@ -104,6 +117,8 @@ class ProjectManager(QtC.QObject):
     def __init__(self, win, files=()):
         super().__init__(win)
         self.win, self.path, self.saved_core, self.extra = win, None, None, {}
+        self.disk = None             # the project file's contents as this window opened or saved them (pj.content_mark)
+        self._auto_told = False      # that autosaving fails has been said
         self.files = list(files)     # from the command line: loaded once the question about a crash is answered
         self.pending = None          # data, resolved, dirty, autosave (restored from) while a project is being loaded
         self.kept = None             # state, spec, info: the project as last shown, while a job runs or nothing can be shown
@@ -127,6 +142,8 @@ class ProjectManager(QtC.QObject):
         self.act_save = m.addAction("Save", self.save, QtG.QKeySequence("Ctrl+S"))
         self.act_save_as = m.addAction("Save as...", self.save_as, QtG.QKeySequence("Ctrl+Shift+S"))
         self.act_revert = m.addAction("Revert to saved", self.revert)
+        self.act_previous = m.addAction("Go back to the version before...", self.open_previous)  # 2026-12-24
+        self.act_previous.setToolTip("Open this project as it was before it was last saved. The file changes only when you save")
         m.addSeparator()
         from . import gui_still
         self.act_picture = m.addAction("Save picture...", lambda: gui_still.save_picture(self.win))
@@ -238,6 +255,7 @@ class ProjectManager(QtC.QObject):
         self.win.setWindowTitle("TomoReveal" if not self.loaded and not self.path else f"TomoReveal – {name}{' *' if dirty else ''}")
         self.act_save.setEnabled(self.loaded); self.act_save_as.setEnabled(self.loaded)
         self.act_revert.setEnabled(bool(self.path) and dirty)
+        self.act_previous.setEnabled(bool(self.path) and os.path.isfile(pj.previous_path(self.path)))
         if self.loaded and not self.closed:
             c = self.current_core()
             if c != self.autosaved_core and not self.auto_timer.isActive():
@@ -245,7 +263,7 @@ class ProjectManager(QtC.QObject):
 
     def forget(self):
         """No project: what the window shows next is a new one."""
-        self.path, self.extra, self.saved_core, self.pending, self.kept = None, {}, None, None, None
+        self.path, self.extra, self.saved_core, self.pending, self.kept, self.disk = None, {}, None, None, None, None
         self.refresh()
 
     def mark_saved(self):
@@ -262,10 +280,14 @@ class ProjectManager(QtC.QObject):
         try:
             d = self.data(); d["unsaved"] = self.dirty
             self.autosave.write(pj.with_file_facts(d, self.path, fingerprints=False), self.path)
-            self.last_autosave, self.autosaved_core = time.monotonic(), pj.core(d)
+            self.last_autosave, self.autosaved_core = time.monotonic(), pj.core(d); self._auto_told = False
             return True
-        except Exception:
+        except Exception as exc:
             traceback.print_exc()
+            if not self._auto_told:  # 2026-12-24: it was only printed; said once, until it works again
+                self._auto_told = True
+                self.win.say("TomoReveal can't keep its safety copy of your work (" + (getattr(exc, "strerror", None) or str(exc)) +
+                             "). Save the project often until this is solved: after a crash there is nothing to restore.", "err")
             return False
 
     def clean_exit(self):
@@ -303,7 +325,9 @@ class ProjectManager(QtC.QObject):
             data = pj.read_project(path)
         except UserError as exc:
             self.win.say(str(exc), "err"); return
-        self.open_data(data, data.get("autosave_of"), dirty=True, autosave=path)
+        of = data.get("autosave_of")
+        if self.open_data(data, of, dirty=True, autosave=path):
+            self.disk = pj.content_mark(of) if of else None
 
     # ---- asking (replaced in tests) ----
     def ask_save(self, what):
@@ -321,6 +345,17 @@ class ProjectManager(QtC.QObject):
         b_back = box.addButton("Revert", QtW.QMessageBox.DestructiveRole); b_no = box.addButton("Cancel", QtW.QMessageBox.RejectRole)
         box.setDefaultButton(b_no); box.setEscapeButton(b_no); box.exec()
         return box.clickedButton() is b_back
+
+    def ask_changed(self):
+        """Before Save, when the file is not as this window opened or saved it: "replace", "save_as" or "cancel"."""
+        box = QtW.QMessageBox(self.win); box.setWindowTitle("TomoReveal"); box.setIcon(QtW.QMessageBox.Question)
+        box.setText(f"{os.path.basename(self.path)} was changed outside this window since you opened it. Replace those changes with yours?")
+        box.setInformativeText("Another TomoReveal window or another person may have saved it. The version there now is kept beside it "
+                               "as the one before (File ▸ Go back to the version before...).")
+        b_rep = box.addButton("Replace", QtW.QMessageBox.DestructiveRole); b_as = box.addButton("Save as...", QtW.QMessageBox.AcceptRole)
+        b_no = box.addButton("Cancel", QtW.QMessageBox.RejectRole)
+        box.setDefaultButton(b_as); box.setEscapeButton(b_no); box.exec()
+        return "replace" if box.clickedButton() is b_rep else "save_as" if box.clickedButton() is b_as else "cancel"
 
     def ask_restore(self, when):
         box = QtW.QMessageBox(self.win); box.setWindowTitle("TomoReveal"); box.setIcon(QtW.QMessageBox.Question)
@@ -410,6 +445,10 @@ class ProjectManager(QtC.QObject):
             return False
         if not self.path:
             return self.save_as()
+        if self.disk is not None and pj.content_mark(self.path) not in (None, self.disk):  # 2026-12-24: the last Save won
+            c = self.ask_changed()
+            if c != "replace":
+                return self.save_as() if c == "save_as" else False
         return self.save_to(self.path)
 
     def save_as(self):
@@ -419,11 +458,8 @@ class ProjectManager(QtC.QObject):
         name = (self.win.name_le.text().strip() or "project").removesuffix("_reveal") + pj.EXT
         p, _ = QtW.QFileDialog.getSaveFileName(self.win, "Save project", os.path.join(self.default_folder(), name),
                                                f"TomoReveal projects (*{pj.EXT})")
-        if not p:
-            return False
-        if not p.endswith(pj.EXT):
-            p += pj.EXT
-        return self.save_to(p)
+        p = with_ending(self.win, p, pj.EXT)
+        return self.save_to(p) if p else False
 
     def save_to(self, path):
         path = os.path.abspath(path)
@@ -431,7 +467,10 @@ class ProjectManager(QtC.QObject):
             pj.write_atomic(path, pj.with_file_facts(self.data(), path))
         except OSError as exc:
             self.win.say(f"Could not save the project in {os.path.dirname(path)} ({exc.strerror or exc}). Use File ▸ Save as... to save it in another folder.", "err"); return False
-        self.path = path; self.win.settings.setValue("project_dir", os.path.dirname(path)); self._add_recent(path)
+        except Exception as exc:  # 2026-12-24: never without a word
+            traceback.print_exc()
+            self.win.say(f"The project could not be saved ({type(exc).__name__}: {exc}). The details are in the log (Help ▸ Show log folder).", "err"); return False
+        self.path, self.disk = path, pj.content_mark(path); self.win.settings.setValue("project_dir", os.path.dirname(path)); self._add_recent(path)
         self.mark_saved(); self.win.say(f"Saved {os.path.basename(path)}.", "ok")
         return True
 
@@ -445,17 +484,58 @@ class ProjectManager(QtC.QObject):
             return False
         if ask and not self.confirm_discard("opening another project"):
             return False
+        path = os.path.abspath(path); mark = pj.content_mark(path)
         try:
             data = pj.read_project(path)
         except UserError as exc:
-            self.win.say(str(exc), "err"); return False
-        self._add_recent(os.path.abspath(path))
-        return self.open_data(data, os.path.abspath(path))
+            return self.not_opened(path, str(exc))
+        self._add_recent(path)
+        if not self.open_data(data, path):
+            return False
+        self.disk = mark
+        return True
 
-    def open_data(self, data, path, dirty=False, autosave=None):
-        """Load a project's data. autosave: where it was restored from; that file goes only when ours has taken its place."""
+    def not_opened(self, path, why):
+        """Say that a project can't be opened, and offer the version before its last save (2026-12-24)."""
+        name = os.path.basename(path) if path else "The project"
+        text = why if name in why and "could not be opened" in why else f"{name} could not be opened: {why}"
+        there = bool(path) and os.path.isfile(pj.previous_path(path))
+        self.win.say(text + (" An earlier version of it was kept." if there else ""), "err",
+                     ("Open the earlier version", lambda: self.open_previous(path)) if there else None)
+        return False
+
+    def open_previous(self, path=None):
+        """The project as it was before its last save (name.tomoreveal.bak), as unsaved work: the file stays until Save,
+        which then keeps the version of now as the one before."""
+        path = path or self.path
+        if not path or self.win.busy or self.win.gen is not None:
+            return False
+        try:  # (read first: saving now, when asked, puts the version of now in its place)
+            data = pj.read_project(pj.previous_path(path))
+        except UserError as exc:
+            self.win.say(f"The earlier version could not be opened: {exc}", "err"); return False
+        if not self.confirm_discard("going back to the version before"):
+            return False
+        when = str(data.get("saved") or "")[:16].replace("T", " ")
+        mark = pj.content_mark(path)
+        if not self.open_data(data, path, dirty=True, note=f"This is the earlier version of {os.path.basename(path)}" +
+                              (f", saved {when}" if when else "") + ". Save it to keep it."):
+            return False
+        self.disk = mark
+        return True
+
+    def open_data(self, data, path, dirty=False, autosave=None, note=None):
+        """Load a project's data. autosave: where it was restored from; that file goes only when ours has taken its place.
+        note: what to say once it is shown."""
         if self.win.busy or self.win.gen is not None:
             return False
+        try:  # 2026-12-24: settings that can't be used are found out before what is open goes
+            from .parts import migrate_spec
+            migrate_spec(pj.project_spec(data, []) or {})
+        except Exception as exc:
+            if not isinstance(exc, UserError):
+                traceback.print_exc()
+            return self.not_opened(path, f"its settings are damaged ({exc})." if isinstance(exc, UserError) else "its settings are damaged.")
         resolved = pj.resolve_sources(data, path)
         problems = [r for r in resolved if r["status"] != "ok"]
         if problems:
@@ -473,7 +553,7 @@ class ProjectManager(QtC.QObject):
         w.unload()
         xray = bool(data.pop(pj.XRAY_NOTE, False))  # PLAN-looks 1: said once the project is shown
         self.path, self.extra = path, {k: v for k, v in data.items() if k not in known}
-        self.pending = SimpleNamespace(data=data, resolved=resolved, dirty=dirty, autosave=autosave, xray=xray)
+        self.pending = SimpleNamespace(data=data, resolved=resolved, dirty=dirty, autosave=autosave, xray=xray, note=note)
         self._skipped = [os.path.basename(r["entry"]["path"]) for r in resolved if not r.get("path")]
         w.run_job(lambda log: pj.load_into(w.st, data, resolved, log), "Opening the project: reading the files ...")
         return True
@@ -484,7 +564,17 @@ class ProjectManager(QtC.QObject):
             if fresh:
                 self.saved_core = self.current_core()  # nothing to save yet
             self.refresh(); return
-        p, self.pending = self.pending, None; data = p.data
+        p, path = self.pending, self.path
+        try:
+            self._put_in_place(p)
+        except Exception as exc:  # 2026-12-24: a new default movie stood there under the project's name, and Save replaced it
+            traceback.print_exc(); log_exception(type(exc), exc, exc.__traceback__)
+            self.win.unload()  # (and no project: nothing can be saved over the file)
+            self.not_opened(path, "its settings could not be used. The file was not changed; the details are in the log "
+                                  "(Help ▸ Show log folder).")
+
+    def _put_in_place(self, p):
+        self.pending = None; data = p.data
         w = self.win; sp = pj.project_spec(data, p.resolved)
         if sp:
             from .storyboard import merge_settings
@@ -492,14 +582,14 @@ class ProjectManager(QtC.QObject):
         ui = data.get("ui") or {}
         for key, le in (("movie_name", w.name_le), ("movie_folder", w.folder_le)):
             if ui.get(key):
-                le.setText(ui[key])
+                le.setText(str(ui[key]))
         if isinstance(ui.get("quality"), int) and 0 <= ui["quality"] < w.quality_cb.count():
             w.quality_cb.setCurrentIndex(ui["quality"])
         w.selected_part = ui.get("selected_part") if any(p["id"] == ui.get("selected_part") for p in w.spec["shots"]) else None
-        w.coach_closed = set(ui.get("coach_closed") or []); w.steps_seen = set(ui.get("steps_seen") or [])  # 3.7 (phase 4)
+        w.coach_closed, w.steps_seen = (set(v) if isinstance(v, list) else set() for v in (ui.get("coach_closed"), ui.get("steps_seen")))
         w.editor.reset_history(); w.build_controls()
         self.restore_step(ui)
-        if ui.get("playhead_frame") is not None:
+        if isinstance(ui.get("playhead_frame"), (int, float)):
             w.req = {"frame": int(ui["playhead_frame"])}
         w.timeline.canvas.pending_view = ui.get("timeline") if isinstance(ui.get("timeline"), dict) else None
         w.schedule(0)
@@ -508,7 +598,7 @@ class ProjectManager(QtC.QObject):
         if p.autosave and self.autosave_now():
             pj.discard_autosave(p.autosave)
         name = os.path.basename(self.path) if self.path else "the project"
-        msg = f"Opened {name}." if not p.dirty else "Your work was restored. Save it to keep it."
+        msg = p.note or f"Opened {name}." if not p.dirty or p.note else "Your work was restored. Save it to keep it."
         if self._skipped:
             msg += f" Left out: {', '.join(self._skipped)}."
         if p.xray:  # not red: nothing failed

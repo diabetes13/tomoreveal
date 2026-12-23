@@ -115,3 +115,119 @@ def test_a_short_piece_is_made_again(studio, tmp_path):
     for _ in job:
         pass
     assert encode.count_frames(out) == n and job.made and job.reused
+
+
+# ---- 2. a clip recorded again
+
+def film(path, size, colour, n=30):
+    p = encode.Pipe(path, size, 30, encode.video_args())
+    for _ in range(n):
+        p.write(np.full((size[1], size[0], 3), colour, np.uint8))
+    p.close()
+
+
+def test_a_clip_recorded_again_shows_the_new_pictures(tmp_path):
+    from tomoreveal import clips as C
+    path = str(tmp_path / "clip.mp4"); film(path, (320, 240), (200, 0, 0)); part = C.new_clip(path)
+    assert C.frame_at(part, 0.5, (320, 240))[120, 160].argmax() == 0
+    old = os.stat(path)
+    for i, (size, colour) in enumerate((((320, 240), (0, 0, 200)), ((640, 360), (0, 200, 0)))):
+        film(path, size, colour); os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns + (i + 1) * 10 ** 9))
+        for t in (0.5, 0.7, 0.1, 0.9):
+            assert C.frame_at(part, t, (320, 240))[120, 160].argmax() == np.argmax(colour), (size, t)
+
+
+def test_a_kept_preview_picture_goes_when_its_clip_or_card_picture_changed(studio, tmp_path):
+    from tomoreveal.gui_framestore import frame_key
+    f = str(tmp_path / "a.mp4"); open(f, "wb").write(b"1")
+    for part in (dict(id="aa", type="clip", path=f), dict(id="aa", type="card", background=dict(kind="image", image=f), blocks=[])):
+        spec = dict(shots=[part]); s = dict(part="aa"); args = (spec, s, (64, 36), "off", False, None, studio.ren)
+        os.utime(f, (1, 1)); a = frame_key(*args); assert a == frame_key(*args)
+        os.utime(f, (5, 5)); assert frame_key(*args) != a
+
+
+# ---- 3. a project whose settings can't be used
+
+@pytest.fixture
+def work(demo, tmp_path, needs_3d):
+    """A window with the demo data, and what its question boxes were asked (answers: Yes)."""
+    from test_project import copy_demo, new_window, wait
+    from PySide6 import QtWidgets
+    d = copy_demo(demo, str(tmp_path / "data")); errs = []; old = sys.excepthook
+    sys.excepthook = lambda t, v, tb: errs.append(v)
+    app, win = new_window(tmp_path); wait(app, win, lambda: win.load(paths=[d["tomogram"], d["labels"]]))
+    win.asked = []; win.answer = QtWidgets.QMessageBox.Yes
+    from tomoreveal import gui_widgets as gw
+    real = gw.question; gw.question = lambda parent, title, text, *a, **k: (win.asked.append(text), win.answer)[1]
+    yield app, win, d
+    gw.question = real; win.gen = None; win.close(); sys.excepthook = old
+    assert not errs, errs
+
+
+def opened(app, win, path):
+    from test_project import wait
+    wait(app, win, lambda: win.project.open(path, ask=False)); wait(app, win)
+
+
+def typed(win, monkeypatch, path):
+    """The file dialog's answer."""
+    from PySide6 import QtWidgets
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (path, "")))
+
+
+DAMAGE = {
+    "unknown part": lambda d: d["spec"]["shots"][1].update(type="orbit_of_4_0"),
+    "no type": lambda d: d["spec"]["shots"][0].pop("type"),
+    "no list of parts": lambda d: d["spec"].update(shots=None),
+    "a part that is text": lambda d: d["spec"]["shots"].append("x"),
+    "settings that are a list": lambda d: d.update(spec=[1]),
+    "sources that are text": lambda d: d.update(sources=["x"]),
+    "a source without a path": lambda d: d["sources"][0].pop("path"),
+    "seconds that are text": lambda d: d["spec"]["shots"][0].update(seconds="x"),
+}
+
+
+def test_a_damaged_project_leaves_the_open_one_and_its_file_alone(work, tmp_path):
+    app, win, d = work; good, bad = str(tmp_path / "good.tomoreveal"), str(tmp_path / "bad.tomoreveal")
+    win.spec["style"]["title"] = "three evenings of work"; win.editor.commit(); assert win.project.save_to(good)
+    for what, damage in DAMAGE.items():
+        x = json.load(open(good)); damage(x); text = json.dumps(x); open(bad, "w").write(text); win.say("")
+        opened(app, win, bad)
+        assert "bad.tomoreveal could not be opened" in win.msg_lbl.text() or "damaged" in win.msg_lbl.text(), (what, win.msg_lbl.text())
+        assert win.project.path == good or win.spec is None and win.project.path is None, what
+        if win.spec is None:
+            opened(app, win, good)
+        assert win.spec["style"]["title"] == "three evenings of work" and open(bad).read() == text, what
+
+
+def test_settings_that_fail_late_empty_the_window_and_the_project_is_not_saved_over(work, tmp_path, monkeypatch):
+    app, win, d = work; p = str(tmp_path / "p.tomoreveal"); assert win.project.save_to(p); text = open(p).read()
+    with monkeypatch.context() as m:
+        m.setattr(win.project, "restore_step", lambda ui: (_ for _ in ()).throw(KeyError("a new bug")))
+        opened(app, win, p)
+    assert "p.tomoreveal could not be opened" in win.msg_lbl.text() and win.project.path is None and win.spec is None
+    assert not win.project.act_save.isEnabled() and open(p).read() == text
+    opened(app, win, p); assert win.project.path == p and win.spec is not None
+
+
+def test_numbers_where_names_belong_do_not_stop_a_project(work, tmp_path):
+    app, win, d = work; p = str(tmp_path / "p.tomoreveal"); assert win.project.save_to(p)
+    x = json.load(open(p)); x["ui"].update(movie_name=5, playhead_frame="x", coach_closed=3); json.dump(x, open(p, "w"))
+    opened(app, win, p); assert win.project.path == p and win.name_le.text() == "5"
+
+
+def test_the_version_before_comes_back(work, tmp_path):
+    app, win, d = work; p = str(tmp_path / "p.tomoreveal")
+    for title in ("first", "second"):
+        win.spec["style"]["title"] = title; win.editor.commit(); assert win.project.save_to(p)
+    assert win.project.act_previous.isEnabled()
+    from test_project import wait
+    wait(app, win, win.project.act_previous.trigger); wait(app, win)
+    assert win.spec["style"]["title"] == "first" and win.project.path == p and win.project.dirty
+    assert json.load(open(p))["spec"]["style"]["title"] == "second"  # (until it is saved)
+    assert win.project.save() and json.load(open(p + ".bak"))["spec"]["style"]["title"] == "second"  # and back again
+    # a project that can't be opened offers it
+    open(p, "w").write("{ half a file"); opened(app, win, p)
+    assert "could not be opened" in win.msg_lbl.text() and win.snack.action.text() == "Open the earlier version"
+    wait(app, win, win.snack.action.click); wait(app, win)
+    assert win.project.path == p and win.spec["style"]["title"] == "second"

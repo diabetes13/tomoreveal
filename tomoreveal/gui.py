@@ -1309,6 +1309,8 @@ def build_gui(args):
                 self.editor.reset_history()
             self.schedule(0)
             self.project.after_apply(fresh=not same)
+            if self.spec is None:  # (a project whose settings could not be used: the window is empty again)
+                return
             self.data.refresh(self.info); self.apply_help()  # names the user gave the files, from the settings
             self.inspector.sync()  # 3.7: in the Data step, the settings of the data
 

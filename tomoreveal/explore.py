@@ -13,8 +13,8 @@ def grey_slice(ds, k, contrast=(1, 99), invert=False, n=1):
     if ds.tomo is None:
         return np.zeros((ny, nx), np.uint8)
     lo, hi = ds.levels(contrast[0], contrast[1])
-    g = np.clip((mean_slice(ds.tomo, k, n) - lo) * (255.0 / (hi - lo)), 0, 255).astype(np.uint8)
-    return 255 - g if invert else g
+    from .volumes import greys
+    return greys(mean_slice(ds.tomo, k, n), lo, hi, invert)
 
 
 def _edges(lab2d):

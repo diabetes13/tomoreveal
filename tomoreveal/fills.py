@@ -642,6 +642,7 @@ def cache_path(key):
 
 
 def load_cached(key, shape):
+    from .surface_cache import DAMAGED
     p = cache_path(key)
     try:
         with np.load(p) as z:
@@ -649,7 +650,7 @@ def load_cached(key, shape):
                 return None
             m = np.unpackbits(z["bits"])[:int(np.prod(shape))].reshape(shape).astype(bool)
             return m, json.loads(str(z["report"]))
-    except (OSError, KeyError, ValueError):
+    except DAMAGED:
         return None
 
 

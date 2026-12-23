@@ -6,11 +6,15 @@ volume therefore never meets an old surface, and nothing needs to know file name
 import hashlib
 import os
 import threading
+import zipfile
+import zlib
 
 import numpy as np
 
 VERSION = b"tomoreveal-surface-1"  # change when the way surfaces are made changes (the old files are then unused)
 LIMIT = 5 * 1024 ** 3              # bytes kept at most; the least recently used go first
+DAMAGED = (OSError, KeyError, ValueError, EOFError, zipfile.BadZipFile, zlib.error)  # a file cut short (a full disk, the
+#            power gone): as if it were not there, and made again (24 Dec 2026: the data could not be loaded any more)
 _lock = threading.Lock()
 enabled = True
 
@@ -48,7 +52,7 @@ def load(fp):
                         out.field_data[name] = z[name]
         os.utime(p)  # recently used
         return out
-    except (OSError, KeyError, ValueError, EOFError):
+    except DAMAGED:
         return None
 
 

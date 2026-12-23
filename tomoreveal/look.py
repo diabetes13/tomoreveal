@@ -11,6 +11,8 @@ import math
 
 import numpy as np
 
+from .kept import Kept
+
 PRESETS = (("Default", "default"), ("Simple", "simple"), ("Soft", "soft"), ("Full", "full"), ("Flat", "flat"))
 AA_PREVIEW = (("Off", "off"), ("Fast", "fxaa"))
 AA_MOVIE = (("Off", "off"), ("Fast", "fxaa"), ("Best", "ssaa"))  # older projects' "msaa" (Multisample) is drawn as Best
@@ -920,11 +922,12 @@ class BakedShadows:
     def __init__(self):
         import threading
         self.lock = threading.RLock()  # 3.7 4.5b: the window works them out in a worker thread
-        self.key = None; self.fields = None; self.occ = None; self._factor = {}
+        self.key = None; self.fields = None; self.occ = None
+        self._factor = Kept()  # (surface) x (darkest, set key) -> brightness of each point
         self._coarse = {}  # structure -> its occupancy at half resolution (the slow part), kept while its surface stays
         self._sets = []    # the last few sets of shown structures with their blurred fields (close-ups hide and show some)
         self._edt = {}     # PLAN-looks 9.5: structure -> (occupancy key, (origin, distance inside in voxels))
-        self._thick = {}   # id(mesh) -> (mesh, occupancy key, thickness behind each point)
+        self._thick = Kept()  # (surface) x occupancy key -> thickness behind each point
 
     KEEP_SETS = 4  # 3.7 1.4: a fade blends two sets (with and without what goes), so one more is kept
 
@@ -985,7 +988,7 @@ class BakedShadows:
         self.occ = occ; self.key = key; self.reach = s
         self._sets.append((key, (self.fields, occ, s))); del self._sets[:-self.KEEP_SETS]
         kept = {k0 for k0, _ in self._sets}  # vertex shadows of sets no longer kept are dropped
-        self._factor = {fk: v for fk, v in self._factor.items() if fk[2] in kept}
+        self._factor.drop(lambda extra: extra[1] in kept)
 
     def ready(self, ds, sets, reach, meshes, darkest, glow=()):
         """True when the fields of every set and the vertex shadows of every mesh are worked out (3.7 4.5b). Never
@@ -998,12 +1001,10 @@ class BakedShadows:
                 if key != self.key and not any(k0 == key for k0, _ in self._sets):
                     return False
                 for m in meshes:
-                    hit = self._factor.get((id(m), round(darkest, 3), key))
-                    if hit is None or hit[0] is not m:
+                    if self._factor.get((m,), (round(darkest, 3), key)) is None:
                         return False
             for m, k in glow:  # PLAN-looks 9.5: the thickness behind each point (Wax)
-                hit = self._thick.get(id(m))
-                if hit is None or hit[0] is not m or hit[1] != self._occ_key(ds, k):
+                if self._thick.get((m,), self._occ_key(ds, k)) is None:
                     return False
             return True
         finally:
@@ -1043,9 +1044,9 @@ class BakedShadows:
             return self._thickness(mesh, ds, k)
 
     def _thickness(self, mesh, ds, k):
-        key = self._occ_key(ds, k); hit = self._thick.get(id(mesh))
-        if hit is not None and hit[0] is mesh and hit[1] == key:
-            return hit[2]
+        key = self._occ_key(ds, k); hit = self._thick.get((mesh,), key)
+        if hit is not None:
+            return hit
         from scipy import ndimage
         p = np.asarray(mesh.points, np.float32); got = self._edt_of(ds, k); q = self.Q
         if not len(p) or got is None:
@@ -1066,10 +1067,7 @@ class BakedShadows:
             for s in np.arange(0.0, self.GLOW_REACH + 1e-6, self.GLOW_STEP):
                 np.maximum(best, at(p + s * inward), out=best)
             t = (2.0 * best).astype(np.float32)
-        if len(self._thick) > 256:
-            self._thick.clear()
-        self._thick[id(mesh)] = (mesh, key, t)
-        return t
+        return self._thick.put((mesh,), key, t)
 
     def factor(self, mesh, darkest):
         """Brightness 0..1 of each vertex of a mesh (1: open, `darkest`: deep in a crease)."""
@@ -1077,10 +1075,9 @@ class BakedShadows:
             return self._factor_of(mesh, darkest)
 
     def _factor_of(self, mesh, darkest):
-        key = (id(mesh), round(darkest, 3), self.key)
-        hit = self._factor.get(key)
-        if hit is not None and hit[0] is mesh:  # the same surface (an id can be reused once a surface is let go)
-            return hit[1]
+        extra = (round(darkest, 3), self.key); hit = self._factor.get((mesh,), extra)
+        if hit is not None:
+            return hit
         from scipy import ndimage
         p = np.asarray(mesh.points, np.float32); q = self.Q
         if not len(p):  # 2026-12-15: an empty surface (all of it cut away): nothing to shade ("Mean of empty slice")
@@ -1098,8 +1095,7 @@ class BakedShadows:
             n = -n
         occ = sum(w * sample(f, p + n * r * self.reach) for f, w, r in zip(self.fields, self.WEIGHTS, self.RADII))
         f = 1.0 - (1.0 - darkest) * np.clip((occ - 0.16) / 0.34, 0.0, 1.0)
-        self._factor[key] = (mesh, f.astype(np.float32))
-        return self._factor[key][1]
+        return self._factor.put((mesh,), extra, f.astype(np.float32))
 
 
 def outline_edges(lin, bg, ids=None, thr=0.02, xp=np):

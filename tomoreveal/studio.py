@@ -461,6 +461,8 @@ class Studio:
                     crop, off = M.voxel_mask(mf, look, place, vox, shape)
                 except UserError as e:
                     notes[m["id"]] = str(e); continue
+                except MemoryError:  # (2026-12-24: the project could not be opened any more)
+                    notes[m["id"]] = "it needs more memory than is free now"; continue
                 if crop is None:  # (2026-12-16: outside the tomogram it still shows; one voxel nearest to it on the grid)
                     crop, off = M.nearest_voxel(mesh, shape)
                 got = (sig, dict(kind="model", key=f"model:{m['id']}", title=os.path.basename(m["path"]), name=m.get("name") or "model",
@@ -732,6 +734,9 @@ class Studio:
         name = re.sub(r"[^\w\-. ]+", "_", os.path.basename(name or "tomogram_reveal")).strip() or "tomogram_reveal"
         if not name.lower().endswith(".mp4"):
             name += ".mp4"
+        if os.path.exists(os.path.join(self.outdir, name)):  # 2026-12-24: the page can't ask, so the old movie stays
+            from .encode import free_new_name
+            name = os.path.basename(free_new_name(os.path.join(self.outdir, name)))
         self.job = dict(state="rendering", done=0, total=len(build_timeline(spec, self.ds)[0]), t0=time.time(), file=name,
                         path=os.path.join(self.outdir, name), message=""); self._cancel = False
         self.q.put((self._render, (spec,), None, None))

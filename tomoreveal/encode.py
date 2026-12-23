@@ -138,7 +138,9 @@ def output_paths(out, formats):
 def settings_hash(spec, ds):
     """Fingerprint of what a movie shows: its settings, the data (grid, structures, voxels) and the program that draws it.
     An interrupted movie is continued only when this is the same."""
-    s = json.dumps(dict(spec=spec, shape=list(ds.shape), tomo=ds.tomo_name, keys=sorted(c["key"] for c in ds.classes.values()),
+    from .pieces import files_of_spec
+    files = files_of_spec(spec)  # (2026-12-24: a clip or logo saved again would be mixed with the old one)
+    s = json.dumps(dict({"files": files} if files else {}, spec=spec, shape=list(ds.shape), tomo=ds.tomo_name, keys=sorted(c["key"] for c in ds.classes.values()),
                         data=ds.fingerprint(), program=[__version__, PICTURE_VERSION]), sort_keys=True, default=str)
     return hashlib.sha256(s.encode()).hexdigest()[:16]
 

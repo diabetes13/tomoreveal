@@ -6,7 +6,8 @@ import numpy as np
 
 from .animations import closeup_animation, fx_settings, steady_framing
 from .frame_passes import (  # noqa: F401 (used from here)
-    LOOK_BLEND, OUTLINE_ONLY, OVERVIEW, PART_LOOK, caption_fades, depth_ranges, part_look, part_looks, part_opacity, ramp)
+    LOOK_BLEND, OUTLINE_ONLY, OVERVIEW, PART_LOOK, caption_fades, depth_ranges, dress_taken_back, part_look, part_looks,
+    part_opacity, ramp)
 from .chain_moves import chain_frames
 from .morph import morph_frames
 from . import moves, orient
@@ -1067,8 +1068,6 @@ def build_plan(spec, ds):
     from .look import part_style35
     if any(part_style35(spec, part_look(p))["depth_fade"] != "off" for p in shots + [{}]):  # in the movie, or in one part
         depth_ranges(spec, ds, frames, segments, fr, main_box(spec, shape), ov())
-    from .section import section_frames
-    section_frames(spec, ds, frames, fr)  # PLAN-looks 8.4: painted cross-sections (only parts that have one)
     cap_fade = float(((spec.get("overlays") or {}).get("caption") or {}).get("fade") or 0.0)
     if cap_fade > 0:  # captions fade in and out (3.5)
         caption_fades(frames, max(1, int(round(cap_fade * fps))))
@@ -1079,6 +1078,8 @@ def build_plan(spec, ds):
     model_frames(spec, frames, fps, shape)  # 2026-12-17 Steps stage 2: a model placed its own way in some parts  # hidden (3.6) / see-through in some parts
     from .cuts import frame_cuts
     frame_cuts(spec, frames)  # PLAN-3.7 10.1: the cuts that are on in each part (only when the movie has cuts)
+    from .section import section_frames
+    section_frames(spec, ds, frames, fr)  # PLAN-looks 8.4: painted cross-sections (after the cuts: theirs may move)
     from .parts import thickness_of
     ths = {p.get("id"): thickness_of(spec, p) for p in spec.get("shots") or []}
     if thickness_of(spec) != 1 or any(v != 1 for v in ths.values()):  # PLAN-3.7 10.6: averaged slices somewhere
@@ -1099,6 +1100,7 @@ def build_plan(spec, ds):
     if any(isinstance(p.get("overlay_place"), dict) and p["overlay_place"] for p in spec.get("shots", [])):
         from .frame_passes import overlay_places
         overlay_places(spec, frames)  # labels in a place of their own in some parts (5.2)
+    dress_taken_back(frames)
     if spec.get("annotations"):  # arrows and text boxes (3.5): opacity, growth and tail angle per frame
         from .annotations import plan_annotations
         plan_annotations(spec, ds, frames, segments, fr, fps, w / h)

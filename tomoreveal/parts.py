@@ -374,6 +374,14 @@ def rescale_spec(spec, to_point, to_length, to_index, shape=None):
     styles = [(cl or {}).get("style") for cl in (spec.get("classes") or {}).values() if isinstance(cl, dict)]
     styles += [v for p in spec.get("shots") or [] if isinstance(p, dict)
                for v in (((p.get("look") or {}).get("styles") or {}).values() if isinstance(p.get("look"), dict) else ())]
+    from .flat_membrane import GAPS
+    for cl in (spec.get("classes") or {}).values():  # 2026-12-24: a flat sheet's typed thickness, the same in nm
+        flat = cl.get("flat") if isinstance(cl, dict) else None
+        if isinstance(flat, dict):
+            if flat.get("thickness"):
+                flat["thickness"] = to_length(flat["thickness"])
+            if flat.get("gaps"):  # (one of the sizes offered)
+                flat["gaps"] = min((v for _t, v in GAPS), key=lambda v: abs(v - to_length(flat["gaps"])))
     for st in styles:  # PLAN-3.7 12: mesh lines the same distance apart in nm
         if isinstance(st, dict) and st.get("spacing"):
             st["spacing"] = max(0.5, to_length(st["spacing"]))

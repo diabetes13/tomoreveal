@@ -103,7 +103,7 @@ def test_outlines_ring_each_ball_and_between_touching_ones(needs_3d):
 
 
 def test_glass_membranes_and_transparent_export(studio):
-    ds = studio.ds; spec = tr.default_spec(ds); lk.apply_look(spec, "glass")
+    ds = studio.ds; spec = tr.default_spec(ds); lk.apply_look(spec, "glass"); lk.set_look(spec, fit_background=False)  # (as chosen)
     spec["style"].update(legend=False, slice_label=False); spec["style"]["tomogram"]["show"] = False
     f = [x for x in tr.build_timeline(spec, ds)[0] if x["type"] == "overview" and x["phase"] == "main"][0]
     studio.ren.draw(f, spec, (320, 180))

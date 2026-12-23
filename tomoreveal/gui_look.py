@@ -534,11 +534,16 @@ class Look35Controls(QtC.QObject):
         self.richer = QtW.QCheckBox("Richer colours on white backgrounds")
         self.richer.setToolTip("Colours from Dragonfly can look washed out on white: a little more saturated and darker")
         self.richer.toggled.connect(lambda v: self.set(richer=bool(v)))
+        self.fit_bg = QtW.QCheckBox("Suit colours to the background")  # 2026-12-23
+        self.fit_bg.setToolTip("Colours that would hardly show on the background are made just dark enough (on white) or "
+                               "light enough (on black), and so are see-through membranes and outlines. Off: the colours "
+                               "exactly as chosen.")
+        self.fit_bg.toggled.connect(lambda v: self.set(fit_background=bool(v)))
         self.matte = QtW.QCheckBox("Matte lighting")
         self.matte.setToolTip("A light from the viewer and a soft fill light from the upper left, with little shine "
                               "(with the Default lighting)")
         self.matte.toggled.connect(lambda v: self.set(lighting=bool(v)))
-        for cb in (self.pastel, self.richer, self.matte):
+        for cb in (self.pastel, self.richer, self.fit_bg, self.matte):
             f.addRow(cb)
         # 2026-12-13: the structures' colours lighter / darker, stronger / greyer (for the whole movie)
         self.bright = _slider(int(100 * lk.BRIGHTNESS[0]), int(100 * lk.BRIGHTNESS[1]), lambda v: f"{v} %",
@@ -619,7 +624,7 @@ class Look35Controls(QtC.QObject):
                       (self.ocol, L["outline_colour"]), (self.fade, L["depth_fade"]),
                       (self.membranes, lk.membrane_look(L)), (self.glass_line, L["glass_outline"]), (self.material, L["material"])):
             _quiet(cb, lambda cb=cb, v=v: cb.setCurrentIndex(max(0, cb.findData(v))))
-        for cb, v in ((self.outline_small, L.get("outline_small", False)), (self.between, L["between"]), (self.pastel, L["pastel"]), (self.richer, L["richer"]), (self.matte, L["lighting"])):
+        for cb, v in ((self.outline_small, L.get("outline_small", False)), (self.between, L["between"]), (self.pastel, L["pastel"]), (self.richer, L["richer"]), (self.fit_bg, L.get("fit_background", False)), (self.matte, L["lighting"])):
             _quiet(cb, lambda cb=cb, v=v: cb.setChecked(bool(v)))
         _quiet(self.shadow_steps, lambda: self.shadow_steps.setChecked(int(L.get("shadow_steps", 0)) >= 2))
         self.shadow_steps.setEnabled(L["shadow"] != "none"); self.shading.sync(L); self.paint.sync(L)

@@ -84,7 +84,7 @@ def test_a_structure_without_an_outline_has_no_outline_pixel(slabs, aa):
 
 def test_ceramic_draws_membranes_cream_and_the_legend_follows(studio):
     ds, ren = studio.ds, studio.ren
-    spec = tr.default_spec(ds); lk.apply_look(spec, "ceramic")
+    spec = tr.default_spec(ds); lk.apply_look(spec, "ceramic"); lk.set_look(spec, fit_background=False)  # (the palette alone)
     f = tr.build_timeline(spec, ds)[0][-1]
     ren.draw(f, spec, (320, 180))
     mem = next(kk for kk, c in ds.classes.items() if c["name"] == "membrane")

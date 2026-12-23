@@ -32,6 +32,9 @@ def plus(a):
     b[1:] |= a[:-1]; b[:-1] |= a[1:]; b[:, 1:] |= a[:, :-1]; b[:, :-1] |= a[:, 1:]
     return b
 
+RIM_LIGHT = 0.4      # how far towards white the outlines round the outside go on a dark background
+FLOOR_COVER = 0.07   # Clay's floor shadow: at most this dark on average (a crowded tomogram shades everything)
+
 
 class PictureLooks:
     # ---------- 3.5 looks: baked soft shadows, see-through membranes, outlines, depth fade ----------
@@ -206,9 +209,11 @@ class PictureLooks:
         x0, y0, z0 = max(float(x0), -0.5), max(float(y0), -0.5), max(float(z0), -0.5)
         x1, y1 = min(float(x1), nx - 0.5), min(float(y1), ny - 0.5)
         vis = self._visible_points(); zf = float(z0) - 0.5
-        key = (zf, x0, y0, x1, y1, bg, tuple((kk, id(m)) for kk, m in vis))
+        key = (zf, x0, y0, x1, y1, bg, bool(L35.get("fit_background")), tuple((kk, id(m)) for kk, m in vis))
         if getattr(self, "_floor_key", None) != key or not all(a is b for a, b in zip(getattr(self, "_floor_src", []), [m for _, m in vis])):
             m, (ox, oy), cell = floor_shadow([mm.points for _, mm in vis], zf, (x0, y0), (x1, y1))
+            if L35.get("fit_background"):  # (2026-12-23: a crowded tomogram turned the whole floor a dirty grey)
+                m = m * min(1.0, FLOOR_COVER / max(1e-6, float(m.mean())))
             gy, gx = m.shape
             grid = pv.ImageData(dimensions=(gx, gy, 1), spacing=(cell, cell, 1.0), origin=(ox, oy, zf)).extract_surface(algorithm=None)
             rgb = np.asarray(hex2rgb(bg), np.float32)[None, :] * (1.0 - FLOOR_DARK * m.ravel()[:, None])
@@ -516,6 +521,19 @@ class PictureLooks:
                     elif glow:  # the structure's own colour, lighter, so the edge seems to shine
                         c = xp.asarray(hex2rgb(class_spec(spec, self.ds, kk).get("color", self.ds.classes[kk]["color"])))
                         col[m] = (c + (1.0 - c) * 0.2) * 255
+            from .look import is_dark
+            if L35.get("fit_background") and not glow and is_dark(spec.get("style", {}).get("bg", "#000000")):
+                # 2026-12-23: a dark line vanishes on black and only makes the objects smaller: round their outside the
+                # line is a light shade of each one's own colour (between structures it stays dark)
+                key = idimg[..., 0].astype(xp.int64) * 65536 + idimg[..., 1].astype(xp.int64) * 256 + idimg[..., 2]
+                near_id = nd.grey_dilation(xp.where(bg, 0, key), size=3)
+                rim = nd.binary_dilation(bg, iterations=it + 2, **bf) & (alpha > 0.004)
+                for c, kk in ids.items():
+                    m = rim & (near_id == c[0] * 65536 + c[1] * 256 + c[2])
+                    if m.any():
+                        own = xp.asarray(getattr(self, "_legend_col", {}).get(kk) or hex2rgb(
+                            class_spec(spec, self.ds, kk).get("color", self.ds.classes[kk]["color"])), xp.float32)
+                        col[m] = (own + (1.0 - own) * RIM_LIGHT) * 255
             if glow:
                 alpha = xp.minimum(1.0, alpha / 0.9)
             m = alpha > 0.004  # only where there is an outline

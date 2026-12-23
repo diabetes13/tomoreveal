@@ -292,7 +292,8 @@ def _look_words(spec, ds):
     return out
 
 
-FILL_HOW = {"closed": "closed shapes filled in 3D", "slices": "filled holes in each slice",
+FILL_HOW = {"ends": "open shapes closed by straight lines where the segmentation ends",
+            "closed": "closed shapes filled in 3D", "slices": "filled holes in each slice",
             "bridge": "gaps up to {nm} nm bridged", "surrounded": "space mostly surrounded by the structure filled"}
 
 

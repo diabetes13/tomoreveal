@@ -189,14 +189,19 @@ def test_chimerax_gets_only_the_models_that_show(studio_with_model, tmp_path):
     a.pop("each"); spec["classes"].setdefault(key, {})["show"] = False; assert m["path"] not in text("c")
 
 
-def test_chimerax_gets_what_a_close_up_shows(ds):
-    from tomoreveal.gui_chimerax import structures_in
+def test_chimerax_gets_what_a_close_up_shows(studio):
+    from tomoreveal.gui_chimerax import drawn, structures_in
+    ds = studio.ds; studio.ensure_renderer()
+
+    def shown(spec, f):
+        win = NS(spec=spec, spec_for=lambda: spec, st=studio); fr = _of(_plan(spec, ds), f["id"])[-1]
+        drawn(win, fr); return structures_in(win, fr)
     spec = tr.default_spec(ds); k = next(k for k, c in ds.classes.items() if c["name"] == "membrane"); key = ds.classes[k]["key"]
     f = sb.new_part("focus", target={"items": [{"structure": key, "component": 1}]}, others={"colour": "hide"}, seconds=2.0)
-    spec["shots"] = [f]; got = structures_in(NS(spec=spec, st=NS(ds=ds)), _of(_plan(spec, ds), f["id"])[-1])
+    spec["shots"] = [f]; got = shown(spec, f)
     assert [g[0] for g in got] == ["membrane"] and got[0][3].n_cells == ds.comp_mesh(k, 1).n_cells
     f["others"] = {"colour": "keep", "opacity": 0.5}
-    got = structures_in(NS(spec=spec, st=NS(ds=ds)), _of(_plan(spec, ds), f["id"])[-1])
+    got = shown(spec, f)
     assert len(got) > 1 and all(g[2] <= 0.51 for g in got if g[0] != "membrane")  # (as see-through as in the picture)
 
 

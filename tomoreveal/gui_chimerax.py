@@ -161,12 +161,17 @@ def structures_in(win, frame, cut=True):
             return cut_mesh(a, m) if cut and m is not None and m.n_cells else m
         if w:
             out.append((name, colour, op * w, seen(act, getattr(act, "_shown_mesh", None) or mesh if cut else mesh)))
-        for o in [] if w >= 0.999 else CX.focus_objects(ds, frame, k):  # (its objects in focus, on top of it)
+        own, look = [], None  # (its objects in focus, on top of it: one surface together)
+        for o in [] if w >= 0.999 else CX.focus_objects(ds, frame, k):
             a = ren.comp_actors.get((k, o))
             m = getattr(a, "_shown_mesh", None) if a is not None and cut else ds.comp_mesh(k, o)
             if m is not None and m.n_cells and CX.share_shown(spec, ds, frame, k, o):
-                a = a if a is not None else act
-                out.append((f"{name} {o}", _hex(a.GetProperty().GetColor()), op, seen(a, m)))
+                m = seen(a if a is not None else act, m); look = look or (a if a is not None else act)
+                if m is not None and m.n_cells:
+                    own.append(m)
+        if own:
+            import pyvista as pv
+            out.append((name, _hex(look.GetProperty().GetColor()), op, own[0] if len(own) == 1 else pv.merge(own)))
     return [x for x in out if x[3] is not None and x[3].n_cells]
 
 

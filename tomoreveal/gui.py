@@ -1554,6 +1554,11 @@ def build_gui(args):
             self.sclose_btn = QtW.QPushButton("Add close-up")
             self.sclose_btn.setToolTip("Add a close-up of this structure to the movie (after the selected part)")
             self.sclose_btn.clicked.connect(lambda: self._struct_closeup()); f.addRow(self.sclose_btn)
+            self.sfill_btn = QtW.QPushButton("Fill inside")  # 2026-12-23
+            self.sfill_btn.setToolTip("Fill the space inside this structure with a soft see-through colour, for illustration. "
+                                      "An open shape is closed where the segmentation ends.")
+            from . import gui_fills as _gf
+            self.sfill_btn.clicked.connect(lambda: _gf.add_one(self, self.selected_structure)); f.addRow(self.sfill_btn)
             return w
 
         def font_note(self):

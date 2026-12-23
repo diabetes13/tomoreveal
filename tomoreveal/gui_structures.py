@@ -190,6 +190,10 @@ def menu_for(win, k):
     keys = chosen(win, k); several = len(keys) > 1
     m.addAction("Settings", lambda: win.select_structure(k))
     a = m.addAction("Add close-up", lambda: win._struct_closeup(k)); a.setEnabled(row["mesh"])
+    from . import gui_fills  # 2026-12-23: one click, without the dialog
+    a = m.addAction("Fill inside", lambda: gui_fills.add_one(win, k)); a.setEnabled(row["mesh"])
+    a.setToolTip("Fill the space inside this structure with a soft see-through colour, for illustration. An open shape is "
+                 "closed where the segmentation ends.")
     m.addAction("Choose colour...", lambda: win.pick_color(k))
     m.addSeparator()
     order = list(win._grid_rows); first, last = order.index(keys[0]) == 0, order.index(keys[-1]) == len(order) - 1

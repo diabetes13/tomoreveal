@@ -276,7 +276,7 @@ REF_KINDS = {"bands": {"shading": "bands"}, "flat": {"shading": "flat"},
 def reference_pictures(st):
     """One frame of the demo in Ceramic (no screen-space shadows), outlines off, in each shading kind, at 320 x 180."""
     import copy
-    spec = tr.default_spec(st.ds); lk.apply_look(spec, "ceramic")
+    spec = tr.default_spec(st.ds); lk.apply_look(spec, "ceramic"); lk.set_look(spec, fit_background=False)
     frames, _ = tr.build_timeline(spec, st.ds); fr = frames[len(frames) // 2]
     out = {}
     for name, kw in REF_KINDS.items():

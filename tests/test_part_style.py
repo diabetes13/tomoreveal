@@ -15,7 +15,7 @@ from test_tidy_panels import pump, window  # noqa: F401 (fixture)
 def test_a_part_can_have_a_whole_look_of_its_own(studio):
     ds, ren = studio.ds, studio.ren
     spec, a, b = two_parts(ds, second_look={"style": "ceramic_glass"})
-    lk.apply_look(spec, "ceramic")
+    lk.apply_look(spec, "ceramic"); lk.set_look(spec, fit_background=False)  # (the cream exactly as the look has it)
     assert sb.part_look(b) == {"style": "ceramic_glass"} and sb.part_look({"look": {"style": "nonsense"}}) == {}
     plan = sb.build_plan(spec, ds); fr = plan.frames
     sa, sb_ = sb.main_range(plan, a["id"]), sb.main_range(plan, b["id"])

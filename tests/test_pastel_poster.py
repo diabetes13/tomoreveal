@@ -42,7 +42,7 @@ def poster(ds, **kw):
 
 def test_colours_are_paler_than_their_own_and_paleness_sets_how_much(studio):
     ds = studio.ds
-    spec, _ = poster(ds)
+    spec, _ = poster(ds); lk.set_look(spec, fit_background=False)  # (the palette alone)
     for k in ds.classes:
         own = np.array(lk.look_appearance(spec, ds, dict(lk.style35(spec), palette="own"), k)[0])
         col = np.array(lk.look_appearance(spec, ds, lk.style35(spec), k)[0])

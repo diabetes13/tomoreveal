@@ -260,7 +260,10 @@ STYLE35_DEFAULTS = dict(preset="classic", background=None, shadow="none", reach=
                             "family_pull": 0.0, "band_hue": 0.0, "granulation": 0.0, "edge_pool": 0.0, "outline_wobble": 0.0, "paper": 0.0,
                             "texture_motion": "stuck", "families": None,
                             # PLAN-looks 9.5 (Wax): light through thin parts (0: none)
-                            "glow": 0.0})
+                            "glow": 0.0,
+                            # 2026-12-23: colours, see-through membranes, outlines and Clay's floor shadow suited to the
+                            # background (apply_look switches it on; missing in older projects: drawn as before)
+                            "fit_background": False})
 SHADINGS = (("smooth", "smooth"), ("in steps", "bands"), ("flat", "flat"), ("shiny material", "matcap"),
             ("warm and cool", "warmcool"), ("soft, like wax", "wrap"))
 HIGHLIGHTS = (("none", "none"), ("a shiny spot", "spot"), ("a light rim", "rim"))
@@ -351,7 +354,8 @@ def part_style35(spec, own):
         return L35
     ticked = [k for k in (L35.get("in_colour") or []) if k != "focus"]  # (Clay: the structures ticked in the Look step)
     if own.get("style") in LOOK_PRESETS:
-        L35 = {**STYLE35_DEFAULTS, **LOOK_PRESETS[own["style"]], "background": L35["background"], "preset": own["style"]}
+        L35 = {**STYLE35_DEFAULTS, **LOOK_PRESETS[own["style"]], "background": L35["background"], "preset": own["style"],
+               "fit_background": L35["fit_background"] and own["style"] != "classic"}
         if L35.get("in_colour") is not None:  # a whole look for the part keeps the ticked structures in colour
             L35["in_colour"] = ticked + [k for k in L35["in_colour"] if k not in ticked]
     L35 = dict(L35, **{k: v for k, v in own.items() if k in ("shadow", "outline", "depth_fade")})
@@ -388,6 +392,7 @@ def apply_look(spec, name):
     fams = st.get("families")
     import copy  # (a preset's lists, Clay's in_colour, must not be shared with the project)
     st.clear(); st.update(STYLE35_DEFAULTS); st.update(copy.deepcopy(LOOK_PRESETS[name])); st["preset"] = name
+    st["fit_background"] = name != "classic"  # (Classic: the colours exactly as chosen)
     if keep:
         st["solid_colour"] = keep
     if paper:  # (PLAN-looks 6: a paper colour of your own is kept for the next look on paper)
@@ -534,7 +539,10 @@ def look_appearance(spec, ds, L35, k, unclay=False):
         col = grey_colour(spec, ds, k) or col
     mem = (L35["glass"] or L35["membrane_colour"]) and is_membrane(spec, ds.classes[k]["key"], c.get("name", ds.classes[k]["name"]))
     if L35["glass"] and mem:  # glass membranes (3.5): pale and see-through
-        col = hex2rgb(L35["glass_colour"]); op *= float(L35["glass_opacity"])
+        col = hex2rgb(L35["glass_colour"]); go = float(L35["glass_opacity"])
+        if L35.get("fit_background"):
+            col, go = fit_glass(col, go, style.get("bg", "#000000"))
+        op *= go
     elif L35["membrane_colour"] and mem:  # solid membranes in one colour (Ceramic: cream)
         col = hex2rgb(L35["membrane_colour"])
     elif L35["richer"] and sum(hex2rgb(style.get("bg", "#000000"))) > 1.5:
@@ -554,6 +562,9 @@ def look_appearance(spec, ds, L35, k, unclay=False):
         col = towards_hue(col, fam, pull)
     elif pal == "clay" and not unclay and not in_colour(L35, ds.classes[k]["key"], spec, ds):
         col = hex2rgb(L35.get("clay_colour") or CLAY)
+    grey = pal == "clay" and not unclay and not in_colour(L35, ds.classes[k]["key"], spec, ds)  # (Clay is meant to be quiet)
+    if L35.get("fit_background") and not (L35["glass"] and mem) and not grey:
+        col = fit_colour(col, style.get("bg", "#000000"))
     col = tuned(col, L35.get("brightness", 1.0), L35.get("colour_strength", 1.0))
     if L35.get("shading") == "matcap" and material_look(L35, style_of(spec, ds.classes[k]["key"])).get("matcap") == "jelly":
         op *= JELLY_OPACITY  # PLAN-looks 7: jelly is see-through (the glass path: peeling, one layer per wall)
@@ -583,8 +594,10 @@ def appearance(spec, ds, L35, s, k, component=None):
         own = look_appearance(spec, ds, L35, k, unclay=True)[0]
         col = tuple(a + (b - a) * e for a, b in zip(col, own))
     if e > 0 and not legacy and (mode.get("each") or {}).get(key) == "glass":  # see-through in this close-up
-        col = tuple(a + (b - a) * e for a, b in zip(col, hex2rgb(L35["glass_colour"])))
-        op *= 1.0 - e * (1.0 - float(L35["glass_opacity"]))
+        gc, go = hex2rgb(L35["glass_colour"]), float(L35["glass_opacity"])
+        if L35.get("fit_background"):
+            gc, go = fit_glass(gc, go, spec.get("style", {}).get("bg", "#000000"))
+        col = tuple(a + (b - a) * e for a, b in zip(col, gc)); op *= 1.0 - e * (1.0 - go)
     return col, op * closeup_factor(dict(s, target={"items": [{"structure": kk, "component": c} for kk, c in items]}), key, component)
 
 
@@ -827,6 +840,52 @@ def tuned(rgb, brightness=1.0, strength=1.0):
     h, l, sat = colorsys.rgb_to_hls(*[min(1.0, max(0.0, float(v))) for v in rgb])
     l = l * b if b <= 1.0 else l + (1.0 - l) * (b - 1.0)
     return tuple(min(1.0, max(0.0, v)) for v in colorsys.hls_to_rgb(h, min(1.0, l), min(1.0, sat * k)))
+
+
+FIT_ON_LIGHT, FIT_ON_DARK = 1.5, 2.6  # 2026-12-23: the least contrast (as in web pages: 1 = the same) with the background
+FIT_GLASS = 3.0  # ... of a see-through membrane's own colour on a light background (it shows through by a third)
+GLASS_ON_DARK = 1.45  # see-through membranes are this much more solid on a dark background
+
+
+def luminance(rgb):
+    """How light a colour looks, 0..1 (sRGB, as web pages work out contrast)."""
+    c = np.asarray(rgb, float); lin = np.where(c <= 0.04045, c / 12.92, ((np.maximum(c, 0.04045) + 0.055) / 1.055) ** 2.4)
+    return float(lin @ np.array([0.2126, 0.7152, 0.0722]))
+
+
+def contrast(a, b):
+    x, y = luminance(a), luminance(b)
+    return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+
+
+def is_dark(bg):
+    from .common import hex2rgb
+    return luminance(hex2rgb(bg or "#000000")) < 0.18
+
+
+def fit_colour(rgb, bg, least=None):
+    """The colour, only as much darker (on a light background) or lighter (on a dark one) as it takes to be seen there:
+    a pale yellow on white, a navy blue on black. A colour that shows well is left alone."""
+    from .common import hex2rgb
+    b = hex2rgb(bg or "#000000"); dark = is_dark(bg); least = least or (FIT_ON_DARK if dark else FIT_ON_LIGHT)
+    if contrast(rgb, b) >= least:
+        return tuple(rgb)
+    c = np.asarray(rgb, float); to = np.ones(3) if dark else np.zeros(3); lo, hi = 0.0, 1.0
+    for _ in range(12):
+        m = (lo + hi) / 2
+        if contrast(c + (to - c) * m, b) >= least:
+            hi = m
+        else:
+            lo = m
+    return tuple(float(v) for v in c + (to - c) * hi)
+
+
+def fit_glass(rgb, opacity, bg):
+    """(colour, opacity) of see-through membranes on this background: a darker tint on a light one, where a pale one
+    vanished; more solid on a dark one."""
+    if is_dark(bg):
+        return fit_colour(rgb, bg), min(1.0, opacity * GLASS_ON_DARK)
+    return fit_colour(rgb, bg, FIT_GLASS), opacity
 
 
 def richer(rgb):

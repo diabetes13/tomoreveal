@@ -8,6 +8,7 @@ from .gui_widgets import swatch_css
 from .gui_numbers import NumberEdit
 from . import edits, overlays as ov
 from .gui_theme import DIM
+from .gui_widgets import run_menu
 
 SNAP = 0.015      # fraction of the frame within which an item snaps to an edge, a corner or a centre line
 MARGIN = 0.02     # the edges an item snaps to sit this far inside the frame
@@ -142,7 +143,11 @@ class OverlayControls(QtC.QObject):
         self.bar_mode.activated.connect(lambda j: self.set("scale_bar", mode=self.bar_mode.itemData(j)))
         self.bar_label = QtW.QCheckBox("Show the length"); self.bar_label.toggled.connect(lambda val: self.set("scale_bar", label=val))
         self.bar_label.setToolTip("The length in nm under the bar")
+        self.bar_edge = QtW.QCheckBox("Thin edge"); self.bar_edge.toggled.connect(lambda val: self.set("scale_bar", edge=val))
+        self.bar_edge.setToolTip("A thin edge round the bar and its length, light round dark and dark round light, so they can be read "
+                                 "over the structures")
         f.addRow("", self.bar_auto); f.addRow("Length", self.bar_len); f.addRow("Lies", self.bar_mode); f.addRow("", self.bar_label)
+        f.addRow("", self.bar_edge)
         self.bar_note = QtW.QLabel(""); self.bar_note.setStyleSheet(DIM); self.bar_note.setWordWrap(True); f.addRow(self.bar_note)
         # title: its text (win.title_le) is added by the window
         # captions (3.5): box, colour, bold, fade
@@ -376,6 +381,7 @@ class OverlayControls(QtC.QObject):
         _quiet(self.bar_len, lambda: self.bar_len.setValue(100.0 if auto else float(b["length_nm"]))); self.bar_len.setEnabled(not auto)
         self.bar_mode.setCurrentIndex(1 if b.get("mode") == "slice" else 0)
         _quiet(self.bar_label, lambda: self.bar_label.setChecked(bool(b.get("label", True))))
+        _quiet(self.bar_edge, lambda: self.bar_edge.setChecked(bool(b.get("edge"))))
         c = items["caption"]
         self.cap_box.setCurrentIndex(max(0, self.cap_box.findData(c.get("box", "dark"))))
         self.cap_col.setCurrentIndex(max(0, self.cap_col.findData(c.get("color", "auto"))))
@@ -765,7 +771,7 @@ class OverlayDrag(QtC.QObject):
 
             def delete():
                 del p["waypoints"][i]; w.editor.commit(select=p["id"])
-            m.addAction(f"Delete point {i + 1}", delete); m.exec(gpos)
+            m.addAction(f"Delete point {i + 1}", delete); run_menu(m, gpos)
             return True
         m = QtW.QMenu(w); item = self.item(name)
 
@@ -777,7 +783,7 @@ class OverlayDrag(QtC.QObject):
             m.addAction("Bigger", lambda: act(lambda: item.update({fld: min(hi, val * 1.2)})))
             m.addAction("Smaller", lambda: act(lambda: item.update({fld: val / 1.2})))
             m.addSeparator(); m.addAction("Delete", lambda: act(lambda: c["blocks"].pop(i)))
-            m.exec(gpos)
+            run_menu(m, gpos)
             if w.parts_panel.open_id == c["id"]:
                 w.parts_panel.fill_details(c["id"])
             return True
@@ -785,7 +791,7 @@ class OverlayDrag(QtC.QObject):
             locked = edits.label_locked(w.spec, name)
             m.addAction("Unlock" if locked else "Lock", lambda: w.editor.set_lock(item=name, on=not locked))
             if locked:
-                m.exec(gpos); return True
+                run_menu(m, gpos); return True
             m.addSeparator()
         pid = label_part(w)  # 5.2: the part's own place, when Changes apply to: this part
         m.addAction("Hide", lambda: act(lambda: ov.set_show(w.spec, name, False)))
@@ -801,7 +807,7 @@ class OverlayDrag(QtC.QObject):
             m.addAction("Two columns", lambda: act(lambda: ov.set_place(w.spec, name, pid, columns=2)))
             m.addAction("Box off" if item.get("box", True) else "Box on",
                         lambda: act(lambda: ov.set_item(w.spec, name, box=not item.get("box", True))))
-        m.exec(gpos)
+        run_menu(m, gpos)
         return True
 
     def double(self, f):

@@ -96,6 +96,8 @@ def cli_spec(st, args):
         c = args.clip; spec["clip"] = dict(x=c[0:2], y=c[2:4], z=c[4:6], fit=True)
     if st.match_note:
         print("  " + st.match_note)
+    if st.data_note:
+        print("  " + st.data_note)
     spec["output"].update(size=list(args.size), aa=not args.no_aa)
     several = len({c["source"] for c in ds.classes.values()}) > 1
     for k in sorted(ds.classes):

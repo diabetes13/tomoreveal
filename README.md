@@ -183,7 +183,7 @@ TomoReveal recognises each dropped file by its content. To choose yourself, use 
 
 Large tomograms and sessions can take a minute to load. While they load, the picture shows a turning shape with **Cancel**, and the Data step says what is happening: each file with its size and time, then each surface ("building surfaces 3/15: Capsid"), and a note when a file is on a slow drive. Surfaces are kept on disk in TomoReveal's own folder (up to 5 GB, never next to your data), so opening the same data again is much faster.
 
-**Size: full / half / quarter** (the settings of the data, on the right in the Data step) shows the tomogram and segmentation at half or a quarter size in each direction: about 8 or 64 times lighter and faster, for very large files. Arrows, frames, slice numbers and close-ups move along, and the choice is saved with the project.
+**Size: full / half / quarter** (the settings of the data, on the right in the Data step) shows the tomogram and segmentation at half or a quarter size in each direction: about 8 or 64 times lighter and faster, for very large files. Everything you placed (arrows, frames, cuts, the clip box, models, slice numbers, close-ups) moves along, Undo goes on, and back at full size it is as it was. The choice is saved with the project.
 
 ![The Data step: the files on the left, the settings of the data on the right](docs/images/03-data.png)
 
@@ -220,7 +220,7 @@ A **clip** is a finished piece of video. **Right-click a part on the timeline �
 
 #### Models
 
-**Data step ▸ Models ▸ + Add model…** opens a model file you have: an atomic model (`.pdb`, `.cif`), a density map (`.map`, `.mrc`, `.ccp4`, `.map.gz`, for example from EMDB) or a mesh (`.obj`, `.stl`, `.ply`, `.vtk`, for example a surface saved from ChimeraX). The file can be anywhere on your computer and needs no coordinates: its size is in the file (Å in a PDB or mmCIF file, the pixel size in a map's header), and TomoReveal scales it to the tomogram's voxel size. Then **click the segmented object it belongs to** (a ribosome, a membrane protein): TomoReveal turns and moves the structure until it fills that object best, by shape (Shift-click: its middle just goes to the spot; Esc: it stays in the middle of the volume). Its settings then say how well it matches and whether the sizes differ ("The structure is 180 nm long, the object 92 nm"), and offer **Fit 1 / 2 / 3** (the best different ways it fits: a small or blurry blob can fit two ways round), **End for end**, **Fit again**, and the typed **Position** and **Rotation** and **Turn with the mouse** to move it by hand. When the object is much longer than the structure (a membrane, a long fibre), it is fitted near your click. **Stand on a surface…** (the model's axis along the surface's outward direction, for a membrane protein) and **Lay along a filament…** are other ways to place it. **Put it where I click…** just puts its middle at the spot you click.
+**Movie step ▸ Models ▸ + Add model…** opens a model file you have: an atomic model (`.pdb`, `.cif`), a density map (`.map`, `.mrc`, `.ccp4`, `.map.gz`, for example from EMDB) or a mesh (`.glb`, `.obj`, `.stl`, `.ply`, `.vtk`, for example a scene or surface saved from ChimeraX). The file can be anywhere on your computer and needs no coordinates: its size is in the file (Å in a PDB or mmCIF file, the pixel size in a map's header), and TomoReveal scales it to the tomogram's voxel size. Then **click the segmented object it belongs to** (a ribosome, a membrane protein): TomoReveal turns and moves the structure until it fills that object best, by shape (Shift-click: its middle just goes to the spot; Esc: it stays in the middle of the volume). Its settings then say how well it matches and whether the sizes differ ("The structure is 180 nm long, the object 92 nm"), and offer **Fit 1 / 2 / 3** (the best different ways it fits: a small or blurry blob can fit two ways round), **End for end**, **Fit again**, and the typed **Position** and **Rotation** and **Turn with the mouse** to move it by hand. When the object is much longer than the structure (a membrane, a long fibre), it is fitted near your click. **Stand on a surface…** (the model's axis along the surface's outward direction, for a membrane protein) and **Lay along a filament…** are other ways to place it. **Put it where I click…** just puts its middle at the spot you click.
 
 **Colours** of an atomic model, as in ChimeraX: one colour, by chain, by polymer (chains with the same sequence), a rainbow from each chain's start to its end, by element, by B-factor or by hydrophobicity. **Chains**: tick chains to highlight them (the others are greyed or hidden) and type a name for a chain ("FlaB1"); **List the chains in the legend** then shows a row per chain (or polymer) in its colour with those names. Highlights and colours also apply to the close-up look (cartoon, sticks, fine surface).
 
@@ -233,7 +233,7 @@ In the close-up that zooms in to a model, **How** (under **Turns into**) chooses
 - A model is shown like a structure: a row in the Structures step and the legend, an eye per part, close-ups, arrows, cuts, turning objects and the surface styles all work with it.
 - It is drawn from its own surface, made at its own resolution in Å and scaled with the tomogram's voxel size, so its detail is kept even when the tomogram has 10–20 Å voxels.
 - **Shown in** (in its Model settings) chooses the parts of the movie it is in: untick a part to leave it out there (the same as its eye in that part).
-- Its settings (Structures step, select it ▸ **Model**): **Draw as** a molecular surface at a resolution (8 Å by default; 15–20 Å looks like a tomogram's density), a backbone tube or atoms as balls (atomic models); **Contour** (maps); **Colours**: one colour or by chain; **Place by a click…** with the axis that points up and a turn about it; **Position** (voxels) and **Rotation** (degrees) typed.
+- Its settings (click it in the Models list or in the Structures step): **Draw as** a molecular surface at a resolution (2 Å for a new model, drawn that finely where the camera is close; 15–20 Å looks like a tomogram's density), a backbone tube or atoms as balls (atomic models); **Contour** (maps); **Colours**: one colour or by chain; **Place by a click…** with the axis that points up and a turn about it; **Position** (voxels) and **Rotation** (degrees) typed.
 - **Flip** and **Open at** (Data step) move the model with the tomogram. A flip mirrors where it is, never the model itself, so a protein keeps its hand.
 - The project keeps the model's path, not its data; a moved file is found again like the data files. The methods file names the model file and how it was drawn and placed.
 
@@ -256,7 +256,7 @@ The **Structures** step lists the structures with the names and colours that are
   - **Surface**: **Smoother surface**: off, a little, more or much takes away the bumps a segmentation leaves (**Smoothing steps**, folded under it, sets how round it is; 0 shows the raw voxel steps). **Flat sheet, even thickness** draws a membrane as a smooth sheet of the thickness measured in the segmentation (or one you type), with holes and breaks up to the **Fill gaps** size bridged. It is a model of the membrane, not the segmentation as it is: use the other levels to show what was segmented. A flat sheet takes a while on large membranes: the settings show its progress, the time so far and **Cancel**, and you can keep working meanwhile. If it may need more memory than your computer has free, TomoReveal offers to make it at half size first. **Flatness: less** keeps membranes that run 2 to 4 voxels apart as two sheets. **Remove specks smaller than** a number of voxels leaves out small separate bits of a noisy segmentation. **Detail**: full, or half (about 4 times fewer triangles, so large structures draw much faster).
   - **Style**: Normal, Outlined (flat colour with dark outlines; called Cartoon in earlier versions), Dots, Glossy (shiny, metallic or glass), the mesh styles, or **Shiny material** (its own plastic, jelly, pearl or metal, with the Shiny look). **Apply to all** gives every structure this style.
     - **Mesh** draws the surface's triangles as lines, so you see what is inside; **Mesh over surface** puts the lines over a see-through surface; **Square mesh** draws lines where the surface crosses evenly spaced planes along X, Y and Z. Set the line width, the line colour and the spacing (**auto** is about a twelfth of a typical object). Lines on the far side, and on the inner wall of hollow objects such as vesicles, are left out, so a mesh still reads as a solid shape. Mesh styles have no soft shadows and no outline.
-    - **Colour by** a measurement: **height** (Z), **distance to** another structure (within a number of nm, measured to its nearest surface), **curvature**, or the **size of each object** (diameter or volume). Choose the colour ramp (viridis, cividis or magma) and reverse it if you like. A **colour key** (Labels step) shows what the colours mean, with units, and the methods file says it too.
+    - **Colour by** a measurement: **height** (Z), **distance to** another structure (within a number of nm, measured to its nearest surface), **curvature**, or the **size of each object** (the mean of its two longest sides, or its segmented volume: for a hollow vesicle, its wall). Choose the colour ramp (viridis, cividis or magma) and reverse it if you like. A **colour key** (Labels step) shows what the colours mean, with units, and the methods file says it too.
     - A part can give a structure a style of its own (a part's settings ▸ **Look and effects in this part** ▸ **Style of**), for example a mesh in one close-up only; it blends in at the part's start.
   - **In the look**: **Treat as membrane** (see-through with the glass looks), and whether it has soft shadows and an outline.
 - Right-click a row for Settings, Add close-up and Choose colour, and:
@@ -276,7 +276,7 @@ Structures that are hidden in Dragonfly, and the background, are listed in grey 
 
 #### Cuts
 
-Under the structures, **Cuts** lists what cuts the picture. The first line is **The whole tomogram (clip box)**, the clip box of the Data step (click it to go there). **+ Add cut** adds a **box**, a **plane**, a **slab** (a thick plane) or a **wedge**; click a cut for its settings on the right:
+In the **Movie** step, under the parts, **Cuts** lists what cuts the picture. The first line is **Whole movie (clip box)**; click it for its settings on the right. **+ Add cut** adds a **Box**, **Half: cut away one side**, a **Thin slab** or a **Wedge: cut open a corner**; click a cut for its settings on the right (the plane and slab rows below are for cuts from older projects):
 
 - **Cuts**: **Everything (all structures and the slice)**, or tick the structures it cuts (and **the slice**); the others stay whole. So the outer membrane can be cut open while the proteins inside stay whole.
 - **Keep**: what stays: inside the box or outside it (a hole); the side a plane faces or the other side; inside a slab or outside it; everything but the wedge (cut away) or only the wedge.
@@ -286,9 +286,9 @@ Under the structures, **Cuts** lists what cuts the picture. The first line is **
 - **Show its frame in the preview**: a dashed outline while you work, never in the movie.
 - Boxes (and planes across X, Y or Z) are drawn as quickly as the clip box. The other cuts are worked out once on the processor and kept; the slice is cut by boxes only.
 
-Cuts apply to the whole movie. In a part's settings, **Cuts in this part** switches each one on or off for that part. Each change is one Undo step.
+A cut added while a part is selected cuts in that part only. In a part's settings, **Cuts in this part** switches each cut on or off for that part; a cut's own **In the movie** row chooses every part or some parts. Each change is one Undo step.
 
-A cut can also **move** during a part: in the part's settings, **Moves** says how (**Grows from nothing**, **Closes in from the edges**, **Sweeps in from the edge**, or **From a start you set**: press **Start = as it is now**, then change the cut), **gently** or **steadily**. The cut ends where its own settings put it; before that part it waits at its start, and afterwards it stays where it ended.
+A cut can also **move** during a part: in the part's settings, **Moves** says how (**Grows from nothing**, **Closes in from the edges** or **Sweeps in from the edge**), **gently** or **steadily**. The cut ends where its own settings put it; before that part it waits at its start, and afterwards it stays where it ended.
 
 #### Reveals
 
@@ -299,17 +299,16 @@ A cut can also **move** during a part: in the part's settings, **Moves** says ho
 - **Walls close in**: a new box cut closes in from the edges of the volume to the middle half.
 - **A box opens**: a new box cut opens a hole in the middle, growing from nothing.
 
-Change the new cut in **Structures ▸ Cuts** to choose where the walls stop or how big the hole gets.
+Change the new cut in the **Cuts** list to choose where the walls stop or how big the hole gets.
 
 #### Reveal the inside
 
 ![A quarter cut out of a vesicle with its pale inside, a wall sweeping along X, and a slice crop dimmed outside with a 5-slice average (demo data)](docs/images/32-cuts-reveals.png)
 
-- **+ Add a part ▸ Close-up ▸ Cut it open…**: choose a structure (for example the outer membrane) and what to cut away: **a quarter** (a wedge on the side facing the camera), **the top quarter** (an eighth), or **the near half** (a plane). It opens **while the part plays** (and stays open afterwards) or is **already open** (only in that part). Only that structure is cut, and only around it; everything inside stays whole.
-- A close-up's settings have a **Cut it open…** button too: it opens just the objects in focus (one vesicle, one organelle), and the same structure elsewhere stays whole.
-- **+ Add a part ▸ Close-up ▸ Peel away…**: a still part in which a structure fades away slowly over the whole part, leaving what is inside.
+- **+ Add cut** (Movie step) with a close-up selected: **Wedge: cut open a corner** or **Half: cut away one side** opens it in that part. In the cut's settings, tick the structures it cuts (for example only the outer membrane), so what is inside stays whole. Under **Cuts in this part**, **Moves** lets it open while the part plays.
+- **+ Add a part ▸ Peel away…**: a still part in which a structure fades away slowly over the whole part, leaving what is inside.
 
-The cut is an ordinary cut in **Structures ▸ Cuts**, so its angle, where it faces and how it moves can be changed there and in the part's **Moves**.
+Projects that used **Cut it open…** (no longer offered) play as before; their cuts are in the **Cuts** list.
 
 #### A region of the slice
 
@@ -358,7 +357,7 @@ The **Movie** step's **+ Add a part** button opens a menu of the kinds of part, 
 | Left drag near the edge of the picture | Rolls the picture (a ring shows while you roll) |
 | Hold X, Y or Z while dragging | Turns only around the tomogram's X, Y or Z axis (R: roll only; Ctrl: 15° steps) |
 | Right drag (or middle drag, or Shift + left drag) | Moves the view sideways and up and down; the spot under the mouse stays under it |
-| Mouse wheel | Zooms towards the spot under the mouse (in a close-up it says to set the close-up's zoom in its settings instead) |
+| Mouse wheel | Zooms towards the spot under the mouse (in a close-up it changes that close-up's own zoom) |
 | Ctrl + right drag up or down | Zooms smoothly |
 | Double-click a structure | The view turns around that spot from now on; **C**, or the **Back to the middle** button that shows beside the view cube, goes back to the middle of the segmentation (Alt + double-click: a point on the slice) |
 | Right click (without moving) | A menu: centre here, look from above / the side / the front, fit everything, fit the clip box, zoom to / hide / show only / close-up of the structure under the mouse, add an arrow or text here, use this view for the selected part, undo or redo |
@@ -376,7 +375,7 @@ Every bar has a number box beside it: type 30 for Tilt and press Enter (Esc canc
 
 The **?** in the corner of the preview lists these. **View ▸ Moving around in the preview** can swap the left and right buttons or turn the mouse wheel the other way.
 
-Moving around changes the view you see: in a part with a view of its own, that part's view (the preview says "Changing the view of part 4"), else the main view. Where the main view is not on screen (a close-up, a camera path, a card), turning or moving changes the main view and shows the overview; zooming in a close-up does nothing and says where the close-up's zoom is set. **Edit ▸ Undo** takes back view changes too: there is one history for every change.
+Moving around changes the view you see: in a part with a view of its own, that part's view (the preview says "Changing the view of part 4"), else the main view. In a close-up, turning, moving and zooming change that close-up (not when its view is locked). Where neither is on screen (a camera path, a card), they change the main view and show the overview. **Edit ▸ Undo** takes back view changes too: there is one history for every change.
 
 Some buttons wait for a click in the preview (a banner at the top of the picture says what for): a structure for a close-up, objects, path points, a region, a spot for an arrow. Only one waits at a time. Esc or the same button ends it, and so do another one, New, Open, loading data and Make movie; one that belongs to a part or an arrow also ends when you select another part.
 
@@ -658,7 +657,7 @@ On the right:
 
 **A methods paragraph comes with every movie.** Next to `name.mp4` TomoReveal writes `name_methods.txt`, a paragraph for the methods section of a paper, and `name_settings.json`, every setting of the project with the TomoReveal version and the input files (name, size and a checksum). For the demo:
 
-> Movies were made with TomoReveal 3.12.0. The tomogram (256 × 320 × 48 voxels, 10.0 Å per voxel) was shown as a single opaque slice moving through the volume. Surfaces were made from demo_labels.mrc by marching cubes, with 15 smoothing steps and softening level 0. Movies were rendered at 1920 × 1080 pixels and 30 frames per second and encoded as H.264 (MP4).
+> Movies were made with TomoReveal 3.15.0. The tomogram (256 × 320 × 48 voxels, 10.0 Å per voxel) was shown as a single opaque slice moving through the volume. Surfaces were made from demo_labels.mrc by marching cubes, with 15 Taubin smoothing steps. Movies were rendered at 1920 × 1080 pixels and 30 frames per second and encoded as H.264 (MP4).
 
 Every value comes from your project. A value TomoReveal doesn't know (a voxel size that was never set, for example) is left as a blank `____` for you to fill in, never guessed; structures with their own smoothing are named, and flat membranes get their thickness. Read it before you use it.
 
@@ -694,9 +693,9 @@ The button at the top right switches between a light and a dark window. **View �
 | Label volume | `.mrc` `.tif` with whole numbers | One number for each structure. Put a `.json` file with the same name next to it to give names and colours: `{"1": {"name": "membrane", "color": "#d7566e"}}` |
 | easymode or Ais output | `name__feature.mrc` | One file for each structure. Scores as int8 (0 to 127), uint16 (0 to 255) or float32 (0 to 1). |
 | Video clip | `.mp4` `.mov` `.m4v` `.avi` `.mkv` `.webm` `.mpg` | Movie step ▸ **+ Add a part ▸ Video clip…**: a part of the movie that plays the file. |
-| Model | `.pdb` `.cif` `.mmcif` (atomic models), `.map` `.mrc` `.ccp4` `.map.gz` (density maps), `.obj` `.stl` `.ply` `.vtk` (meshes) | Data step ▸ **+ Add model…**. Coordinates in Å; placed on the tomogram's grid with its voxel size. |
+| Model | `.pdb` `.cif` `.mmcif` (atomic models), `.map` `.mrc` `.ccp4` `.map.gz` (density maps), `.glb` `.obj` `.stl` `.ply` `.vtk` (meshes) | Movie step ▸ **+ Add model…**. Coordinates in Å; placed on the tomogram's grid with its voxel size. |
 
-The tomogram and the segmentation must show the same volume, and so must several segmentations that are switched on together. A segmentation at a different binning of the same volume is resampled. For Dragonfly sessions, see [Choose the tomogram and the segmentations](#2-choose-the-tomogram-and-the-segmentations).
+The tomogram and the segmentation must show the same volume, and so must several segmentations that are switched on together. A segmentation at a different binning of the same volume is resampled. For Dragonfly sessions, see [The tomogram and the segmentations](#the-tomogram-and-the-segmentations).
 
 These files are not supported: Dragonfly `.ORSObject` files, Amira `.am`, IMOD `.mod`, and particle coordinate files such as `.star` (models are placed one at a time).
 

@@ -414,7 +414,7 @@ _KEPT = {}; _LOCK = threading.Lock()
 def key_of(m, vox, how):
     import os
     st = os.stat(m["path"]); look = {k: v for k, v in (m.get("look") or {}).items() if k != "close"}
-    return (m["path"], st.st_size, st.st_mtime, how, look.get("colour"), look.get("resolution"), repr(m.get("place")), float(vox),
+    return (m["path"], st.st_size, st.st_mtime, how, look.get("draw"), look.get("colour"), look.get("resolution"), repr(m.get("place")), float(vox),
             repr(look.get("chains")), look.get("others"),  # (2026-12-15: highlighted chains)
             repr(sorted((look.get("chain_draw") or {}).items())), repr(look.get("sticks_for")))  # (2026-12-16)
 

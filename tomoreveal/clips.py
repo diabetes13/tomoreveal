@@ -33,13 +33,18 @@ def end_of(part):
 _PROBES = {}
 
 
-def probe(path):
-    """{size: (w, h), fps, duration, frames} of a movie file (cached by path, size and time)."""
+def mark_of(path):
+    """What tells this file from a later one with its name (recorded again): path, size and time."""
     try:
         st = os.stat(path)
     except OSError:
         raise UserError(f"the movie file {path} can't be found") from None
-    key = (os.path.abspath(path), st.st_size, st.st_mtime)
+    return os.path.abspath(path), st.st_size, st.st_mtime
+
+
+def probe(path):
+    """{size: (w, h), fps, duration, frames} of a movie file (cached by path, size and time)."""
+    key = mark_of(path)
     if key in _PROBES:
         return _PROBES[key]
     import imageio_ffmpeg
@@ -64,7 +69,7 @@ class Reader:
     """Frames of one file, read on in order; starts again at a time (-ss) when the frame wanted is behind or far."""
 
     def __init__(self, path):
-        self.path = path; self.info = probe(path); self.gen = None; self.at = -1; self.last = None
+        self.path = path; self.mark = mark_of(path); self.info = probe(path); self.gen = None; self.at = -1; self.last = None
         self.frames = self.info["frames"]  # until the end of the pictures is found (the sound may last longer)
 
     def _start(self, index):
@@ -121,8 +126,11 @@ _READERS = {}
 
 def reader(path, use="movie"):
     """The reader of a file for one use: the movie (and the preview) reads on frame by frame; the timeline's pictures
-    ("timeline") jump about, so they have their own (review 2026-12-09: they made the movie's reader start again)."""
+    ("timeline") jump about, so they have their own (review 2026-12-09: they made the movie's reader start again).
+    2026-12-24: a file replaced on disk gets a new reader (the old one went on with its old pictures)."""
     key = (path, use); r = _READERS.get(key)
+    if r is not None and r.mark != mark_of(path):
+        _READERS.pop(key).close(); r = None
     if r is None:
         if len(_READERS) >= 6:
             for p in list(_READERS)[:len(_READERS) - 5]:
@@ -150,12 +158,22 @@ def frame_at(part, t, size, bg=(0, 0, 0)):
     """The picture (H, W, 3) of a clip part at t seconds into the file, placed in size."""
     path = part.get("path") or ""
     r = reader(path); i = int(np.floor(float(t) * r.info["fps"] + 1e-6))
-    key = (path, i, tuple(size), part.get("fit", "fit"), tuple(bg))
+    key = (r.mark, i, tuple(size), part.get("fit", "fit"), tuple(bg))
     if _LAST.get("key") == key:
         return _LAST["img"]
     img = placed(r.frame(i), size, part.get("fit", "fit"), bg)
     _LAST.update(key=key, img=img)
     return img
+
+
+def refuse_over_clip(spec, paths, on_only=False):
+    """2026-12-24: a movie is never saved over a recording that is in it (on_only: parts that are switched off don't count)."""
+    here = {os.path.normcase(os.path.realpath(p)) for p in paths}
+    for p in spec.get("shots") or []:
+        f = p.get("path") if p.get("type") == "clip" and (p.get("on", True) or not on_only) else None
+        if f and os.path.normcase(os.path.realpath(f)) in here:
+            raise UserError(f"{os.path.basename(f)} is a video clip in this movie, so the movie can't be saved over it. "
+                            "Give the movie another name.")
 
 
 def new_clip(path):

@@ -100,6 +100,8 @@ def test_each_dissolve_frame_mixes_the_card_and_the_next_frame_as_it_is_now(stud
         card = ren.draw(dict(s, dissolve=0.0), spec, size, aa=aa, transparent=transparent).astype(float)
         nxt = ren.draw(s["dissolve_to"], spec, size, aa=aa, transparent=transparent).astype(float)
         assert got.shape == card.shape == nxt.shape
+        if transparent:  # (mixed as it is seen: an empty pixel has no colour to give, 24 Dec 2026)
+            got, card, nxt = (np.dstack([p[..., :3] * p[..., 3:] / 255, p[..., 3:]]) for p in (got, card, nxt))
         assert np.abs(got - ((1 - q) * card + q * nxt)).max() <= 2
         return got
     for s in cf[::max(1, len(cf) // 3)]:

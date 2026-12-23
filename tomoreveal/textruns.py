@@ -124,4 +124,6 @@ class Block:
         ImageDraw.Draw(sub).text((pad, by), p["text"], font=p["font"], fill=fill, anchor="ls", **kw)
         sub = sub.transform(sub.size, Image.AFFINE, (1, k, -k * by, 0, 1, 0), resample=Image.BICUBIC)
         X, Y = int(math.floor(x - pad)), int(math.floor(base - by))
+        if -X >= w or -Y >= h:  # (wholly off the left or the top: nothing to draw, and Pillow raised an error)
+            return
         img.alpha_composite(sub, dest=(max(0, X), max(0, Y)), source=(max(0, -X), max(0, -Y)))

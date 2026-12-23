@@ -103,6 +103,7 @@ def private_data_dir(tmp_path_factory):
     ProjectManager.ask_save = lambda self, what: "discard"
     ProjectManager.ask_revert = lambda self: True
     ProjectManager.ask_restore = lambda self, when: "later"
+    ProjectManager.ask_changed = lambda self: "replace"  # 2026-12-24
     ProjectManager.ask_relink = lambda self, problems: True
     ProjectManager.ask_smoother_paths = lambda self, n: False
     ProjectManager.ask_flat_size = lambda self, name, need, free, half: "anyway"

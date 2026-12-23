@@ -13,8 +13,8 @@ def grey_slice(ds, k, contrast=(1, 99), invert=False, n=1):
     if ds.tomo is None:
         return np.zeros((ny, nx), np.uint8)
     lo, hi = ds.levels(contrast[0], contrast[1])
-    g = np.clip((mean_slice(ds.tomo, k, n) - lo) * (255.0 / (hi - lo)), 0, 255).astype(np.uint8)
-    return 255 - g if invert else g
+    from .volumes import greys
+    return greys(mean_slice(ds.tomo, k, n), lo, hi, invert)
 
 
 def _edges(lab2d):
@@ -82,7 +82,9 @@ def readout(ds, spec, k, x, y):
     nz, ny, nx = ds.shape
     if not (0 <= x < nx and 0 <= y < ny):
         return None
-    out = dict(x=int(x), y=int(y), z_nm=(k * ds.vox / 10.0) if ds.vox else None, grey=None, name=None, key=None)
+    from .overlays import voxel_size
+    vox = voxel_size(spec, ds)  # (2026-12-24: a typed voxel size counts here too)
+    out = dict(x=int(x), y=int(y), z_nm=(k * vox / 10.0) if vox else None, grey=None, name=None, key=None)
     if ds.tomo is not None:
         out["grey"] = float(ds.tomo[k, int(y), int(x)])
     for sid, c in reversed(list(ds.classes.items())):  # the structure drawn last is on top

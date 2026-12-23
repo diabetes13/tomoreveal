@@ -117,17 +117,18 @@ def wobble_field(W, H):
     return _FIELDS[key]
 
 
-def wobble(edge, amount, at, xp):
+def wobble(edge, amount, at, xp, rows=None):
     """Ink outlines of uneven width: `edge` (bool) grown by a pixel where a smooth noise field is high, more of it
     with more `amount`. at: (x, y) pixels the field is anchored to (the scene's middle on screen), so the thick and thin
-    stretches move with the scene, not with the picture's frame."""
+    stretches move with the scene, not with the picture's frame. rows: (first row, height of the whole picture) when
+    edge is a band of rows of it."""
     if amount <= 0:
         return edge
     from .picture_looks import plus
-    H, W = edge.shape
+    h, W = edge.shape; y0, H = rows or (0, h)
     F = wobble_field(W, H)
-    ox = int(round(at[0])) % W; oy = int(round(at[1])) % H
-    f = xp.asarray(F[oy:oy + H, ox:ox + W])
+    ox = int(round(at[0])) % W; oy = int(round(at[1])) % H + y0
+    f = xp.asarray(F[oy:oy + h, ox:ox + W])
     return edge | (plus(edge) & (f > 1.0 - 0.7 * float(amount)))
 
 
@@ -149,11 +150,12 @@ def paper_grain(W, H):
     return _GRAIN[key]
 
 
-def apply_paper(out, amount, xp):
-    """The paper grain multiplied faintly over the whole picture (fixed to the picture, as on real paper)."""
+def apply_paper(out, amount, xp, rows=None):
+    """The paper grain multiplied faintly over the whole picture (fixed to the picture, as on real paper). rows: (first
+    row, height of the whole picture) when out is a band of rows of it."""
     if amount <= 0:
         return out
-    H, W = out.shape[:2]
-    g = xp.asarray(paper_grain(W, H))
+    h, W = out.shape[:2]; y0, H = rows or (0, h)
+    g = xp.asarray(paper_grain(W, H)[y0:y0 + h])
     out[..., :3] = out[..., :3] * (1.0 + float(amount) * PAPER_DARK * 0.5 * g)[..., None]
     return out

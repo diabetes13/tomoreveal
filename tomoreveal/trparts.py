@@ -114,12 +114,37 @@ def _card_paths(parts, mapping):
                 b["path"] = mapping[b["path"]]
 
 
+def damage(data):
+    """What is wrong with the contents, in a few words, or "" (2026-12-24: such files raised while they were imported)."""
+    def named(v):
+        return isinstance(v, list) and all(isinstance(x, dict) and isinstance(x.get("id"), str) and x["id"] for x in v)
+    if not named(data["parts"]):
+        return "a part without an id"
+    if not all(isinstance(p.get("type"), str) for p in data["parts"]):
+        return "a part without a type"
+    for key, what in (("cuts", "cuts"), ("annotations", "arrows and text"), ("models", "models")):
+        if data.get(key) and not named(data[key]):
+            return f"its {what} can't be read"
+    s = data.get("structures")
+    if s and not (isinstance(s, dict) and all(isinstance(v, dict) for v in s.values())):
+        return "its structures can't be read"
+    if data.get("look") and not (isinstance(data["look"], dict) and all(v is None or isinstance(v, dict) for v in data["look"].values())):
+        return "its look can't be read"
+
+    def numbers(v, n):
+        return isinstance(v, (list, tuple)) and len(v) == n and all(isinstance(x, (int, float)) for x in v)
+    grid, clip = data["source"].get("grid"), data["source"].get("clip")
+    if grid and not numbers(grid, 3) or clip and not (isinstance(clip, dict) and all(not v or numbers(v, 2) for a, v in clip.items() if a in ("x", "y", "z"))):
+        return "the size of its tomogram can't be read"
+    return ""
+
+
 def read(path):
     """The contents of a .trparts file (card pictures as full paths again), or a UserError in plain words."""
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         print(f"  note: {os.path.basename(path)}: {type(e).__name__}: {e}")  # (the details, for a bug report)
         raise UserError(f"{os.path.basename(path)} can't be read as a parts file.")
     if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("parts"), list):
@@ -130,10 +155,15 @@ def read(path):
         raise UserError(f"{os.path.basename(path)} is damaged (its schema is not a number).") from None
     if not isinstance(data.get("source"), dict):
         data["source"] = {}
-    if not all(isinstance(p, dict) and p.get("id") for p in data["parts"]):
-        raise UserError(f"{os.path.basename(path)} is damaged (a part without an id).")
     if schema > SCHEMA:
         raise UserError(f"{os.path.basename(path)} was written by a newer TomoReveal ({data.get('app')}). Update TomoReveal to import it.")
+    broken = damage(data)
+    if broken:
+        raise UserError(f"{os.path.basename(path)} is damaged ({broken}).")
+    from .parts import PART_TYPES
+    new = next((p["type"] for p in data["parts"] if p["type"] not in PART_TYPES), None)
+    if new is not None:
+        raise UserError(f"{os.path.basename(path)} has a kind of part this TomoReveal does not know ({new}). Update TomoReveal to import it.")
     base = os.path.dirname(os.path.abspath(path))
     from .project import card_pictures
     _card_paths(data["parts"], {p: os.path.join(base, p) for p in card_pictures({"shots": data["parts"]}) if not os.path.isabs(p)})

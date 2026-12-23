@@ -279,8 +279,9 @@ class ExplorePanel(QtW.QWidget):
             self.read_lbl.setText(f"slice {self.k + 1} of {self.nz}" + self._z_text())
 
     def _z_text(self):
+        from .overlays import voxel_size  # (2026-12-24: a typed voxel size counts here too)
         from .parts import thickness_of
-        v = self.st.ds.vox; n = thickness_of(self.get_spec() or {})
+        spec = self.get_spec() or {}; v = voxel_size(spec, self.st.ds); n = thickness_of(spec)
         avg = f" ({n}-slice average)" if n > 1 else ""  # (10.6)
         return (f" · z = {self.k * v / 10:.1f} nm" if v else "") + avg
 

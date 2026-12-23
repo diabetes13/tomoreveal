@@ -9,6 +9,14 @@ from . import trparts as T
 from .common import UserError
 
 
+def free_path(base):
+    """base.trparts, or base_2.trparts, ...: a name no file has (2026-12-24: every part was offered the same one)."""
+    p = base + ".trparts"; i = 2
+    while os.path.exists(p):
+        p = f"{base}_{i}.trparts"; i += 1
+    return p
+
+
 def ask_export(win, pid):
     """{first, last, path, look} or None (tests replace this)."""
     from .gui_theme import part_icon
@@ -25,12 +33,13 @@ def ask_export(win, pid):
     first.setToolTip("The first part to export"); last.setToolTip("The last part to export (the parts between go too)")
     form.addRow("Parts", flow_row(first, QtW.QLabel("to"), last))
     folder = os.path.abspath(os.path.expanduser(win.folder_le.text().strip() or win.st.outdir))
-    path = QtW.QLineEdit(os.path.join(folder, os.path.splitext(win.movie_name())[0] + "_parts.trparts"))
+    path = QtW.QLineEdit(free_path(os.path.join(folder, os.path.splitext(win.movie_name())[0] + "_parts")))
     path.setToolTip("Where the parts file is saved (card pictures go into a folder beside it)")
     pick = QtW.QPushButton("Choose..."); pick.setToolTip("Choose the file")
 
     def choose():
-        f, _ = QtW.QFileDialog.getSaveFileName(d, "Export parts", path.text(), "TomoReveal parts (*.trparts)")
+        f, _ = QtW.QFileDialog.getSaveFileName(d, "Export parts", path.text(), "TomoReveal parts (*.trparts)",
+                                               options=QtW.QFileDialog.DontConfirmOverwrite)  # (Export asks)
         if f:
             path.setText(f if f.lower().endswith(".trparts") else f + ".trparts")
     pick.clicked.connect(choose)
@@ -52,6 +61,8 @@ def export(win, pid):
     import tomoreveal.gui_trparts as me
     got = me.ask_export(win, pid)
     if not got:
+        return None
+    if os.path.exists(got["path"]) and not win.ask_left_out(f"{os.path.basename(got['path'])} already exists. Replace it?", "Replace"):
         return None
     ids = [q["id"] for q in win.spec["shots"]]
     a, b = sorted((ids.index(got["first"]), ids.index(got["last"])))
@@ -142,7 +153,12 @@ def import_file(win, path=None):
             return None
     from . import storyboard as sb
     after = sb.part_at_frame(win.editor.plan, win.timeline.frame) if win.editor.plan is not None else None
-    new, ids = T.imported(win.spec, data, got["mapping"], got["positions"], got["look"], after, win.st.ds.shape)
+    try:
+        new, ids = T.imported(win.spec, data, got["mapping"], got["positions"], got["look"], after, win.st.ds.shape)
+    except Exception as e:  # 2026-12-24 (damaged in a way read() does not know)
+        print(f"  note: {os.path.basename(path)}: {type(e).__name__}: {e}")
+        win.say(str(e) if isinstance(e, UserError) else f"{os.path.basename(path)} is damaged: its parts can't be imported. Nothing was changed.", "err")
+        return None
     win.spec.clear(); win.spec.update(new)  # (widgets keep the same settings object)
     win.editor.commit(select=ids[0] if ids else None)
     n = len(ids)

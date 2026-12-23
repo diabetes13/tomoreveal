@@ -216,12 +216,16 @@ def duplicate_part(spec, part_id):
     p = copy.deepcopy(spec["shots"][i]); p["id"] = new_id(); p.pop("lock", None); p.pop("split_from", None)  # the copy can be changed
     section_was = (p.get("section") or {}).get("cut") if isinstance(p.get("section"), dict) else None
     own = _own_section_cut(spec, p)
-    cuts.also_in(spec, part_id, p["id"])
+    same_things(spec, part_id, p["id"])
     if own is not None:  # (only its own copy of the cross-section's cut is on in it)
         was = cuts.find(spec, section_was); was["only_in"] = [x for x in cuts.parts_of(was) or [part_id] if x != p["id"]]; spec["cuts"].append(own)
-    _duplicate_annotations(spec, part_id, p["id"])
     spec["shots"].insert(i + 1, p)
     return spec
+
+
+def same_things(spec, pid, new):
+    """Part `new`, made from part `pid`, has the cuts, arrows and text made for that one."""
+    cuts.also_in(spec, pid, new); _duplicate_annotations(spec, pid, new)
 
 
 def _own_section_cut(spec, p):
@@ -488,6 +492,25 @@ def whole_structure(spec, key):
     return n
 
 
+def put_back_size(now, then, was):
+    """The settings `now` with everything that did not change since `then` put back as it is in `was`: back at a size the
+    volume was shown at before (Open smaller), `then` = the settings of that time moved along through every size since."""
+    if now == then:
+        return copy.deepcopy(was)
+    if isinstance(now, dict) and isinstance(then, dict) and isinstance(was, dict):
+        out = {k: put_back_size(v, then[k], was[k]) if k in then and k in was else v for k, v in now.items()
+               if k not in then or k in was or v != then[k]}  # (what only the other size had, like "bin", goes)
+        out.update({k: copy.deepcopy(v) for k, v in was.items() if k not in now and k not in then})
+        return out
+    if isinstance(now, list) and isinstance(then, list) and isinstance(was, list):
+        if all(isinstance(v, dict) and v.get("id") for v in now + then + was):
+            t, w = ({v["id"]: v for v in q} for q in (then, was))
+            return [put_back_size(v, t[v["id"]], w[v["id"]]) if v["id"] in t and v["id"] in w else v for v in now]
+        if len(now) == len(then) == len(was):
+            return [put_back_size(*q) for q in zip(now, then, was)]
+    return now
+
+
 class History:
     """Undo and redo for the movie settings: deep copies of the whole spec, the last `limit` kept."""
     def __init__(self, limit=100):
@@ -511,6 +534,13 @@ class History:
         """The state shown now differs from the stored one (locked parts kept their settings over an undo): store that."""
         if self.pos >= 0:
             self.states[self.pos] = copy.deepcopy(spec)
+
+    def called_off(self, spec):
+        """The newest change was taken back because its job was cancelled or failed: spec is what holds now, and a step
+        that then changes nothing goes."""
+        self.replace_current(spec)
+        if self.pos > 0 and self.states[self.pos - 1] == self.states[self.pos]:
+            del self.states[self.pos]; self.pos -= 1
 
     @property
     def current(self):

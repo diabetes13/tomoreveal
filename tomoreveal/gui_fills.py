@@ -85,7 +85,11 @@ def run(win, work, then, msg=None):
         win._fill_thread = None; win._fill_cancel = None
         if msg and win.msg_lbl.text() == msg:  # the work message goes with the work ("then" may say more)
             win.say("")
-        then(res)
+        then(res); waiting = getattr(win, "_fill_next", None)
+        if waiting and win._fill_thread is None:
+            ds, go_on = waiting.pop(0)
+            if win.spec is not None and win.st.ds is ds:
+                go_on()
     job.done.connect(finished)
     if msg:
         win.say(msg, None, ("Cancel", lambda: cancel.__setitem__("on", True)))
@@ -160,13 +164,23 @@ def compute_now(win, f, then, msg):
     spec = json.loads(json.dumps(win.spec)); ds = win.st.ds
 
     def done(res):
+        if win.spec is None or win.st.ds is not ds:  # (2026-12-24: File ▸ New or another project meanwhile)
+            return
         if isinstance(res, Exception):
             then(None, res); return
         if win.st.ren is not None and win.st.ds is ds and res[0] is not None:  # (the picture need not make it again,
             win.st.ren.put_fill(F.key_of(spec, ds, f), res[0])                  # which wiped the message about it)
         then(*res)
-    run(win, lambda cancelled: F.compute(spec, ds, f, cancelled),
-        done, msg)
+    if not run(win, lambda cancelled: F.compute(spec, ds, f, cancelled), done, msg):  # one at a time: this one next
+        win.__dict__.setdefault("_fill_next", []).append((ds, lambda: compute_now(win, f, then, msg)))
+        win.say("Another fill is being worked out: this one is made next.")
+
+
+def forget_jobs(win):
+    """The project is left: the fill being worked out stops, the ones waiting are dropped."""
+    win._fill_next = []
+    if getattr(win, "_fill_cancel", None) is not None:
+        win._fill_cancel["on"] = True
 
 
 # ---- adding
@@ -207,7 +221,10 @@ def add_one(win, key):
     """Fill inside, on a structure's own menu and page: no questions; how it was filled is said when it is done."""
     if win.spec is None or win.st.ds is None or key not in (win.spec.get("classes") or {}):
         return
-    old = next((f for f in F.fills_of(win.spec) if f["source"].get("kind") == "inside" and f["source"].get("structures") == [key]), None)
+
+    def filled():
+        return next((f for f in F.fills_of(win.spec) if f["source"].get("kind") == "inside" and f["source"].get("structures") == [key]), None)
+    old = filled()
     if old is not None:
         select_fill(win, old["id"]); win.say("The inside of this structure is filled already: here are its settings.", "ok"); return
     name = win.spec["classes"][key].get("name", key)
@@ -216,6 +233,8 @@ def add_one(win, key):
     def then(mask, rep):
         if isinstance(rep, Exception):
             win.say(str(rep) if isinstance(rep, F.UserError) else f"The fill could not be made: {rep}", "err"); return
+        if filled() is not None:  # (asked for twice while another one was made)
+            select_fill(win, filled()["id"]); return
         if mask is None or not mask.any():
             win.say(f"No inside was found in {name}: it has no closed or enclosing shape. Click in the space you want "
                     "filled instead.", "err", ("Click where to fill", lambda: win.clicks.start(FillClick()))); return

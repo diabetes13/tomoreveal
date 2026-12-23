@@ -266,7 +266,8 @@ class DataPanel(QtW.QWidget):
                 m.addAction(f["swap"], lambda: self._swap(key))
             if f.get("removable"):
                 m.addAction("Remove...", lambda: self.ask_and_remove(key))
-            m.exec(widget.mapToGlobal(pos))
+            from .gui_widgets import run_menu
+            run_menu(m, widget.mapToGlobal(pos))
         widget.customContextMenuRequested.connect(show)
 
     def rename(self, key):

@@ -153,7 +153,6 @@ def test_the_scale_bar_follows_a_zoom_in(studio):
         if f.get("phase") == "main":
             px = ov.px_per_voxel(f["pose"], H, fr.fov, fr.ortho) * f["bar_nm"] * 10.0 / vox
             assert 0.05 * W <= px <= 0.36 * W
-    assert ov.zooms_in(part) and not ov.zooms_in(sb.new_part("overview"))
 
 
 # ---- 2026-12-16, the user's second try

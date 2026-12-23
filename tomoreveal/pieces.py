@@ -61,8 +61,15 @@ def _file_facts(path):
         return [os.path.basename(path or ""), None, None]
 
 
+def files_of_spec(spec):
+    """Size and time of every file the movie draws beside the data: clips, models, card pictures."""
+    from .project import card_pictures, clip_files, model_files
+    return [_file_facts(f) for f in card_pictures(spec) + clip_files(spec) + model_files(spec)]
+
+
 def part_digests(spec):
     """{part id: digest of what the part draws}; a clip part also by its file's size and time."""
+    from .project import card_pictures
     out = {}
     for p in spec.get("shots") or []:
         if not isinstance(p, dict) or not p.get("id"):
@@ -70,6 +77,9 @@ def part_digests(spec):
         body = {k: v for k, v in p.items() if k not in BOOKKEEPING}
         if p.get("type") == "clip":
             body["_file"] = _file_facts(p.get("path"))
+        pics = card_pictures({"shots": [p]})
+        if pics:  # 2026-12-24: a logo saved again under its name
+            body["_files"] = [_file_facts(f) for f in pics]
         out[p["id"]] = _h(body)[:24]
     return out
 

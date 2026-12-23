@@ -56,15 +56,21 @@ def ask_still(win):
     ext = fmt.currentData()
     from .gui_photo import default_folder
     folder = default_folder(win)
-    name = (win.name_le.text().strip() if hasattr(win, "name_le") else "") or "tomoreveal"
+    name = picture_name(win)
     path, _ = QtW.QFileDialog.getSaveFileName(win, "Save picture", os.path.join(folder, f"{name}_picture.{ext}"),
                                               f"{fmt.currentText()} (*.{ext})")
+    from .gui_project import with_ending
+    path = with_ending(win, path, "." + ext, (".tiff",) if ext == "tif" else ())
     if not path:
         return None
-    if not path.lower().endswith("." + ext) and not (ext == "tif" and path.lower().endswith(".tiff")):
-        path += "." + ext
     want = (int(width.value()), None) if size.currentData() == "custom" else size.currentData()
     return path, ext, want, clear.isChecked(), int(dpi.currentData())
+
+
+def picture_name(win):
+    """The movie's name as a file name ("tomoreveal" without one): no slashes, not too long (2026-12-24)."""
+    typed = win.name_le.text().strip() if hasattr(win, "name_le") else ""
+    return os.path.splitext(win.movie_name())[0] if typed else "tomoreveal"
 
 
 def picture_size(win, spec, want):
@@ -93,24 +99,27 @@ def smoothing(size):
 
 
 def write(img, path, ext, transparent, dpi=DPI):
-    """Write the picture (an RGB or RGBA array). Only the chosen file is written."""
+    """Write the picture (an RGB or RGBA array). Only the chosen file is written, and an old one of that name stays until
+    the new one is whole (2026-12-24: a full disk destroyed it)."""
     import numpy as np
     from PIL import Image
+
+    from .common import replace_file
+    buf = io.BytesIO()
     a = np.ascontiguousarray(img[..., :4] if transparent and img.shape[-1] == 4 else img[..., :3]).astype(np.uint8)
     pic = Image.fromarray(a)
     if ext == "png":
-        pic.save(path, dpi=(dpi, dpi))
+        pic.save(buf, format="PNG", dpi=(dpi, dpi)); replace_file(path, buf.getbuffer())
     elif ext == "tif":
-        pic.save(path, dpi=(dpi, dpi), compression="tiff_lzw")
+        pic.save(buf, format="TIFF", dpi=(dpi, dpi), compression="tiff_lzw"); replace_file(path, buf.getbuffer())
     else:
-        buf = io.BytesIO(); pic.save(buf, format="PNG")
+        pic.save(buf, format="PNG")
         w, h = pic.size; data = base64.b64encode(buf.getvalue()).decode("ascii")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(f'<?xml version="1.0" encoding="UTF-8"?>\n'
+        replace_file(path, (f'<?xml version="1.0" encoding="UTF-8"?>\n'
                     f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
                     f'width="{w * 72.0 / dpi:.2f}pt" height="{h * 72.0 / dpi:.2f}pt" viewBox="0 0 {w} {h}">\n'
                     f'  <title>TomoReveal picture</title>\n'
-                    f'  <image width="{w}" height="{h}" xlink:href="data:image/png;base64,{data}"/>\n</svg>\n')
+                    f'  <image width="{w}" height="{h}" xlink:href="data:image/png;base64,{data}"/>\n</svg>\n').encode("utf-8"))
 
 
 def save_picture(win):

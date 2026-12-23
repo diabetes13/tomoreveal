@@ -5,6 +5,7 @@ import contextlib
 
 import numpy as np
 
+from .kept import Kept
 from .shading import FLOOR_DARK
 
 from .common import hex2rgb
@@ -72,7 +73,7 @@ class PictureLooks:
             return
         if not hasattr(self, "_ao"):
             self._ao = BakedShadows()
-        shown = sorted({kk for kk, act, _ in acts if act.GetVisibility()})  # an object in focus counts its structure
+        shown = sorted({kk for kk, act, _ in acts if act.GetVisibility()} | set(getattr(self, "_layer_shown", ())))  # an object in focus counts its structure
         # 3.7 1.4 (R20): structures on their way in or out are blended, never switched in one frame. Those fading
         # together (the usual case, a part change) are one group; groups at different stages are added one after another:
         # f = f(without them), then for each group g: f = (1 - w_g) * f + w_g * f(with the groups so far and g).
@@ -140,14 +141,11 @@ class PictureLooks:
         from .paint import flicker_seed, speckle
         gran = float(L35.get("granulation", 0.0) or 0.0)
         seed = flicker_seed(getattr(self, "clock", None), L35.get("texture_motion", "stuck"))
-        cache = self.__dict__.setdefault("_speck", {}); key = (id(mesh), round(gran, 4), seed)
-        hit = cache.get(key)
-        if hit is not None and hit[0] is mesh:
-            return hit[1]
-        if len(cache) > 128:
-            cache.clear()
-        arr = speckle(np.asarray(mesh.points), gran, seed); cache[key] = (mesh, arr)
-        return arr
+        cache = self.__dict__.setdefault("_speck", Kept()); hit = cache.get((mesh,), (round(gran, 4), seed))
+        if hit is None:
+            cache.drop(lambda extra: extra[1] == seed)  # (flickering paint: only the texture of now)
+            hit = cache.put((mesh,), (round(gran, 4), seed), speckle(np.asarray(mesh.points), gran, seed))
+        return hit
 
     def _glowing(self, f, mesh, kk, glow, col, cb=None):
         """PLAN-looks 9.5: the factor f (None, (n,) or (n, 3)) times the glow of thin parts (look.glow_factor: lighter
@@ -159,17 +157,14 @@ class PictureLooks:
         from .look import glow_factor
         t = self._ao.thickness(mesh, self.ds, kk)
         ctup = tuple(np.round(np.asarray(col, np.float32), 4))
-        cache = self.__dict__.setdefault("_glowf", {}); key = (id(f), id(t), id(cb), ctup, round(glow, 4))
-        hit = cache.get(key)
-        if hit is not None and hit[0] is f and hit[1] is t and hit[2] is cb:
-            return hit[3]
-        if len(cache) > 128:
-            cache.clear()
+        cache = self.__dict__.setdefault("_glowf", Kept()); own = tuple(x for x in (f, t, cb) if x is not None)
+        extra = (f is None, cb is None, ctup, round(glow, 4)); hit = cache.get(own, extra)
+        if hit is not None:
+            return hit
         base = col if cb is None else (cb[:, :3].astype(np.float32) / 255.0 if cb.dtype == np.uint8 else cb)
         g = glow_factor(base, t, glow)
         out = g if f is None else (g * (f[:, None] if np.ndim(f) == 1 else f)).astype(np.float32)
-        cache[key] = (f, t, cb, out)
-        return out
+        return cache.put(own, extra, out)
 
     def _painted_factor(self, f, mesh, dark, L35):
         """The baked shadow f with the look's shadow colour and paint texture (the same array again for the same
@@ -179,17 +174,14 @@ class PictureLooks:
         if hue <= 0 and gran <= 0:
             return f
         sp = self._speckle(mesh, L35) if gran > 0 else None
-        cache = self.__dict__.setdefault("_paintf", {}); key = (id(f), id(sp), round(hue, 4), round(dark, 4))
-        hit = cache.get(key)
-        if hit is not None and hit[0] is f and hit[1] is sp:
-            return hit[2]
-        if len(cache) > 128:
-            cache.clear()
+        cache = self.__dict__.setdefault("_paintf", Kept()); own = (f,) if sp is None else (f, sp)
+        extra = (round(hue, 4), round(dark, 4)); hit = cache.get(own, extra)
+        if hit is not None:
+            return hit
         g = cool_shadow(f, dark, hue)
         if sp is not None:
             g = (g * (sp[:, None] if g.ndim == 2 else sp)).astype(np.float32)
-        cache[key] = (f, sp, g)
-        return g
+        return cache.put(own, extra, g if g is not f else g.copy())  # (a value never refers to its owner)
 
     def _apply_floor(self, spec, L35, transparent, box):
         """PLAN-looks 2.3: a soft shadow on a floor under the lowest point of the shown box, from a light above the
@@ -209,9 +201,9 @@ class PictureLooks:
         x0, y0, z0 = max(float(x0), -0.5), max(float(y0), -0.5), max(float(z0), -0.5)
         x1, y1 = min(float(x1), nx - 0.5), min(float(y1), ny - 0.5)
         vis = self._visible_points(); zf = float(z0) - 0.5
-        key = (zf, x0, y0, x1, y1, bg, bool(L35.get("fit_background")), tuple((kk, id(m)) for kk, m in vis))
-        if getattr(self, "_floor_key", None) != key or not all(a is b for a, b in zip(getattr(self, "_floor_src", []), [m for _, m in vis])):
-            m, (ox, oy), cell = floor_shadow([mm.points for _, mm in vis], zf, (x0, y0), (x1, y1))
+        key = (zf, x0, y0, x1, y1, bg, bool(L35.get("fit_background")), tuple((kk, id(m), M, b) for kk, m, M, b in vis))
+        if getattr(self, "_floor_key", None) != key or not all(a is b for a, b in zip(getattr(self, "_floor_src", []), [w[1] for w in vis])):
+            m, (ox, oy), cell = floor_shadow(self._shadow_points(vis), zf, (x0, y0), (x1, y1))
             if L35.get("fit_background"):  # (2026-12-23: a crowded tomogram turned the whole floor a dirty grey)
                 m = m * min(1.0, FLOOR_COVER / max(1e-6, float(m.mean())))
             gy, gx = m.shape
@@ -223,7 +215,7 @@ class PictureLooks:
                                                           reset_camera=False, render=False, show_scalar_bar=False)
             else:
                 act.mapper.SetInputData(grid)
-            self._floor_key, self._floor_src = key, [m for _, m in vis]
+            self._floor_key, self._floor_src = key, [w[1] for w in vis]
         act.SetVisibility(True)
 
     def _slice_depth(self, W, H):
@@ -232,7 +224,13 @@ class PictureLooks:
         cam = self.pl.renderer.GetActiveCamera()
         M = cam.GetCompositeProjectionTransformMatrix(W / H, -1, 1)
         inv = np.linalg.inv(np.array([[M.GetElement(i, j) for j in range(4)] for i in range(4)]))
-        xs = (np.arange(W) + 0.5) / W * 2 - 1; ys = 1 - (np.arange(H) + 0.5) / H * 2
+        from .look import bands, in_threads
+        return np.concatenate(in_threads(lambda ab: self._slice_depth_rows(W, H, inv, *ab), bands(H)))
+
+    def _slice_depth_rows(self, W, H, inv, y0, y1):
+        """`_slice_depth` of the rows y0 .. y1 of the picture; inv: from the picture back into the scene."""
+        cam = self.pl.renderer.GetActiveCamera()
+        xs = (np.arange(W) + 0.5) / W * 2 - 1; ys = 1 - (np.arange(y0, y1) + 0.5) / H * 2
         X, Y = np.meshgrid(xs, ys)
         def unproject(zn):
             p = np.stack([X, Y, np.full_like(X, zn), np.ones_like(X)], -1) @ inv.T
@@ -377,7 +375,71 @@ class PictureLooks:
         from .gpu_effects import modules
         return modules(getattr(self, "_fx_gpu", False))
 
+    def _halo(self, L35, H):
+        """Rows beside a band of the picture that the outlines and wet edges of the band look at (a multiple of 2)."""
+        from .look import OUTLINE_PX
+        from .paint import WET_WIDTH
+        w = OUTLINE_PX[L35["outline"]] * H / 1080.0 * max(1.0, float(L35.get("outline_outer", 1.0) or 1.0))
+        reach = 12 + 4 * w + (18.0 * H / 1080.0 if L35["outline_colour"] == "glow" else 0.0) + \
+            (4 * WET_WIDTH * H / 1080.0 if float(L35.get("edge_pool", 0.0) or 0.0) > 0 else 0.0)
+        return 2 * int(np.ceil(reach / 2.0))
+
     def _outlines_and_fade(self, img, s, spec, size, L35, transparent):
+        """The depth fade, wet edges and outlines. What VTK has to draw or tell comes first; the work on the pixels is
+        then done in bands of rows, in threads (NumPy lets go of Python's lock; the same numbers as in one piece: each
+        band sees `_halo` rows beyond its own)."""
+        from .look import THREADS, in_threads
+        xp, _ = self._fx_mods(); W, H = size; pool = float(L35.get("edge_pool", 0.0) or 0.0) > 0
+        zb = sd = idp = full = None; inks = []
+        if L35["depth_fade"] != "off":
+            zb = self.scene_depth()
+            if 0.0 < (float(s.get("slice", 0)) if self.slice_visible() else 0.0) < 1.0:
+                sd = self._slice_depth(W, H)
+
+        def id_picture(skip=()):  # (picture, depth, ids, actors); the next pass numbers its own
+            return (*self._id_pass(size, skip), self._id_actors)
+        if pool:
+            idp = id_picture()
+        if L35["outline"] != "off":
+            going = dict(getattr(self, "_presence", {}))
+            if going:  # [(None, without all that goes), (how far it is there, with that too), ...]: what goes at another pace is a
+                # step of its own (2026-12-24: a structure going while a model came shared one mean of a half, so the model's
+                # outlines switched on in one frame at the end), as for the shadows
+                groups = {}; skip = set(going); inks = [(None, id_picture(set(skip)))]
+                for kk, w in going.items():
+                    groups.setdefault(round(w, 1) if len(set(going.values())) > 2 else w, []).append(kk)
+                for g in sorted(groups, reverse=True):
+                    skip -= set(groups[g]); inks.append((float(np.mean([going[kk] for kk in groups[g]])), id_picture(set(skip))))
+            else:
+                full = id_picture() if idp is None else idp
+        mid = self._scene_middle(size) if float(L35.get("outline_wobble", 0.0) or 0.0) > 0 else None
+        if mid is not None:
+            from .paint import wobble_field
+            wobble_field(W, H)  # (made once, here, not in every thread)
+        n = THREADS if xp is np and not (zb is not None and not s.get("dr")) else 1  # (no range given: it is measured on the whole)
+        halo = self._halo(L35, H); n = max(1, min(n, H // max(2, 2 * halo)))
+        cuts = [2 * int(v) for v in np.linspace(0, H // 2, n + 1)]; cuts[-1] = H
+        res = np.empty_like(img) if n > 1 else None
+
+        def band(i):
+            a, b = cuts[i], cuts[i + 1]; lo, hi = max(0, a - halo), min(H, b + halo)
+
+            def rows(x):
+                return None if x is None else x[lo:hi]
+
+            def ids(p):
+                return None if p is None else (p[0][lo:hi], p[1][lo:hi], *p[2:])
+            got = self._ink_band(img[lo:hi], s, spec, size, L35, transparent, rows(zb), rows(sd), ids(idp), [(w, ids(p)) for w, p in inks], ids(full), mid, lo)
+            if res is None:
+                return got
+            res[a:b] = got[a - lo:b - lo]
+        got = in_threads(band, range(n))
+        return got[0] if res is None else res
+
+    def _ink_band(self, img, s, spec, size, L35, transparent, zb, sd, idp, inks, full, mid, y0):
+        """`_outlines_and_fade` of the rows of the picture from y0 on: img, the scene's depth zb, the see-through slice's
+        depth sd, and the id pictures (picture, depth, ids) for the wet edges and the outlines (None: not needed);
+        inks: the id pictures of the outlines step by step while something is going."""
         xp, nd = self._fx_mods()
         from .look import FADE_AMOUNT
         W, H = size; out = xp.asarray(img).astype(xp.float32)
@@ -390,7 +452,7 @@ class PictureLooks:
             return 2.0 * n * f / xp.maximum(1e-9, f + n - zn * (f - n))
         bgc = xp.asarray(hex2rgb(spec.get("style", {}).get("bg", "#000000"))) * 255
         if L35["depth_fade"] != "off":  # far things fade towards the background (towards white over the slice)
-            zb = xp.asarray(self.scene_depth()); fg = zb < 0.99999; lin = linear(zb)
+            zb = xp.asarray(zb); fg = zb < 0.99999; lin = linear(zb)
             amount = FADE_AMOUNT[L35["depth_fade"]]
 
             def fade_of(lin, fg):
@@ -403,7 +465,7 @@ class PictureLooks:
                 # A see-through slice is not in the depth buffer: without this the far slice lost its fade (and the picture
                 # jumped) the moment the slice began to fade out. Its depth is worked out here instead, and the fade
                 # goes smoothly from "with the slice" (opaque) to "without it" (gone).
-                sd = xp.asarray(self._slice_depth(W, H))
+                sd = xp.asarray(sd)
                 ok = xp.isfinite(sd) & (~fg | (sd < lin))
                 t = op * fade_of(xp.where(ok, sd, lin), fg | ok) + (1 - op) * fade_of(lin, fg)
             else:
@@ -417,43 +479,28 @@ class PictureLooks:
             elif tint == "paper":
                 to = bgc
             out[..., :3][m] = out[..., :3][m] * (1 - t[m][:, None]) + to * t[m][:, None]
-        idp = None
-        if float(L35.get("edge_pool", 0.0) or 0.0) > 0:  # PLAN-looks 8: darker paint along the inside of each edge
+        if idp is not None:  # PLAN-looks 8: darker paint along the inside of each edge
             from .paint import wet_edge
-            idp = self._id_pass(size); idimg, zb = xp.asarray(idp[0]), xp.asarray(idp[1])
+            idimg, zb = xp.asarray(idp[0]), xp.asarray(idp[1])
             out = wet_edge(out, idimg, zb >= 0.99999, float(L35["edge_pool"]), H, xp, nd)
         if L35["outline"] != "off":
-            going = {kk: w for kk, w in getattr(self, "_presence", {}).items()}
-            if going:  # 3.7 1.4 (R20): the outlines with and without what is going, blended by how far it is there
-                w = float(np.mean(list(going.values())))
-                without = self._outlines(out.copy(), s, spec, size, L35, transparent, linear, f, skip=set(going))
-                full = self._outlines(out, s, spec, size, L35, transparent, linear, f)
-                out = (1.0 - w) * without + w * full
+            if inks:  # 3.7 1.4 (R20): the outlines with and without what is going, blended by how far it is there
+                plain = out; out = self._outlines(plain.copy(), s, spec, size, L35, transparent, linear, f, inks[0][1], mid, y0)
+                for w, pic in inks[1:]:
+                    more = self._outlines(plain.copy(), s, spec, size, L35, transparent, linear, f, pic, mid, y0)
+                    out = (1.0 - w) * out + w * more
             else:
-                out = self._outlines(out, s, spec, size, L35, transparent, linear, f, idp=idp)
+                out = self._outlines(out, s, spec, size, L35, transparent, linear, f, full, mid, y0)
         return xp.clip(xp.round(out), 0, 255).astype(xp.uint8)
 
-    def _soften_others(self, alpha, idimg, bg, ids, s, xp, nd):
-        """In a close-up, the outlines of the other structures as faint as those structures are; a line shared with what
-        is in focus keeps its strength (alpha is changed)."""
-        from .look import closeup_factor
-        whole = {id(a) for a in self.actors.values()}; share = xp.zeros(bg.shape, xp.float32)
-        key = idimg[..., 0].astype(xp.int64) * 65536 + idimg[..., 1].astype(xp.int64) * 256 + idimg[..., 2]
-        soft = False
-        for c, kk in ids.items():  # (an object in focus has an actor of its own)
-            f = closeup_factor(s, self.ds.classes[kk]["key"]) if id(self._id_actors.get(c)) in whole else 1.0
-            soft = soft or f < 0.999
-            share[key == c[0] * 65536 + c[1] * 256 + c[2]] = f
-        if soft:
-            share[bg] = 0.0; alpha *= nd.grey_dilation(share, size=5)
-
-    def _outlines(self, out, s, spec, size, L35, transparent, linear, f, skip=(), idp=None):
-        """The outlines drawn over `out` (float, changed and returned); skip: structures left out of them."""
+    def _outlines(self, out, s, spec, size, L35, transparent, linear, f, idp, mid=None, y0=0):
+        """The outlines of the id picture idp drawn over `out` (float, changed and returned), both the picture's rows from
+        y0 on; mid: the scene's middle on the screen (`_scene_middle`, for the wobble)."""
         xp, nd = self._fx_mods(); bf = {} if xp is np else {"brute_force": True}  # (CuPy: more than one iteration)
         from .look import OUTLINE_PX
         W, H = size
         if True:
-            idimg, zb, ids = idp if idp is not None and not skip else self._id_pass(size, skip)
+            idimg, zb, ids, actors = idp
             idimg, zb = xp.asarray(idimg), xp.asarray(zb)
             bg = zb >= 0.99999; lin = xp.where(bg, f * 4.0, linear(zb))
             thr = 0.012 if float(s.get("e", 0)) > 0.5 else 0.02
@@ -494,7 +541,7 @@ class PictureLooks:
                     edge = (edge & ~se) | (plus(se) & bg)  # (a plus, not a square: round rings, not boxes)
             if float(L35.get("outline_wobble", 0.0) or 0.0) > 0:  # PLAN-looks 8: ink of uneven width
                 from .paint import wobble
-                edge = wobble(edge, float(L35["outline_wobble"]), self._scene_middle(size), xp)
+                edge = wobble(edge, float(L35["outline_wobble"]), mid, xp, rows=(y0, H))
             if L35["glass"] and L35["glass_outline"] != "all":  # see-through membranes: only their outer edge, or none
                 key0 = idimg[..., 0].astype(xp.int64) * 65536 + idimg[..., 1].astype(xp.int64) * 256 + idimg[..., 2]
                 glass_ids = [c[0] * 65536 + c[1] * 256 + c[2] for c, kk in ids.items() if self._membrane(spec, kk)]
@@ -506,7 +553,7 @@ class PictureLooks:
                         edge &= ~nd.binary_erosion(gm, iterations=2, **bf)
             alpha = xp.clip(nd.gaussian_filter(edge.astype(xp.float32), 0.5) * 1.6, 0, 1) * 0.9
             glow = L35["outline_colour"] == "glow"
-            col = xp.zeros((H, W, 3), xp.float32) + {"black": 0.0, "glow": 190.0}.get(L35["outline_colour"], 40.0)
+            col = xp.zeros((*edge.shape, 3), xp.float32) + {"black": 0.0, "glow": 190.0}.get(L35["outline_colour"], 40.0)
             if L35["outline_colour"] == "paper":  # PLAN-looks 2.3: a dark shade of the background
                 from .look import paper_ink  # (PLAN-looks 6: turned cool, an ink line on the paper)
                 col = col * 0 + xp.asarray(hex2rgb(paper_ink(spec.get("style", {}).get("bg", "#000000"))), xp.float32) * 255
@@ -548,22 +595,24 @@ class PictureLooks:
                         own = xp.asarray(getattr(self, "_legend_col", {}).get(kk) or hex2rgb(
                             class_spec(spec, self.ds, kk).get("color", self.ds.classes[kk]["color"])), xp.float32)
                         col[m] = (own + (1.0 - own) * RIM_LIGHT) * 255
-            mode = s.get("others")
-            if isinstance(mode, dict) and mode.get("lines") == "fade" and float(s.get("e", 0.0)) > 0:  # 2026-12-24
-                self._soften_others(alpha, idimg, bg, ids, s, xp, nd)
             if glow:
                 alpha = xp.minimum(1.0, alpha / 0.9)
             m = alpha > 0.004  # only where there is an outline
             a3 = alpha[m][:, None]
-            out[..., :3][m] = out[..., :3][m] * (1 - a3) + col[m] * a3
-            if transparent and out.shape[2] == 4:
-                out[..., 3][m] = xp.maximum(out[..., 3][m], alpha[m] * 255 / 0.9)
+            if transparent and out.shape[2] == 4:  # the line laid over what is there, which may be nothing
+                was = out[..., 3][m][:, None] / 255.0 * (1 - a3); al = was + a3
+                out[..., :3][m] = (out[..., :3][m] * was + col[m] * a3) / al; out[..., 3][m] = al[:, 0] * 255
+            else:
+                out[..., :3][m] = out[..., :3][m] * (1 - a3) + col[m] * a3
             if glow:  # a soft halo around each edge, added on top (light adds up, as on an X-ray screen)
                 sg = 4.0 * H / 1080.0
                 halo = xp.stack([nd.gaussian_filter(alpha * col[..., i], sg) for i in range(3)], axis=-1) * 0.9
-                out[..., :3] = out[..., :3] + halo
                 if transparent and out.shape[2] == 4:
-                    out[..., 3] = xp.maximum(out[..., 3], xp.clip(halo.max(axis=-1), 0, 255))
+                    al = xp.maximum(out[..., 3], xp.clip(halo.max(axis=-1), 0, 255)); on = al > 0.5
+                    out[..., :3][on] = (out[..., :3][on] * out[..., 3][on][:, None] + halo[on] * 255) / al[on][:, None]
+                    out[..., 3] = al
+                else:
+                    out[..., :3] = out[..., :3] + halo
         return out
 
     def _vignette_state(self, s, spec, lk, size):
@@ -610,7 +659,19 @@ class PictureLooks:
             self._vig_w = (key, vignette_weight(W, H, v["cx"], v["cy"], v["size"], v["soft"], v["shape"]))
         if xp is not np and getattr(self, "_vig_w_card", (None,))[0] is not self._vig_w:  # a copy on the card, made once
             self._vig_w_card = (self._vig_w, xp.asarray(self._vig_w[1]))
-        w = (self._vig_w[1] if xp is np else self._vig_w_card[1]) * v["a"]
+        if xp is np:  # (in bands of rows, in threads)
+            from .look import bands, in_threads
+            col = np.asarray(v["colour"], np.float32); alpha = transparent and img.shape[2] == 4
+
+            def rows(ab):
+                r = slice(*ab); w = self._vig_w[1][r] * v["a"]; out = img[r].astype(np.float32)
+                if alpha:
+                    out[..., 3] *= 1 - w
+                else:
+                    out[..., :3] = out[..., :3] * (1 - w[..., None]) + col * w[..., None]
+                return out.astype(np.uint8)
+            return np.concatenate(in_threads(rows, bands(H)))
+        w = self._vig_w_card[1] * v["a"]
         out = img.astype(xp.float32)
         if transparent and img.shape[2] == 4:
             out[..., 3] *= 1 - w
@@ -660,11 +721,27 @@ class PictureLooks:
         for c in want:
             sharp |= (idimg[..., 0] == c[0]) & (idimg[..., 1] == c[1]) & (idimg[..., 2] == c[2])
         w = xp.where(sharp, 0.0, 0.55 + 0.45 * wd).astype(xp.float32)
-        w = nd.gaussian_filter(w, 0.8 * H / 1080.0 + 0.4)
-        sigma = (2.0 + 16.0 * float(v["blur"])) * H / 1080.0
-        out = img.astype(xp.float32)
-        keep = (~sharp).astype(xp.float32); wt = nd.gaussian_filter(keep, sigma)
+        sigma = (2.0 + 16.0 * float(v["blur"])) * H / 1080.0; sw = 0.8 * H / 1080.0 + 0.4
+        out = img.astype(xp.float32); keep = (~sharp).astype(xp.float32)
+        if out.shape[2] == 4:  # (a see-through picture: empty pixels have no colour to blur in)
+            out[..., :3] *= out[..., 3:4] / 255.0
+        if xp is np:  # (all the blurs at once, in threads; the same numbers)
+            from .look import bands, blurred, in_threads
+            nc = out.shape[2]
+            w, wt, *bl = blurred([w, keep] + [out[..., c] * keep for c in range(nc)], [sw] + [sigma] * (nc + 1))
+
+            def rows(ab):
+                r = slice(*ab)
+                for c in range(nc):
+                    out[r, :, c] = out[r, :, c] * (1 - w[r]) + bl[c][r] / np.maximum(wt[r], 1e-4) * w[r]
+                if nc == 4:
+                    out[r, :, :3] *= 255.0 / np.maximum(out[r, :, 3:4], 0.5)
+                return np.clip(np.round(out[r]), 0, 255).astype(np.uint8)
+            return np.concatenate(in_threads(rows, bands(H)))
+        w = nd.gaussian_filter(w, sw); wt = nd.gaussian_filter(keep, sigma)
         for c in range(out.shape[2]):
             bl = nd.gaussian_filter(out[..., c] * keep, sigma) / xp.maximum(wt, 1e-4)
             out[..., c] = out[..., c] * (1 - w) + bl * w
+        if out.shape[2] == 4:
+            out[..., :3] *= 255.0 / xp.maximum(out[..., 3:4], 0.5)
         return xp.clip(xp.round(out), 0, 255).astype(xp.uint8)

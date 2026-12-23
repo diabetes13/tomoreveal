@@ -8,8 +8,11 @@ The "default" lighting preset is the lighting of every earlier version, so old m
 """
 import copy
 import math
+import os
 
 import numpy as np
+
+from .kept import Kept
 
 PRESETS = (("Default", "default"), ("Simple", "simple"), ("Soft", "soft"), ("Full", "full"), ("Flat", "flat"))
 AA_PREVIEW = (("Off", "off"), ("Fast", "fxaa"))
@@ -520,7 +523,7 @@ def closeup_factor(s, key, component=None):
         return 0.0 if mode == "hide" and e >= 0.999 and items and not focus else 1.0
     ocol, oop = others_of(mode); f = 1.0
     if items and not focus and not (ocol == "keep" and oop >= 0.999):  # (a region close-up has no others)
-        f *= 1.0 - e * (1.0 - oop)
+        f *= float(mode["layer"]) if "layer" in mode else 1.0 - e * (1.0 - oop)  # (layer: Renderer._draw_others_once)
     if (mode.get("each") or {}).get(key) == "hide":
         f *= 1.0 - e
     return f
@@ -911,6 +914,45 @@ def richer(rgb):
     return colorsys.hsv_to_rgb(h, min(1.0, s * 1.15), v * 0.9)
 
 
+THREADS = 8  # for the work below; NumPy and SciPy let go of Python's lock
+_POOL = None
+
+
+def in_threads(fn, items):
+    """[fn(x) for x in items], in threads kept from one call to the next (starting them anew cost 5 ms a picture).
+    fn must not call in_threads itself."""
+    global _POOL
+    items = list(items)
+    if len(items) < 2 or (os.cpu_count() or 1) < 2:
+        return [fn(x) for x in items]
+    if _POOL is None:
+        from concurrent.futures import ThreadPoolExecutor
+        _POOL = ThreadPoolExecutor(min(THREADS, os.cpu_count()), thread_name_prefix="picture")
+    return list(_POOL.map(fn, items))
+
+
+def bands(n, parts=THREADS):
+    """0..n cut into up to `parts` even pieces: [(from, to)]."""
+    e = np.linspace(0, n, min(parts, n) + 1).astype(int)
+    return [(int(a), int(b)) for a, b in zip(e[:-1], e[1:]) if b > a]
+
+
+def blurred(arrs, sigmas):
+    """[ndimage.gaussian_filter(a, s) for a, s in zip(arrs, sigmas)], the same numbers: the pass along each axis is cut
+    into slabs across another axis and run in threads. The arrays (2D or 3D, one shape) are not changed."""
+    from scipy import ndimage
+    src = list(arrs); out = [np.empty_like(a) for a in src]; spare = [np.empty_like(a) for a in src]
+    for ax in range(src[0].ndim):
+        cut = 1 if ax == 0 else 0
+
+        def one(job):
+            i, (a, b) = job; sl = (slice(a, b),) if cut == 0 else (slice(None), slice(a, b))
+            ndimage.gaussian_filter1d(src[i][sl], sigmas[i], axis=ax, output=out[i][sl])
+        in_threads(one, [(i, ab) for i in range(len(src)) for ab in bands(src[0].shape[cut])])
+        src, out = out, (spare if ax == 0 else src)
+    return src
+
+
 class BakedShadows:
     """Soft shadows (ambient occlusion) baked into the surface colours (plan 3.5 phase 7.2): the occupancy of the shown
     structures, blurred at three distances, sampled a little outside each vertex. Does not depend on the camera, so it
@@ -920,11 +962,12 @@ class BakedShadows:
     def __init__(self):
         import threading
         self.lock = threading.RLock()  # 3.7 4.5b: the window works them out in a worker thread
-        self.key = None; self.fields = None; self.occ = None; self._factor = {}
+        self.key = None; self.fields = None; self.occ = None
+        self._factor = Kept()  # (surface) x (darkest, set key) -> brightness of each point
         self._coarse = {}  # structure -> its occupancy at half resolution (the slow part), kept while its surface stays
         self._sets = []    # the last few sets of shown structures with their blurred fields (close-ups hide and show some)
         self._edt = {}     # PLAN-looks 9.5: structure -> (occupancy key, (origin, distance inside in voxels))
-        self._thick = {}   # id(mesh) -> (mesh, occupancy key, thickness behind each point)
+        self._thick = Kept()  # (surface) x occupancy key -> thickness behind each point
 
     KEEP_SETS = 4  # 3.7 1.4: a fade blends two sets (with and without what goes), so one more is kept
 
@@ -943,11 +986,12 @@ class BakedShadows:
         sl = ds.bbox.get(k); q = self.Q
         if sl is None:
             self._coarse[k] = (key, None); return None
-        m = ds.kept_mask(k, sl).astype(np.float32)
+        m = ds.kept_mask(k, sl).view(np.uint8)
         z0, y0, x0 = sl[0].start, sl[1].start, sl[2].start
         pz, py, px = z0 % q, y0 % q, x0 % q  # align to the coarse grid
         m = np.pad(m, ((pz, (-(m.shape[0] + pz)) % q), (py, (-(m.shape[1] + py)) % q), (px, (-(m.shape[2] + px)) % q)))
-        c = m.reshape(m.shape[0] // q, q, m.shape[1] // q, q, m.shape[2] // q, q).mean(axis=(1, 3, 5))
+        c = m[:, :, ::q] + m[:, :, 1::q]; c = c[:, ::q] + c[:, 1::q]; c = c[::q] + c[1::q]  # voxels inside, of the 8 (Q = 2)
+        c = c.astype(np.float32) / np.float32(q ** 3)
         out = ((z0 - pz) // q, (y0 - py) // q, (x0 - px) // q), c
         self._coarse[k] = (key, out)
         return out
@@ -970,7 +1014,6 @@ class BakedShadows:
                 self._sets.append(self._sets.pop(i))
                 self.fields, self.occ, self.reach = val; self.key = key
                 return
-        from scipy import ndimage
         nz, ny, nx = ds.shape; q = self.Q
         occ = np.zeros(((nz + q - 1) // q, (ny + q - 1) // q, (nx + q - 1) // q), np.float32)
         for k in ks:
@@ -981,11 +1024,11 @@ class BakedShadows:
             sub = occ[Z:Z + c.shape[0], Y:Y + c.shape[1], X:X + c.shape[2]]
             np.maximum(sub, c[:sub.shape[0], :sub.shape[1], :sub.shape[2]], out=sub)
         s = REACH_SCALE.get(reach, 1.0)
-        self.fields = [ndimage.gaussian_filter(occ, r * s / q) for r in self.RADII]
+        self.fields = blurred([occ] * 3, [r * s / q for r in self.RADII])
         self.occ = occ; self.key = key; self.reach = s
         self._sets.append((key, (self.fields, occ, s))); del self._sets[:-self.KEEP_SETS]
         kept = {k0 for k0, _ in self._sets}  # vertex shadows of sets no longer kept are dropped
-        self._factor = {fk: v for fk, v in self._factor.items() if fk[2] in kept}
+        self._factor.drop(lambda extra: extra[1] in kept)
 
     def ready(self, ds, sets, reach, meshes, darkest, glow=()):
         """True when the fields of every set and the vertex shadows of every mesh are worked out (3.7 4.5b). Never
@@ -998,12 +1041,10 @@ class BakedShadows:
                 if key != self.key and not any(k0 == key for k0, _ in self._sets):
                     return False
                 for m in meshes:
-                    hit = self._factor.get((id(m), round(darkest, 3), key))
-                    if hit is None or hit[0] is not m:
+                    if self._factor.get((m,), (round(darkest, 3), key)) is None:
                         return False
             for m, k in glow:  # PLAN-looks 9.5: the thickness behind each point (Wax)
-                hit = self._thick.get(id(m))
-                if hit is None or hit[0] is not m or hit[1] != self._occ_key(ds, k):
+                if self._thick.get((m,), self._occ_key(ds, k)) is None:
                     return False
             return True
         finally:
@@ -1016,6 +1057,10 @@ class BakedShadows:
                 self._prepare(ds, ks, reach)
                 for m in meshes:
                     self._factor_of(m, darkest)
+        if len(glow) > 1:
+            from concurrent.futures import ThreadPoolExecutor
+            with self.lock, ThreadPoolExecutor(3) as ex:  # (three at a time: each needs 20 bytes per coarse voxel)
+                list(ex.map(lambda k: self._edt_of(ds, k), {k for _, k in glow}))
         for m, k in glow:
             with self.lock:
                 self._thickness(m, ds, k)
@@ -1043,9 +1088,9 @@ class BakedShadows:
             return self._thickness(mesh, ds, k)
 
     def _thickness(self, mesh, ds, k):
-        key = self._occ_key(ds, k); hit = self._thick.get(id(mesh))
-        if hit is not None and hit[0] is mesh and hit[1] == key:
-            return hit[2]
+        key = self._occ_key(ds, k); hit = self._thick.get((mesh,), key)
+        if hit is not None:
+            return hit
         from scipy import ndimage
         p = np.asarray(mesh.points, np.float32); got = self._edt_of(ds, k); q = self.Q
         if not len(p) or got is None:
@@ -1061,15 +1106,16 @@ class BakedShadows:
                 h = (q - 1) / 2.0
                 return ndimage.map_coordinates(d, [(pts[:, 2] - h) / q - Z, (pts[:, 1] - h) / q - Y, (pts[:, 0] - h) / q - X],
                                                order=1, mode="constant", cval=0.0)
-            inward = np.where((at(p + 1.5 * n) >= at(p - 1.5 * n))[:, None], n, -n)
-            best = np.zeros(len(p), np.float32)
-            for s in np.arange(0.0, self.GLOW_REACH + 1e-6, self.GLOW_STEP):
-                np.maximum(best, at(p + s * inward), out=best)
-            t = (2.0 * best).astype(np.float32)
-        if len(self._thick) > 256:
-            self._thick.clear()
-        self._thick[id(mesh)] = (mesh, key, t)
-        return t
+
+            def deepest(i):  # (100 000 points at a time, in threads)
+                pi, ni = p[i:i + 100_000], n[i:i + 100_000]
+                inward = np.where((at(pi + 1.5 * ni) >= at(pi - 1.5 * ni))[:, None], ni, -ni)
+                best = np.zeros(len(pi), np.float32)
+                for s in np.arange(0.0, self.GLOW_REACH + 1e-6, self.GLOW_STEP):
+                    np.maximum(best, at(pi + s * inward), out=best)
+                return (2.0 * best).astype(np.float32)
+            t = np.concatenate(in_threads(deepest, range(0, len(p), 100_000)))
+        return self._thick.put((mesh,), key, t)
 
     def factor(self, mesh, darkest):
         """Brightness 0..1 of each vertex of a mesh (1: open, `darkest`: deep in a crease)."""
@@ -1077,10 +1123,9 @@ class BakedShadows:
             return self._factor_of(mesh, darkest)
 
     def _factor_of(self, mesh, darkest):
-        key = (id(mesh), round(darkest, 3), self.key)
-        hit = self._factor.get(key)
-        if hit is not None and hit[0] is mesh:  # the same surface (an id can be reused once a surface is let go)
-            return hit[1]
+        extra = (round(darkest, 3), self.key); hit = self._factor.get((mesh,), extra)
+        if hit is not None:
+            return hit
         from scipy import ndimage
         p = np.asarray(mesh.points, np.float32); q = self.Q
         if not len(p):  # 2026-12-15: an empty surface (all of it cut away): nothing to shade ("Mean of empty slice")
@@ -1096,10 +1141,12 @@ class BakedShadows:
         a = sample(self.occ, p[::step] + 1.5 * n[::step]).mean(); b = sample(self.occ, p[::step] - 1.5 * n[::step]).mean()
         if a > b:
             n = -n
-        occ = sum(w * sample(f, p + n * r * self.reach) for f, w, r in zip(self.fields, self.WEIGHTS, self.RADII))
-        f = 1.0 - (1.0 - darkest) * np.clip((occ - 0.16) / 0.34, 0.0, 1.0)
-        self._factor[key] = (mesh, f.astype(np.float32))
-        return self._factor[key][1]
+        def shade(i):  # (100 000 points at a time, in threads)
+            pi, ni = p[i:i + 100_000], n[i:i + 100_000]
+            occ = sum(w * sample(f, pi + ni * r * self.reach) for f, w, r in zip(self.fields, self.WEIGHTS, self.RADII))
+            return 1.0 - (1.0 - darkest) * np.clip((occ - 0.16) / 0.34, 0.0, 1.0)
+        f = np.concatenate(in_threads(shade, range(0, len(p), 100_000)))
+        return self._factor.put((mesh,), extra, f.astype(np.float32))
 
 
 def outline_edges(lin, bg, ids=None, thr=0.02, xp=np):
@@ -1107,12 +1154,13 @@ def outline_edges(lin, bg, ids=None, thr=0.02, xp=np):
     gets the outline), and, with an object-id picture, wherever the object changes (touching structures).
     xp: the array module (NumPy, or CuPy on the graphics card for the preview, 3.7 4.6)."""
     lg = xp.log(xp.maximum(lin, 1e-6)); H, W = lin.shape; edge = xp.zeros((H, W), bool)
-    idf = ids.astype(xp.int32) if ids is not None else None
+    if ids is not None:  # (every structure has one flat colour, more than 30 from the others: another code, another structure)
+        ids = ids.astype(xp.int32); ids = ids[..., 0] * 65536 + ids[..., 1] * 256 + ids[..., 2]
     for ax in (0, 1):
         a = [slice(None)] * 2; b = [slice(None)] * 2; a[ax] = slice(0, -1); b[ax] = slice(1, None); a, b = tuple(a), tuple(b)
         jump = xp.abs(lg[a] - lg[b]) > thr
-        if idf is not None:
-            jump |= xp.abs(idf[a] - idf[b]).sum(-1) > 30
+        if ids is not None:
+            jump |= ids[a] != ids[b]
         jump &= ~(bg[a] & bg[b])
         nearer_a = lin[a] <= lin[b]
         edge[a] |= jump & nearer_a; edge[b] |= jump & ~nearer_a

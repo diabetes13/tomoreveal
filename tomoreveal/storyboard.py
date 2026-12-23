@@ -812,7 +812,13 @@ def build_plan(spec, ds):
                         angles = [va + turn(k / 72) for k in range(73)]
                         fits = [fr.fit(lo, hi, vt, a2, 1.07, oc) for a2 in angles]
                         steady = (max(f["dist"] for f in fits), max(f["scale"] for f in fits))
-                main = (lambda u, turn=turn, vw=vw, oc=oc, steady=steady, ku=ku: dict(pose=ov(turn(u), vw, oc, steady, ku)))
+                poses = {}  # by angle: a still overview is one pose, not worked out again for each of its frames
+
+                def main(u, turn=turn, vw=vw, oc=oc, steady=steady, ku=ku, poses=poses):
+                    d = turn(u)
+                    if d not in poses:
+                        poses[d] = ov(d, vw, oc, steady, ku)
+                    return dict(pose=dict(poses[d]))
                 start_pose = ov(0.0, vw, oc, steady, ku)
             main = with_start_ease(main, part)  # 3.6: a rock or spin starts gently
             ep = part if m in ("spin", "turn") else None  # "slow down at the end" suits a spin, not a rock (it already ends at rest)
@@ -1085,7 +1091,7 @@ def build_plan(spec, ds):
                 j += 1
             f["dissolve_to"] = frames[j] if j < len(frames) else None
     from .overlays import add_bar_lengths
-    add_bar_lengths(frames, spec, ds, w, h, fr.fov, fr.ortho)
+    add_bar_lengths(frames, spec, ds, w, h, fr.fov, fr.ortho, fps)
     from .look import part_style35
     if any(part_style35(spec, part_look(p))["depth_fade"] != "off" for p in shots + [{}]):  # in the movie, or in one part
         depth_ranges(spec, ds, frames, segments, fr, main_box(spec, shape), ov())
@@ -1202,6 +1208,8 @@ def state_key(s):
         extra += (json.dumps(s.get("ovp"), sort_keys=True), json.dumps(s.get("ovpfrom"), sort_keys=True), s.get("ovpq"))
     if s.get("cuts") is not None:  # PLAN-3.7 10.1: the cuts on in this part
         extra += (tuple(s["cuts"]),)
+    if s.get("cutfrom") is not None:  # ... and dissolving into them (2026-12-24)
+        extra += (tuple(s["cutfrom"]), s["cutm"])
     if s.get("th"):  # 10.6: averaged slices
         extra += (int(s["th"]),)
     for name in JSON_KEYS:  # objects turning (11.1) / going (11.4), the slice cropped (10.5), cuts moving (10.2.2),

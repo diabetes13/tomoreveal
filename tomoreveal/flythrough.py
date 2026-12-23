@@ -213,19 +213,21 @@ CLEAR_CONE = 0.27  # tan(15°): what stands within this cone round the line of s
 CLEAR_MAX = 8.0    # ... up to this many voxels from the line
 
 
-def clear_view(spec, ds, fr, centre, skip, prefer, reach):
+def clear_view(spec, ds, fr, centre, skip, prefer, reach, beyond=(), size=0.0):
     """2026-12-13 (zoom in to a model): the (tilt, az) closest to `prefer` from which the least stands between the
     camera and `centre` (voxels) over `reach` voxels, leaving out the structures in `skip` (keys: the model and what
     turns into it). Tilts 0..80°, turns every 15°; `prefer` itself when it is as clear as any. Returns (tilt, az, n):
-    n = how much still stands in the way (0: nothing)."""
-    b = _step(ds.shape); keys = [k for k in shown_keys(spec, ds) if ds.key_of(k) not in skip]
-    fields = [structure_field(ds, k, b)[0] for k in keys]
+    n = how much still stands in the way (0: nothing). beyond: those of the skipped that do count further than `size`
+    voxels from the centre (2026-12-24: a filament's structure holds all the other filaments too, and the camera flew
+    through one of them)."""
+    b = _step(ds.shape); keys = [k for k in shown_keys(spec, ds) if ds.key_of(k) not in skip or ds.key_of(k) in beyond]
+    fields = [(structure_field(ds, k, b)[0], float(size) if ds.key_of(k) in beyond else 0.0) for k in keys]
     C = np.asarray(centre, float); steps = np.arange(3.0, max(4.0, float(reach)), max(1.0, b / 2.0))
     room = np.minimum(1.0 + CLEAR_CONE * steps, CLEAR_MAX)
 
     def blocked(t, a):
         d = np.asarray(fr.axes(t, a)[0], float)  # (from the object towards the camera)
-        return int(sum(1 for s, r in zip(steps, room) for f in fields if distance_at(f, b, C + d * s) < r))
+        return int(sum(1 for s, r in zip(steps, room) for f, near in fields if s >= near and distance_at(f, b, C + d * s) < r))
     t0, a0 = min(80.0, float(prefer[0])), float(prefer[1])
     if not fields:
         return t0, a0, 0

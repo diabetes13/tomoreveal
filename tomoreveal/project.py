@@ -9,7 +9,7 @@ import hashlib
 import json
 import os
 
-from .common import UserError, __version__, norm_path
+from .common import UserError, __version__, norm_path, pid_alive, still_running, this_process  # noqa: F401 (pid_alive: its old place)
 from .surface_styles import used as _styles_used
 from .annotations import styles_used as _text_styles_used
 
@@ -220,8 +220,12 @@ def file_entry(key, kind, path, project_path=None, fingerprints=True, **extra):
 
 def write_atomic(path, data):
     """Write JSON so that a crash never leaves a half-written file: write name.tmp, flush, fsync, replace.
-    The previous version is kept as name.bak."""
-    text = json.dumps(data, indent=2, ensure_ascii=False, default=float)
+    The previous version is kept as name.bak. Through a link, the file it points to is written (2026-12-24)."""
+    path = os.path.realpath(path); text = json.dumps(data, indent=2, ensure_ascii=False, default=float)
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:  # 2026-12-24: a data file's name in an old code page; as \\udc.. it is read back as it is
+        text = json.dumps(data, indent=2, default=float)
     tmp = path + ".tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as f:
@@ -242,6 +246,28 @@ def write_atomic(path, data):
 
 
 XRAY_NOTE = "_xray_removed"  # set by migrate_project when X-ray was replaced; the window says so (never saved)
+
+
+def damage(data):
+    """What is wrong with a project's own structure, in a few words, or "" (2026-12-24: such files raised out of Open)."""
+    src = data.get("sources")
+    if src is not None and not (isinstance(src, list) and all(isinstance(e, dict) and isinstance(e.get("path"), str) for e in src)):
+        return "its list of data files can't be read"
+    for key, what in (("spec", "movie settings"), ("ui", "window settings"), ("segmentation_enabled", "segmentations")):
+        if data.get(key) is not None and not isinstance(data[key], dict):
+            return f"its {what} can't be read"
+    spec = data.get("spec") or {}; shots = spec.get("shots", [])
+    if not isinstance(shots, list) or not all(isinstance(p, dict) for p in shots):
+        return "its list of parts can't be read"
+    for key in ("classes", "look", "style", "view", "output"):
+        if spec.get(key) is not None and not isinstance(spec[key], dict):
+            return f"its settings \"{key}\" can't be read"
+    return ""
+
+
+def previous_path(path):
+    """Where write_atomic keeps the version before the last save."""
+    return os.path.realpath(path) + ".bak"
 
 
 def migrate_project(data):
@@ -267,6 +293,9 @@ def migrate_project(data):
         what = words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
         raise UserError(f"This project uses {what}, which {'needs' if len(words) == 1 else 'need'} a newer TomoReveal. "
                         "Please update TomoReveal.")
+    broken = damage(data)
+    if broken:
+        raise UserError(f"This project file is damaged ({broken}).")
     if s == 1:  # 3.5: say so explicitly: projects saved before 3.5 keep the Classic look (new projects start Soft)
         sp = data.get("spec")
         if isinstance(sp, dict):
@@ -287,9 +316,18 @@ def read_project(path):
             data = json.load(f)
     except FileNotFoundError:
         raise UserError(f"Project file not found: {path}")
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         raise UserError(f"Cannot read the project file {os.path.basename(path)}: {exc}")
     return migrate_project(data)
+
+
+def content_mark(path):
+    """A fingerprint of a project file's contents, to see whether another window has saved it; None when it can't be read."""
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -313,6 +351,20 @@ def source_state(st):
             out.append(entry(s["key"], "scores", s["path"], threshold=float(s.get("thr", st.default_thr))))
     return dict(sources=out, tomogram_source=st.tomo_source, tomogram_auto=bool(st._tomo_auto),
                 segmentation_enabled={s["key"]: bool(s["enabled"]) for s in st.seg_sources})
+
+
+def with_skipped(state, skipped):
+    """source_state with the files that were skipped when the project was opened ([(entry, {source key: was on})]), so that
+    saving does not forget them; not those that are loaded again (a file of the same name)."""
+    have = {os.path.basename(e["path"]) for e in state["sources"] if e.get("kind") not in EXTRA_KINDS}
+    more = [(e, on) for e, on in skipped if os.path.basename(e["path"]) not in have]
+    if not more:
+        return state
+    enabled = {}
+    for _e, on in more:
+        enabled.update(on)
+    return dict(state, sources=list(state["sources"]) + [dict(e) for e, _on in more],
+                segmentation_enabled={**enabled, **state["segmentation_enabled"]})
 
 
 def card_pictures(spec):
@@ -570,31 +622,6 @@ def logs_dir():
     return d
 
 
-def pid_alive(pid):
-    try:
-        pid = int(pid)
-    except (TypeError, ValueError):
-        return False
-    if pid <= 0:
-        return False
-    if os.name == "nt":
-        import ctypes
-        k = ctypes.windll.kernel32; h = k.OpenProcess(0x1000, False, pid)
-        if not h:
-            return False
-        code = ctypes.c_ulong(); ok = k.GetExitCodeProcess(h, ctypes.byref(code)); k.CloseHandle(h)
-        return bool(ok) and code.value == 259
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
-
-
 class Autosave:
     """The autosave of one window: autosave/<name>.tomoreveal and its lock file <name>.lock (holding the process id)."""
 
@@ -602,7 +629,7 @@ class Autosave:
         self.pid = os.getpid(); name = str(name or self.pid); d = autosave_dir()
         self.path = os.path.join(d, f"{name}{EXT}"); self.lock = os.path.join(d, f"{name}.lock")
         with open(self.lock, "w") as f:
-            json.dump(dict(pid=self.pid, started=datetime.datetime.now().astimezone().isoformat(timespec="seconds")), f)
+            json.dump(dict(this_process(self.pid), started=datetime.datetime.now().astimezone().isoformat(timespec="seconds")), f)
 
     def write(self, data, project_path=None):
         d = dict(data); d["autosave_of"] = project_path
@@ -633,7 +660,7 @@ def orphaned_autosaves():
             continue
         p = os.path.join(d, f); lock = p[:-len(EXT)] + ".lock"
         try:
-            alive = pid_alive(json.load(open(lock)).get("pid"))
+            alive = still_running(json.load(open(lock))) is not False  # (its number alone may be another program's now)
         except (OSError, ValueError, AttributeError):
             alive = False
         if not alive:

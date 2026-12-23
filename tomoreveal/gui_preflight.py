@@ -85,6 +85,14 @@ class Preflight(QtW.QWidget):
         else:
             out.append(("voxel", "warn", "The voxel size is not known: no scale bar and no depth in nm.", "Set the voxel size",
                         self._voxel))
+        size = sp["output"].get("size") or [1920, 1080]
+        misfit = ov.typed_bar_misfits(plan, sp, w.st.ds, size) if plan is not None else []
+        if misfit:
+            nos = [i for i, p in enumerate(sp.get("shots", []), 1) if p.get("id") in misfit]
+            L = ov.length_text(float(ov.overlay_settings(sp)["scale_bar"]["length_nm"]))
+            out.append(("scale_bar", "warn", f"The scale bar ({L}) does not fit the picture in part{'s' if len(nos) > 1 else ''} "
+                        f"{', '.join(map(str, nos))}: it is left out while the picture is too close or too far.",
+                        "Choose the length automatically", self._auto_bar))
         if plan is not None and w.st.ren is not None:  # 3.7 3.3: a part that draws membranes as flat sheets
             from .gui_render import part_flats_wanted
             n = len(part_flats_wanted(w.st.ren, sp, plan))
@@ -118,6 +126,10 @@ class Preflight(QtW.QWidget):
         else:
             out.append(("file", "ok", f"The movie can be saved as {name}.", None, None))
         return out
+
+    def _auto_bar(self):
+        from .overlays import set_item
+        set_item(self.win.spec, "scale_bar", length_nm="auto"); self.win.editor.commit(); self.refresh()
 
     def _voxel(self):
         w = self.win; w.show_step(w.STEP_DATA); w.data.select(None); w._insp_last = "data"; w.inspector.sync()

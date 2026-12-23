@@ -386,8 +386,9 @@ def style_rows(win, form, key):
             wi.valueChanged.connect(lambda v: put_cb(within=float(v))); ch.addWidget(wi)
         elif cb["by"] == "size":
             ch.addWidget(combo(ss.SIZES, cb.get("size", "diameter"), lambda d: put_cb(size=d),
-                               "Diameter: the mean of each object's two largest widths. Volume: its voxels. Each object "
-                               "gets one colour; the biggest the top colour of the ramp.", 7))
+                               "Size across: the mean of the two longest sides of the box around each object (a round object: its "
+                               "diameter; a filament: about its length). Segmented volume: its voxels (a hollow vesicle: only its "
+                               "wall). Each object gets one colour; the biggest the top colour of the ramp.", 7))
         ch.addWidget(combo(ss.RAMPS, cb.get("ramp", "viridis"), lambda d: put_cb(ramp=d),
                            "The colours from low to high values; all three read well for colour-blind viewers and in grey", 6))
         rv = QtW.QCheckBox("reversed"); rv.setChecked(ss.reversed_ramp(cb))

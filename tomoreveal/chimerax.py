@@ -14,6 +14,7 @@ import os
 import numpy as np
 
 from . import models as M
+from .overlays import voxel_size
 
 STL_MOST = 1_500_000      # triangles of one structure's surface in the file at most (a lighter copy above)
 CXC = "continue.cxc"
@@ -88,12 +89,12 @@ def scene_of(spec, ds, frame):
         from .model_steps import movie_place
         place = movie_place(spec, M.key_of(m), ds.shape) or {}  # (2026-12-23: a model not placed yet stands in the
         G = grid_to_model(mf, place,                            # middle; the camera looked elsewhere in ChimeraX)
-                          ds.model_info[k][1] if k in getattr(ds, "model_info", {}) else ds.vox)
+                          ds.model_info[k][1] if k in getattr(ds, "model_info", {}) else voxel_size(spec, ds))
         Mm = _mpl(frame, M.key_of(m))  # (grid: the model shown = Mm ∘ to_grid; to_grid = G⁻¹)
         to_grid = np.linalg.inv(G) if Mm is None else Mm @ np.linalg.inv(G)
         shown.append((m, mf, to_grid))
     if not shown:
-        return _affine(np.eye(3) * float(ds.vox), np.zeros(3)), []
+        return _affine(np.eye(3) * float(voxel_size(spec, ds) or 1.0), np.zeros(3)), []
     S = np.linalg.inv(shown[0][2])  # grid -> the first model's file coordinates
     return S, [(m, mf, S @ tg, M.key_of(m)) for m, mf, tg in shown]
 

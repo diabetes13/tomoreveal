@@ -89,7 +89,7 @@ def test_the_biggest_object_gets_the_top_colour(studio):
     top, bottom = ss.lut("viridis")[-1], ss.lut("viridis")[0]
     assert np.allclose(cb[obj == big], top, atol=1e-6) and np.allclose(cb[obj == small], bottom, atol=1e-6)
     assert act.mapper.GetScalarVisibility()  # (the colours are shown: Classic has no baked shadows to carry them)
-    key = ren._cb_keys[keys["vesicles"]]; assert "diameter" in key["title"] and key["lo"] < key["hi"]
+    key = ren._cb_keys[keys["vesicles"]]; assert ": size (nm)" in key["title"] and key["lo"] < key["hi"]
     r = ren.last_rects["colour_key"]; assert r["shown"]
     spec["classes"][keys["vesicles"]]["style"] = {}
     ren.draw(f, spec, (320, 200))
@@ -177,7 +177,7 @@ def test_methods_say_what_the_colours_show(data):
     text = methods.paragraph(spec, data)
     lo, hi = min(ss.object_sizes(data, _ids(data)["vesicles"], False, 1.0).values()), \
         max(ss.object_sizes(data, _ids(data)["vesicles"], False, 1.0).values())
-    assert f"Colours of vesicles show the diameter of each object ({lo:.0f}–{hi:.0f} nm, viridis colour ramp)." in text
+    assert f"Colours of vesicles show the size of each object (the mean of the two longest sides of its box along X, Y and Z) ({lo:.0f}–{hi:.0f} nm, viridis colour ramp)." in text
     assert "Colours of membrane show the distance to particles (0–25 nm, viridis colour ramp)." in text
     assert "Colours of" not in methods.paragraph(tr.default_spec(data), data)
 

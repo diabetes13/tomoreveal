@@ -103,8 +103,8 @@ class MeshStyles:
         _set_cb(act, rgb, mesh)
         ds = self.ds; key = ds.classes[kk]["key"]
         if key not in self._cb_keys:
-            names = {c["key"]: c.get("name", c["key"]) for c in ds.classes.values()}
             from .parts import class_spec
+            names = {c["key"]: class_spec(spec, ds, k).get("name", c.get("name", c["key"])) for k, c in ds.classes.items()}
             nm = ss.nm_per_voxel(spec, ds)
             self._cb_keys[key] = dict(title=ss.key_title(cb, class_spec(spec, ds, kk).get("name", ds.classes[kk]["name"]), names, nm),
                                       lo=lo, hi=hi, cb=cb)

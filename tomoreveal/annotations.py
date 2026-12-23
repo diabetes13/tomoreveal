@@ -65,7 +65,7 @@ def new_arrow(xyz, structure=None, component=None, label="", parts="all"):
     return dict(id=new_id(), kind="arrow", visible=True,
                 anchor=dict(xyz=[float(v) for v in xyz], structure=structure, component=None if component is None else int(component)),
                 tail=dict(angle=135.0, length=0.12), label=dict(text=label, size=1.0, side="auto"), keep_outside=False,
-                style=dict(shape="arrow", color="auto", outline=True, width=1.0, head=1.0, opacity=1.0, radius=0.03),
+                style=dict(shape="arrow", color="auto", outline=True, width=1.0, head=1.0, opacity=1.0, radius=0.03, label_box=True),
                 show=dict(parts=parts, start=None, end=None, fade=0.4, appear="fade"), behind="normal", hide_when_hidden=True)
 
 
@@ -637,6 +637,7 @@ def _arrow(d, a, tip, ang, grown, W, H, px, col, A, outline, st, P, placed, extr
         if x <= tip[0] <= x + tw and y <= tip[1] <= y + th:  # clamping would cover the tip: the other side
             x = tail[0] - gap - tw if math.cos(angle) >= 0 else tail[0] + gap; x = min(max(2, x), W - tw - 2)
         x, y = _apart(x, y, tw, th, placed, H)
+        _label_back(d, st, outline, x, y + tp, tw, th, px, A)
         if rl is None:
             d.text((x, y), lab["text"], font=f, fill=col + (A,), stroke_width=max(1, round(px * 0.09)), stroke_fill=outline)
         else:
@@ -747,6 +748,7 @@ def _drawn(d, a, ref, grown, W, H, px, col, A, outline, st, P, placed):
         back = line[min(len(line) - 1, 3)] - line[0] if a["kind"] not in ("ellipse", "rect") else np.array([1.0, 1.0])
         x = q[0] - gap - tw if back[0] > 0 else q[0] + gap; y = q[1] - th / 2 - tp
         x = min(max(2, x), W - tw - 2); y = min(max(2, y), H - th - 2); x, y = _apart(x, y, tw, th, placed, H)
+        _label_back(d, st, outline, x, y + tp, tw, th, px, A)
         if rl is None:
             d.text((x, y), lab["text"], font=f, fill=col + (A,), stroke_width=max(1, round(px * 0.09)), stroke_fill=outline)
         else:
@@ -806,6 +808,14 @@ def text_effects(st, px, A, outline=None):
     else:
         sc, sw = None, 0
     return sw, sc, ((0.55 * A / 255, max(1.0, px * 0.22)) if st.get("shadow") else None)
+
+
+def _label_back(d, st, outline, x, y, tw, th, px, A):
+    """A see-through plate behind a label, in the colour of its thin edge (style "label_box", new arrows, 2026-12-24:
+    over a dark structure the words could not be read)."""
+    if st.get("label_box") and outline is not None:
+        m = px * 0.3
+        d.rounded_rectangle([x - m, y - m, x + tw + m, y + th + m], radius=px * 0.35, fill=tuple(outline[:3]) + (int(A * 0.6),))
 
 
 def _label(d, lab, st, px, col, A, outline):

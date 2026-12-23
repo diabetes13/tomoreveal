@@ -695,6 +695,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self._fill_rest = closeup_factor(s, "") if isinstance(mode, dict) else 1.0  # (fills of no structure fade with the others)
         items = self._focus_items(tgt)
         legacy = not isinstance(mode, dict); ocol, oop = others_of(mode)
+        self._fill_grey = (e, {ds.classes[k]["key"] for k, _c in items if k in ds.classes} | set(mode.get("stay") or ())) \
+            if items and not legacy and mode.get("lines") == "fade" and ocol == "grey" else None  # (see _fill_now)
         keep = (mode == "keep") if legacy else (ocol == "keep" and oop >= 0.999)
         vis = s.get("vis") or {}  # hidden in this part (3.6): {key: 0..1}
         all_op = float(min(1.0, max(0.0, style.get("structures_opacity", 1.0))))
@@ -851,7 +853,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             a = self.actors[k]
             if not a.GetVisibility():
                 a.SetVisibility(True); set_opacity(a, op * q)
-        self._last_id = None
+        self._last_id = None; self._fill_rest = q
         return img
 
     # ---- 10.5.2: the inset, a zoomed-in picture of a slice crop in a corner box with lines to it
@@ -1907,9 +1909,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 a = 1.0 - q * (1.0 if hidden else 0.7) if go else 1.0
                 there = 1.0 - pvis.get(ds.classes[kk]["key"], 0.0)
                 row = (class_spec(spec, ds, kk).get("name", ds.classes[kk]["name"]), legend_colour(kk), a * there)
-                if close:  # its place shrinks with the fade (faint rows of greyed structures keep theirs); a leaving row
-                    h = there * ((1.0 - q) if go and hidden else 1.0)  # fades faster than its place closes, so the
-                    row = row[:2] + (row[2] * (h if h < 1.0 else 1.0), h)  # row sliding up under it stays readable
+                if close:  # a leaving row fades first, then its place closes (2026-12-24: the row sliding up lay on top of
+                    h = there * ((1.0 - q) if go and hidden else 1.0)  # it); faint rows of greyed structures keep theirs
+                    row = row[:2] + ((1.0 if hidden or not go else a) * max(0.0, 2.0 * h - 1.0), min(1.0, 2.0 * h))
                 rows.append(row); row_keys.append(kk)
         else:
             row_keys = [kk for kk in ov.legend_order(spec, ds, self.actors) if class_spec(spec, ds, kk).get("show", True)

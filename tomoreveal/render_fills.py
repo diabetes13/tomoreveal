@@ -109,6 +109,15 @@ class FillFaces:
         see = f.get("in_3d") == "cloud" or (f.get("in_3d", "cut") == "cut" and f.get("blend", "tint") == "tint")
         return F.tint_colour(spec, f) if see else F.colour_of(spec, f)
 
+    def _fill_now(self, spec, f, colour):
+        """A fill's colour in this frame: greyed with its structures in a new close-up about something else (2026-12-24:
+        grey vesicles kept orange insides)."""
+        c = colour(spec, f); e, keys = getattr(self, "_fill_grey", None) or (0.0, ())
+        if e <= 0 or not F.parents(f) or any(k in keys for k in F.parents(f)):
+            return c
+        rgb = np.asarray(hex2rgb(c), float); g = float(rgb @ (0.299, 0.587, 0.114))
+        return "#" + "".join(f"{int(round(255 * v)):02x}" for v in rgb + (g - rgb) * e)
+
     def _fill_share(self, spec, f):
         """How much of the fill shows in this frame (0..1): its structures' own opacity as drawn now."""
         keys = F.parents(f)
@@ -181,7 +190,7 @@ class FillFaces:
             if a._fill_drawn is not mesh:
                 a.GetMapper().SetInputData(mesh); a._fill_drawn = mesh
             self._own_planes(a, self._fill_bounds(cs))
-            a.GetProperty().SetColor(*hex2rgb(F.colour_of(spec, f)))
+            a.GetProperty().SetColor(*hex2rgb(self._fill_now(spec, f, F.colour_of)))
             set_opacity(a, share); a.SetVisibility(mesh.n_cells > 0)
 
     def _fill_mesh(self, m):
@@ -299,7 +308,7 @@ class FillFaces:
                 out = np.zeros(sl.shape + (4,), np.uint8)
             if grey is not None and f.get("blend", "tint") == "tint":
                 self._tint(out, grey, sl, spec, f, share); continue
-            c = np.asarray(hex2rgb(F.colour_of(spec, f)), np.float32) * 255
+            c = np.asarray(hex2rgb(self._fill_now(spec, f, F.colour_of)), np.float32) * 255
             tex = float(f.get("texture", 0.0) or 0.0)
             if tex > 0:  # paint texture: the Painted look's speckle, fixed to the voxels (NumPy noise)
                 from .paint import speckle
@@ -334,7 +343,7 @@ class FillFaces:
         on = a > 0.03
         if not on.any():
             return
-        c = np.asarray(hex2rgb(F.tint_colour(spec, f)), np.float32)
+        c = np.asarray(hex2rgb(self._fill_now(spec, f, F.tint_colour)), np.float32)
         c = (c + (1.0 - c) * TINT_LIGHT) * TINT_GAIN
         had = out[..., 3] > 0
         base = np.where(had[..., None], out[..., :3], grey[..., None]).astype(np.float32)[on]
@@ -372,7 +381,7 @@ class FillFaces:
                     self.pl.remove_actor(v, render=False)
                 v = clouds[fid] = self._cloud_actor(m); v._fill_mask = m
             self._cut_cloud(v, self._fill_cuts(spec, f))
-            self._cloud_look(v, F.tint_colour(spec, f), share); v.SetVisibility(not self._cloud_cut_off(v))
+            self._cloud_look(v, self._fill_now(spec, f, F.tint_colour), share); v.SetVisibility(not self._cloud_cut_off(v))
 
     @staticmethod
     def _cloud_cut_off(v):

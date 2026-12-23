@@ -424,11 +424,17 @@ class PictureLooks:
             out = wet_edge(out, idimg, zb >= 0.99999, float(L35["edge_pool"]), H, xp, nd)
         if L35["outline"] != "off":
             going = {kk: w for kk, w in getattr(self, "_presence", {}).items()}
-            if going:  # 3.7 1.4 (R20): the outlines with and without what is going, blended by how far it is there
-                w = float(np.mean(list(going.values())))
-                without = self._outlines(out.copy(), s, spec, size, L35, transparent, linear, f, skip=set(going))
-                full = self._outlines(out, s, spec, size, L35, transparent, linear, f)
-                out = (1.0 - w) * without + w * full
+            if going:  # 3.7 1.4 (R20): the outlines with and without what is going, blended by how far it is there;
+                # what goes at another pace is a step of its own (2026-12-24: a structure going while a model came shared
+                # one mean of a half, so the model's outlines switched on in one frame at the end), as for the shadows
+                groups = {}; plain = out
+                for kk, w in going.items():
+                    groups.setdefault(round(w, 1) if len(set(going.values())) > 2 else w, []).append(kk)
+                skip = set(going); out = self._outlines(plain.copy(), s, spec, size, L35, transparent, linear, f, skip=set(skip))
+                for g in sorted(groups, reverse=True):
+                    w = float(np.mean([going[kk] for kk in groups[g]])); skip -= set(groups[g])
+                    more = self._outlines(plain.copy(), s, spec, size, L35, transparent, linear, f, skip=set(skip))
+                    out = (1.0 - w) * out + w * more
             else:
                 out = self._outlines(out, s, spec, size, L35, transparent, linear, f, idp=idp)
         return xp.clip(xp.round(out), 0, 255).astype(xp.uint8)

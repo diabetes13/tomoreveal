@@ -141,3 +141,89 @@ def test_a_cut_of_one_part_fades_in_and_out(studio, flight):
     assert "cutfrom" not in fr[-1] and "cutfrom" not in fr[out - 1]
     assert len({sb.state_key(f) for f in fr[first:first + 10]}) == 10
     old = _cut_movie(ds, soft=False)[1]; assert not any("cutfrom" in f for f in old), "an older cut: as before"
+
+
+# ---- 5: zooming into a model of one filament, among the others of the same structure
+def test_the_zoom_into_a_model_does_not_look_through_another_filament():
+    from types import SimpleNamespace
+    from tomoreveal import flythrough as fl
+    m = np.zeros((60, 120, 120), bool)
+    m[8:12, :, 58:62] = True      # the filament the model is in, along y
+    m[34:44, :, 40:80] = True     # a thick one right above it, of the same structure
+    ds = SimpleNamespace(shape=m.shape, meshes={1: object()}, scores={}, _labels={1: ("m",)}, bbox={1: (slice(0, 60), slice(0, 120), slice(0, 120))},
+                         mask=lambda k, sl: m[sl], key_of=lambda k: "f", classes={1: dict(key="f", name="filaments")})
+    spec = {"classes": {"f": {"show": True}}}; fr = sb.Framer(m.shape, 16 / 9, 30.0, False); C = np.array([60.0, 60.0, 10.0])
+
+    def hits(t, a):
+        d = np.asarray(fr.axes(t, a)[0], float); P = [np.rint(C + d * s).astype(int) for s in np.arange(16, 100, 0.5)]
+        return sum(bool(m[z, y, x]) for x, y, z in P if 0 <= z < 60 and 0 <= y < 120 and 0 <= x < 120)
+    old = fl.clear_view(spec, ds, fr, C, {"f"}, (20.0, 0.0), 100.0)
+    assert old[:2] == (20.0, 0.0) and hits(*old[:2]) > 0
+    t, a, n = fl.clear_view(spec, ds, fr, C, {"f"}, (20.0, 0.0), 100.0, beyond={"f"}, size=16.0)
+    assert n == 0 and hits(t, a) == 0
+
+
+# ---- 8 and the smaller ones
+def test_the_methods_say_a_model_was_fitted_and_how_it_was_drawn_close_up():
+    from types import SimpleNamespace
+    from tomoreveal import methods, models as M
+    m = dict(M.new_model("/x/filament.pdb"), look={"draw": "surface", "resolution": 2.0, "close": "cartoon"})
+    fit = dict(structure="f#1", name="Flagella", fits=[{"match": 0.59, "inside": 0.61}], chosen=0, moved=False)
+    m["place"] = dict(centre=[1, 2, 3], rot=[1, 0, 0, 0], fit=fit)
+    spec = {"models": [m], "classes": {"f#1": {"name": "Flagella"}}}; ds = SimpleNamespace(classes={1: dict(key=M.key_of(m), kind="model")})
+    s = methods._model_words(spec, ds)[0]
+    assert "fitted into one object of Flagella" in s and "61 % of the model lies inside it" in s and "by hand" not in s
+    assert "close up, as ribbons (cartoon)" in s
+    fit["moved"] = True; assert "then moved by hand" in methods._model_words(spec, ds)[0]
+    m["place"].pop("fit"); assert "placed by hand" in methods._model_words(spec, ds)[0]
+
+
+def test_a_leaving_legend_row_is_gone_before_the_next_one_slides_up(studio, monkeypatch):
+    from tomoreveal import overlays as ov
+    ds, ren = studio.ds, studio.ren; spec = _spec(ds); ov.set_item(spec, "legend", show=True, fixed=True, empty_rows="close")
+    key = _key(ds, "vesicles"); fr = _frames(spec, ds)[2]; seen = []; real = ov.Painter.legend
+    monkeypatch.setattr(ov.Painter, "legend", lambda self, item, rows, shown: (seen.append(rows), real(self, item, rows, shown))[1])
+    for h in np.linspace(0, 1, 21):
+        ren.draw(dict(fr, vis={key: float(h)}), spec, SIZE)
+        r = next(r for r in seen[-1] if r[0] == "vesicles")
+        assert r[2] <= 0.002 or r[3] >= 0.999, "seen only while it has its whole place"
+    assert seen[0] and next(r for r in seen[0] if r[0] == "vesicles")[2:] == (1.0, 1.0) and next(r for r in seen[-1] if r[0] == "vesicles")[3] == 0.0
+
+
+def test_outlines_come_and_go_at_each_structures_own_pace(studio):
+    ds, ren = studio.ds, studio.ren; spec = _spec(ds, "soft"); fr = _frames(spec, ds)[2]; fr["slice"] = 0.0
+    ks = [c["key"] for k, c in ds.classes.items() if k in ren.actors and not c.get("background")][:2]
+    end = ren.draw(dict(fr, vis={ks[0]: 1.0, ks[1]: 0.01}), spec, SIZE, annotate=False).astype(int)
+    last = ren.draw(dict(fr, vis={ks[0]: 0.99, ks[1]: 0.01}), spec, SIZE, annotate=False).astype(int)
+    assert np.abs(end - last).max() < 25, "what is almost gone does not take half of the outlines of what has come"
+
+
+def test_greyed_structures_do_not_keep_coloured_insides(studio):
+    ds, ren = studio.ds, studio.ren; ves = _key(ds, "vesicles"); other = next(c["key"] for k, c in ds.classes.items() if k in ren.actors and c["key"] != ves and not c.get("background"))
+    f = F.new_fill({"kind": "inside", "structures": [ves], "objects": "all"}, colour="#ff8800")
+    for target, soft, grey in ((other, True, True), (ves, True, False), (other, False, False)):
+        spec = _spec(ds, "soft"); p = sb.focus_shot({"class": target}, "", motion="none", seconds=1.0, others={"colour": "grey", "opacity": 0.25})
+        if soft:
+            p["soft_others"] = True
+        spec["shots"] = [p]; spec["fills"] = [f]
+        ren.draw([q for q in sb.build_plan(copy.deepcopy(spec), ds).frames if q["phase"] == "main"][3], spec, SIZE)
+        r, g, b = lk_hex(ren._fill_now(spec, f, F.tint_colour))
+        assert (max(r, g, b) - min(r, g, b) < 0.02) == grey, (target, soft)
+
+
+def lk_hex(h):
+    from tomoreveal.common import hex2rgb
+    return hex2rgb(h)
+
+
+def test_a_new_arrows_words_have_a_plate_behind_them(studio):
+    from tomoreveal import annotations as an
+    ds, ren = studio.ds, studio.ren; spec = _spec(ds, "soft"); fr = _frames(spec, ds)[2]
+    a = an.new_arrow([d / 2 for d in ds.shape[::-1]], label="a vesicle"); assert a["style"]["label_box"] is True
+    pics = []
+    for box in (True, False):
+        a["style"]["label_box"] = box; spec["annotations"] = [a]
+        pics.append(ren.draw([q for q in sb.build_plan(copy.deepcopy(spec), ds).frames if q.get("ann")][20], spec, SIZE).astype(int))
+    x0, y0, x1, y1 = (int(v) for v in ren.last_rects[f"anntail:{a['id']}"]["box"])
+    d = np.abs(pics[0] - pics[1]).max(2); inside = d[y0:y1, x0:x1]
+    assert (inside > 5).mean() > 0.2 and (d > 5).sum() < 3 * (inside > 5).sum()

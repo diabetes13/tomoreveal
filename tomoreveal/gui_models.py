@@ -143,10 +143,13 @@ def keep_inside(win):
 
 
 def _sent(win):
-    models = [{**{k: v for k, v in m.items() if k != "marker"},  # (a marker, names and the legend are drawn, not placed)
-               "look": {k: v for k, v in (m.get("look") or {}).items() if k not in ("chain_names", "legend_chains")}}
-              for m in M.models_of(win.spec)]
-    return json.dumps([models, voxel(win)], sort_keys=True, default=float)
+    return json.dumps([_placed(M.models_of(win.spec)), voxel(win)], sort_keys=True, default=float)
+
+
+def _placed(models):
+    """What placing the models depends on (a marker, names and the legend are drawn, not placed)."""
+    return [{**{k: v for k, v in m.items() if k != "marker"}, "look": {k: v for k, v in (m.get("look") or {}).items() if k not in DRAWN}}
+            for m in models]
 
 
 def orphans(spec):
@@ -222,7 +225,40 @@ def sync(win):
             QtC.QTimer.singleShot(0, win, lambda: offer_zoom(win, *offer))
         notes = [f"{(M.find(win.spec, mid) or {}).get('name', 'a model')}: {why}" for mid, why in win.st.model_notes.items()]
         return "Model not shown: " + "; ".join(notes) if notes else ""
-    win.run_job(lambda log: st.set_models(models, vox, log=log, make_renderer=False), "Placing the model ...", then)
+    win.run_job(lambda log: st.set_models(models, vox, log=log, make_renderer=False), "Placing the model ...", then,
+                back=lambda: _called_off(win, pending))
+
+
+DRAWN = ("chain_names", "legend_chains")  # (settings of a model's look that need no placing: _sent)
+
+
+def _called_off(win, new):
+    """Placing the models was cancelled or failed (2026-12-24: the model stayed in the settings, never drawn): a new model
+    goes again; a moved or changed one is as it was; else (Undo, a new voxel size) it is placed at the next change."""
+    import copy
+    spec = win.spec; had = {m["id"]: m for m in win.st.models}; now = {m["id"]: m for m in M.models_of(spec)}
+    win._model_place = win._offer_zoom = None
+    if new in now and new not in had:
+        key = f"model:{new}#1"; spec["models"] = [m for m in M.models_of(spec) if m["id"] != new]
+        if not spec["models"]:
+            spec.pop("models")
+        for p in spec.get("shots") or []:
+            if key in (p.get("each") or {}):
+                p["each"] = {k: v for k, v in p["each"].items() if k != key}
+                if not p["each"]:
+                    p.pop("each")
+        win._models_sent = _sent(win); return None
+    if set(had) == set(now) and _placed(list(had.values())) != _placed(list(now.values())):
+        for i, m in now.items():
+            old = copy.deepcopy(had[i]); mine = m.get("look") or {}
+            if isinstance(old.get("look"), dict):
+                old["look"] = {**{k: v for k, v in old["look"].items() if k not in DRAWN}, **{k: mine[k] for k in DRAWN if k in mine}}
+            old.pop("marker", None); old.update({k: m[k] for k in ("marker",) if k in m}); m.clear(); m.update(old)
+        win._models_sent = _sent(win); return None
+    why = "you cancelled placing it; it is placed at your next change"
+    win.st.model_notes = {**{i: why for i in now if i not in had}, **win.st.model_notes}
+    QtC.QTimer.singleShot(0, win, lambda: setattr(win, "_models_sent", None))  # (not at once: Cancel would never end)
+    return "Cancelled. The models are placed at your next change."
 
 
 # ---- bringing a model from ChimeraX (2026-12-15)
@@ -677,6 +713,8 @@ def fit_model(win, mid, structure, point, then=None):
 
     def finished():
         win._fit_thread = None
+        if win.spec is None or win.st.ds is not ds:  # (File ▸ New or another project meanwhile)
+            return
         if "error" in got:
             win.say(got["error"], "err"); return
         mm = M.find(win.spec, mid)

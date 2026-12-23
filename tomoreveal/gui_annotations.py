@@ -31,7 +31,8 @@ def _hrow(*ws):
 
 def exec_menu(menu, pos):
     """Show a menu (tests replace this so nothing waits for a click)."""
-    menu.exec(pos)
+    from .gui_widgets import run_menu
+    run_menu(menu, pos)
 
 
 def _exec_menu(menu, pos):

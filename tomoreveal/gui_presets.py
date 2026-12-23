@@ -240,7 +240,8 @@ class PresetsPanel(QtC.QObject):
         self._key = None; self.sync()
 
     def _menu(self, name, at):
-        self.menu_for(name).exec(at)
+        from .gui_widgets import run_menu
+        run_menu(self.menu_for(name), at)
 
     def menu_for(self, name):
         """The right-click menu of a saved look."""

@@ -32,7 +32,8 @@ _NOW = object()  # (the target is taken from the playhead now)
 
 def exec_menu(menu, pos):
     """Show a menu (tests replace this so nothing waits for a click)."""
-    menu.exec(pos)
+    from .gui_widgets import run_menu
+    run_menu(menu, pos)
 
 
 def _lerp_view(a, b, u):
@@ -730,7 +731,7 @@ class Navigator:
             extra(m, f, P)
         m.addSeparator()
         ed = w.editor  # 3.7: one history (the view's changes are in it): the same Undo and Redo as the Edit menu
-        act("Undo", lambda: w._edit("undo"), w._can_edit() and ed.history.can_undo, "Undo the last change (Ctrl+Z)")
+        act("Undo", lambda: w._edit("undo"), w._can_edit() and ed.can_undo, "Undo the last change (Ctrl+Z)")
         act("Redo", lambda: w._edit("redo"), w._can_edit() and ed.history.can_redo, "Redo what was undone (Ctrl+Shift+Z)")
         exec_menu(m, global_pos)
 

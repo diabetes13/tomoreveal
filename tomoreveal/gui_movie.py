@@ -8,7 +8,7 @@ from . import edits, gui_clicks as clk, moves, orient, storyboard as sb
 from .animations import fx_settings
 from .common import UserError
 from .gui_icons import set_icon
-from .gui_widgets import when_set
+from .gui_widgets import run_menu, when_set
 from .gui_data import clear_layout
 from .gui_fold import Fold, fold_rows
 from .gui_timeline import ElidedLabel
@@ -48,7 +48,7 @@ def _mouse_held(win):
 
 def exec_menu(menu, pos):
     """Show a menu (tests replace this so nothing waits for a click)."""
-    menu.exec(pos)
+    run_menu(menu, pos)
 
 
 # Phase 7: settings of a piece of a split part that change its motion (asked: both pieces, or a part of its own)
@@ -219,6 +219,14 @@ class MovieEditor(QtC.QObject):
     def changed(self):
         """A setting changed (slider, tick box ...): store it once things settle."""
         self.hist_timer.start()
+        if not self.history.can_undo and not self.undo_btn.isEnabled() and self.can_undo:
+            self.refresh_buttons()  # (the first change can be taken back at once, not only when it is stored)
+
+    @property
+    def can_undo(self):
+        """A step to go back to, or a first change that still waits to be stored."""
+        h = self.history
+        return h.can_undo or (h.current is not None and self.hist_timer.isActive() and self.spec is not None and self.spec != h.current)
 
     # ---- locks (PLAN-3.7 Phase 6) ----
     MOVIE_WIDE = ("shots", "annotations", "overlays", "view", "output", "view_mode", "pivot_mode")  # (not movie-wide looks)
@@ -325,7 +333,7 @@ class MovieEditor(QtC.QObject):
         locked = bool(sel) and edits.part_locked(self.win.parts_panel.part(sel))
         self.add_btn.setEnabled(has); self.dup_btn.setEnabled(bool(sel)); self.del_btn.setEnabled(bool(sel) and not locked)
         free = has and self.free()
-        undo, redo = free and self.history.can_undo, free and self.history.can_redo
+        undo, redo = free and self.can_undo, free and self.history.can_redo
         self.undo_btn.setEnabled(undo); self.redo_btn.setEnabled(redo)
         bar = getattr(self.win, "app_bar", None)
         if bar is not None:  # 3.7: the same Undo and Redo in the app bar
@@ -740,12 +748,14 @@ class MovieEditor(QtC.QObject):
         if len(items) < 2:
             return
         name = self.win.parts_panel._name; new = []
-        for key, comp in items:
-            q = copy.deepcopy(p); q["id"] = sb.new_id(); q["target"] = sb.make_target([(key, comp)])
+        for key, comp in items:  # (the first keeps the part's id, and so its cuts, arrows and text; the others get them too)
+            q = copy.deepcopy(p); q["id"] = sb.new_id() if new else pid; q["target"] = sb.make_target([(key, comp)])
             q["caption"] = sb.closeup_caption([(key, comp)], name); new.append(q)
         from .groups import replaced
         replaced(self.spec, pid, [q["id"] for q in new])
         self.spec["shots"][i:i + 1] = new
+        for q in reversed(new[1:]):
+            edits.same_things(self.spec, pid, q["id"])
         self.commit(select=new[0]["id"], show=new[0]["id"])
         self.win.say(f"{len(new)} close-ups, one for each object. Undo brings the single close-up back.", "ok")
 
@@ -972,7 +982,7 @@ class MovieEditor(QtC.QObject):
             et = m.addAction("Export parts\u2026", lambda: gui_trparts.export(self.win, pid))
             et.setToolTip("Save this part (or a stretch of parts) with its arrows, text and cuts, to import into another project")
             m.addSeparator(); m.addAction("Delete", lambda: self.delete(pid))
-        m.exec(pos)
+        run_menu(m, pos)
 
 
 class ClickableHeader(QtW.QWidget):
@@ -1169,7 +1179,7 @@ class PartsPanel(QtW.QWidget):
         num = QtW.QLabel(""); num.setFixedWidth(18)
         name = ElidedLabel(""); dur = QtW.QLabel(""); dur.setStyleSheet(DIM)
         head.setContextMenuPolicy(QtC.Qt.CustomContextMenu)  # 3.7: the ⋮ menu is the right-click menu
-        head.customContextMenuRequested.connect(lambda pos: self.row_menu(pid).exec(head.mapToGlobal(pos)))
+        head.customContextMenuRequested.connect(lambda pos: run_menu(self.row_menu(pid), head.mapToGlobal(pos)))
         stripe = QtW.QFrame(); stripe.setFixedWidth(5); stripe.setObjectName("stripe")  # 3.6: as on the timeline
         stripe.setStyleSheet(f"QFrame#stripe {{ background: {part_colour(p)}; border-radius: 2px }}")
         stripe.setToolTip(f"All {TYPE_NAMES.get(p['type'], 'parts of this kind')} have this colour, here and on the timeline")

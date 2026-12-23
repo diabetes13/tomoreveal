@@ -288,4 +288,5 @@ class PartEyes(QtW.QWidget):
             return
         m = QtW.QMenu(self)
         m.addAction("Show only in this part", lambda: show_only(self.win, part["id"], k))
-        m.exec(pos)
+        from .gui_widgets import run_menu
+        run_menu(m, pos)

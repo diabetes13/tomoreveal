@@ -213,12 +213,17 @@ def export(win, pid=None):
                 parts=[part_name(q) for q in parts], size=list(spec["output"]["size"]), fps=spec["output"].get("fps"),
                 voxel_size_A=voxel_size(spec, win.st.ds), labels=bool(got.get("labels", True)))
 
+    made = win.saved_movie_spec
+
+    def saved():  # (a clip is not the movie: Make movie is not done, 2026-12-24)
+        win.saved_movie_spec = made; win.sync_guide(); win.done_title.setText("Your clip is saved")
+        win.say(f"Clip saved: {os.path.basename(path)}. Add it to another movie with + Add part ▸ Video clip…", "ok")
+
     def steps():
         yield from movie_steps(win, spec, path)
         if win.job is not None:
             C.write_note(path, info)
-            QtC.QTimer.singleShot(0, lambda: win.say(f"Clip saved: {os.path.basename(path)}. Add it to another movie with "
-                                                     "+ Add part ▸ Video clip…", "ok"))
+            QtC.QTimer.singleShot(0, win, saved)
     win.stop_play(); win.project.autosave_now(); win.export.stop(); win.show_done(False)
     win.show_step(win.STEP_MAKE)
     win.job = None; win.gen = steps(); win._rendering(True)

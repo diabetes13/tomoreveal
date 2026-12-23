@@ -9,13 +9,16 @@ import errno
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
+import time
+import weakref
 
 import numpy as np
 
-from .common import UserError, __version__
+from .common import UserError, __version__, still_running, this_process
 
 CHUNK_FRAMES = 300
 PICTURE_VERSION = 6  # raised when the same settings and data give other pictures (the app's version may stay the same)
@@ -135,7 +138,9 @@ def output_paths(out, formats):
 def settings_hash(spec, ds):
     """Fingerprint of what a movie shows: its settings, the data (grid, structures, voxels) and the program that draws it.
     An interrupted movie is continued only when this is the same."""
-    s = json.dumps(dict(spec=spec, shape=list(ds.shape), tomo=ds.tomo_name, keys=sorted(c["key"] for c in ds.classes.values()),
+    from .pieces import files_of_spec
+    files = files_of_spec(spec)  # (2026-12-24: a clip or logo saved again would be mixed with the old one)
+    s = json.dumps(dict({"files": files} if files else {}, spec=spec, shape=list(ds.shape), tomo=ds.tomo_name, keys=sorted(c["key"] for c in ds.classes.values()),
                         data=ds.fingerprint(), program=[__version__, PICTURE_VERSION]), sort_keys=True, default=str)
     return hashlib.sha256(s.encode()).hexdigest()[:16]
 
@@ -164,6 +169,66 @@ def read_partial(out):
             break
     st["chunks_done"] = done; st["frames_done"] = min(int(st.get("total", 0)), done * int(st.get("chunk_frames", CHUNK_FRAMES)))
     return st
+
+
+_WRITING = weakref.WeakValueDictionary()  # {movie: its writer} of this program (a job dropped without close() leaves by itself)
+OTHER_HOST_S = 600  # a movie on a shared folder that another computer writes: files this new mean it still does
+
+
+def _name_key(out):
+    return os.path.normcase(os.path.realpath(os.path.splitext(out)[0]))
+
+
+def in_use(out):
+    """Whether a movie of this name is being made now, by this program or another TomoReveal window (2026-12-24: a second
+    window called it interrupted, and continuing or starting it again spoilt both movies)."""
+    if _WRITING.get(_name_key(out)) is not None:
+        return True
+    try:
+        with open(_state_path(out)) as f:
+            who = json.load(f).get("who")
+    except (OSError, ValueError, AttributeError):
+        return False
+    if not isinstance(who, dict) or who.get("pid") == os.getpid() and still_running(who):  # (ours: not in _WRITING, so ended)
+        return False
+    alive = still_running(who)
+    if alive is None:
+        folder = os.path.dirname(os.path.abspath(out)); stem = os.path.splitext(os.path.basename(out))[0]
+        try:
+            alive = any(time.time() - e.stat().st_mtime < OTHER_HOST_S for e in os.scandir(folder) if e.name.startswith(stem) and ".partial" in e.name)
+        except OSError:
+            alive = False
+    return alive
+
+
+def refuse_in_use(out):
+    if in_use(out):
+        raise UserError(f"Another TomoReveal window is making {os.path.basename(out)} (it is still being made). Wait until it "
+                        "is finished, or give this movie another name.")
+
+
+def save_record(out, record):
+    tmp = _state_path(out) + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(record, f, indent=1)
+    os.replace(tmp, _state_path(out))
+
+
+def frames_in(path):
+    """Number of pictures in a movie file, without decoding it; None when FFmpeg can't say."""
+    try:
+        r = start_ffmpeg([ffmpeg_exe(), "-i", path, "-map", "0:v:0", "-c", "copy", "-f", "null", "-"], run=True, capture_output=True)
+    except UserError:
+        return None
+    got = re.findall(rb"frame=\s*(\d+)", r.stderr)
+    return int(got[-1]) if r.returncode == 0 and got else None
+
+
+def missing_frames(path, want):
+    """2026-12-24: why a finished file must not be called finished (a part of it was lost or replaced), or ""."""
+    n = frames_in(path)
+    return "" if n is None or n == want else (f"The movie came out with {n} of {want} frames, so it was not saved. Its unfinished "
+                                              "files may have been changed or removed meanwhile. Press Make movie to make it again.")
 
 
 def remove_partial(out, formats=None):
@@ -326,16 +391,14 @@ class ChunkedWriter:
         self.bg = np.asarray(bg, np.float32)  # opaque formats get frames with alpha composited over this colour
         self.chunk_frames, self.chunk, self.n_in_chunk = int(chunk_frames), int(start_chunk), 0
         self.paths = output_paths(out, self.formats)
-        self.record = dict(settings=settings, total=self.total, fps=self.fps, size=list(self.size), chunk_frames=self.chunk_frames,
+        self.given = min(self.total, self.chunk * self.chunk_frames)  # frames that must be in the movie at the end
+        self.record = dict(who=this_process(), settings=settings, total=self.total, fps=self.fps, size=list(self.size), chunk_frames=self.chunk_frames,
                            formats=list(self.formats), chunks_done=self.chunk)
         self.pipes, self.notes = None, []
-        self._save_record()
+        self._save_record(); _WRITING[_name_key(out)] = self
 
     def _save_record(self):
-        tmp = _state_path(self.out) + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(self.record, f, indent=1)
-        os.replace(tmp, _state_path(self.out))
+        save_record(self.out, self.record)
 
     def _open(self):
         self.pipes = {f: Pipe(_partial(p, self.chunk), self.size, self.fps, self.formats[f], alpha=_fmt(f)[2])
@@ -361,7 +424,7 @@ class ChunkedWriter:
                 p.write(layers[f[len("layer-"):]])
             else:
                 p.write(img if p.alpha else rgb)
-        self.n_in_chunk += 1
+        self.n_in_chunk += 1; self.given += 1
         if self.n_in_chunk >= self.chunk_frames:
             self._close_chunk()
 
@@ -375,16 +438,19 @@ class ChunkedWriter:
         try:
             for f, path in self.paths.items():  # one chunk is joined too (a copy): every chunk stays until all are saved
                 join([_partial(path, i) for i in range(self.chunk)], tmps[f])
+                why = missing_frames(tmps[f], self.given)
+                if why:
+                    self.chunk = 0  # (nothing to continue from: these chunks would give the same movie again)
+                    raise UserError(why)
             for f in list(self.paths):
                 self.paths[f] = self._put(tmps[f], self.paths[f])
         finally:
             for t in tmps.values():
                 if os.path.exists(t):
                     os.remove(t)
-        remove_partial(self.out, list(self.formats))
+        remove_partial(self.out, list(self.formats)); self._let_go()
 
     def _put(self, tmp, path):
-        from .common import UserError
         try:
             os.replace(tmp, path)
             return path
@@ -405,6 +471,19 @@ class ChunkedWriter:
             for p in self.pipes.values():
                 p.kill()
             self.pipes = None
+        if self._let_go() and os.path.exists(_state_path(self.out)):
+            self.record.pop("who", None)  # (nobody makes it any more: any window may continue it)
+            try:
+                self._save_record()
+            except OSError:  # (a full disk: this window knows it, others once it closes)
+                pass
+
+    def _let_go(self):
+        """The name is free again; False when it was already."""
+        if _WRITING.get(_name_key(self.out)) is not self:
+            return False
+        del _WRITING[_name_key(self.out)]
+        return True
 
     def abort(self):
         """Stop and delete every partial file."""

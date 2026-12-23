@@ -11,6 +11,8 @@ import hashlib
 import json
 from collections import OrderedDict
 
+from .common import UserError
+
 
 def _part_ids(state, ids, out):
     if isinstance(state, dict):
@@ -31,6 +33,19 @@ def _paint_seed(spec, ren):
     return flicker_seed(getattr(ren, "clock", None), style35(spec).get("texture_motion", "stuck"))
 
 
+def part_files(parts):
+    """Size and time of the files these parts draw (clips, card pictures)."""
+    from .clips import mark_of
+    from .project import card_pictures, clip_files
+    out = []
+    for f in clip_files({"shots": parts}) + card_pictures({"shots": parts}):
+        try:
+            out.append(mark_of(f))
+        except UserError:
+            out.append(f)
+    return out
+
+
 def frame_key(spec, state, size, aa, preview, rough, ren, blur_cap=None):
     """A text key of one picture (see the module's note). blur_cap: playback's (renderer.blur_cap while it draws)."""
     shots = spec.get("shots") or []
@@ -41,7 +56,8 @@ def frame_key(spec, state, size, aa, preview, rough, ren, blur_cap=None):
         used.add(sel)
     movie = {k: v for k, v in spec.items() if k != "shots"}
     parts = [p for p in shots if p.get("id") in used]
-    text = json.dumps([movie, parts, state, [int(size[0]) // 2 * 2, int(size[1]) // 2 * 2], aa, bool(preview), rough, sel,
+    files = part_files(parts)  # (2026-12-24: a clip or a card's picture saved again under its name)
+    text = json.dumps([movie, parts, files, state, [int(size[0]) // 2 * 2, int(size[1]) // 2 * 2], aa, bool(preview), rough, sel,
                        ren.hide_overlay, ren.text_ref_h, blur_cap, _paint_seed(spec, ren)], sort_keys=True, default=repr)
     return hashlib.sha1(text.encode("utf-8")).hexdigest()
 

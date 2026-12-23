@@ -20,7 +20,7 @@ import uuid
 
 import numpy as np
 
-from .common import UserError
+from .common import UserError, check_room, free_memory
 
 ATOM_EXTS = (".pdb", ".ent", ".cif", ".mmcif")
 MAP_EXTS = (".map", ".mrc", ".ccp4", ".map.gz", ".mrc.gz", ".ccp4.gz")
@@ -43,6 +43,7 @@ RESOLUTION = 8.0           # Å: the molecular surface of an atomic model (model
 NEW_RESOLUTION = 2.0       # Å: new models (2026-12-18, the user); from afar the surface is made only as fine as the
 #                            picture can show (far_resolution), and at 2 Å only where it is seen close up (model_detail.tiles)
 FAR_CELLS = 160            # the surface from afar: at most about this many grid steps along the model's longest side
+MOST_CELLS = 600_000_000  # grid cells of that surface at most (2.4 GB): a larger model is made on a coarser grid
 GRID_STEP = 2.0            # Å: the grid the molecular surface is made on (finer for small resolutions)
 MANY_ATOMS = 200_000       # atoms as balls: a warning above this, and every n-th atom drawn
 BIG_MAP = 1 << 30          # bytes: a map larger than this is read at half size (every 2nd voxel)
@@ -308,7 +309,7 @@ def _file_ss(s, names):
 
 def _read_map(mf):
     import mrcfile
-    size = os.path.getsize(mf.path); half = size > BIG_MAP and not mf.path.lower().endswith(".gz")
+    size = os.path.getsize(mf.path); check_room(os.path.basename(mf.path), size, free=free_memory()); half = size > BIG_MAP and not mf.path.lower().endswith(".gz")
     with mrcfile.open(mf.path, permissive=True) as f:  # (mrcfile opens .gz files too)
         a = f.data
         if a is None or a.ndim != 3:
@@ -513,11 +514,16 @@ def wanted_resolution(look):
 def far_resolution(mf, look):
     """The resolution the whole surface is made at (2026-12-18): the one set, or coarser for a long model (at most
     FAR_CELLS grid steps along it, never coarser than RESOLUTION); the finer detail is made where it is seen."""
-    res = wanted_resolution(look)
-    if mf.kind != "atoms" or not len(mf.atoms):
-        return res
-    ext = float(np.ptp(mf.atoms, 0).max())
-    return max(res, min(RESOLUTION, 3.0 * ext / FAR_CELLS))
+    return _atom_grid(mf, look)[0] if mf.kind == "atoms" and len(mf.atoms) else wanted_resolution(look)
+
+
+def _atom_grid(mf, look):
+    """(resolution, grid step), Å, of an atomic model's whole surface."""
+    size = np.ptp(mf.atoms, 0).astype(float)
+    res = max(wanted_resolution(look), min(RESOLUTION, 3.0 * float(size.max()) / FAR_CELLS)); step = min(GRID_STEP, res / 3.0)
+    while float(np.prod((size + 6 * res) / step + 2)) > MOST_CELLS:  # 2026-12-24: molecules far apart (a scene saved in
+        step *= 1.05; res = max(res, 3 * step)  # the tomogram's coordinates) asked for 15 to 350 GB
+    return res, step
 
 
 def field(mf, look=None):
@@ -533,8 +539,10 @@ def field(mf, look=None):
         return _FIELDS[key][1]
     from scipy import ndimage
     if mf.kind == "atoms":
-        step = min(GRID_STEP, res / 3.0); pad = 3 * res
+        step = _atom_grid(mf, look)[1]; pad = 3 * res
         lo = mf.atoms.min(0) - pad; n = np.ceil((mf.atoms.max(0) + pad - lo) / step).astype(int) + 1
+        check_room(os.path.basename(mf.path), 12.0 * float(np.prod(n.astype(float))), "Close other programs, or use a smaller model.",
+                   free_memory())  # (the grid, and two more while it is blurred)
         g = np.zeros(n[::-1], np.float32); ij = np.rint((mf.atoms - lo) / step).astype(int)
         np.add.at(g, (ij[:, 2], ij[:, 1], ij[:, 0]), 1.0)
         g = ndimage.gaussian_filter(g, res / 2.6 / step)  # (a Gaussian whose width matches the resolution)

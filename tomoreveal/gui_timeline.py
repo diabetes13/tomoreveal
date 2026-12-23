@@ -494,11 +494,15 @@ class TimelineCanvas(QtW.QWidget):
             h = self.row_h - 8; tw = max(8.0, h * 16 / 9); a, b = C.start_of(part), C.end_of(part)
             n = int((x1 - x0 - 6) // (tw + 2))
             p.save(); p.setClipRect(QtC.QRectF(x0, ROW_TOP, x1 - x0, self.row_h))
+            try:
+                mark = C.mark_of(part.get("path") or "")  # (recorded again: new pictures)
+            except Exception:  # noqa: BLE001 (missing)
+                mark = part.get("path")
             for i in range(max(0, n)):
                 x = x0 + 3 + i * (tw + 2)
                 if x + tw < 0 or x > self.width():
                     continue
-                t = round(a + (b - a) * (i + 0.5) / n, 1); key = (part.get("path"), t, int(h))
+                t = round(a + (b - a) * (i + 0.5) / n, 1); key = (mark, t, int(h))
                 img = self._thumbs.get(key)
                 if img is None and left > 0:
                     left -= 1

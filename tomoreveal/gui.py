@@ -9,7 +9,7 @@ import traceback
 
 import numpy as np
 
-from .common import UserError, VIEWS
+from .common import UserError, VIEWS, short_name
 from .demo import make_demo
 from . import edits, fills as _fills
 from .edits import whole_structure
@@ -70,7 +70,7 @@ def build_gui(args):
     from .gui_movie import MovieEditor, PartsPanel
     from .gui_theme import CHOICES as THEMES, DIM, apply_theme, message_color, variant
     from .gui_project import ProjectManager, log_exception, setup_crash_log, start_hang_watch
-    from .encode import read_partial
+    from .encode import in_use, read_partial
     from .gui_overlays import OverlayControls, OverlayDrag, OverlayToolbar, VoxelRow
     from .gui_clicks import ClickModes, CloseupObject, NewCloseup
     from .look import look_settings, AA_MOVIE, aa_mode, ensure as ensure_look
@@ -1353,6 +1353,8 @@ def build_gui(args):
                 self.editor.reset_history()
             self.schedule(0)
             self.project.after_apply(fresh=not same)
+            if self.spec is None:  # (a project whose settings could not be used: the window is empty again)
+                return
             self.data.refresh(self.info); self.apply_help()  # names the user gave the files, from the settings
             self.inspector.sync()  # 3.7: in the Data step, the settings of the data
 
@@ -2669,7 +2671,7 @@ def build_gui(args):
         def movie_name(self):
             """The movie's file name from the Name box (.mp4; the other kinds of file take their own ending)."""
             name = re.sub(r"[^\w\-. ]+", "_", self.name_le.text().strip()).strip() or "tomogram_reveal"
-            return re.sub(r"\.(mp4|mov)$", "", name, flags=re.I) + ".mp4"
+            return (short_name(re.sub(r"\.(mp4|mov)$", "", name, flags=re.I)) or "tomogram_reveal") + ".mp4"  # (255 bytes at most, endings too)
 
         def show_done(self, on):
             """The finished state on the stage: Your movie is saved, Play movie, Show folder (3.7 phase 3.6)."""
@@ -2698,6 +2700,13 @@ def build_gui(args):
             if spec["output"].get("layers") == "separate":  # 3.6: the layer movies and their list are replaced too
                 from . import layers as _lay
                 outs.update(output_paths(path, [_lay.FORMAT_OF[n] for n in _lay.wanted(spec)])); outs["layers.json"] = _lay.info_path(path)
+            from .clips import refuse_over_clip
+            try:
+                refuse_over_clip(spec, outs.values())
+            except UserError as exc:
+                self.say(str(exc), "err"); return
+            if in_use(path):  # 2026-12-24
+                self.say(f"Another TomoReveal window is making {os.path.basename(path)}. Wait until it is finished, or give this movie another name.", "err"); return
             part = read_partial(path)
             if part and part.get("chunks_done"):
                 from .encode import settings_hash

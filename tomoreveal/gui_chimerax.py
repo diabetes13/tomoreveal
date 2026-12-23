@@ -8,7 +8,7 @@ import numpy as np
 from PySide6 import QtCore as QtC, QtWidgets as QtW
 
 from . import camera, chimerax as CX, parts, storyboard as sb
-from .common import UserError
+from .common import UserError, short_name
 from .gui_theme import DIM
 
 PROGRAM = "chimerax/program"  # QSettings: ChimeraX's own file, when it was found by hand
@@ -202,19 +202,21 @@ def continue_in(win, pid=None):
     if not got or not got.get("folder"):
         return None
     stem = (win.name_le.text().strip() if hasattr(win, "name_le") else "") or "movie"
-    stem = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in os.path.splitext(stem)[0]) or "movie"
+    stem = short_name("".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in os.path.splitext(stem)[0])) or "movie"
     sub = os.path.join(os.path.abspath(os.path.expanduser(got["folder"])), f"{stem}_chimerax"); clip = CX.clip_file(sub)
     QtW.QApplication.setOverrideCursor(QtC.Qt.WaitCursor)
     try:
         path = CX.write(sub, win.spec, ds, f, cam, (w, h), (shown if got.get("cut") else whole) if got.get("structures") else [],
                         name=stem, clip=clip, models=bool(got.get("models")), with_slice=bool(got.get("slice")))
+    except UserError as exc:
+        win.say(str(exc), "err"); return None
     except OSError as exc:
         win.say(f"The ChimeraX files could not be written in {got['folder']}: {exc.strerror or exc}", "err")
         return None
     finally:
         QtW.QApplication.restoreOverrideCursor()
     win._chimerax_last = path; watch(win, clip, pid)
-    cmd = f'open "{path}"'
+    cmd = f"open {CX._quote(path)}"
 
     def copy():
         QtW.QApplication.clipboard().setText(cmd); win.say("Copied. Paste it into ChimeraX's command line.", "ok")

@@ -8,7 +8,7 @@ import threading
 
 import numpy as np
 
-from .common import PALETTE, UserError, label_dtype, read_json
+from .common import PALETTE, UserError, check_room, free_memory, label_dtype, read_json
 
 _VERSIONS = itertools.count(1)
 
@@ -56,13 +56,17 @@ def load_volume(path):
 
 
 def _read_volume(path, ext):
+    # 2026-12-24: more than the free memory ended the window without a word (a small compressed .tif can unpack to 13 GB)
     if ext in (".tif", ".tiff"):
         import tifffile
+        with tifffile.TiffFile(path) as t:
+            check_room(os.path.basename(path), t.series[0].nbytes if t.series else 0, free=free_memory())
         a = tifffile.imread(path)
         if a.ndim == 3 and a.shape[-1] in (3, 4):
             raise UserError(f"{os.path.basename(path)} is a colour (RGB) image, not a 3D volume")
         return a, None
     import mrcfile
+    check_room(os.path.basename(path), os.path.getsize(path), free=free_memory())
     with mrcfile.open(path, permissive=True) as m:
         if m.data is None:  # permissive: a header that does not fit the file leaves no data
             raise ValueError("no data after the header")

@@ -9,11 +9,14 @@ buttons record a clip, which the window then offers to add (2026-12-23; before: 
 ChimeraX's scene: the first model's file coordinates (Å), as ChimeraX opens it; other models are moved there with
 `view matrix models`, the structures' surfaces are written in it. Without a model: the tomogram's voxels times the
 voxel size (Å), from its first voxel."""
+import errno
 import os
+import re
 
 import numpy as np
 
 from . import models as M
+from .common import UserError, hex2rgb, short_name
 
 STL_MOST = 1_500_000      # triangles of one structure's surface in the file at most (a lighter copy above)
 CXC = "continue.cxc"
@@ -147,7 +150,7 @@ def _chain_spec(ids):
 def _form_commands(n, m, own=None, mf=None, form=None, colours=None, hidden=()):
     """How a model is drawn in TomoReveal, as near as ChimeraX's own commands get. form: model_form; colours: the
     part's own {colour, chains}; hidden: chain ids left out of the picture."""
-    look = dict(m.get("look") or {}); kind = m.get("kind", "atoms"); one = own if isinstance(own, str) and own.startswith("#") else None
+    look = dict(m.get("look") or {}); kind = m.get("kind", "atoms"); one = _colour(own, None) if isinstance(own, str) else None
     if colours:
         look.update(colour=colours.get("colour") or look.get("colour", "one"), chains=colours.get("chains") or [], others="grey")
     if kind == "map":
@@ -286,7 +289,27 @@ def _quote(path):
     """A path as ChimeraX's open and movie commands read it: taken as it is (no escapes) up to a quotation mark with a
     space, a semicolon or the end of the line after it."""
     p = str(path).replace("\\", "/") if os.sep == "\\" else str(path)
-    return f"'{p}'" if any(x in p for x in ('" ', '";')) else f'"{p}"'
+    if any(c.isspace() and c != " " or ord(c) < 32 for c in p):
+        raise UserError(f"ChimeraX can't open {p!r}: there is a line break or a tab in its name. Rename the file or its folder.")
+    for q in ('"', "'"):
+        if not re.search(q + r"[\s;]", p):
+            return f"{q}{p}{q}"
+    raise UserError(f"ChimeraX can't open {p}: it can't read these quotation marks in a name. Rename the file or its folder.")
+
+
+def _label(name):
+    """A name as a command's text (2026-12-24: names come with a project, and one with quotation marks or a line break
+    could end the command and start another): marks that end a text become their curly likes, line breaks spaces."""
+    s = "".join(c if c.isprintable() else " " for c in str(name)).replace(";", ",").replace('"', "\u201d").replace("'", "\u2019")
+    return f'"{s.strip() or "structure"}"'
+
+
+def _colour(c, default="#000000"):
+    """A colour of the project as #rrggbb, whatever its text says."""
+    try:
+        return "#" + "".join(f"{int(round(255 * v)):02x}" for v in hex2rgb(str(c)))
+    except ValueError:
+        return default
 
 
 def _button(cmd):
@@ -302,11 +325,11 @@ def write(folder, spec, ds, frame, cam, size, structures, name="movie", clip=Non
     os.makedirs(folder, exist_ok=True)
     S, mods = scene_of(spec, ds, frame); clip = clip or clip_file(folder)
     w, h = (int(v) for v in size); fps = int((spec.get("output") or {}).get("fps", 30))
-    lines = [f"# Made by TomoReveal: the picture of {name} at the playhead, to continue in ChimeraX.",
+    lines = [f"# Made by TomoReveal: the picture of {_label(name)[1:-1]} at the playhead, to continue in ChimeraX.",
              "# Open this file in ChimeraX (File > Open). It closes what is open there. The TomoReveal panel's buttons",
              "# record a clip of what you do; TomoReveal then offers to add it to the movie.",
              "close session", f"windowsize {w} {h}",
-             f"set bgColor {(spec.get('style') or {}).get('bg', '#000000')}", *look_commands(spec)]
+             f"set bgColor {_colour((spec.get('style') or {}).get('bg'))}", *look_commands(spec)]
     n = 0
     colours = ((frame.get("lk") or {}) if isinstance(frame.get("lk"), dict) else {}).get("model_colours") or {}
     for m, mf, T, key in mods if models else ():
@@ -321,12 +344,12 @@ def write(folder, spec, ds, frame, cam, size, structures, name="movie", clip=Non
         op = max([op] + [share_shown(spec, ds, frame, ds.id_of(key), c) for c in focus_objects(ds, frame, ds.id_of(key))])
         if op < 0.999:
             lines.append(f"transparency #{n} {round(100 * (1 - op))} target acs")
-        lines.append(f"rename #{n} {_quote(m.get('name') or os.path.basename(m['path']))}")
+        lines.append(f"rename #{n} {_label(m.get('name') or os.path.basename(m['path']))}")
     used = set()
     for sname, colour, opacity, mesh in structures:
         if mesh is None or not mesh.n_cells:
             continue
-        base = "".join(c if c.isalnum() or c in "-_" else "_" for c in str(sname)) or "structure"
+        base = short_name("".join(c if c.isalnum() or c in "-_" else "_" for c in str(sname))) or "structure"
         fn = base; i = 2
         while fn in used:
             fn = f"{base}_{i}"; i += 1
@@ -336,8 +359,10 @@ def write(folder, spec, ds, frame, cam, size, structures, name="movie", clip=Non
             part = part.decimate(1.0 - STL_MOST / part.n_cells)
         part = part.copy(); part.points = _apply(S, part.points).astype(np.float32)
         path = os.path.join(folder, fn + ".stl"); part.save(path, binary=True)
+        if not os.path.exists(path) or os.path.getsize(path) < 84 + 50 * part.n_cells:  # (VTK only prints it: a full disk)
+            raise OSError(errno.EIO, f"the surface of {short_name(sname, 60)} could not be written (is the disk full?)")
         n += 1
-        lines += [f"open {_quote(path)}", f"rename #{n} {_quote(sname)}", f"color #{n} {colour}"]
+        lines += [f"open {_quote(path)}", f"rename #{n} {_label(sname)}", f"color #{n} {_colour(colour, '#888888')}"]
         if opacity < 0.999:
             lines.append(f"transparency #{n} {round(100 * (1 - opacity))}")
     got = slice_picture(spec, ds, frame) if with_slice else None

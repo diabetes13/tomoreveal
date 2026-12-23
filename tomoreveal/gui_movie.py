@@ -735,6 +735,8 @@ class MovieEditor(QtC.QObject):
         for key, comp in items:
             q = copy.deepcopy(p); q["id"] = sb.new_id(); q["target"] = sb.make_target([(key, comp)])
             q["caption"] = sb.closeup_caption([(key, comp)], name); new.append(q)
+        from .groups import replaced
+        replaced(self.spec, pid, [q["id"] for q in new])
         self.spec["shots"][i:i + 1] = new
         self.commit(select=new[0]["id"], show=new[0]["id"])
         self.win.say(f"{len(new)} close-ups, one for each object. Undo brings the single close-up back.", "ok")

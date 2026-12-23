@@ -219,7 +219,10 @@ def duplicate_part(spec, part_id):
 def move_part(spec, part_id, new_index):
     ensure_editable(spec, part_id)
     i = _index(spec, part_id); p = spec["shots"].pop(i)
+    before = [q["id"] for q in spec["shots"]]; before.insert(i, p["id"])
     spec["shots"].insert(int(min(len(spec["shots"]), max(0, new_index))), p)
+    from .groups import moved
+    moved(spec, part_id, before)
     return spec
 
 
@@ -255,10 +258,17 @@ def split_part(spec, ds, part_id, frame):
     sg = next(sg for sg in plan.segments if sg["part"] == part_id and sg["phase"] == "main")
     m = max(1, round(plan.fps * max(0.1, secs)))  # its own frames: transitions may overlap its start (skip) or end
     j = frame - start + sg.get("skip", 0)
+    from .groups import replaced, speed_of
+    speed = speed_of(spec, part_id)
+    if abs(speed - 1.0) > 1e-9:  # 2026-12-23: in a faster or slower group the plan's frames are not the part's own
+        if m < 2:
+            raise UserError("This part is too short to split.")
+        j = min(m - 1, max(1, int(round(j * m / max(1, round(plan.fps * max(0.1, secs / speed)))))))
     if p["type"] == "clip":  # PLAN-3.7 15: two clips of the same file, each with its own from and length
         from .clips import split_at
         first, second = split_at(p, j / plan.fps)
         second["id"] = new_id(); second["split_from"] = p.get("split_from") or p["id"]
+        replaced(spec, part_id, [part_id, second["id"]])
         spec["shots"][i:i + 1] = [first, second]
         _split_annotations(spec, part_id, second["id"], plan.frames[frame].get("tp"))
         return spec
@@ -283,6 +293,7 @@ def split_part(spec, ds, part_id, frame):
         if n1 < least or n2 < least:
             raise UserError("Too close to the end of the part to split it there. Move the playhead a little further in.")
         first["seconds"] = n1 / plan.fps; second["seconds"] = n2 / plan.fps
+    replaced(spec, part_id, [part_id, second["id"]])
     spec["shots"][i:i + 1] = [first, second]
     _split_annotations(spec, part_id, second["id"], plan.frames[frame].get("tp"))
     return spec

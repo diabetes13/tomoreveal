@@ -30,16 +30,21 @@ def structures_in(win, frame):
     """[(name, colour, opacity, surface in grid voxels)] of the structures this frame shows (models are opened from
     their own files)."""
     spec, ds = win.spec, win.st.ds; out = []
-    vis = frame.get("vis") or {}
     for k, mesh in ds.meshes.items():
         c = ds.classes.get(k) or {}
         if c.get("kind") == "model" or c.get("background") or mesh is None:
             continue
         cs = parts.class_spec(spec, ds, k)
-        if not cs.get("show", True) or float(vis.get(c.get("key"), 0.0)) >= 0.5:
-            continue
-        out.append((cs.get("name") or c.get("name") or "structure", cs.get("color", "#cccccc"),
-                    float(cs.get("opacity", 1.0) if isinstance(cs.get("opacity", 1.0), (int, float)) else 1.0), mesh))
+        name, colour = cs.get("name") or c.get("name") or "structure", cs.get("color", "#cccccc")
+        op = float(cs.get("opacity", 1.0) if isinstance(cs.get("opacity", 1.0), (int, float)) else 1.0)
+        w = CX.share_shown(spec, ds, frame, k)  # (2026-12-23: also what a close-up hides or fades)
+        own = [] if w >= 0.999 else [o for o in CX.focus_objects(ds, frame, k) if CX.share_shown(spec, ds, frame, k, o)]
+        meshes = [x for x in (ds.comp_mesh(k, o) for o in own) if x is not None and x.n_cells]
+        if w:  # (see-through, with its objects in focus on top of it: as in the picture)
+            out.append((name, colour, op * w, mesh))
+        if meshes:
+            import pyvista as pv
+            out.append((name, colour, op, meshes[0] if len(meshes) == 1 else pv.merge(meshes)))
     return out
 
 
@@ -55,6 +60,10 @@ def continue_in(win, pid=None):
     out = win.spec.get("output") or {}; w, h = out.get("size", [1920, 1080]); st = win.spec.get("style") or {}
     fr = sb.Framer(win.st.ds.shape, w / h, float(st.get("fov", 30)), bool(st.get("ortho", False)))
     cam = camera.pose_camera(fr, f["pose"])
+    shown = structures_in(win, f)
+    if not shown and not CX.scene_of(win.spec, win.st.ds, f)[1]:
+        win.say("This picture shows no structure or model to bring into ChimeraX. Put the playhead where one shows first.", "err")
+        return None
     start = os.path.expanduser(win.folder_le.text().strip()) if hasattr(win, "folder_le") else ""
     folder = ask_folder(win, start)
     if not folder:
@@ -63,7 +72,7 @@ def continue_in(win, pid=None):
     stem = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in os.path.splitext(stem)[0]) or "movie"
     sub = os.path.join(folder, f"{stem}_chimerax")
     try:
-        path = CX.write(sub, win.spec, win.st.ds, f, cam, (w, h), structures_in(win, f), name=stem)
+        path = CX.write(sub, win.spec, win.st.ds, f, cam, (w, h), shown, name=stem)
     except OSError as exc:
         win.say(f"The ChimeraX files could not be written in {folder}: {exc.strerror or exc}", "err")
         return None

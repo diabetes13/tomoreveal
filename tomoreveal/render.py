@@ -308,8 +308,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             how = form if settings.get("kind", "atoms") == "atoms" else "full" if settings.get("kind") == "mesh" else "same"
         else:
             how, at = D.close_of(cur.get("look"), settings.get("kind", "atoms"))
-        tiles = None
-        if settings.get("kind", "atoms") == "atoms" and how in ("same", "surface"):  # 2026-12-18: 2 Å where seen
+        tiles = None; mixed = how == "mix"  # (chains drawn their own way: only from close_at on, as set)
+        if settings.get("kind", "atoms") == "atoms" and how in ("same", "surface", "mix"):  # 2026-12-18: 2 Å where seen
             tiles = self._fine_tiles(kk, settings, vox, fine=how == "surface")
             if tiles is not None:
                 how = ("tiles",) + tiles
@@ -322,7 +322,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             return None
         lo = [b[2].start, b[1].start, b[0].start]; hi = [b[2].stop, b[1].stop, b[0].stop]
         pos, _foc, _up, angle, scale = self._cam_now
-        if form is None and tiles is None and D.share_of_picture(lo, hi, pos, angle, scale) < at:
+        if form is None and (tiles is None or mixed) and D.share_of_picture(lo, hi, pos, angle, scale) < at:
             return None
         now = cur.get("look") or {}  # (look keys that change no surface are read from the settings now: 2026-12-16)
         base = {k: v for k, v in (settings.get("look") or {}).items() if k not in M.DRAWN_ONLY}
@@ -1500,9 +1500,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 sa._rest = True; sa._moving = True
                 continue
             if gone > 0.0 and any(cid is None for cid in comps):  # the whole structure peels away
-                set_opacity(sa, sa.GetProperty().GetOpacity() * (1.0 - gone)); sa.SetVisibility(gone < 0.999)
+                set_opacity(sa, sa.GetProperty().GetOpacity() * (1.0 - gone)); sa.SetVisibility(gone < 0.998)
                 sil = getattr(self, "sil_actors", {}).get(k)
-                if sil is not None and gone >= 0.999:
+                if sil is not None and gone >= 0.998:  # (as look.presence counts it as gone: its shadow goes with it)
                     sil.SetVisibility(False)
                 translucent |= gone < 0.999
                 continue

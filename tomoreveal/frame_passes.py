@@ -2,7 +2,7 @@
 depth range of the depth fade and the opacity of structures in single parts."""
 import numpy as np
 
-from .parts import chains_hidden_in, focus_box, opacity_in
+from .parts import chains_hidden_in, focus_box, goes_on, opacity_in, step_of
 
 
 OVERVIEW = "(overview)"  # the owner of the depth range after the flight back: the overview of the whole movie
@@ -135,18 +135,22 @@ def part_looks(spec, frames, fps):
     own = {p.get("id"): part_look(p) for p in spec.get("shots", [])}
     prev_p = None  # 2026-12-17: a Hold that goes on with the picture before it keeps that part's model forms and colours
     for p in [q for q in spec.get("shots", []) if q.get("on", True)]:
-        if prev_p is not None and p.get("type") == "hold" and not isinstance(p.get("step"), dict) and not p.get("view"):
+        if prev_p is not None and goes_on(p):
             for name in (MODELS, COLOURS_KEY):
                 if name not in own.get(p.get("id"), {}) and own.get(prev_p.get("id"), {}).get(name):
                     own[p["id"]] = dict(own.get(p["id"]) or {}, **{name: own[prev_p["id"]][name]})
         prev_p = p
     steps = {p.get("id") for p in spec.get("shots", []) if isinstance(p.get("step"), dict)}
+    by_id = {p.get("id"): p for p in spec.get("shots", [])}
     n0 = max(1, int(round(LOOK_BLEND * fps))); prev, since, start, n = None, None, 0, n0
     for i, f in enumerate(frames):
         cur = own.get(f.get("part"), {}) if not f.get("card") else (prev or {})
         f["lk"] = cur
         if prev is not None and cur != prev:
             since, start, n = prev, i, n0
+            st = step_of(by_id.get(f.get("part")))
+            if st is not None and st["change"] <= 0:  # (Change takes 0: a cut)
+                since = None
             if f.get("part") in steps:  # 2026-12-17: a step changes its look over its whole change, with the camera
                 j = i
                 while j < len(frames) and frames[j].get("part") == f.get("part") and frames[j].get("phase") == "transition":

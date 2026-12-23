@@ -146,6 +146,24 @@ def frame_cuts(spec, frames):
                     break
         if q:
             f["cutq"] = q
+    _slice_shares(spec, frames)
+
+
+def _slice_shares(spec, frames):
+    """A moving cut that also takes the tomogram slice away starts at the volume's edge while the slice shows, and just
+    outside the structures once it is gone (reach_of). In a part in which the slice goes, its "cutq" gets a third
+    number, the share of the slice still there (1..0), so the start glides from one to the other (2026-12-23: the cut
+    jumped when the slice had gone). In any other part that shows the slice, the start stays at the volume's edge."""
+    both = {c["id"] for c in cuts_of(spec) if applies(c, "slice")}; runs = {}
+    for i, f in enumerate(frames):
+        if f.get("cutq") and both & set(f["cutq"]):
+            runs.setdefault(f.get("part"), []).append(i)
+    for idx in runs.values():
+        v = [float(frames[i].get("slice", 1.0) or 0.0) for i in idx]; top = max(v)
+        for i, x in zip(idx, v):
+            w = 0.0 if top <= 0 else x / top if v[-1] <= 0 else 1.0
+            if w != (1.0 if x > 0 else 0.0):
+                frames[i]["cutq"] = {c: [*q, round(w, 5)] if c in both else q for c, q in frames[i]["cutq"].items()}
 
 
 MOVES = {"box": ("grow", "close", "custom"), "plane": ("sweep", "custom"), "slab": ("grow", "sweep", "custom"),
@@ -244,7 +262,7 @@ def active(spec, s, grid=None, reach=None):
         by_id = {p.get("id"): p for p in spec.get("shots") or []}; out = []
         for c in cs:
             if c["id"] in q:
-                pid, u = q[c["id"]]; m = moves_of(by_id.get(pid)).get(c["id"])
+                pid, u = q[c["id"]][:2]; m = moves_of(by_id.get(pid)).get(c["id"])
                 if m is not None:
                     c = moved(c, start_of(c, m, grid, reach(c) if reach else None), float(u), grid)
             out.append(c)
@@ -518,12 +536,17 @@ def reset_positions(spec):
 def reach_of(spec, ds, s=None):
     """A function cut -> (lo, hi) voxels x y z around the structures that cut takes away from (shown ones; models
     too), or None (then the volume's edge): for start_of. 2026-12-18. A cut that also takes the tomogram slice away
-    in frame s, while it shows, starts at the volume's edge (the slice reaches it)."""
+    in frame s, while it shows, starts at the volume's edge (the slice reaches it); while the slice goes, in between
+    (_slice_shares)."""
     from .storyboard import class_spec
     slice_on = s is None or float(s.get("slice", 1.0) or 0.0) > 0.0
     def reach(cut):
         to = cut.get("applies_to", "all"); los, his = [], []
-        if slice_on and (to == "all" or "slice" in to):
+        q = ((s or {}).get("cutq") or {}).get(cut.get("id")) or ()
+        share = float(q[2]) if len(q) > 2 else 1.0 if slice_on else 0.0  # (of the slice still there)
+        if to != "all" and "slice" not in to:
+            share = 0.0
+        if share >= 1.0:
             return None
         for k, sl in (ds.bbox or {}).items():
             if sl is None or (to != "all" and k not in to) or not class_spec(spec, ds, k).get("show", True):
@@ -531,7 +554,13 @@ def reach_of(spec, ds, s=None):
             if to == "all" and (ds.classes.get(k) or {}).get("background"):
                 continue
             los.append([sl[2].start, sl[1].start, sl[0].start]); his.append([sl[2].stop - 1, sl[1].stop - 1, sl[0].stop - 1])
-        return (np.min(los, 0), np.max(his, 0)) if los else None
+        if not los:
+            return None
+        lo, hi = np.min(los, 0).astype(float), np.max(his, 0).astype(float)
+        if share > 0.0:
+            m = REACH_MARGIN; top = np.asarray(ds.shape[::-1], float) - 1.0  # (as start_of widens it)
+            lo = (1 - share) * np.maximum(lo - m, 0.0) + m; hi = (1 - share) * np.minimum(hi + m, top) + share * top - m
+        return lo, hi
     return reach
 
 

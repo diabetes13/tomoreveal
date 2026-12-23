@@ -507,13 +507,17 @@ def closeup_factor(s, key, component=None):
 
 def presence(s, key):
     """How far structure `key` is there in frame s while it is being shown or removed, 0..1 (3.7 1.4, R20): hidden in
-    this part (the eye, s["vis"]), or hidden by a close-up (others at opacity 0, or "hide" for this structure). 1 for
+    this part (the eye, s["vis"]), peeling away (s["om"]), or hidden by a close-up (others at opacity 0, or "hide" for
+    this structure). 1 for
     everything else: a structure that only becomes see-through (glass, others at some opacity) has not gone, so its
     shadows and outline stay. Shadows and outlines of a structure that is going are blended out with this."""
     w = 1.0 - float((s.get("vis") or {}).get(key, 0.0))
     cf = closeup_factor(s, key)
     if cf < 0.999 and closeup_factor(dict(s, e=1.0), key) <= 0.002:  # on its way to hidden in this close-up
         w *= cf
+    om = s.get("om") or {}
+    if om.get("fade") and any(k == key and c is None for k, c in om.get("items") or []):  # (the whole of it peels away)
+        w *= 1.0 - float(om["fade"])
     return max(0.0, min(1.0, w))
 
 

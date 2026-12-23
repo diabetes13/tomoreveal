@@ -81,35 +81,45 @@ def same(a, b, tol=1e-4):
 
 def model_frames(spec, frames, fps, shape):
     """Fill "mpl" in frames (see the module's text)."""
-    from .chain_moves import change_seconds, ease
+    from .chain_moves import change_share, part_runs
+    from .parts import goes_on
     shots = [p for p in spec.get("shots", []) if p.get("on", True)]
     own = {p["id"]: places_of(p) for p in shots}
     if not any(own.values()):
         return
     prev = None
     for p in shots:  # a Hold that goes on with the part before keeps its places
-        if prev is not None and p.get("type") == "hold" and not isinstance(p.get("step"), dict) and not p.get("view"):
+        if prev is not None and goes_on(p):
             own[p["id"]] = {**own.get(prev["id"], {}), **own[p["id"]]}
         prev = p
+    mods = M.models_of(spec)
+    for m in mods:  # a model that follows another goes where that one goes (2026-12-23: it stayed behind)
+        lead = M.leader_of(mods, m)
+        if lead is not None:
+            for d in own.values():
+                d.pop(M.key_of(m), None)
+                if M.key_of(lead) in d:
+                    d[M.key_of(m)] = d[M.key_of(lead)]
     keys = sorted(set().union(*own.values()))
     movie = {k: movie_place(spec, k, shape) for k in keys}
     keys = [k for k in keys if movie[k] is not None]
     by_id = {p["id"]: p for p in shots}
     fps = float(fps) or 1.0
-    shown = dict(movie); start = {}; cur_pid = None; last = None
+    runs = part_runs(shots, frames, lambda p, q: own[p["id"]] == own[q["id"]])
+    shown = dict(movie); start = {}; cur_run = None; last = None
     for i, f in enumerate(frames):
         pid = f.get("part")
         if f.get("card") or pid not in by_id:
             if last:
                 f["mpl"] = last
             continue
-        if pid != cur_pid:
-            cur_pid = pid; start = {k: (dict(shown[k]), i) for k in keys}
-        p = by_id[pid]; dur = change_seconds(p); out = {}
+        if runs[pid][0] != cur_run:
+            cur_run = runs[pid][0]; start = {k: dict(shown[k]) for k in keys}
+        p = by_id[pid]; u = change_share(i, p, runs[pid], fps); out = {}
         for k in keys:
             goal = own.get(pid, {}).get(k) or movie[k]
-            a, i0 = start[k]
-            place = goal if same(a, goal) else between(a, goal, ease((i - i0) / fps / dur))
+            a = start[k]
+            place = goal if u >= 1.0 or same(a, goal) else between(a, goal, u)
             shown[k] = place
             if not same(movie[k], place):
                 out[k] = [[round(float(x), 6) for x in row] for row in transform(movie[k], place)]

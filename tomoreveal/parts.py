@@ -682,6 +682,29 @@ def step_camera(part, fr):
     return out
 
 
+def goes_on(part):
+    """A plain Hold (no step, no view of its own): it goes on with what the part before it shows."""
+    return part.get("type") == "hold" and not isinstance(part.get("step"), dict) and not part.get("view")
+
+
+def carried(shots, part):
+    """part with what a plain Hold carries on from the parts before it written out (a copy): a model's place, form and
+    colours (model_steps.model_frames, frame_passes.part_looks), for the step made after it (2026-12-23)."""
+    ids = [p.get("id") for p in shots]; i = ids.index(part.get("id")) if part.get("id") in ids else 0
+    before = next((p for p in reversed(shots[:i]) if p.get("on", True)), None)
+    if before is None or not goes_on(part):
+        return part
+    b = carried(shots, before); out = dict(part)
+    if isinstance(b.get("model_place"), dict):
+        own = part.get("model_place")
+        out["model_place"] = {**b["model_place"], **(own if isinstance(own, dict) else {})}
+    look, was = (x.get("look") if isinstance(x.get("look"), dict) else {} for x in (part, b))
+    more = {k: was[k] for k in ("models", "model_colours") if was.get(k) and not look.get(k)}
+    if more:
+        out["look"] = {**look, **more}
+    return out
+
+
 def new_step(base, camera):
     """A step after the part `base`, starting at `camera` (camera_json of base's last frame): it carries on what base
     hides, its opacity, chains, labels, tomogram, look and cuts (STEP_KEEP), so only what changes is new."""

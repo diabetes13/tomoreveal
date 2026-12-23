@@ -4,8 +4,30 @@
 
 Brought in from `free-rotation` after 3.15.0: steps, models per part, groups of parts, Continue in ChimeraX.
 
-**What older projects notice:** nothing; projects that use steps, part groups, a model's own place or form per part, or
-turns about a model's own axis need this version or later.
+**What older projects notice:** a **Hold** right after another part now goes on with that part's last picture. After a
+push-in or a zoom-in to a model it stays zoomed in and keeps the model (it zoomed back out), and it keeps the choices the
+part before it made for the labels (legend, scale bar and so on). Give the Hold its own view or label choices to change
+that. Movie pieces kept for reuse are made again once: balls, sticks and ribbons are rounder. Everything else draws as
+before. Projects that use steps, part groups, a model's own place or form per part, or turns about a model's own axis
+need this version or later.
+
+- **Fixes from the review (2026-12-23)**, all in what is new since 3.15.0 unless said otherwise:
+  - Groups: **Split** cuts at the playhead in a faster or slower group, both pieces stay in the group and the join no
+    longer hitches; arrows and text keep their place in a part when its group plays faster or slower (their times are the
+    part's own); moving a part out of a group leaves the other parts of the group alone, and takes in no others; dragging
+    a transition's edge or an arrow's bar in a group follows the mouse.
+  - Steps: a step that turns, rocks or spins plays the same after a split; **Next step** after a plain Hold keeps the
+    model's place, form and colours; a model that follows another goes with it; a model's move ends within the step also
+    when **Change takes** is longer, and 0 is a cut.
+  - **Continue in ChimeraX…** leaves out what is hidden: no models or structures that are switched off, hidden
+    in the part or by a close-up; with the others hidden, a close-up brings just its objects.
+  - The fine surface is fine again on long models with a chain drawn its own way or side chains as sticks.
+  - A moving cut no longer jumps when the tomogram slice has faded out. Shadows fade out with a whole structure that
+    peels away by clicking.
+  - The view cube, Home and Straighten leave the movie's main view alone while a locked close-up or step is on screen
+    (locked close-ups did this in 3.15.0 too).
+  - Removing a model also removes its places, colours, see-through settings and moves from the parts, and the cuts made
+    only for it.
 
 - **Heavy models move smoothly (2026-12-20)**: while you turn, pan, zoom or drag, a mesh model whose whole mesh is drawn close up (or as a part's own form) is drawn from its light copy; the whole mesh comes back in the still picture. With the 13.7 M triangle flagella .glb on the TD session this took a moving picture from 0.20 s to 0.08 s on an RTX 4070. Movies are unchanged.
 - **Turning a model about its own axis (2026-12-19)**: a model's settings have Turn about its own axis (by the angle beside it, about its long axis through its middle) and Spin it in this part (the selected part spins the model about its own axis). A part's object move can turn objects around their own long axis (a model's as placed, else the object's longest direction).

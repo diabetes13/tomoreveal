@@ -45,6 +45,31 @@ def _mpl(frame, key):
         return None
 
 
+def share_shown(spec, ds, frame, k, component=None):
+    """How much of structure k (or of one of its objects) this frame shows, 0..1: 0 when it is switched off, hidden in
+    the part or the close-up, or peeled away; else its see-through share in this part. A structure a slide has not
+    revealed yet counts as shown (the slice is not brought over, the structures are what there is to go on with)."""
+    from .look import closeup_factor
+    from .parts import class_spec
+    key = ds.classes[k]["key"]
+    if not class_spec(spec, ds, k).get("show", True):
+        return 0.0
+    if float((frame.get("vis") or {}).get(key, 0.0)) >= 0.5:
+        return 0.0
+    om = frame.get("om") or {}
+    gone = float(om.get("fade") or 0.0) if any(q == key and c is None for q, c in om.get("items") or []) else 0.0
+    w = float((frame.get("pop") or {}).get(key, 1.0)) * closeup_factor(frame, key, component) * (1.0 - gone)
+    return w if w >= 0.02 else 0.0
+
+
+def focus_objects(ds, frame, k):
+    """The objects of structure k a close-up frame is about (their numbers)."""
+    from .parts import target_items
+    if float(frame.get("e") or 0.0) <= 0:
+        return []
+    return [int(c) for q, c in target_items(frame.get("target")) if q == ds.classes[k]["key"] and c is not None]
+
+
 def scene_of(spec, ds, frame):
     """(grid -> scene 4 x 4, [(model settings, ModelFile, model -> scene 4 x 4, model key)]) for this frame: the first
     shown model is the scene; each model's own place in a step (frames "mpl") counts."""
@@ -53,6 +78,8 @@ def scene_of(spec, ds, frame):
         k = ds.id_of(M.key_of(m)) if hasattr(ds, "id_of") else None
         if k is None or not os.path.exists(str(m.get("path") or "")):
             continue
+        if not max(share_shown(spec, ds, frame, k, c) for c in [None, *focus_objects(ds, frame, k)]):
+            continue  # (2026-12-23: a model hidden in the part, or switched off, was opened too)
         try:
             mf = M.read(m["path"])
         except (M.UserError, OSError):

@@ -389,3 +389,15 @@ def test_the_window_says_once_that_voxels_hold_no_number(window, demo, tmp_path)
     loop = QtCore.QEventLoop(); win.load(paths=[str(tmp_path / "gaps.mrc")]); win.worker.finished.connect(loop.quit); loop.exec(); pump(app)
     assert "gaps.mrc hold no number" in win.msg_lbl.text(), win.msg_lbl.text()
     win.say(""); win.apply_info(win.st.info()); assert "hold no number" not in win.msg_lbl.text() and not errs, errs
+
+
+# ---- the abort in VTK's smoothing (exit 134)
+def test_a_models_surface_is_made_of_ordinary_arrays_that_threads_may_read(tmp_path):
+    """VTK 9.6's Viskores contour gives triangles that the first reading thread turns into ordinary ones; the next filter
+    reads them with every core at once, and now and then the program was gone (benchmarks/vtk_abort.py)."""
+    import vtk
+    from test_models import write_pdb
+    from tomoreveal import models as M
+    mf = M.read(write_pdb(str(tmp_path / "m.pdb"), chains=2, n=20)); M.drawn(mf, {"resolution": 8.0})
+    for cls in (vtk.vtkContourFilter, vtk.vtkThreshold, vtk.vtkCutter, vtk.vtkTableBasedClipDataSet):
+        assert "vtkm" not in cls().GetClassName(), "TomoReveal's filters are VTK's own"

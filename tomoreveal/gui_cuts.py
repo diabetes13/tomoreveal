@@ -175,11 +175,6 @@ class CutSettings(QtW.QWidget):
                 own["on"].remove(c["id"])
         if not w.spec["cuts"]:
             w.spec.pop("cuts")
-            for p in w.spec.get("shots") or []:  # (no cut left: no list of the ones that are on, which would leave out new ones)
-                if isinstance(p.get("cuts"), dict) and not p.get("lock"):
-                    p["cuts"].pop("on", None)
-                    if not p["cuts"]:
-                        p.pop("cuts")
         w.selected_cut = None; w._insp_last = "structure"; w.editor.commit(); w.inspector.sync()
         w.say(f"Deleted {c.get('name') or 'the cut'}.", None)
 

@@ -569,6 +569,8 @@ def field(mf, look=None):
 def _contour(g, lo, step, level, edges_fixed=False):
     """The surface at level; edges_fixed: its open edges are not smoothed (pieces that must meet their neighbours)."""
     import pyvista as pv
+    from .diagnose import use_threads
+    use_threads()  # (and VTK's own contour filter: see diagnose.plain_filters)
     img = pv.ImageData(dimensions=g.shape[::-1], spacing=tuple(float(s) for s in step), origin=tuple(float(v) for v in lo))
     img.point_data["d"] = np.ascontiguousarray(g, np.float32).ravel(order="C")
     m = img.contour([float(level)], scalars="d")

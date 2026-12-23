@@ -258,15 +258,18 @@ def test_a_failed_flip_changes_nothing(window, monkeypatch):
     assert (r["lo"][0], r["hi"][0]) == (nx - 1 - 20, nx - 1 - 10) and not errs, errs
 
 
-def test_history_after_a_flip_starts_with_the_new_object_numbers(window):
+def test_history_after_a_flip_has_the_new_object_numbers(window):
+    """(2026-12-24: the Undo steps move along with the flip; before, they were thrown away.)"""
     from test_structure_settings import run_for, wait_for
     app, win, errs = window; pid = one_particle(win); run_for(app, 1.0)
-    changed = 0
+    changed = 0; n = len(win.editor.history.states); assert n > 1
     for axes in (("z",), ("y", "z"), ("x",)):
         was = win.parts_panel.part(pid)["target"]["component"]
         wait_for(win, lambda: win.flip_volume(axes)); run_for(app, 1.2)
         changed += win.parts_panel.part(pid)["target"]["component"] != was
-        assert not win.editor.history.can_undo and len(win.editor.history.states) == 1
+        now = win.parts_panel.part(pid)["target"]["component"]; steps = win.editor.history.states
+        assert win.editor.history.can_undo and len(steps) == n
+        assert all(p["target"]["component"] == now for s in steps for p in s["shots"] if p["id"] == pid)
     assert changed and not errs, errs
 
 

@@ -173,7 +173,7 @@ def test_the_methods_say_a_model_was_fitted_and_how_it_was_drawn_close_up():
     spec = {"models": [m], "classes": {"f#1": {"name": "Flagella"}}}; ds = SimpleNamespace(classes={1: dict(key=M.key_of(m), kind="model")})
     s = methods._model_words(spec, ds)[0]
     assert "fitted into one object of Flagella" in s and "61 % of the model lies inside it" in s and "by hand" not in s
-    assert "close up, as ribbons (cartoon)" in s
+    assert "from close up as a cartoon (ribbons)" in s
     fit["moved"] = True; assert "then moved by hand" in methods._model_words(spec, ds)[0]
     m["place"].pop("fit"); assert "placed by hand" in methods._model_words(spec, ds)[0]
 

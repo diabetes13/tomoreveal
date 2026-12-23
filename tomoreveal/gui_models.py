@@ -1498,7 +1498,10 @@ def clip_model(win, mid, how):
     pid = win.selected_part if win.parts_panel.part(win.selected_part) is not None else None
     if pid is not None:
         c["only_in"] = [pid]
-    win.spec.setdefault("cuts", []).append(c); win.editor.commit()
+    win.spec.setdefault("cuts", []).append(c)
+    if pid is None:
+        cm.on_everywhere(win.spec, c["id"])
+    win.editor.commit()
     if win.steps.currentIndex() != win.STEP_MOVIE:
         win.show_step(win.STEP_MOVIE)
     select_cut(win, c["id"])

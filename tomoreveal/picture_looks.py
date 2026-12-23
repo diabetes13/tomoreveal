@@ -78,6 +78,10 @@ class PictureLooks:
         # together (the usual case, a part change) are one group; groups at different stages are added one after another:
         # f = f(without them), then for each group g: f = (1 - w_g) * f + w_g * f(with the groups so far and g).
         pres = {kk: w for kk, w in getattr(self, "_presence", {}).items() if kk in shown}
+        if getattr(self, "_under", None) is not None:  # 2026-12-24: a close-up's faded neighbours shade what is in focus
+            q = round(float(self._under[1]), 3)  # only as much as they show (a pink membrane was dark brown among them)
+            seen = {kk for kk, act, _ in acts if act.GetVisibility()}
+            pres.update({kk: q * pres.get(kk, 1.0) for kk in getattr(self, "_layer_shown", ()) if kk not in seen})
         groups = {}
         for kk, w in pres.items():
             groups.setdefault(round(w, 3), []).append(kk)

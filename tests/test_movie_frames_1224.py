@@ -459,3 +459,18 @@ def test_random_movies(ds):
         bad = next((i for i in range(len(x)) if not _near(x[i], y[i])), None)
         assert bad is None, (seed, p["type"], bad, [k for k in x[bad] if not _near(x[bad][k], y[bad].get(k))])
     assert splits > 40
+
+
+# ---- in the window
+from test_navigate import pump, window  # noqa: E402,F401 (fixture)
+
+
+def test_duplicate_with_an_arrow_and_a_cut_is_one_undo_step(window):
+    app, win, errors = window; pid = next(p["id"] for p in win.spec["shots"] if p["type"] == "overview")
+    cut = cm.new_cut("half", win.st.ds.shape); cut["only_in"] = [pid]; win.spec["cuts"] = [cut]
+    a = an.new_arrow([10, 20, 5], parts=[pid]); a["lock"] = True; win.spec["annotations"] = [a]; win.editor.commit(select=pid); pump(app)
+    was = copy.deepcopy(win.spec); win.editor.duplicate(pid); pump(app)
+    new = win.spec["shots"][[p["id"] for p in win.spec["shots"]].index(pid) + 1]["id"]
+    assert [x["show"]["parts"] for x in win.spec["annotations"]] == [[pid], [new]] and win.spec["cuts"][0]["only_in"] == [pid, new]
+    win.editor.undo(); pump(app)
+    assert all(win.spec[k] == was[k] for k in ("shots", "annotations", "cuts")) and not errors

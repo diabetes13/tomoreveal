@@ -20,7 +20,7 @@ LINE_COLOURS = (("own colour", "own"), ("darker colour", "darker"), ("black", "b
 BY = (("its own colour", "own"), ("height (Z)", "height"), ("distance to…", "distance"), ("curvature", "curvature"),
       ("size of each object", "size"))
 RAMPS = (("viridis", "viridis"), ("cividis", "cividis"), ("magma", "magma"))  # colour-blind-safe ramps
-SIZES = (("diameter", "diameter"), ("volume", "volume"))
+SIZES = (("size across", "diameter"), ("segmented volume", "volume"))
 COLOUR_DEFAULTS = dict(by="own", to=None, within=20.0, size="diameter", ramp="viridis", reverse=None)
 SURFACE_OPACITY = 0.4
 LINE_PUSH = 0.3  # voxels: lines sit this far outside the surface they were made from, so the surface never covers them
@@ -264,7 +264,8 @@ def measure_name(cb, names=None):
         return f"distance to {other}", "nm"
     if by == "curvature":
         return "mean curvature", "1/nm"
-    return ("volume", "nm³") if cb.get("size") == "volume" else ("diameter", "nm")
+    # 2026-12-24: "diameter" was wrong for long objects (a 3.6 nm thick filament got 138 nm), "volume" for hollow ones
+    return ("segmented volume", "nm³") if cb.get("size") == "volume" else ("size", "nm")
 
 
 def _unit_scale(units, nm):
@@ -379,7 +380,9 @@ def methods_words(cb, struct_name, lo, hi, names, nm):
     name, u = measure_name(cb, names)
     if nm is None:
         u = {"nm": "voxels", "1/nm": "1/voxel", "nm³": "voxels³"}[u]
-    what = {"size": f"the {name} of each object", "height": "height", "distance": f"the {name}",
+    size = ("the segmented volume of each object (a hollow object: its wall)" if cb.get("size") == "volume" else
+            "the size of each object (the mean of the two longest sides of its box along X, Y and Z)")
+    what = {"size": size, "height": "height", "distance": f"the {name}",
             "curvature": "mean curvature"}[cb["by"]]
     return f"Colours of {struct_name} show {what} ({_num(lo)}–{_num(hi)} {u}, {cb.get('ramp') or 'viridis'} colour ramp)"
 

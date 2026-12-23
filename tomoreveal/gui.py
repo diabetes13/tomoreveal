@@ -199,6 +199,9 @@ def build_gui(args):
             for t, d in THEMES:
                 a = QtG.QAction(t, self, checkable=True); a.triggered.connect(lambda _=False, d=d: self.set_theme(d))
                 self.theme_group.addAction(a); tm.addAction(a); self.theme_acts[d] = a
+            a = QtG.QAction("Side panel", self, checkable=True); a.setChecked(True); a.setShortcut(QtG.QKeySequence("F9"))
+            a.setToolTip("Show or hide the panel on the left, so the picture has more room (F9). A step at the left edge brings it back.")
+            a.setStatusTip(a.toolTip()); a.toggled.connect(self.show_side_panel); view.addAction(a); self.panel_act = a
             nm = view.addMenu("Moving around in the preview")
             for key, text in (("nav/swap_buttons", "Swap left and right drag (rotate with the right button)"),
                               ("nav/invert_wheel", "Turn the mouse wheel the other way to zoom in")):
@@ -292,6 +295,19 @@ def build_gui(args):
                     self.say("Double-click a structure to choose the point the view turns around.")
                 self.editor.record()
             self.sync_turning(); self.prev.update()
+
+        def show_side_panel(self, on):
+            """View ▸ Side panel (F9): the step's own panel, or its room for the picture (2026-12-24, small windows)."""
+            sizes = self.hsplit.sizes()
+            if on == (not self.steps.panel.isHidden()):
+                return
+            if on:
+                w = getattr(self, "_panel_w", self.steps.panel.minimumWidth())
+                self.steps.panel.setVisible(True); self.hsplit.setSizes([w, max(200, sizes[1] - w), sizes[2]])
+            else:
+                self._panel_w = sizes[0]
+                self.steps.panel.setVisible(False); self.hsplit.setSizes([0, sizes[0] + sizes[1], sizes[2]])
+            self.schedule(0)
 
         def set_turning(self, key):
             """View ▸ Turning: free or upright, stored in the project (one undo step)."""

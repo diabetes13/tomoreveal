@@ -136,6 +136,9 @@ class Steps(QtC.QObject):
         self.currentChanged.emit(i)
 
     def _clicked(self, i):
+        act = getattr(self.panel.window(), "panel_act", None)
+        if act is not None and not act.isChecked():  # the hidden side panel comes back with its step
+            act.setChecked(True)
         if i == self._current:
             self.reselected.emit(i)
         else:

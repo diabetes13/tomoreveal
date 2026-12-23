@@ -316,7 +316,7 @@ class ProjectManager(QtC.QObject):
     def ask_revert(self):
         """True to go back to the saved version. Saving is not offered: it would overwrite what one goes back to."""
         box = QtW.QMessageBox(self.win); box.setWindowTitle("TomoReveal"); box.setIcon(QtW.QMessageBox.Question)
-        box.setText("Revert to the saved version? Your changes since then are lost; Undo does not bring them back.")
+        box.setText("Revert to the saved version? Your changes since then are lost.")
         b_back = box.addButton("Revert", QtW.QMessageBox.DestructiveRole); b_no = box.addButton("Cancel", QtW.QMessageBox.RejectRole)
         box.setDefaultButton(b_no); box.setEscapeButton(b_no); box.exec()
         return box.clickedButton() is b_back

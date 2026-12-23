@@ -48,7 +48,7 @@ def load_volume(path):
         raise UserError(f"{os.path.basename(path)} is empty, cut off or not a {kind} file, so it cannot be read. "
                         "Save or copy it again and add it once more.") from exc
     if a.ndim != 3:
-        raise UserError(f"{os.path.basename(path)}: expected a 3D volume, found shape {a.shape}")
+        raise UserError(f"{os.path.basename(path)} is not a 3D volume (its size is {' x '.join(map(str, a.shape[::-1]))}). Add the whole stack in one file.")
     if a.size == 0:
         raise UserError(f"{os.path.basename(path)} holds no voxels (its size is {' x '.join(map(str, a.shape[::-1]))}), "
                         "so it cannot be read. Save or copy it again and add it once more.")

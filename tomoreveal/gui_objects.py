@@ -134,7 +134,7 @@ def go_row(panel, pid, p, form):
     from .storyboard import hidden_in
     if p.get("type") == "focus" or not hidden_in(p):
         return
-    cb = _combo(ob.GO_STYLES, ob.go_of(p), "How the structures this part hides go, and come back after it: fade (as "
-                "always), shrink towards their middle, sink into the slice, or pop (at once)")
+    cb = _combo(ob.GO_STYLES, ob.go_of(p), "How the structures this part hides go, and come back after it: fade, "
+                "shrink towards their middle, sink into the slice, or pop (at once)")
     cb.activated.connect(lambda i: panel.set(pid, "go", None if cb.itemData(i) == "fade" else cb.itemData(i)))
-    form.addRow("Hidden ones go by", cb)
+    form.addRow("Structures leave by", cb)

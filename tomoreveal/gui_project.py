@@ -138,8 +138,8 @@ class ProjectManager(QtC.QObject):
         self.act_import_parts.setToolTip("Bring in parts exported from another project (.trparts), after the part under "
                                          "the playhead")
         from .gui_prefs import clear_cache
-        self.act_clear_pieces = m.addAction("Clear the movie cache...", lambda: clear_cache(self.win))
-        self.act_clear_pieces.setToolTip("Remove the kept pieces of earlier movies (Preferences ▸ Reuse unchanged parts "
+        self.act_clear_pieces = m.addAction("Remove kept movie pieces...", lambda: clear_cache(self.win))
+        self.act_clear_pieces.setToolTip("Remove the kept pieces of earlier movies (Edit ▸ Preferences ▸ Reuse unchanged parts "
                                          "of a movie); your movies are not touched")
         h = mb.addMenu("Help"); self.help_menu = h
         h.addAction("Show log folder", lambda: QtG.QDesktopServices.openUrl(QtC.QUrl.fromLocalFile(pj.logs_dir())))
@@ -316,8 +316,8 @@ class ProjectManager(QtC.QObject):
     def ask_revert(self):
         """True to go back to the saved version. Saving is not offered: it would overwrite what one goes back to."""
         box = QtW.QMessageBox(self.win); box.setWindowTitle("TomoReveal"); box.setIcon(QtW.QMessageBox.Question)
-        box.setText("Go back to the saved version? Your changes since then are lost.")
-        b_back = box.addButton("Go back", QtW.QMessageBox.DestructiveRole); b_no = box.addButton("Cancel", QtW.QMessageBox.RejectRole)
+        box.setText("Revert to the saved version? Your changes since then are lost; Undo does not bring them back.")
+        b_back = box.addButton("Revert", QtW.QMessageBox.DestructiveRole); b_no = box.addButton("Cancel", QtW.QMessageBox.RejectRole)
         box.setDefaultButton(b_no); box.setEscapeButton(b_no); box.exec()
         return box.clickedButton() is b_back
 
@@ -429,7 +429,7 @@ class ProjectManager(QtC.QObject):
         try:
             pj.write_atomic(path, pj.with_file_facts(self.data(), path))
         except OSError as exc:
-            self.win.say(f"Could not save the project: {exc}", "err"); return False
+            self.win.say(f"Could not save the project in {os.path.dirname(path)} ({exc.strerror or exc}). Use File ▸ Save as... to save it in another folder.", "err"); return False
         self.path = path; self.win.settings.setValue("project_dir", os.path.dirname(path)); self._add_recent(path)
         self.mark_saved(); self.win.say(f"Saved {os.path.basename(path)}.", "ok")
         return True

@@ -29,7 +29,7 @@ def part_icon(part, size=12):
     pm = QtG.QPixmap(size, size); pm.fill(QtG.QColor(part_colour(part)))
     return QtG.QIcon(pm)
 
-_MESSAGE = {False: {"err": "#c62828", "ok": "#2e7d32"},   # readable on a light window
+_MESSAGE = {False: {"err": "#c62828", "ok": "#2a7030"},   # readable on a light window
             True: {"err": "#ff7b72", "ok": "#56d364"}}    # readable on a dark window
 
 

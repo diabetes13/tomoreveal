@@ -144,6 +144,7 @@ def clear_cache(win, ask=True):
 
 def ask_clear(win, used):
     """(tests replace this)"""
-    r = QtW.QMessageBox.question(win, "TomoReveal", f"Remove the kept pieces of movies ({used / 1e9:.1f} GB)? Your movies "
-                                 "are not touched; the next movie is made from the start.")
+    from . import gui_widgets as gw
+    r = gw.question(win, "TomoReveal", f"Remove the kept pieces of movies ({used / 1e9:.1f} GB)? Your movies "
+                                 "are not touched; the next movie is made from the start.", "Remove")
     return r == QtW.QMessageBox.Yes

@@ -1004,7 +1004,7 @@ def voxel_mask(mf, look, place, vox, shape):
     free = free_memory()
     if free is not None and need > 0.6 * free:  # review 2026-12-09: no check, many GB for a big model on a fine grid
         raise UserError(f"The model covers {int(np.prod(b - a)):,} voxels of the tomogram, too many to place with the "
-                        f"memory free now ({free / 1e9:.1f} GB). Use the Data step's Size: half, or a smaller model.")
+                        f"memory free now ({free / 1e9:.1f} GB). Set 'Open at' to half size in the Data step, or use a smaller model.")
     xs, ys, zs = (np.arange(a[i], b[i]) for i in range(3))
     Z, Y, X = np.meshgrid(zs, ys, xs, indexing="ij")
     pts = np.stack([X.ravel(), Y.ravel(), Z.ravel()], 1).astype(float)

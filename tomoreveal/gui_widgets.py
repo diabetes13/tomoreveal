@@ -13,6 +13,19 @@ def to_qimage(a):
     return QtG.QImage(a.tobytes(), w, h, ch * w, fmt).copy()
 
 
+def question(parent, title, text, yes="Yes", no="Cancel"):
+    """A question whose buttons say what they do; QMessageBox.Yes or .No (also for Esc). (Tests replace this.)"""
+    box = QtW.QMessageBox(QtW.QMessageBox.Question, title, text, QtW.QMessageBox.NoButton, parent)
+    b = box.addButton(yes, QtW.QMessageBox.AcceptRole); c = box.addButton(no, QtW.QMessageBox.RejectRole)
+    box.setDefaultButton(c); box.setEscapeButton(c); box.exec()
+    return QtW.QMessageBox.Yes if box.clickedButton() is b else QtW.QMessageBox.No
+
+
+def swatch_css(colour):
+    """The style of a small button showing a colour; the zeros undo the application's least sizes, which cut it off."""
+    return f"background:{colour}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px"
+
+
 def fmt_time(t):
     t = int(round(t))
     return f"{t // 60} min {t % 60:02d} s" if t >= 90 else f"{t} s"
@@ -188,7 +201,7 @@ class Worker(QtC.QThread):
         except UserError as exc:
             self.error = exc; self.failed.emit(str(exc))
         except Exception as exc:
-            self.error = exc; traceback.print_exc(); self.failed.emit(f"{type(exc).__name__}: {exc}")
+            self.error = exc; traceback.print_exc(); self.failed.emit(f"Something unexpected went wrong ({type(exc).__name__}: {exc}). The details are in the log (Help ▸ Show log folder).")
 
     def let_go(self):
         """Nothing hears its signals any more (the window closes). Only those with something connected: PySide warns

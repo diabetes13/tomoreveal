@@ -39,7 +39,7 @@ def structure_points(mf, look, vox):
     gs = g[::stride, ::stride, ::stride]
     ijk = np.argwhere(gs >= level)[:, ::-1] * stride  # (x y z grid index)
     if not len(ijk):
-        raise UserError("The structure has nothing inside its surface to fit (for a map: lower its contour).")
+        raise UserError("The model has nothing inside its surface to fit. For a density map, lower its Contour in the model's settings.")
     return lo + ijk * np.asarray(step) - mf.centre()
 
 
@@ -169,13 +169,13 @@ def fit_into(mf, look, mask, offset, vox, cancelled=None, point=None):
         f += 1
     mk = np.ascontiguousarray(mask[::f, ::f, ::f]) if f > 1 else mask
     if mk.sum() < 4:
-        raise UserError("That object is too small to fit a structure into.")
+        raise UserError("That object is too small to fit a model into. Click a larger one, or Shift-click to put the model there.")
     S = _Scorer(P, mk, vox * f)
     cands = _candidates(S)
     scored = []
     for i, R in enumerate(cands):
         if cancelled and i % 200 == 0 and cancelled():
-            raise UserError("Cancelled: the structure was not moved.")
+            raise UserError("Cancelled: the model was not moved.")
         scored.append((S.score(R, S.centre_for(R)), i))
     scored.sort(reverse=True)
     top = []
@@ -195,13 +195,13 @@ def fit_into(mf, look, mask, offset, vox, cancelled=None, point=None):
     fits.sort(key=lambda d: -d["match"])
     note = ""
     if Ls > SIZE_OFF * Lo:
-        note = f"The structure is {Ls:.0f} nm long, the object {Lo:.0f} nm: part of the structure is outside it."
+        note = f"The model is {Ls:.0f} nm long, the object {Lo:.0f} nm: part of the model is outside it."
     elif Lo > SIZE_OFF * Ls:
-        note = f"The structure is {Ls:.0f} nm long, the object {Lo:.0f} nm: it fills only part of the object."
+        note = f"The model is {Ls:.0f} nm long, the object {Lo:.0f} nm: it fills only part of the object."
     if note and not near:  # (a long fibre or a membrane says nothing about binning)
         note += binned_hint(Ls, Lo)
     if near:
-        note = (f"The object is much longer than the structure ({Lo:.0f} nm, the structure {Ls:.0f} nm): it was "
+        note = (f"The object is much longer than the model ({Lo:.0f} nm, the model {Ls:.0f} nm): it was "
                 "fitted near your click.")
     return dict(fits=fits, note=note, lengths=[round(Ls, 1), round(Lo, 1)], near=near)
 

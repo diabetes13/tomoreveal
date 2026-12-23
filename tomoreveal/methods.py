@@ -117,7 +117,7 @@ def _tomogram_words(spec, ds):
 def _surface_words(spec, ds):
     """'with 15 smoothing steps and softening level 0' (+ exceptions per structure) and the flat-sheet clause."""
     from collections import Counter
-    from .volumes import FLAT
+    from .volumes import FLAT, SOFTEN_SIGMA, SOFTEN_STEPS
     shown = _shown_structures(spec, ds)
     if not shown:
         return None, None
@@ -126,14 +126,17 @@ def _surface_words(spec, ds):
     base_sm = Counter(sm.values()).most_common(1)[0][0]
     plain = [so[k] for k in so if so[k] != FLAT] or [0]
     base_so = Counter(plain).most_common(1)[0][0]
-    main = f"with {base_sm} smoothing step{'s' if base_sm != 1 else ''} and softening level {base_so}"
+    def blurred(level):
+        s = SOFTEN_SIGMA.get(int(level or 0))
+        return f"the mask first blurred (Gaussian, σ = {s:g} voxel{'s' if s != 1 else ''}) and {SOFTEN_STEPS[int(level)]} more smoothing steps" if s else "the mask not blurred"
+    main = f"with {base_sm} Taubin smoothing step{'s' if base_sm != 1 else ''}" + (f", {blurred(base_so)}" if base_so else "")
     other = []
     for k, name, _ in shown:
         bits = []
         if sm[k] != base_sm:
             bits.append(f"{sm[k]} steps")
         if so[k] != base_so and so[k] != FLAT:
-            bits.append(f"softening level {so[k]}")
+            bits.append(blurred(so[k]))
         if bits:
             other.append(f"{name}: " + ", ".join(bits))
     if other:

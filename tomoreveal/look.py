@@ -199,7 +199,7 @@ LOOK_GROUPS = (("Lit", ("soft", "dark", "ceramic", "glass", "clay", "shiny", "wa
                ("Drawn", ("cel", "cartoon", "pastel_poster", "painted")),
                ("Classic", ("classic",)))
 LOOK_NOTES = {
-    "classic": "As in earlier versions: lit colours on black.",
+    "classic": "Lit colours on black, without soft shadows or outlines.",
     "soft": "White background, soft shadows in creases, thin outlines.",
     "dark": "Soft shadows and gentle lighting on a black background, no outlines.",
     "ceramic": "Solid, matte and pale like a porcelain model: deep soft shadows, cream membranes, no outlines.",

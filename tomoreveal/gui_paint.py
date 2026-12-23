@@ -3,6 +3,8 @@ colour family of one structure (Structures step, section In the look). Every cha
 so the look becomes your own ("Custom") unless the values still match a look; a structure's family is not part of the
 look (look.set_family)."""
 from PySide6 import QtGui as QtG
+
+from .gui_widgets import swatch_css
 from PySide6 import QtWidgets as QtW
 
 from . import look as lk
@@ -10,7 +12,7 @@ from .gui_look import _quiet, _setv, _slider
 
 PAINT_KEYS = ("granulation", "edge_pool", "outline_wobble", "paper")
 PAINTED_RESOLUTION = 12.0  # Å: models' molecular surface in the Painted look (PLAN-looks 8.6: 10-15 Å)
-MOLECULES_HINT = "To fill the scene with molecules, add models (Data ▸ Models), for example from a particle list."
+MOLECULES_HINT = "To put molecules in the scene, add models (Movie step, Models)."
 
 
 def painted_anywhere(spec):
@@ -143,8 +145,7 @@ def sync_families(win, only=None):
         hd = (fams.get(cur) or {}).get("hue", dict(lk.FAMILIES).get(cur)) if cur else None
         hue.setEnabled(cur is not None)
         c = QtG.QColor.fromHsvF((float(hd) % 360) / 360.0, 0.55, 0.85) if hd is not None else QtG.QColor("#cccccc")
-        hue.setStyleSheet(f"background:{c.name()}; border:1px solid palette(mid); border-radius:3px; "
-                          "min-height: 0px; min-width: 0px; padding: 0px")
+        hue.setStyleSheet(swatch_css(c.name()))
 
 
 def ask_hue(win, hue):

@@ -421,7 +421,7 @@ def part_rows(panel, pid, p, form):
     for b in boxes:
         b.toggled.connect(lambda on, b=b: put(on, b))
     form.addRow("Cuts in this part", flow_row(*boxes))
-    mv = cm.moves_of(p)
+    mv = cm.moves_of(p); first = next((c for c in cs if c["id"] in on), None)
     for c in cs:
         if c["id"] not in on:
             continue
@@ -436,9 +436,13 @@ def part_rows(panel, pid, p, form):
         combo.setToolTip(f"How {name} moves during this part. It ends where its own settings put it; before this part it "
                          "waits at its start, and afterwards it stays where it ended.")
         ease = QtW.QComboBox(); ease.addItem("Gently", "gentle"); ease.addItem("Steadily", "steady")
-        ease.setCurrentIndex(1 if m.get("ease") == "steady" else 0); ease.setEnabled(m["kind"] != "none")
+        ease.setCurrentIndex(1 if m.get("ease") == "steady" else 0)
+        if m["kind"] == "none":  # (never setVisible(True) here: without a parent yet it would open as a window)
+            ease.hide()
         ease.setToolTip("Gently: the cut starts and stops slowly. Steadily: the same speed from start to end.")
-        here = QtW.QPushButton("Start = as it is now"); here.setVisible(m["kind"] == "custom")
+        here = QtW.QPushButton("Start = as it is now")
+        if m["kind"] != "custom":
+            here.hide()
         here.setToolTip(f"Remember where {name} is now as the start of the move. Then change the cut itself: that is "
                         "where the move ends.")
 
@@ -460,7 +464,7 @@ def part_rows(panel, pid, p, form):
             panel.win.say("Start remembered. Now change the cut (select it in the Movie step's Cuts list): that is where it ends.", "ok")
         combo.currentIndexChanged.connect(changed); ease.currentIndexChanged.connect(changed); here.clicked.connect(set_here)
         lab = QtW.QLabel(name); lab.setToolTip(f"How {name} moves during this part")
-        form.addRow("Moves", flow_row(lab, combo, ease, here))
+        form.addRow("Cut moves" if c is first else "", flow_row(lab, combo, ease, here))
 
 
 def frame_edges(c, grid):

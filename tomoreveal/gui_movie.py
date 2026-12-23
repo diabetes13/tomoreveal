@@ -17,8 +17,6 @@ from .transitions import ease_curve, transition_of
 TYPE_NAMES = {"slide": "slides", "overview": "overviews", "focus": "close-ups", "hold": "holds", "card": "cards", "path": "camera paths",
               "clip": "video clips"}
 
-ADD_ENTRIES = (("Slide up through the slices", "slide_up"), ("Slide back, revealing the segmentation", "reveal"),
-               ("Overview", "overview"), ("View from here", "view"), ("One slice, zoomed in", "slice_close"), ("Hold (pause)", "hold"))
 # PLAN-3.7 10.2: + Add part ▸ Reveal ▸ ...
 REVEAL_ENTRIES = (("Slide back, revealing the segmentation", "reveal"), ("A wall sweeps along X", "reveal_x"),
                   ("A wall sweeps along Y", "reveal_y"), ("Walls close in", "walls_close"), ("A box opens", "box_open"))
@@ -845,40 +843,9 @@ class MovieEditor(QtC.QObject):
 
     # ---- menus ----
     def fill_add_menu(self, menu, after=None):
-        menu.clear(); info = self.win.info or {}
-        has_t, has_s = bool(info.get("has_tomogram")), bool(info.get("has_segmentation"))
-        for text, kind in ADD_ENTRIES:
-            if kind == "reveal":  # PLAN-3.7 10.2: the reveals in a short menu
-                sub = menu.addMenu("Reveal"); sub.setEnabled(has_s); sub.setToolTip("" if has_s else "needs a segmentation")
-                self.fill_reveal_menu(sub, after)
-                continue
-            a = menu.addAction(text, lambda kind=kind: self.add(kind, after))
-            need = "needs a tomogram" if kind == "slide_up" and not has_t else "needs a segmentation" if kind == "reveal" and not has_s else ""
-            a.setEnabled(not need); a.setToolTip(need)
-            if kind == "slice_close":
-                a.setToolTip("One slice on its own, zoomed in: draw a frame around the area on the slice (shown from the "
-                             "top); the camera flies in and that area fills the picture. Esc cancels.")
-                a.setEnabled(has_t)
-            if kind == "view":
-                a.setToolTip("A still view with its own camera position; drag in the preview to change it. "
-                             "Two of them in a row make the camera fly from one to the other.")
-            if kind == "overview":
-                sub = menu.addMenu("Close-up of"); sub.setEnabled(has_s); sub.setToolTip("" if has_s else "needs a segmentation")
-                self._fill_closeups(sub, after)
-                a = menu.addAction("Peel away...", lambda: self.peel_away(after)); a.setEnabled(has_s)
-                a.setToolTip("A part of its own in which a structure fades away slowly, leaving what is inside it"
-                             if has_s else "needs a segmentation")
-        self.fill_path_menu(menu, after)
-        menu.addSeparator()
-        for text, kind in CARD_ENTRIES:
-            a = menu.addAction(text, lambda kind=kind: self.add(kind, after))
-            a.setToolTip({"title_card": "A card with a title at the start of the movie",
-                          "end_card": "A 'Thank you' card at the end of the movie",
-                          "card": "An empty card at the playhead, for any text or pictures"}[kind])
-        from . import gui_clips  # PLAN-3.7 15
-        a = menu.addAction("Video clip\u2026", lambda: gui_clips.add(self.win, after))
-        a.setToolTip("A movie file as a part: a clip exported from another TomoReveal movie, or any video")
-        menu.setToolTipsVisible(True)
+        """+ Add part under the timeline and in a part's right-click menu: the Movie step's menu."""
+        from .gui_gallery import fill_part_menu
+        fill_part_menu(self.win, menu, after)
 
     def fill_model_menu(self, menu, after=None):
         """2026-12-16 + Add a part ▸ Zoom into a model: for each model, a zoom-in in which it fades in while the camera
@@ -1489,7 +1456,7 @@ class PartsPanel(QtW.QWidget):
         cap = RichText(p.get("caption", ""), p.get("caption_runs"), single=True,
                        placeholder="text shown at the bottom while this part plays",
                        tip="The caption of this part, shown at the bottom while it plays. Select words and use B, I, x² or x₂ "
-                           "to style them (13.2)")
+                           "to style them")
         cap.textChanged.connect(lambda txt: self.set(pid, "caption", txt))
         cap.finished.connect(lambda: self.set(pid, "caption_runs", cap.runs())); add("Caption", cap); r["caption"] = cap
         from .gui_overlays import part_overlay_row
@@ -2115,7 +2082,7 @@ class PartsPanel(QtW.QWidget):
         ek = _combo(EFFECTS + ((OLD_SECTION,) if ef["kind"] == "section" else ()), ef["kind"],
                     lambda v: self._fx(pid, "effect", rebuild=True, kind=v))
         ek.setToolTip("Grow in: the objects appear gradually. To show an object's inside, add a cut that moves through it "
-                      "(Structures step, Cuts).")
+                      "(Movie step, Cuts).")
         ws = [ek]
         if ef["kind"] == "section":
             ws.append(_combo(SECTION_DIRS, ef.get("direction", "slices"), lambda v: self._fx(pid, "effect", rebuild=True, direction=v)))

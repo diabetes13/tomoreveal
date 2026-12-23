@@ -147,7 +147,7 @@ def path_rows(panel, pid, p, form):
         form.addRow("Follow", _row(lab, b, rev))
         from .paths import STEADINESS
         sv = p.get("steadiness")
-        items = list(STEADINESS) + ([] if sv is not None else [("follows every bend (as before 3.5)", -1)])
+        items = list(STEADINESS) + ([] if sv is not None else [("follows every bend", -1)])
         near = -1 if sv is None else min(STEADINESS, key=lambda it: abs(it[1] - float(sv)))[1]
         stc = _combo(items, near, lambda v: (panel.set(pid, "steadiness", None if v < 0 else float(v), rebuild=True)))
         stc.setToolTip("How calmly the camera moves: close follows the bends of the membrane, very steady glides along its overall line")
@@ -302,7 +302,7 @@ def path_rows(panel, pid, p, form):
     ha.setToolTip("The camera holds still at the last point for this long before the next part")
     calm = QtW.QCheckBox("calm flights in and out"); calm.setChecked(bool(p.get("auto_flight")))
     calm.setToolTip("The flights into and out of the path take as long as they need to turn gently (less than 2° per frame, "
-                    "up to 4 s). Off: half a second, as before 3.6. Only when the transition is set to automatic.")
+                    "up to 4 s). Off: half a second. Only when the transition is set to automatic.")
     calm.toggled.connect(lambda on: panel.set(pid, "auto_flight", bool(on) or None))
     form.addRow("Ends", _row(hb, ha, calm))
     show = QtW.QCheckBox("show the path in the preview"); show.setChecked(bool(p.get("show_path_in_preview", True)))

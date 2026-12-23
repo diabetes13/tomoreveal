@@ -10,7 +10,7 @@ from PySide6 import QtCore as QtC, QtWidgets as QtW
 from . import edits
 from . import models as M
 from .gui_icons import set_icon
-from .gui_widgets import when_set, when_slid
+from .gui_widgets import when_set, when_slid, swatch_css
 from .common import UserError
 from .gui_clicks import Mode
 
@@ -573,7 +573,7 @@ def _structure_name(win, k):
 class FitModel(Mode):
     """Click the object the structure belongs to: it is fitted into that object by its shape (fitting.fit_into).
     Shift-click: its middle just goes there. Esc: it stays where it is."""
-    message = "Click the object this structure belongs to: TomoReveal fits it in. Shift-click: just put it there."
+    message = "Click the object this model belongs to: TomoReveal fits it in. Shift-click: just put it there."
 
     def __init__(self, mid):
         self.mid = mid
@@ -591,10 +591,10 @@ class FitModel(Mode):
             p, _on = ren.point_under(float(fx), float(fy)) if hit is None else (hit[1], True)
             if p is None:
                 win.say("Click on the picture.", "err"); return True
-            m["place"] = M.put_at(p, m.get("place")); win.editor.commit(); win.say("Put the structure there.", "ok")
+            m["place"] = M.put_at(p, m.get("place")); win.editor.commit(); win.say("Put the model there.", "ok")
             return False
         if hit is None:
-            win.say("Click on a structure: the object the structure belongs to.", "err"); return True
+            win.say("Click on a structure: the object the model belongs to.", "err"); return True
         k, pos = hit
         if ds.pick_component(k, pos) is None:
             win.say("No object there: click on a structure.", "err"); return True
@@ -670,7 +670,7 @@ def fit_model(win, mid, structure, point, then=None):
     except UserError as exc:
         win.say(str(exc), "err"); return
     vox, look, name = voxel(win), m.get("look"), _structure_name(win, k)
-    win.say(f"Fitting {m.get('name') or 'the structure'} into the {name} object you clicked ...")
+    win.say(f"Fitting {m.get('name') or 'the model'} into the {name} object you clicked ...")
     got = {}
     done = _Done(win)
 
@@ -699,7 +699,7 @@ def fit_model(win, mid, structure, point, then=None):
         except UserError as exc:
             got["error"] = str(exc)
         except Exception as exc:  # noqa: BLE001
-            got["error"] = f"The structure could not be fitted: {exc}"
+            got["error"] = f"The model could not be fitted: {exc}"
         finally:
             done.finished.emit()
     import threading
@@ -714,7 +714,7 @@ def score_of(f, near):
 
 def score_words(f, near):
     pct = round(100 * score_of(f, near))
-    return f"{pct} % of the structure inside it" if near else f"{pct} % match"
+    return f"{pct} % of the model inside it" if near else f"{pct} % match"
 
 
 def fit_rows(win, form, mid, place):
@@ -758,11 +758,11 @@ def fit_rows(win, form, mid, place):
     btns = []
     for i, f in enumerate(fits):
         b = QtW.QPushButton(f"Fit {i + 1}: {round(100 * score_of(f, fit.get('near')))} %"); b.setCheckable(True); b.setChecked(i == ch and not fit.get("moved"))
-        b.setToolTip("Use this fit. The fits are the best different ways the structure fills the object (a blob can "
+        b.setToolTip("Use this fit. The fits are the best different ways the model fills the object (a blob can "
                      "fit two ways round); the number is how well it matches the object's shape, or, for an object much "
-                     "longer than the structure, how much of the structure lies inside it.")
+                     "longer than the model, how much of the model lies inside it.")
         b.clicked.connect(lambda _=False, i=i: choose(i)); btns.append(b)
-    ee = QtW.QPushButton("End for end"); ee.setToolTip("Turn the structure half way round, so its two ends swap "
+    ee = QtW.QPushButton("End for end"); ee.setToolTip("Turn the model half way round, so its two ends swap "
                                                        "(for example when its anchor should sit in the membrane)")
     ee.clicked.connect(lambda _=False: flip())
     again = QtW.QPushButton("Fit again"); again.setToolTip("Fit it into the same object again (for example after a new "
@@ -958,7 +958,7 @@ def model_rows(win, form, key):
     if lead is None:
         place = m.get("place") or {}
         fitb = QtW.QPushButton("Fit into an object…")  # 2026-12-14
-        fitb.setToolTip("Click the segmented object this structure belongs to (a ribosome, a membrane protein): it is "
+        fitb.setToolTip("Click the segmented object this model belongs to (a ribosome, a membrane protein): it is "
                         "turned and moved until it fills that object best. Shift-click: its middle just goes there.")
         fitb.clicked.connect(lambda _=False: win.clicks.start(FitModel(mid)))
         click = QtW.QPushButton("Stand on a surface…")
@@ -1202,8 +1202,8 @@ def words(spec, key):
     mk = M.marker_of(M.find(spec, key.split(":", 1)[1].split("#")[0]) if ":" in key else None)  # 2026-12-15
     if not shown:
         mark = {"box": "a box", "outline": "a box's edges", "dot": "a dot"}.get(mk)
-        return (f"The model itself is in no part yet: {mark} marks where it is. Add a zoom-in to show it (+ Add a "
-                "part ▸ Zoom into a model)." if mark else "The model is in no part: it is not in the movie.")
+        return (f"The model itself is in no part yet: {mark} marks where it is. Add a zoom-in to show it (+ Add part "
+                "▸ Zoom into a model)." if mark else "The model is in no part: it is not in the movie.")
     nums = [ids.index(p["id"]) + 1 for p in shown]; runs = []
     for n in nums:
         if runs and n == runs[-1][1] + 1:
@@ -1777,7 +1777,7 @@ def part_chain_rows(panel, pid, p, form):
             op.lineEdit().setToolTip(op.toolTip())
             op.valueChanged.connect(lambda v, c=c, key=key: set_chain_look(win, pid, key, c, opacity=v / 100.0))
             sw = QtW.QPushButton(""); sw.setFixedSize(22, 22); col = cl.get(c, {}).get("colour")
-            sw.setStyleSheet(f"background:{col}; border:1px solid palette(mid); min-height: 0px; min-width: 0px; padding: 0px" if col else
+            sw.setStyleSheet(swatch_css(col) if col else
                              "min-height: 0px; min-width: 0px; padding: 0px")  # (else the app's own least height cut it off)
             sw.setText("" if col else "…")
             sw.setToolTip(f"A colour of its own for {name} in this part only (right-click: back to its usual colour)")

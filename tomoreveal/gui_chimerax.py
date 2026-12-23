@@ -38,7 +38,7 @@ class Ask(QtW.QDialog):
         self.boxes["structures"].toggled.connect(lambda on: self.boxes["cut"].setEnabled(on and bool(has.get("shown"))))
         row = QtW.QHBoxLayout(); row.addWidget(QtW.QLabel("Save in")); self.folder = QtW.QLineEdit(start or os.path.expanduser("~"))
         self.folder.setToolTip("The folder for the ChimeraX files and the clip you record (a folder of their own is made in it)")
-        pick = QtW.QPushButton("Choose…"); pick.setToolTip("Choose another folder"); pick.clicked.connect(self._pick)
+        pick = QtW.QPushButton("Choose..."); pick.setToolTip("Choose another folder"); pick.clicked.connect(self._pick)
         row.addWidget(self.folder, 1); row.addWidget(pick); v.addLayout(row)
         self.note = QtW.QLabel(""); self.note.setWordWrap(True); self.note.setStyleSheet(DIM); v.addWidget(self.note)
         bb = QtW.QDialogButtonBox(); v.addWidget(bb)

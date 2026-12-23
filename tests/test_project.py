@@ -492,7 +492,7 @@ def test_revert_has_a_question_of_its_own(work, asked, tmp_path):
 def test_closing_during_a_movie_also_asks_about_unsaved_changes(work, asked, monkeypatch):
     from PySide6 import QtWidgets
     app, win, d = work; log, answers = asked
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: log.append("movie") or QtWidgets.QMessageBox.Yes)
+    monkeypatch.setattr("tomoreveal.gui_widgets.question", lambda *a, **k: log.append("movie") or QtWidgets.QMessageBox.Yes)
     win.name_le.setText("half"); win.make_movie()
     assert win.gen is not None
     while win.gen is not None and win.progress.value() < 3:

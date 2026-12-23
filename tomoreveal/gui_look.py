@@ -3,6 +3,8 @@ import math
 
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
+from .gui_widgets import swatch_css
+
 from .gui_numbers import NumberEdit
 from . import look as lk
 from .gui_fold import Section
@@ -103,7 +105,7 @@ class LookControls(QtC.QObject):
         self.preset = QtW.QComboBox()
         for t, d in lk.PRESETS:
             self.preset.addItem(t, d)
-        self.preset_tip = ("Default: as in earlier versions. Simple: one light. Soft: soft shadows in creases (ambient "
+        self.preset_tip = ("Default: fixed lights that can't be adjusted. Simple: one light. Soft: soft shadows in creases (ambient "
                            "occlusion, for the whole picture). Full: soft plus slice shadows. Flat: colours only, no shading.")
         self.preset.setToolTip(self.preset_tip)
         self.preset.activated.connect(lambda j: self.set_preset(self.preset.itemData(j)))
@@ -137,7 +139,7 @@ class LookControls(QtC.QObject):
         self.ssao.setToolTip("How far the soft shadows of the Soft and Full lighting reach"); f.addRow("Soft shadow size", self.ssao)
         subhead(f, "On the tomogram slice")
         self.slice_sh = QtW.QCheckBox("Structures cast shadows on the tomogram slice")
-        self.slice_sh.setToolTip("Soft shadows on the slice, as if lit from the direction above")
+        self.slice_sh.setToolTip("Soft shadows on the slice, as if lit from the direction set under Lighting")
         self.slice_sh.toggled.connect(lambda v: self.set_shadow("slice", on=bool(v))); f.addRow(self.slice_sh)
         self.sh_strength = _slider(0, 100, lambda v: f"{v} %", lambda v: self.set_shadow("slice", strength=v / 100))
         self.sh_soft = _slider(0, 20, lambda v: f"{v}", lambda v: self.set_shadow("slice", softness=float(v)))
@@ -240,8 +242,8 @@ class LookControls(QtC.QObject):
             w.setEnabled(not default and li["preset"] != "flat")
         self.ssao.setEnabled(li["preset"] in ("soft", "full"))
         self.light_note.setVisible(False)  # (3.5: shown as the preset's tooltip)
-        self.preset.setToolTip((self.preset_tip + "\n\n" + ("Default lighting is the one of earlier versions; choose another preset to change the "
-                                "direction and amounts. The direction also sets where slice shadows fall." if default else
+        self.preset.setToolTip((self.preset_tip + "\n\n" + ("To change the direction and amounts, choose another lighting than Default. "
+                                "The direction also sets where slice shadows fall." if default else
                                 "Soft shadows in creases (ambient occlusion) work on the whole picture, not per structure."
                                 if li["preset"] in ("soft", "full") else "")).strip())
         sh = L["shadows"]
@@ -250,7 +252,7 @@ class LookControls(QtC.QObject):
         has_t = bool((self.win.info or {}).get("has_tomogram"))
         for w in (self.slice_sh, self.sh_strength, self.sh_soft):
             w.setEnabled(has_t)
-        self.slice_sh.setToolTip("Soft shadows on the slice, as if lit from the direction above" if has_t else "Needs a tomogram")
+        self.slice_sh.setToolTip("Soft shadows on the slice, as if lit from the direction set under Lighting" if has_t else "Needs a tomogram")
         ok, why = self.win.st.real_shadows_ok, self.win.st.real_shadows_note
         _quiet(self.real_sh, lambda: self.real_sh.setChecked(bool(sh["real"]["on"]) and ok))
         self.real_sh.setEnabled(ok and not default); self.real_strength.setEnabled(ok and not default)
@@ -274,11 +276,10 @@ def style_rows(win, form, key):
     for t, d in lk.STYLES:
         kind.addItem(t, d)
     kind.setCurrentIndex(max(0, kind.findData(st["kind"])))
-    kind.setToolTip("Normal: as before. Outlined: flat colour with dark outlines. Dots: the surface drawn as dots. "
-                    "Glossy: shiny plastic, metal or glass. Mesh: the surface's triangles as lines (you see what is inside). "
-                    "Mesh over surface: a see-through surface with its mesh on top. Square mesh: lines where the surface "
-                    "crosses evenly spaced planes along X, Y and Z. Mesh styles have no soft shadows and no outline. "
-                    "Shiny material: plastic, jelly, pearl or metal for this structure, with the Shiny look's light.")
+    kind.setToolTip("Normal: smooth and lit. Outlined: flat colour, dark outlines. Dots: the surface as dots. Glossy: plastic, "
+                    "metal or glass. Mesh: lines only, so you see inside. Mesh over surface: lines on a see-through surface. "
+                    "Square mesh: evenly spaced lines along X, Y and Z. Shiny material: plastic, jelly, pearl or metal (needs "
+                    "the Shiny look). Mesh styles have no soft shadows and no outline.")
     opts = QtW.QWidget(); h = FlowLayoutOf(opts)  # one flow per row (a flow inside a flow does not wrap): its first
     cbw = QtW.QWidget(); ch = FlowLayoutOf(cbw)   # item is the row's own combo, the rest are its options
 
@@ -636,7 +637,7 @@ class Look35Controls(QtC.QObject):
         _setv(self.bright, 100 * float(L.get("brightness", 1.0))); _setv(self.strength, 100 * float(L.get("colour_strength", 1.0)))
         mode = lk.membrane_look(L); self.mem_col.setVisible(mode != "own")
         col = L["glass_colour"] if mode == "glass" else (L["membrane_colour"] or lk.solid_colour(w.spec))
-        self.mem_col.setStyleSheet(f"background:{col}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px")
+        self.mem_col.setStyleSheet(swatch_css(col))
         self.mem_form.setRowVisible(self.glass_line, bool(L["glass"]))
         self.reach.setEnabled(L["shadow"] != "none"); self.ocol.setEnabled(L["outline"] != "off"); self.between.setEnabled(L["outline"] != "off")
         self.outline_small.setEnabled(L["outline"] != "off")
@@ -653,7 +654,7 @@ def _row(*ws):
 def membrane_row(win, form, key, name, label="In the look"):
     """'Treat as membrane' of one structure (Structures step): see-through with the Glass looks."""
     cb = QtW.QCheckBox("Treat as membrane"); cb.setChecked(lk.is_membrane(win.spec, key, name))
-    cb.setToolTip("With 'See-through membranes' (Look step), this structure is drawn pale and see-through")
+    cb.setToolTip("Tick it for a membrane: the Look step's Membranes settings (see-through, cream, smoother) then apply to this structure")
 
     def put(on):
         win.spec["classes"].setdefault(key, {})["membrane"] = bool(on); win.schedule()

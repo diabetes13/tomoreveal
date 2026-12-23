@@ -26,7 +26,7 @@ KIND_TIPS = {
     "rock": "The camera swings back and forth around the axis by the angle below and ends where it began.",
     "wobble": "The axis itself circles slowly, leaning by the angle below, like a coin settling; it starts and ends calmly.",
     "bank": "The picture tilts around the viewing direction by the angle below and comes back.",
-    "wiggle": "Small calm circles of the viewing direction around the object (as before).",
+    "wiggle": "Small calm circles of the viewing direction around the object.",
 }
 
 

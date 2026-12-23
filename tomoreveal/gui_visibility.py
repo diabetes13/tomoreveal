@@ -2,6 +2,8 @@
 hides it in the whole movie or in the selected part only (`part["each"][key] = "hide"`, faded by `storyboard.part_visibility`)."""
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
+from .gui_widgets import swatch_css
+
 from . import edits, storyboard as sb
 from .parts import opacity_in
 from .gui_theme import DIM, part_colour
@@ -201,7 +203,7 @@ class PartEyes(QtW.QWidget):
         hidden = sb.hidden_in(part) if part is not None else set()
         for k, e in self.eyes.items():
             sc = w.spec["classes"].get(k, {}); on = bool(sc.get("show", True))
-            e["sw"].setStyleSheet(f"background:{sc.get('color', '#888')}; border:1px solid palette(mid); min-height: 0px; min-width: 0px; padding: 0px")
+            e["sw"].setStyleSheet(swatch_css(sc.get('color', '#888')))
             e["name"].setText(sc.get("name", k)); e["name"].setStyleSheet("" if on else DIM)
             share = opacity_in(part).get(k, 1.0) if part is not None else 1.0
             e["op"].blockSignals(True); e["op"].setValue(int(round(100 * share))); e["op"].blockSignals(False)

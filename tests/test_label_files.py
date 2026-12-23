@@ -113,7 +113,7 @@ def test_an_unreadable_volume_file_gets_a_plain_message(tmp_path, name, content)
     import tomoreveal as tr
     from tomoreveal.common import UserError
     p = tmp_path / name; p.write_bytes(content)
-    with pytest.raises(UserError, match="cannot be read|expected a 3D volume") as err:
+    with pytest.raises(UserError, match="cannot be read|not a 3D volume") as err:
         load_volume(str(p))
     assert "Error" not in str(err.value)
     st = tr.Studio(headless=True)

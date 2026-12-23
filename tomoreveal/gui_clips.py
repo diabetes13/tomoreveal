@@ -141,7 +141,7 @@ def ask_export(win, pid):
     folder = os.path.abspath(os.path.expanduser(win.folder_le.text().strip() or win.st.outdir))
     base = os.path.splitext(win.movie_name())[0] + "_clip.mp4"
     path = QtW.QLineEdit(os.path.join(folder, base)); path.setToolTip("Where the clip is saved (an MP4 file)")
-    pick = QtW.QPushButton("Choose…"); pick.setToolTip("Choose the file")
+    pick = QtW.QPushButton("Choose..."); pick.setToolTip("Choose the file")
 
     def choose():
         f, _ = QtW.QFileDialog.getSaveFileName(d, "Export as a clip", path.text(), "MP4 movie (*.mp4)")
@@ -150,7 +150,7 @@ def ask_export(win, pid):
     pick.clicked.connect(choose)
     form.addRow("File", _pair(path, pick))
     qual = QtW.QComboBox(); qual.addItem("as Make movie", "movie"); qual.addItem("draft (fast)", "draft")
-    qual.setToolTip("As Make movie: the size and anti-aliasing chosen there. Draft: half size, quick to make.")
+    qual.setToolTip("As Make movie: the size and smooth edges chosen there. Draft: half size, quick to make.")
     form.addRow("Quality", qual)
     labels = QtW.QCheckBox("With the labels (legend, scale bar, captions)"); labels.setChecked(True)
     labels.setToolTip("Off: the picture only, with your arrows and text")
@@ -200,12 +200,12 @@ def export(win, pid=None):
     if not any(q.get("on", True) for q in parts):
         win.say("Those parts are switched off: switch one on to export it.", "err"); return
     path = got["path"]
-    if os.path.exists(path) and not win.ask_left_out(f"{os.path.basename(path)} already exists. Replace it?"):
+    if os.path.exists(path) and not win.ask_left_out(f"{os.path.basename(path)} already exists. Replace it?", "Replace"):
         return
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
     except OSError as exc:
-        win.say(f"Cannot use that folder: {exc}", "err"); return
+        win.say(f"TomoReveal can't use the folder {os.path.dirname(path)} ({exc.strerror or exc}). Choose another folder.", "err"); return
     from .common import __version__
     from .overlays import voxel_size
     from .parts import part_name

@@ -45,7 +45,7 @@ def _pick(win, fx, fy):
     try:
         p = win.st.pick_at(win.spec_for(), fx, fy)
     except Exception as exc:
-        win.say(f"Could not pick: {exc}", "err"); return None
+        win.say(f"TomoReveal could not tell what you clicked ({exc}). Click again.", "err"); return None
     if not p.get("found"):
         win.say("Nothing there. Click directly on a coloured structure.", "err"); return None
     return p

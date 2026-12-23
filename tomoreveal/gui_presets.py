@@ -250,8 +250,8 @@ class PresetsPanel(QtC.QObject):
 
     def ask_delete(self, name):
         """Deleting a saved look asks first: it is gone from every project."""
-        return QtW.QMessageBox.question(self.win, "Delete the look", f"Delete your look '{name}'? It is gone from every project.",
-                                        QtW.QMessageBox.Yes | QtW.QMessageBox.Cancel, QtW.QMessageBox.Cancel) == QtW.QMessageBox.Yes
+        from . import gui_widgets as gw
+        return gw.question(self.win, "Delete the look", f"Delete your look '{name}'? It is gone from every project.", "Delete") == QtW.QMessageBox.Yes
 
     def sync(self):
         """Mark the look in use (none when it was changed), and the background."""
@@ -311,10 +311,11 @@ class PresetsPanel(QtC.QObject):
             _store(presets); self.rebuild_mine()
 
     def _ask_save(self):
+        from . import gui_widgets as gw
         name, ok = QtW.QInputDialog.getText(self.win, "Save this look", "Name of the look:")
         if ok and name.strip():
-            if name.strip() in saved_presets() and QtW.QMessageBox.question(
-                    self.win, "Save this look", f"Replace your look '{name.strip()}'?") != QtW.QMessageBox.Yes:
+            if name.strip() in saved_presets() and gw.question(
+                    self.win, "Save this look", f"Replace your look '{name.strip()}'?", "Replace") != QtW.QMessageBox.Yes:
                 return
             self.save(name)
 

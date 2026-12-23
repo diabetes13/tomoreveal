@@ -38,7 +38,7 @@ def test_truncated_mrc_gets_a_clear_message(tmp_path):
     p = str(tmp_path / "cut.mrc"); write_mrc(p, np.zeros((20, 30, 30), np.float32), 1.0)
     with open(p, "r+b") as f:
         f.truncate(1024 + 500)
-    with pytest.raises(UserError, match="cut off|expected a 3D volume"):
+    with pytest.raises(UserError, match="cut off|not a 3D volume"):
         load_volume(p)
 
 

@@ -179,20 +179,89 @@ class GalleryTile(QtW.QAbstractButton):
 
 
 # (kind, name, line). "closeup", "path", "card" and "reveal" (10.2) open a short menu; "pick" waits for a click in the preview.
-PART_TILES = (("slide_up", "Slide up", "Through the slices"),
-              ("reveal", "Reveal", "Slide back, a wall sweeping, a box opening"),
-              ("overview", "Overview", "The whole volume, turning"),
-              ("closeup", "Close-up", "Of one structure"),
-              ("model", "Zoom into a model", "The model fades in as you come close"),
-              ("pick", "Close-up of what I click", "Click a structure in the preview"),
-              ("peel", "Peel away\u2026", "A structure fades, showing what is inside"),
-              ("section", "Painted cross-section", "Cut across, seen face on, painted"),
-              ("view", "View from here", "A still view, as the camera is now"),
-              ("slice_close", "One slice, zoomed in", "Draw the area on the slice"),
-              ("path", "Camera path", "Along a structure, or through points"),
-              ("hold", "Hold", "A pause"),
-              ("card", "Card", "Title, thank you, or your own text"),
-              ("clip", "Video clip\u2026", "A movie file: a clip from another movie"))
+# In groups: slices; structures; the camera; cards and files (None: a line between groups).
+PART_GROUPS = ((("slide_up", "Slide up", "Through the slices"),
+                ("reveal", "Reveal", "Slide back, a wall sweeping, a box opening"),
+                ("slice_close", "One slice, zoomed in", "Draw the area on the slice")),
+               (("overview", "Overview", "The whole tomogram, turning"),
+                ("closeup", "Close-up", "Of one structure"),
+                ("pick", "Close-up of what I click", "Click a structure in the preview"),
+                ("model", "Zoom into a model", "The model fades in as you come close"),
+                ("peel", "Peel away\u2026", "A structure fades, showing what is inside"),
+                ("section", "Painted cross-section", "Cut across, seen face on, painted")),
+               (("view", "View from here", "A still view, as the camera is now"),
+                ("path", "Camera path", "Along a structure, or through points"),
+                ("hold", "Hold", "A pause")),
+               (("card", "Card", "Title, thank you, or your own text"),
+                ("clip", "Video clip\u2026", "A movie file: a clip from another movie")))
+PART_TILES = tuple(t for g in PART_GROUPS for t in g)
+SUBMENUS = ("closeup", "path", "card", "reveal", "model")  # these open a menu of their own
+
+
+def why_not(win, kind):
+    """Why a kind of part can't be added now ("" when it can)."""
+    if win.spec is None:
+        return "load data first"
+    info = win.info or {}
+    if kind in ("slide_up", "slice_close") and not info.get("has_tomogram"):
+        return "needs a tomogram"
+    if kind in ("reveal", "closeup", "pick", "peel", "section") and not info.get("has_segmentation"):
+        return "needs a segmentation"
+    return "add a model first" if kind == "model" and not _models_of(win.spec) else ""
+
+
+def fill_submenu(win, kind, m, after=None):
+    """The entries of a kind of part that has several."""
+    ed = win.editor; m.clear()
+    if win.spec is None:
+        return
+    if kind == "closeup":
+        ed._fill_closeups(m, after)
+    elif kind == "path":
+        ed.fill_path_menu(m, after)
+    elif kind == "reveal":  # PLAN-3.7 10.2
+        ed.fill_reveal_menu(m, after)
+    elif kind == "model":  # 2026-12-16
+        ed.fill_model_menu(m, after)
+    else:
+        from .gui_movie import CARD_ENTRIES
+        for text, k in CARD_ENTRIES:
+            m.addAction(text, lambda k=k: ed.add(k, after))
+
+
+def add_kind(win, kind, after=None):
+    """Add a part of a kind without a menu of its own."""
+    ed = win.editor
+    if win.spec is None:
+        return
+    if kind == "peel":  # 2026-12-15: a part of its own, no longer under Close-up
+        ed.peel_away(after)
+    elif kind == "section":  # PLAN-looks 8.4
+        ed.add_section(after)
+    elif kind == "pick":
+        ed.pick_closeup(after)
+    elif kind == "clip":  # PLAN-3.7 15
+        from . import gui_clips
+        gui_clips.add(win, after)
+    else:
+        ed.add(kind, after)
+
+
+def fill_part_menu(win, menu, after=None):
+    """The same menu under the timeline and in a part's right-click menu as in the Movie step."""
+    menu.clear(); menu.setToolTipsVisible(True)
+    for i, group in enumerate(PART_GROUPS):
+        if i:
+            menu.addSeparator()
+        for kind, name, _line in group:
+            why = why_not(win, kind); icon = QtG.QIcon(kind_picture(kind, 40, 24)); text = name + (f"  ({why})" if why else "")
+            if kind in SUBMENUS:
+                sub = menu.addMenu(icon, text); sub.setToolTipsVisible(True); a = sub.menuAction()
+                if not why:
+                    fill_submenu(win, kind, sub, after)
+            else:
+                a = menu.addAction(icon, text, lambda kind=kind: add_kind(win, kind, after))
+            a.setEnabled(not why); a.setToolTip(PartGallery.TIPS[kind])
 
 
 class PartGallery(QtW.QWidget):
@@ -202,7 +271,7 @@ class PartGallery(QtW.QWidget):
 
     TIPS = {"slide_up": "The slice moves up through the tomogram",
             "reveal": "Show the segmentation: the slice slides back, a wall sweeps along X or Y, walls close in, or a box opens",
-            "overview": "The whole volume, turning (spin, rock, or still)",
+            "overview": "The whole tomogram, turning (spin, rock, or still)",
             "closeup": "The camera moves in to one structure: choose which",
             "model": "The camera flies in to a model you added (Models list): its box gives way to the model itself, "
                      "while zooming or after it, with a scale bar for its size",
@@ -225,7 +294,7 @@ class PartGallery(QtW.QWidget):
     def __init__(self, win):
         super().__init__(); self.win = win; self.entries = {}; self.subs = {}
         lay = QtW.QHBoxLayout(self); lay.setContentsMargins(0, 0, 0, 0)
-        self.button = QtW.QToolButton(); self.button.setText("+  Add a part")
+        self.button = QtW.QToolButton(); self.button.setText("+  Add part")
         self.button.setPopupMode(QtW.QToolButton.InstantPopup); self.button.setToolButtonStyle(QtC.Qt.ToolButtonTextOnly)
         self.button.setSizePolicy(QtW.QSizePolicy.Expanding, QtW.QSizePolicy.Fixed)
         self.button.setToolTip("Add a part to the movie. It goes after the part under the playhead.")
@@ -233,64 +302,33 @@ class PartGallery(QtW.QWidget):
         variant(self.button, "tonal")
         self.menu = QtW.QMenu(self.button); self.menu.setToolTipsVisible(True); self.button.setMenu(self.menu)
         lay.addWidget(self.button)
-        for kind, name, line in PART_TILES:
-            tip = self.TIPS[kind] + ". It goes after the part under the playhead."
-            if kind in ("closeup", "path", "card", "reveal", "model"):
-                sub = self.menu.addMenu(QtG.QIcon(kind_picture(kind, 40, 24)), name); sub.setToolTipsVisible(True)
-                sub.aboutToShow.connect(lambda kind=kind, sub=sub: self._fill(kind, sub))
-                a = sub.menuAction(); self.subs[kind] = sub
-            else:
-                a = self.menu.addAction(QtG.QIcon(kind_picture(kind, 40, 24)), name)
-                if kind == "pick":
-                    a.setCheckable(True)
-                else:
-                    a.triggered.connect(lambda _=False, kind=kind: self._add(kind))
-            a.setToolTip(tip); a.setStatusTip(line); a.name, a.line, a.why = name, line, ""
-            self.entries[kind] = a
+        for i, group in enumerate(PART_GROUPS):
+            if i:
+                self.menu.addSeparator()
+            for kind, name, line in group:
+                self._entry(kind, name, line)
         self.menu.aboutToShow.connect(self.sync)
+
+    def _entry(self, kind, name, line):
+        tip = self.TIPS[kind] + ". It goes after the part under the playhead."
+        if kind in SUBMENUS:
+            sub = self.menu.addMenu(QtG.QIcon(kind_picture(kind, 40, 24)), name); sub.setToolTipsVisible(True)
+            sub.aboutToShow.connect(lambda: fill_submenu(self.win, kind, sub))
+            a = sub.menuAction(); self.subs[kind] = sub
+        else:
+            a = self.menu.addAction(QtG.QIcon(kind_picture(kind, 40, 24)), name)
+            if kind == "pick":
+                a.setCheckable(True)
+            else:
+                a.triggered.connect(lambda _=False: add_kind(self.win, kind))
+        a.setToolTip(tip); a.setStatusTip(line); a.name, a.line, a.why = name, line, ""
+        self.entries[kind] = a
 
     def sync(self):
         """Grey out the kinds that can't be used now, with the reason in the entry."""
-        info = self.win.info or {}
-        has_t, has_s = bool(info.get("has_tomogram")), bool(info.get("has_segmentation"))
-        no_t, no_s = "needs a tomogram", "needs a segmentation"
-        need = {"slide_up": no_t if not has_t else "", "reveal": no_s if not has_s else "", "slice_close": no_t if not has_t else "",
-                "closeup": no_s if not has_s else "", "pick": no_s if not has_s else "", "path": "",
-                "peel": no_s if not has_s else "", "section": no_s if not has_s else "",
-                "model": "" if _models_of(self.win.spec or {}) else "add a model first",
-                "overview": "", "view": "", "hold": "", "card": "", "clip": ""}
         for kind, a in self.entries.items():
-            why = need[kind] if self.win.spec is not None else "load data first"
-            a.why = why; a.setEnabled(not why); a.setText(a.name + (f"  ({why})" if why else ""))
+            a.why = why_not(self.win, kind); a.setEnabled(not a.why); a.setText(a.name + (f"  ({a.why})" if a.why else ""))
         self.button.setEnabled(self.win.spec is not None)
-
-    def _fill(self, kind, m):
-        ed = self.win.editor; m.clear()
-        if self.win.spec is None:
-            return
-        if kind == "closeup":
-            ed._fill_closeups(m, None)
-        elif kind == "path":
-            ed.fill_path_menu(m, None)
-        elif kind == "reveal":  # PLAN-3.7 10.2
-            ed.fill_reveal_menu(m, None)
-        elif kind == "model":  # 2026-12-16
-            ed.fill_model_menu(m, None)
-        else:
-            from .gui_movie import CARD_ENTRIES
-            for text, k in CARD_ENTRIES:
-                m.addAction(text, lambda k=k: ed.add(k))
-
-    def _add(self, kind):
-        if self.win.spec is not None and kind == "peel":  # 2026-12-15: a part of its own, no longer under Close-up
-            self.win.editor.peel_away()
-        elif self.win.spec is not None and kind == "section":  # PLAN-looks 8.4
-            self.win.editor.add_section()
-        elif self.win.spec is not None and kind == "clip":  # PLAN-3.7 15
-            from . import gui_clips
-            gui_clips.add(self.win)
-        elif self.win.spec is not None:
-            self.win.editor.add(kind)
 
 
 # ---------------------------------------------------------------------------------------------------------------

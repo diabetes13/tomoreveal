@@ -80,6 +80,7 @@ def build_gui(args):
     from .gui_export import ExportControls
     from .gui_render import movie_steps, start_surfaces, surfaces_wanted
     from .encode import output_paths
+    from . import gui_widgets as gw
     from .gui_widgets import Preview, RangeSlider, TipFilter, Worker, fmt_time, to_qimage, while_alive
     QUALITY = [("Draft 960 x 540 (fast)", (960, 540)), ("HD 1920 x 1080", (1920, 1080)), ("4K 3840 x 2160 (slow)", (3840, 2160)),
                ("Square 1080 x 1080", (1080, 1080)), ("Portrait 1080 x 1920", (1080, 1920))]
@@ -228,7 +229,7 @@ def build_gui(args):
                      "point": "The view turns around a point you chose: double-click a structure, or right-click it ▸ "
                               "Turn around here. C goes back to the middle of the segmentation.",
                      "picture": "The view turns around the point in the middle of the picture, which follows when you "
-                                "move or zoom (as before)."}
+                                "move or zoom."}
             for key, text in PIVOTS:
                 a = QtG.QAction(text, self, checkable=True); a.setToolTip(ptips[key]); a.setStatusTip(ptips[key])
                 a.triggered.connect(lambda _=False, key=key: self.set_pivot_choice(key)); self.pivot_group.addAction(a); pv.addAction(a)
@@ -407,7 +408,7 @@ def build_gui(args):
                                               "Drag in the preview to rotate, scroll to zoom.")
             pg = QtW.QGridLayout()
             for i, (name, (tilt, az)) in enumerate(VIEWS.items()):
-                b = QtW.QPushButton(name); b.clicked.connect(lambda _=False, t=tilt, a=az: self.set_view(tilt=t, az=a)); pg.addWidget(b, i // 4, i % 4)
+                b = QtW.QPushButton(name); b.setToolTip(f"Look from {'straight above' if not tilt else f'{tilt}° away from straight above'}" + (f", turned {az}°" if az else "")); b.clicked.connect(lambda _=False, t=tilt, a=az: self.set_view(tilt=t, az=a)); pg.addWidget(b, i // 4, i % 4)
             vl.addLayout(pg)
             self.tilt_s = self._slider(vl, "Tilt", 0, 180, lambda v: self.set_view(tilt=v), lambda v: f"{v}\u00b0")
             self.az_s = self._slider(vl, "Rotate", -180, 180, lambda v: self.set_view(az=v), lambda v: f"{v}\u00b0")
@@ -438,7 +439,7 @@ def build_gui(args):
             b = QtW.QPushButton("Reset"); b.clicked.connect(self.reset_clip); row.addWidget(self.clipfit_cb, 1); row.addWidget(b); cl.addLayout(row)
             g, zl = self._group("Slices in the movie", dpl, "insp_slices_range", True)  # 3.7: the slice sweep's range
             row = QtW.QHBoxLayout(); self.zr_s = RangeSlider(); self.zr_lbl = QtW.QLabel(""); self.zr_lbl.setMinimumWidth(80)
-            self.zr_s.setToolTip("The first and last slice the slice sweep goes through (slide parts that go from the "
+            self.zr_s.setToolTip("The first and last slice of the slide (the slide parts that go from the "
                                  "first to the last slice). The Slices view has buttons to set them at the slice shown.")
             self.zr_s.changed.connect(self._zr_changed); row.addWidget(self.zr_s, 1); row.addWidget(self.zr_lbl); zl.addLayout(row)
             # look
@@ -575,7 +576,7 @@ def build_gui(args):
             self.fps_cb = QtW.QComboBox()  # 3.5: smoother motion
             for t, d in (("30 frames/s", 30), ("60 frames/s", 60)):
                 self.fps_cb.addItem(t, d)
-            self.fps_cb.setToolTip("Smoother motion: 60 fps. Files are about 1.6 times larger and rendering takes twice as long.")
+            self.fps_cb.setToolTip("60 frames/s gives smoother motion. Files are about 1.6 times larger and rendering takes twice as long.")
             self.fps_cb.activated.connect(lambda j: self.spec is not None and (self.spec["output"].__setitem__("fps", int(self.fps_cb.itemData(j))),
                                                                            self.schedule()))
             self.blur_cb = QtW.QCheckBox("Motion blur")
@@ -1204,7 +1205,7 @@ def build_gui(args):
             try:
                 problem = then() if then is not None else ""
             except Exception as exc:  # the data are there all the same
-                traceback.print_exc(); problem = f"{type(exc).__name__}: {exc}"
+                traceback.print_exc(); problem = f"Something unexpected went wrong ({type(exc).__name__}: {exc}). The details are in the log (Help ▸ Show log folder)."
             try:
                 self.st.ensure_renderer()
             except Exception as exc:
@@ -1343,7 +1344,7 @@ def build_gui(args):
                     so.addItem(t)
                 so.setCurrentIndex(next((i for i, (_, d) in enumerate(SURFACES) if d == int(sc.get("soften", 0) or 0)), 0))
                 so.setToolTip("Smoother surface: takes away the bumps and ridges a segmentation leaves, for example on membranes. "
-                              "'Much' can lose parts thinner than 2 voxels. 'Flat sheet' (3.6): a smooth model of a membrane with "
+                              "'Much' can lose parts thinner than 2 voxels. 'Flat sheet': a smooth model of a membrane with "
                               "even thickness; gaps are filled. Use the other levels to show the segmentation as it is.")
 
                 def chose(i, k=k):
@@ -1558,7 +1559,7 @@ def build_gui(args):
             ml.addWidget(self.rto_cb)
             self.part_eyes = PartEyes(self); ml.addWidget(self.part_eyes)  # 3.7 (Q3): hide structures in the selected part
             self.movie_tools = QtW.QVBoxLayout(); self.movie_tools.setContentsMargins(0, 6, 0, 0); ml.addLayout(self.movie_tools)  # (cuts, models)
-            self.sweep_hint = self._note("A slide-up shows only the moving slice; with the tomogram hidden it shows nothing.", ml)
+            self.sweep_hint = self._note("A slide-up shows only the moving slice, and the tomogram is hidden in it, so it shows nothing. Click the part and set Tomogram to show it.", ml)
             self.sweep_hint.setVisible(False)
             self.movie_group.setToolTip("Add, remove, split and reorder parts on the timeline under the preview, or with its right-click menu.")
 
@@ -1759,7 +1760,7 @@ def build_gui(args):
             sync_models(self)
 
         def _paint(self, b, hexc):
-            b.setStyleSheet(f"background:{hexc}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px")
+            b.setStyleSheet(gw.swatch_css(hexc))
 
         def pick_color(self, k, b=None):
             c = QtW.QColorDialog.getColor(QtG.QColor(self.spec["classes"][k]["color"]), self, "Colour")
@@ -2645,14 +2646,14 @@ def build_gui(args):
             there = [os.path.basename(p) for p in list(outs.values()) + [poster_path(path), *paths_for(next(iter(outs.values())))]
                      if os.path.exists(p)]  # the poster, the settings and the methods paragraph are replaced too
             if there and not resume:  # asked once for all of them
-                r = QtW.QMessageBox.question(self, "TomoReveal", f"{', '.join(there)} already exist{'s' if len(there) == 1 else ''} in that "
-                                             f"folder. Replace {'it' if len(there) == 1 else 'them'}?")
+                r = gw.question(self, "TomoReveal", f"{', '.join(there)} already exist{'s' if len(there) == 1 else ''} in that "
+                                             f"folder. Replace {'it' if len(there) == 1 else 'them'}?", "Replace")
                 if r != QtW.QMessageBox.Yes:
                     return
             try:
                 os.makedirs(folder, exist_ok=True)
             except OSError as exc:
-                self.say(f"Cannot use that folder: {exc}", "err"); return
+                self.say(f"TomoReveal can't use the folder {folder} ({exc.strerror or exc}). Choose another folder.", "err"); return
             self.settings.setValue("outdir", folder)
             self.stop_play(); self.project.autosave_now(); self.export.stop()
             self.job = None; self.gen = movie_steps(self, spec, path, resume); self._rendering(True)
@@ -2660,14 +2661,14 @@ def build_gui(args):
             if self.gen is not None:
                 self.render_timer.start()
 
-        def ask_left_out(self, text):
-            return QtW.QMessageBox.question(self, "TomoReveal", text) == QtW.QMessageBox.Yes
+        def ask_left_out(self, text, yes="Make movie"):
+            return gw.question(self, "TomoReveal", text, yes) == QtW.QMessageBox.Yes
 
         def ask_resume(self, part, same):
             """An interrupted movie of this name: True = continue, False = start again, None = do nothing."""
             if not same:
-                r = QtW.QMessageBox.question(self, "TomoReveal", "A movie of this name was interrupted, but the settings, the data or the "
-                                             "program have changed since. Start it again from the beginning?")
+                r = gw.question(self, "TomoReveal", "A movie of this name was interrupted, but the settings, the data or the "
+                                             "program have changed since. Start it again from the beginning?", "Start again")
                 return False if r == QtW.QMessageBox.Yes else None
             box = QtW.QMessageBox(self); box.setWindowTitle("TomoReveal")
             box.setText(f"A movie was interrupted after {part['frames_done']} of {part['total']} frames. Continue it or start again?")
@@ -2761,7 +2762,7 @@ def build_gui(args):
 
         def closeEvent(self, e):
             if self.gen is not None:
-                r = QtW.QMessageBox.question(self, "TomoReveal", "A movie is still being made. Stop it and quit?")
+                r = gw.question(self, "TomoReveal", "A movie is still being made. Stop it and quit?", "Stop and quit", "Keep making it")
                 if r != QtW.QMessageBox.Yes:
                     e.ignore(); return
             if not self.project.confirm_discard("closing TomoReveal"):

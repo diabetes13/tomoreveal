@@ -3,6 +3,8 @@ resizing items in the preview, and the voxel size in the Data step."""
 import numpy as np
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
+from .gui_widgets import swatch_css
+
 from .gui_numbers import NumberEdit
 from . import edits, overlays as ov
 from .gui_theme import DIM
@@ -379,7 +381,7 @@ class OverlayControls(QtC.QObject):
         self.cap_col.setCurrentIndex(max(0, self.cap_col.findData(c.get("color", "auto"))))
         _quiet(self.cap_bold, lambda: self.cap_bold.setChecked(bool(c.get("bold"))))
         _quiet(self.cap_fade, lambda: self.cap_fade.setChecked(float(c.get("fade") or 0) > 0))
-        self.cap_fill.setStyleSheet(f"background:{c.get('fill') or '#3a6ea5'}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px")
+        self.cap_fill.setStyleSheet(swatch_css(c.get('fill') or '#3a6ea5'))
         self._notes(items)
         axi = items["axes"]
         _quiet(self.ax_movie, lambda: self.ax_movie.setChecked(bool(axi.get("in_movie"))))

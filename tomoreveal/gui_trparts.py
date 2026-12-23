@@ -27,7 +27,7 @@ def ask_export(win, pid):
     folder = os.path.abspath(os.path.expanduser(win.folder_le.text().strip() or win.st.outdir))
     path = QtW.QLineEdit(os.path.join(folder, os.path.splitext(win.movie_name())[0] + "_parts.trparts"))
     path.setToolTip("Where the parts file is saved (card pictures go into a folder beside it)")
-    pick = QtW.QPushButton("Choose…"); pick.setToolTip("Choose the file")
+    pick = QtW.QPushButton("Choose..."); pick.setToolTip("Choose the file")
 
     def choose():
         f, _ = QtW.QFileDialog.getSaveFileName(d, "Export parts", path.text(), "TomoReveal parts (*.trparts)")

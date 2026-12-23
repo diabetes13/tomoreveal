@@ -6,6 +6,8 @@ import numpy as np
 
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
+from .gui_widgets import swatch_css
+
 from . import annotations as an, edits
 from .gui_theme import DIM
 
@@ -999,13 +1001,13 @@ class AnnotationPanel(QtC.QObject):
             wd.valueChanged.connect(lambda x: put("outline_width", None if abs(x - 1.0) < 1e-9 else float(x)))
             return flow_row(ec, ew, wd)
         head = combo(an.HEAD_SHAPES, st.get("head_shape") or "triangle", "head_shape",
-                     "The shape of the arrowheads: triangle (as before), open V, concave (swept back), round dot or bar")
+                     "The shape of the arrowheads: triangle, open V, concave (swept back), round dot or bar")
         if drawn:
             if a["kind"] in ("curve", "freehand", "line"):
                 f.addRow("Heads", flow_row(combo(HEADS_SHORT, st.get("heads", "end"), "heads", "Arrowheads at the ends of the line"), head))
             if a["kind"] in ("curve", "freehand"):
                 f.addRow("Body", combo(an.BODIES, st.get("body", "line"), "body",
-                                       "A line (as before), or one filled shape that widens from the tail to a big head"))
+                                       "A line, or one filled shape that widens from the tail to a big head"))
                 if st.get("body") == "filled":
                     f.addRow("Edge", edge_row())
             if a["kind"] in ("ellipse", "rect"):  # 13.1: a fill under the line
@@ -1013,7 +1015,7 @@ class AnnotationPanel(QtC.QObject):
                 fc.setCurrentIndex(1 if st.get("shape_fill") not in (None, "none") else 0); fc.setToolTip("Fill the shape with a colour")
                 fw = QtW.QToolButton(); fw.setFixedSize(26, 22); fw.setToolTip("Choose the fill colour from a colour wheel")
                 if st.get("shape_fill") not in (None, "none"):
-                    fw.setStyleSheet(f"background:{st['shape_fill']}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px")
+                    fw.setStyleSheet(swatch_css(st['shape_fill']))
                 else:
                     from .gui_icons import set_icon
                     set_icon(fw, "palette", 16)
@@ -1039,7 +1041,7 @@ class AnnotationPanel(QtC.QObject):
             col.addItem("own colour", st["color"]); col.setCurrentIndex(col.count() - 1)
         wheel = QtW.QToolButton(); wheel.setFixedSize(26, 22)
         shown = st.get("fill") if not arrow and st.get("box") == "fill" else (st.get("color") if st.get("color", "auto") != "auto" else None)
-        wheel.setStyleSheet(f"background:{shown}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px" if shown else "")
+        wheel.setStyleSheet(swatch_css(shown) if shown else "")
         if not shown:  # 3.7: an icon, no emoji
             from .gui_icons import set_icon
             set_icon(wheel, "palette", 16)

@@ -93,7 +93,7 @@ class Navigator:
 
         def open_it():
             w.show_step(w.STEP_MOVIE); w.select_part(pid)
-        w.say(f"You can't zoom here: part {n} is a close-up. Set its zoom in the part's settings.", None, ("Open settings", open_it))
+        w.say(f"You can't zoom here: the view of part {n} is locked. Unlock the part in its settings first.", None, ("Open settings", open_it))
         return True
 
     def _part(self, target):
@@ -273,7 +273,7 @@ class Navigator:
         if kind == "pan" and self.closeup_here() is not None:  # 2026-12-17: a pan in a close-up (or a Hold going on
             cu = self.closeup_here()                            # with it) moves the close-up, not the main view
             if edits.view_locked(cu):
-                self.win.say("The view of this close-up is locked. Untick its lock in the Movie step first.", "err")
+                self.win.say("The view of this close-up is locked. Unlock the part in its settings (Movie step) first.", "err")
                 return True
             kind = "closeup_pan"
         depth = None

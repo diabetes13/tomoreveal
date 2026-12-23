@@ -30,8 +30,8 @@ TEXTS = {
     "text:3D at this slice": "Look at the 3D view with the slice at this depth.",
     "text:Previous": "The slice before (Up arrow or Page Up for 10).",
     "text:Next": "The slice after (Down arrow or Page Down for 10).",
-    "text:Start the slice sweep here": "The movie's slide through the slices starts at this slice.",
-    "text:End the slice sweep here": "The movie's slide through the slices ends at this slice.",
+    "text:Start the slide here": "The movie's slide through the slices starts at this slice.",
+    "text:End the slide here": "The movie's slide through the slices ends at this slice.",
     "text:Add a close-up (point at a structure)": "Adds a close-up of the structure you point at to the movie.",
     "label:Overlay opacity": "How strongly the segmentation colours are drawn over the slice.",
     "label:Show": "Draw the segmentation filled, as outlines, or not at all.",
@@ -215,8 +215,9 @@ def inner_edit(w):
 def apply(root):
     """Give every interactive control under root a tooltip, status tip and "What's this?" text."""
     from PySide6 import QtWidgets as QtW
+    kinds = tuple(getattr(QtW, c) for c in INTERACTIVE)  # (isinstance: twice as fast as inherits, over 2000 widgets per edit)
     for w in root.findChildren(QtW.QWidget):
-        if not any(w.inherits(c) for c in INTERACTIVE) or w.inherits("QScrollBar") or inner_edit(w):
+        if not isinstance(w, kinds) or isinstance(w, QtW.QScrollBar) or inner_edit(w):
             continue
         tip = w.toolTip()
         if not tip:

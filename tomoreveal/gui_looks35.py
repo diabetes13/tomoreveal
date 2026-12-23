@@ -2,6 +2,8 @@
 steps (Cel shading) and where the look's light comes from. Every change goes through Look35Controls.set, so the look
 becomes your own ("Custom") unless the values still match a look."""
 from PySide6 import QtGui as QtG
+
+from .gui_widgets import swatch_css
 from PySide6 import QtWidgets as QtW
 
 from . import look as lk
@@ -211,8 +213,7 @@ class ShadingRows:
         self.form.setRowVisible(self.paleness, L.get("palette") == "pastel")
         paper = L.get("background") in lk.PAPERS; self.form.setRowVisible(self.paper, paper)
         col = lk.background_colour(self.look35.win.spec, self._paper_kind())
-        self.paper.setStyleSheet(f"background:{col}; border:1px solid palette(mid); border-radius:3px; "
-                                 "min-height: 0px; min-width: 0px; padding: 0px")
+        self.paper.setStyleSheet(swatch_css(col))
         steps = kind == "bands"
         _quiet(self.material, lambda: self.material.setCurrentIndex(max(0, self.material.findData(L.get("matcap", "plastic")))))
         self.form.setRowVisible(self.material, kind == "matcap")

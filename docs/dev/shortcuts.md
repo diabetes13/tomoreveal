@@ -15,6 +15,7 @@ here in the same commit.
 | `Ctrl+D` | everywhere (Edit menu, 3.7) | Duplicate the selected part | `gui.Main._menus` |
 | `Alt+Up` `Alt+Down` | Structures step, not in a text field (PLAN-3.7 5.1) | Move the selected structures up / down in the order | `gui_structures.install` |
 | `Esc` | main window | Ends, in this order, the first that is on: a click mode; turning a model with the mouse; editing from above; a drawing tool (back to Select); editing a camera path | `gui.Main.keyPressEvent` |
+| `F9` | everywhere (View menu, 2026-12-24) | Side panel on / off | `gui.Main._menus` |
 | `Ctrl+Shift+P` | everywhere (View menu, 2026-12-13) | Photo mode on / off | `gui.Main._menus` |
 | `Space` | photo mode | Take a picture (saved at once, numbered) | `gui_photo.Photo.key` |
 | `Ctrl+F` | everywhere (Edit menu, 2026-12-13) | Search: puts the cursor in the search field of the app bar | `gui_search.install` |

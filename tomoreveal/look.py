@@ -482,6 +482,19 @@ def set_background(spec, kind):
         style.setdefault("tomogram", {})["show"] = True
 
 
+# short names of membranes in segmentations; only for new projects made in the window (stored with each structure)
+MEMBRANE_NAMES = ("om", "im", "pm", "omm", "imm", "slayer", "bilayer", "tonoplast", "thylakoid", "cristae", "crista", "liposome",
+                  "liposomes", "omv", "omvs", "mvb", "mvbs", "ves")
+
+
+def membrane_name(name):
+    """Whether a structure's name says it is a membrane: as `is_membrane`, and the usual short names (2026-12-24: OM, IM,
+    S-layer and "vesciles" in real sessions)."""
+    import re
+    words = re.findall(r"[a-z]+", (name or "").lower())
+    return is_membrane({}, None, name) or "slayer" in "".join(words) or any(w in MEMBRANE_NAMES or w.startswith("vesc") for w in words)
+
+
 def is_membrane(spec, key, name):
     """Structures drawn see-through with "Glass membranes": ticked per structure, else guessed from the name."""
     c = (spec.get("classes") or {}).get(key) or {}

@@ -161,3 +161,39 @@ def test_a_long_title_stays_on_the_card():
     assert x0 >= 0 and x1 <= 960 and x1 - x0 > 700
     short = sb.new_part("title_card", title="Demo"); a = cards.draw_card(short, (960, 540), get_font)[1]["block:0"]["box"]
     assert a[2] - a[0] < 300
+
+
+def test_a_double_click_on_a_structure_types_its_name(window):
+    from PySide6 import QtGui, QtTest
+    app, win, errors = window; win.show(); win.show_step(win.STEP_STRUCTURES); pump(app)
+    k = list(win._grid_rows)[1]; w = win._grid_rows[k]["w"]; at = QtCore.QPoint(w.width() // 2, w.height() // 2)
+    QtTest.QTest.mouseClick(w, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, at); assert win.selected_structure == k
+    E = QtCore.QEvent.Type  # (a double-click: its second press arrives as a double-click event)
+    for t in (E.MouseButtonDblClick, E.MouseButtonRelease):
+        p, g = QtCore.QPointF(at), QtCore.QPointF(w.mapToGlobal(at)); L = QtCore.Qt.LeftButton
+        app.sendEvent(w, QtGui.QMouseEvent(t, p, g, L, L, QtCore.Qt.NoModifier))
+    pump(app)
+    assert win.selected_structure == k and win.sname_le.edit.textCursor().hasSelection() and not errors
+    QtTest.QTest.mouseClick(w, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, at); assert win.selected_structure is None
+
+
+def test_the_first_overview_keeps_one_size_when_it_spins(window):
+    app, win, errors = window; p = win.spec["shots"][-1]; assert p["type"] == "overview" and p["motion"] == "none"
+    s = copy.deepcopy(win.spec); s["shots"][-1].update(motion="spin", angle=360); plan = sb.build_plan(s, win.st.ds)
+    d = [f["pose"]["dist"] for f in plan.frames if f["part"] == p["id"] and f["phase"] == "main"]
+    assert max(d) / min(d) < 1.001 and not errors
+
+
+def test_a_long_part_name_leaves_its_switch_in_view(window):
+    app, win, errors = window; win.show(); win.show_step(win.STEP_MOVIE)
+    key = next(c["key"] for c in win.st.ds.classes.values()); win.spec["classes"][key]["name"] = "Close-up of the long " * 6
+    win.editor.add_closeup(key, ""); pump(app); r = win.parts_panel.rows[win.selected_part]
+    assert "long" in r["name"].text() and r["on"].mapTo(r["box"], QtCore.QPoint(r["on"].width(), 0)).x() <= r["box"].width()
+    assert r["box"].width() <= win.steps.panel.width() and not errors
+
+
+def test_the_usual_short_names_are_membranes():
+    from tomoreveal.look import is_membrane, membrane_name
+    assert all(membrane_name(n) for n in ("OM", "IM", "Slayer", "S-layer", "Vescile", "dark vesciles", "light ves", "Extra membrane", "ER", "OMM 2"))
+    assert not any(membrane_name(n) for n in ("Flagella", "Ribosomes", "actin", "PG", "MT", "int fila", "Omega", "image", "BACK", ""))
+    assert not is_membrane({}, "k", "OM"), "projects made before are drawn as they were"

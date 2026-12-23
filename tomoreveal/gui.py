@@ -1320,10 +1320,17 @@ def build_gui(args):
                     apply_look(self.spec, "soft")
                     set_item(self.spec, "legend", fixed=True, empty_rows="close")  # 3.6: one box size; rows that leave fade (legend_fixed); 3.7: hidden rows close up
                     self.spec["view_mode"] = "free"  # free rotation: new projects turn like a ball (the user's answer)
+                    from .look import is_membrane, membrane_name
+                    for key, sc in self.spec["classes"].items():  # OM, IM, S-layer ...: ticked as membranes from the start
+                        if membrane_name(sc.get("name")) and not is_membrane(self.spec, key, sc.get("name")):
+                            sc["membrane"] = True
                     self.spec["return_to_overview"] = False  # the movie ends on its last part (the user's choice)
                     for part in self.spec.get("shots", []):  # and still overviews (3.5: the user's choice)
                         if part.get("type") == "overview" and part.get("motion") == "rock" and part.get("view") is None:
                             part["motion"] = "none"
+                            part.update(steady_zoom=True, centre="shown", ease_start="gentle", auto_flight=True)
+                            # (2026-12-24: as an overview added by hand; without them a spin of this part moved the camera
+                            # in and out by 60 % and washed the colours out)
                     if info.get("has_tomogram"):  # after slide up and slide back, only the segmentation (the user's choice)
                         for part in self.spec.get("shots", [])[2:]:
                             if part.get("type") in ("slide", "overview", "focus", "hold", "path"):
@@ -1724,7 +1731,7 @@ def build_gui(args):
                 for x in (cb, colb):
                     h.addWidget(x)
                 h.addWidget(txt, 1); h.addWidget(count)
-                rw.clicked.connect(lambda k=k: gui_structures.row_clicked(self, k))  # (Ctrl / Shift: several, 5.3)
+                rw.clicked.connect(lambda k=k: gui_structures.row_clicked(self, k)); rw.renamed.connect(lambda k=k: gui_structures.row_renamed(self, k))  # (Ctrl / Shift: several, 5.3)
                 rw.setContextMenuPolicy(QtC.Qt.CustomContextMenu)
                 rw.customContextMenuRequested.connect(lambda pos, k=k: self._struct_menu(k, pos))
                 self.struct_list.addWidget(rw)

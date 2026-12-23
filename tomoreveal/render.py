@@ -216,6 +216,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self.bar_actor, self.last_rects = None, {}
         self._card_cache = {}
         self._depth, self._depth_ok, self._last_id = None, False, None  # scene_depth() of the frame just drawn
+        self._under, self._layer_shown, self._scene_only = None, (), False  # 2026-12-24: _draw_others_once
         # show(): the frame on screen, what it showed, and the number of draws when it was drawn (see picking.py)
         self._draws, self._shown_args, self._shown_mark = 0, None, 0
         self.shown_rects, self.shown_path, self.shown_path3d, self.shown_size = {}, None, None, self.size
@@ -607,6 +608,11 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             return blend(a_img, b_img, q, "dissolve", transparent)
         if s.get("card"):
             return self.draw_card(s, spec, size, aa, transparent, annotate)
+        if s.get("cutfrom") is not None:  # 2026-12-24: from the cuts of the part before to this part's (cuts._soft_changes)
+            a_img = self.draw(dict(s, cuts=s["cutfrom"], cutfrom=None), spec, size, aa, transparent, annotate, preview)
+            b_img = self.draw(dict(s, cutfrom=None), spec, size, aa, transparent, annotate, preview)
+            from .layers import blend
+            return blend(a_img, b_img, float(s["cutm"]), "dissolve", transparent)
         if s.get("backdrop"):  # 2026-12-13 (photo mode): the slice drawn behind every structure, like a background
             s0 = {k: v for k, v in s.items() if k != "backdrop"}
             back = self.draw(dict(s0, cut="none"), spec, size, aa, transparent, False, preview)  # the slice alone
@@ -617,6 +623,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 return out
             al = np.maximum(back[..., 3:4].astype(np.float32), front[..., 3:4].astype(np.float32))
             return np.concatenate([out, al.astype(np.uint8)], axis=2)
+        q = self._layer_share(s)
+        if q is not None:
+            return self._draw_others_once(q, s, spec, size, aa, transparent, annotate, preview)
         inset = self._inset_picture(s, spec, size, aa, transparent, preview)  # 10.5.2 (drawn first: the camera stays the frame's)
         self._depth, self._depth_ok, self._last_id = None, False, None
         if size != self.size:
@@ -705,6 +714,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self._fill_rest = closeup_factor(s, "") if isinstance(mode, dict) else 1.0  # (fills of no structure fade with the others)
         items = self._focus_items(tgt)
         legacy = not isinstance(mode, dict); ocol, oop = others_of(mode)
+        self._fill_grey = (e, {ds.classes[k]["key"] for k, _c in items if k in ds.classes} | set(mode.get("stay") or ())) \
+            if items and not legacy and mode.get("lines") == "fade" and ocol == "grey" else None  # (see _fill_now)
         keep = (mode == "keep") if legacy else (ocol == "keep" and oop >= 0.999)
         vis = s.get("vis") or {}  # hidden in this part (3.6): {key: 0..1}
         all_op = float(min(1.0, max(0.0, style.get("structures_opacity", 1.0))))
@@ -806,6 +817,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             self.pl.show(auto_close=False); self.shown = True
         lit = unlit_to_ambient(self.pl.renderer) if self._real_shadows else []
         try:
+            clouds = self._clouds_apart()  # 2026-12-24: hidden here, laid over the picture below
             self.pl.render()
             fr_img = self.pl.screenshot(None, transparent_background=bool(transparent))
             if transparent:
@@ -813,15 +825,55 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 fr_img = unmixed(fr_img, hex2rgb(bg))
         finally:
             restore_unlit(lit)
+        if clouds:
+            fr_img = self._add_clouds(fr_img, clouds, size, transparent)
         self._depth_ok = True  # scene_depth() may be asked from now on
         fr_img = self._effects(fr_img, s, spec, size, L35, transparent, preview)
+        under, self._under = self._under, None
+        if under is not None:  # (the close-up's other structures, see _draw_others_once)
+            from .layers import blend
+            fr_img = blend(fr_img, under[0], under[1], "dissolve", transparent); s = under[2]
         if inset is not None:
             fr_img = self._put_inset(fr_img, inset, transparent)
-        if not annotate:
+        if not annotate or self._scene_only:
             return fr_img
         img = self.annotate(fr_img, s, spec, size, show_slice, transparent)
         if self._path3d:
             self._project_path(size)
+        return img
+
+    # ---- 2026-12-24: the faded other structures of a close-up as one layer
+    def _layer_share(self, s):
+        """How much of the other structures close-up frame s shows, when they are faded as one layer (new close-ups,
+        others "lines": "fade"); None: drawn as they are (all there, all gone, or an older close-up)."""
+        from .look import closeup_factor
+        m = s.get("others")
+        if not isinstance(m, dict) or m.get("lines") != "fade" or "layer" in m or not self._focus_items(s.get("target")) \
+                or isinstance(s.get("crop"), dict):  # (a slice crop's inset is a picture of its own)
+            return None
+        q = closeup_factor(s, "")
+        return q if 0.002 < q < 0.998 else None
+
+    def _draw_others_once(self, q, s, spec, size, aa, transparent, annotate, preview):
+        """A close-up whose other structures show at q, 0..1: drawn solid with them and once more without, then mixed.
+        See-through surfaces instead added up: a vesicle wrapped in a rough S-layer sat in black murk."""
+        keep = self._scene_only; self._scene_only = True
+        try:
+            b = self.draw(dict(s, others=dict(s["others"], layer=1.0)), spec, size, aa, transparent, annotate, preview)
+        finally:
+            self._scene_only = keep
+        there = {k: a.GetProperty().GetOpacity() for k, a in self.actors.items() if a.GetVisibility()}
+        self._under, self._layer_shown = (b, q, s), set(there)
+        try:
+            img = self.draw(dict(s, others=dict(s["others"], layer=0.0)), spec, size, aa, transparent, annotate, preview)
+        finally:
+            self._under, self._layer_shown = None, ()
+        self.scene_depth()  # (of the picture without them, as see-through structures never were in it)
+        for k, op in there.items():  # what a click asks for afterwards: they are there, faint
+            a = self.actors[k]
+            if not a.GetVisibility():
+                a.SetVisibility(True); set_opacity(a, op * q)
+        self._last_id = None; self._fill_rest = q
         return img
 
     # ---- 10.5.2: the inset, a zoomed-in picture of a slice crop in a corner box with lines to it
@@ -1959,9 +2011,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 a = 1.0 - q * (1.0 if hidden else 0.7) if go else 1.0
                 there = 1.0 - pvis.get(ds.classes[kk]["key"], 0.0)
                 row = (class_spec(spec, ds, kk).get("name", ds.classes[kk]["name"]), legend_colour(kk), a * there)
-                if close:  # its place shrinks with the fade (faint rows of greyed structures keep theirs); a leaving row
-                    h = there * ((1.0 - q) if go and hidden else 1.0)  # fades faster than its place closes, so the
-                    row = row[:2] + (row[2] * (h if h < 1.0 else 1.0), h)  # row sliding up under it stays readable
+                if close:  # a leaving row fades first, then its place closes (2026-12-24: the row sliding up lay on top of
+                    h = there * ((1.0 - q) if go and hidden else 1.0)  # it); faint rows of greyed structures keep theirs
+                    row = row[:2] + ((1.0 if hidden or not go else a) * max(0.0, 2.0 * h - 1.0), min(1.0, 2.0 * h))
                 rows.append(row); row_keys.append(kk)
         else:
             row_keys = [kk for kk in ov.legend_order(spec, ds, self.actors) if class_spec(spec, ds, kk).get("show", True)

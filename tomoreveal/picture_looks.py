@@ -73,7 +73,7 @@ class PictureLooks:
             return
         if not hasattr(self, "_ao"):
             self._ao = BakedShadows()
-        shown = sorted({kk for kk, act, _ in acts if act.GetVisibility()})  # an object in focus counts its structure
+        shown = sorted({kk for kk, act, _ in acts if act.GetVisibility()} | set(getattr(self, "_layer_shown", ())))  # an object in focus counts its structure
         # 3.7 1.4 (R20): structures on their way in or out are blended, never switched in one frame. Those fading
         # together (the usual case, a part change) are one group; groups at different stages are added one after another:
         # f = f(without them), then for each group g: f = (1 - w_g) * f + w_g * f(with the groups so far and g).
@@ -416,28 +416,20 @@ class PictureLooks:
             out = wet_edge(out, idimg, zb >= 0.99999, float(L35["edge_pool"]), H, xp, nd)
         if L35["outline"] != "off":
             going = {kk: w for kk, w in getattr(self, "_presence", {}).items()}
-            if going:  # 3.7 1.4 (R20): the outlines with and without what is going, blended by how far it is there
-                w = float(np.mean(list(going.values())))
-                without = self._outlines(out.copy(), s, spec, size, L35, transparent, linear, f, skip=set(going))
-                full = self._outlines(out, s, spec, size, L35, transparent, linear, f)
-                out = (1.0 - w) * without + w * full
+            if going:  # 3.7 1.4 (R20): the outlines with and without what is going, blended by how far it is there;
+                # what goes at another pace is a step of its own (2026-12-24: a structure going while a model came shared
+                # one mean of a half, so the model's outlines switched on in one frame at the end), as for the shadows
+                groups = {}; plain = out
+                for kk, w in going.items():
+                    groups.setdefault(round(w, 1) if len(set(going.values())) > 2 else w, []).append(kk)
+                skip = set(going); out = self._outlines(plain.copy(), s, spec, size, L35, transparent, linear, f, skip=set(skip))
+                for g in sorted(groups, reverse=True):
+                    w = float(np.mean([going[kk] for kk in groups[g]])); skip -= set(groups[g])
+                    more = self._outlines(plain.copy(), s, spec, size, L35, transparent, linear, f, skip=set(skip))
+                    out = (1.0 - w) * out + w * more
             else:
                 out = self._outlines(out, s, spec, size, L35, transparent, linear, f, idp=idp)
         return xp.clip(xp.round(out), 0, 255).astype(xp.uint8)
-
-    def _soften_others(self, alpha, idimg, bg, ids, s, xp, nd):
-        """In a close-up, the outlines of the other structures as faint as those structures are; a line shared with what
-        is in focus keeps its strength (alpha is changed)."""
-        from .look import closeup_factor
-        whole = {id(a) for a in self.actors.values()}; share = xp.zeros(bg.shape, xp.float32)
-        key = idimg[..., 0].astype(xp.int64) * 65536 + idimg[..., 1].astype(xp.int64) * 256 + idimg[..., 2]
-        soft = False
-        for c, kk in ids.items():  # (an object in focus has an actor of its own)
-            f = closeup_factor(s, self.ds.classes[kk]["key"]) if id(self._id_actors.get(c)) in whole else 1.0
-            soft = soft or f < 0.999
-            share[key == c[0] * 65536 + c[1] * 256 + c[2]] = f
-        if soft:
-            share[bg] = 0.0; alpha *= nd.grey_dilation(share, size=5)
 
     def _outlines(self, out, s, spec, size, L35, transparent, linear, f, skip=(), idp=None):
         """The outlines drawn over `out` (float, changed and returned); skip: structures left out of them."""
@@ -540,9 +532,6 @@ class PictureLooks:
                         own = xp.asarray(getattr(self, "_legend_col", {}).get(kk) or hex2rgb(
                             class_spec(spec, self.ds, kk).get("color", self.ds.classes[kk]["color"])), xp.float32)
                         col[m] = (own + (1.0 - own) * RIM_LIGHT) * 255
-            mode = s.get("others")
-            if isinstance(mode, dict) and mode.get("lines") == "fade" and float(s.get("e", 0.0)) > 0:  # 2026-12-24
-                self._soften_others(alpha, idimg, bg, ids, s, xp, nd)
             if glow:
                 alpha = xp.minimum(1.0, alpha / 0.9)
             m = alpha > 0.004  # only where there is an outline

@@ -110,6 +110,15 @@ class FillFaces:
         see = f.get("in_3d") == "cloud" or (f.get("in_3d", "cut") == "cut" and f.get("blend", "tint") == "tint")
         return F.tint_colour(spec, f) if see else F.colour_of(spec, f)
 
+    def _fill_now(self, spec, f, colour):
+        """A fill's colour in this frame: greyed with its structures in a new close-up about something else (2026-12-24:
+        grey vesicles kept orange insides)."""
+        c = colour(spec, f); e, keys = getattr(self, "_fill_grey", None) or (0.0, ())
+        if e <= 0 or not F.parents(f) or any(k in keys for k in F.parents(f)):
+            return c
+        rgb = np.asarray(hex2rgb(c), float); g = float(rgb @ (0.299, 0.587, 0.114))
+        return "#" + "".join(f"{int(round(255 * v)):02x}" for v in rgb + (g - rgb) * e)
+
     def _fill_share(self, spec, f):
         """How much of the fill shows in this frame (0..1): its structures' own opacity as drawn now."""
         keys = F.parents(f)
@@ -213,7 +222,7 @@ class FillFaces:
             if a._fill_drawn is not mesh:
                 a.GetMapper().SetInputData(mesh); a._fill_drawn = mesh
             self._own_planes(a, self._fill_bounds(cs))
-            a.GetProperty().SetColor(*hex2rgb(F.colour_of(spec, f)))
+            a.GetProperty().SetColor(*hex2rgb(self._fill_now(spec, f, F.colour_of)))
             self._set_matrix(a, M); set_opacity(a, share); a.SetVisibility(mesh.n_cells > 0)
 
     def _fill_mesh(self, m):
@@ -332,7 +341,7 @@ class FillFaces:
                 out = np.zeros(sl.shape + (4,), np.uint8)
             if grey is not None and f.get("blend", "tint") == "tint":
                 self._tint(out, grey, sl, spec, f, share); continue
-            c = np.asarray(hex2rgb(F.colour_of(spec, f)), np.float32) * 255
+            c = np.asarray(hex2rgb(self._fill_now(spec, f, F.colour_of)), np.float32) * 255
             tex = float(f.get("texture", 0.0) or 0.0)
             if tex > 0:  # paint texture: the Painted look's speckle, fixed to the voxels (NumPy noise)
                 from .paint import speckle
@@ -367,7 +376,7 @@ class FillFaces:
         on = a > 0.03
         if not on.any():
             return
-        c = np.asarray(hex2rgb(F.tint_colour(spec, f)), np.float32)
+        c = np.asarray(hex2rgb(self._fill_now(spec, f, F.tint_colour)), np.float32)
         c = (c + (1.0 - c) * TINT_LIGHT) * TINT_GAIN
         had = out[..., 3] > 0
         base = np.where(had[..., None], out[..., :3], grey[..., None]).astype(np.float32)[on]
@@ -404,7 +413,54 @@ class FillFaces:
                     self.pl.remove_actor(v, render=False)
                 v = clouds[fid] = self._cloud_actor(m, self.fill_mask(spec, f)); v._fill_mask = m
             self._cut_cloud(v, self._fill_cuts(spec, f))
-            self._set_matrix(v, M); self._cloud_look(v, F.tint_colour(spec, f), share); v.SetVisibility(True)
+            self._set_matrix(v, M); self._cloud_look(v, self._fill_now(spec, f, F.tint_colour), share)
+            v.SetVisibility(M is not None or not self._cloud_cut_off(v))
+
+    @staticmethod
+    def _cloud_cut_off(v):
+        """True when one of a cloud's clipping planes leaves nothing of it (no structures shown: the reveal plane)."""
+        b = np.asarray(v._grid.bounds, float).reshape(3, 2); pc = v.GetMapper().GetClippingPlanes()
+        for i in range(pc.GetNumberOfItems()):
+            p = pc.GetItem(i); n = np.asarray(p.GetNormal(), float)
+            if np.where(n > 0, b[:, 1], b[:, 0]) @ n <= np.asarray(p.GetOrigin(), float) @ n:
+                return True
+        return False
+
+    def _clouds_apart(self):
+        """The clouds of this frame, hidden for the picture itself, when a render pass draws it (smooth edges, SSAO,
+        shadows): VTK's volume mapper then tested the clouds against the depth of some earlier picture, so they showed
+        through the slice and the structures, in shifted tiles, each time another way (2026-12-24). [] otherwise."""
+        if self.pl.renderer.GetPass() is None:
+            return []
+        out = [v for v in (getattr(self, "fill_clouds", None) or {}).values() if v.GetVisibility()]
+        for v in out:
+            v.SetVisibility(False)
+        return out
+
+    def _add_clouds(self, img, clouds, size, transparent):
+        """The picture `img` (drawn without its clouds) with them: what they change in a plain drawing of the same
+        scene, twice as large and averaged when the edges are smooth. Pixels without a cloud stay exactly as they were."""
+        from .render import own_gl
+        W, H = size; q = 2 if self.aa != "off" else 1; rw = self.pl.ren_win
+        try:
+            if q > 1:
+                own_gl(rw); self.pl.window_size = [W * q, H * q]
+            with self._flat_pass():
+                pics = []
+                for on in (True, False):
+                    for v in clouds:
+                        v.SetVisibility(on)
+                    own_gl(rw); self.pl.render()
+                    pics.append(self.pl.screenshot(None, transparent_background=bool(transparent)).astype(np.int16))
+        finally:
+            for v in clouds:
+                v.SetVisibility(True)
+            if q > 1:
+                own_gl(rw); self.pl.window_size = [W, H]
+        d = pics[0] - pics[1]
+        if q > 1:
+            d = d.reshape(H, q, W, q, -1).mean((1, 3), dtype=np.float32)
+        return np.clip(np.round(img + d), 0, 255).astype(np.uint8)
 
     def _cut_cloud(self, v, cuts):
         """A cloud cut like the structures: boxes and straight planes tighten its clipping planes; the other cuts take

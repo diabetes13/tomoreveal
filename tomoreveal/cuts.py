@@ -6,7 +6,8 @@ spec["cuts"] is a list of cuts:
      "plane": {"point": [x, y, z] | None, "normal": [x, y, z]},       (plane, slab, wedge; point None = the middle)
      "width": voxels (slab), "angle": degrees (wedge), "axis": "x" | "y" | "z" (wedge), "start": degrees (wedge),
      "applies_to": "all" | [structure keys, and "slice" for the tomogram slice],
-     "keep": "inside" | "outside", "cap": "none" | "pale" | "solid" | "painted" (PLAN-looks 8.4), "show_frame": bool, "lock": bool}
+     "keep": "inside" | "outside", "cap": "none" | "pale" | "solid" | "painted" (PLAN-looks 8.4), "show_frame": bool, "lock": bool,
+     "soft": True (2026-12-24: dissolves in and out at the parts it is on in; missing = in one frame, as before)}
 The clip box (Data step, Keep only a part) stays where it is and acts as the first cut, "the whole tomogram", so older
 projects are unchanged. A part may switch cuts on and off: part["cuts"] = {"on": [ids]} (missing = every cut). A cut may be limited to some
 parts: cut["only_in"] = [part ids] (missing = every part; since 2026-12-13 a cut added while a part is selected starts in
@@ -44,7 +45,7 @@ def new_cut(shape, grid, name=None, applies_to="all", keep=None):
         return c
     c = dict(id=secrets.token_hex(4), name=name or f"Cut ({SHAPE_WORDS[shape].split(' (')[0]})", shape=shape,
              applies_to=applies_to if applies_to == "all" else list(applies_to),
-             keep=keep or ("outside" if shape == "wedge" else "inside"), cap="none", show_frame=True)
+             keep=keep or ("outside" if shape == "wedge" else "inside"), cap="none", show_frame=True, soft=True)
     if shape == "box":
         c["box"] = {"x": [nx // 4, nx - 1 - nx // 4], "y": [ny // 4, ny - 1 - ny // 4], "z": None}
     else:
@@ -54,6 +55,9 @@ def new_cut(shape, grid, name=None, applies_to="all", keep=None):
     if shape == "wedge":
         c.update(angle=90.0, axis="z", start=0.0)
     return c
+
+
+CUT_BLEND = 0.5  # seconds: cuts dissolve in and out over this where no flight leads into their part
 
 
 def cuts_of(spec):
@@ -129,6 +133,7 @@ def frame_cuts(spec, frames):
     shots = spec.get("shots") or []; by_id = {p.get("id"): p for p in shots}
     for f in frames:
         f["cuts"] = on_in(spec, by_id.get(f.get("part")))
+    _soft_changes(spec, frames, by_id)
     mv = {}  # cut id -> [(part id, first main frame, last main frame, first frame, last frame)] in movie order
     spans = {}
     for i, f in enumerate(frames):
@@ -171,6 +176,29 @@ def frame_cuts(spec, frames):
         if q:
             f["cutq"] = q
     _slice_shares(spec, frames)
+
+
+def _soft_changes(spec, frames, by_id):
+    """2026-12-24: over the flight into a part with other cuts, frames get "cutfrom" (the cuts of the part before) and
+    "cutm" (0..1): the picture dissolves from those cuts to its own (Renderer.draw). Half the scene came back in one
+    frame. Without a flight (the same view) the first half second does it. Only when one of the cuts that change is
+    "soft" (cuts made since then), and never across a cut, a dissolve or a card."""
+    from .transitions import smooth01, transition_of
+    soft = {c["id"] for c in cuts_of(spec) if c.get("soft")}
+    for i in range(1, len(frames) if soft else 0):
+        f, before = frames[i], frames[i - 1]
+        if f.get("part") == before.get("part") or f.get("blend") or f.get("card") is not None or before.get("card") is not None \
+                or not soft & (set(before["cuts"]) ^ set(f["cuts"])) or transition_of(by_id.get(f.get("part")) or {})["kind"] != "flight":
+            continue
+        run = []
+        for g in frames[i:]:
+            if g.get("part") != f.get("part") or (g.get("phase") != f.get("phase") and f.get("phase") == "transition"):
+                break
+            run.append(g)
+        if f.get("phase") != "transition":
+            run = run[:min(max(1, len(run) // 2), int(round(CUT_BLEND * float((spec.get("output") or {}).get("fps") or 30))))]
+        for n, g in enumerate(run, 1):
+            g["cutfrom"] = list(before["cuts"]); g["cutm"] = round(smooth01(n / (len(run) + 1)), 4)
 
 
 def _slice_shares(spec, frames):

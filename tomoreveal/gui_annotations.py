@@ -1034,6 +1034,9 @@ class AnnotationPanel(QtC.QObject):
                 f.addRow("Head", head)
             if st.get("shape") == "block":
                 f.addRow("Edge", edge_row())
+            lb = QtW.QCheckBox("Plate behind the label"); lb.setChecked(bool(st.get("label_box")))
+            lb.setToolTip("A see-through plate behind the arrow's words, so they can be read over any structure")
+            lb.toggled.connect(lambda on: put("label_box", bool(on) or None)); f.addRow("", lb)
         else:
             f.addRow("Box", combo(an.BOXES, st.get("box", "dark"), "box", "Box behind the text"))
         col = combo(COLOURS, st.get("color", "auto"), "color", "Colour"); col.setMinimumContentsLength(16)

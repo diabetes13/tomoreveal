@@ -522,7 +522,7 @@ def closeup_factor(s, key, component=None):
         return 0.0 if mode == "hide" and e >= 0.999 and items and not focus else 1.0
     ocol, oop = others_of(mode); f = 1.0
     if items and not focus and not (ocol == "keep" and oop >= 0.999):  # (a region close-up has no others)
-        f *= 1.0 - e * (1.0 - oop)
+        f *= float(mode["layer"]) if "layer" in mode else 1.0 - e * (1.0 - oop)  # (layer: Renderer._draw_others_once)
     if (mode.get("each") or {}).get(key) == "hide":
         f *= 1.0 - e
     return f

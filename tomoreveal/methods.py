@@ -237,6 +237,22 @@ def _clip_words(spec):
     return out
 
 
+def _fit_words(spec, fit):
+    """2026-12-24: how a model was fitted into an object ("placed by hand" was said of these too)."""
+    key = fit.get("structure") or ""; sname = ((spec.get("classes") or {}).get(key) or {}).get("name") or fit.get("name") or "an object"
+    try:
+        f = fit["fits"][int(fit.get("chosen") or 0)]
+    except (IndexError, TypeError, ValueError):
+        f = {}
+    if isinstance(f.get("inside"), (int, float)):
+        how = f"; {100 * f['inside']:.0f} % of the model lies inside it"
+    elif isinstance(f.get("match"), (int, float)):
+        how = f"; overlap (Dice) {f['match']:.2f}"
+    else:
+        how = ""
+    return f", fitted into one object of {sname} by the overlap of their shapes{how}" + (", then moved by hand" if fit.get("moved") else "")
+
+
 def _model_words(spec, ds):
     """PLAN-3.7 14: one sentence per model shown: its file, how it was drawn, how it was placed."""
     from . import models as M
@@ -251,6 +267,9 @@ def _model_words(spec, ds):
                 lk.get("draw"), f"a molecular surface at {float(lk.get('resolution') or M.RESOLUTION):g} Å resolution "
                                 "(the sum of a Gaussian for each atom)")
             what = f"The atomic model {name} was drawn as {how}"
+            near = {"cartoon": "ribbons (cartoon)", "sticks": "sticks", "balls": "atoms as balls", "surface": "a finer surface"}.get(lk.get("close"))
+            if near:
+                what += f" and, close up, as {near}"
         elif m.get("kind") == "map":
             c = lk.get("contour")
             what = f"The density map {name} was drawn as a surface at contour level {('%.4g' % c) if c is not None else 'the 96th percentile of its values'}"
@@ -261,6 +280,8 @@ def _model_words(spec, ds):
         if isinstance(on, dict) and on.get("structure"):
             sname = ((spec.get("classes") or {}).get(on["structure"]) or {}).get("name") or on["structure"].split("#")[-1]
             where = f", placed by hand standing on the surface of {sname}"
+        elif isinstance((m.get("place") or {}).get("fit"), dict) and m["place"]["fit"].get("fits"):
+            where = _fit_words(spec, m["place"]["fit"])
         elif m.get("place"):
             where = ", placed by hand"
         sc = M.scale_of(m.get("place"))

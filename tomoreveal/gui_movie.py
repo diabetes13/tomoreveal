@@ -589,7 +589,9 @@ class MovieEditor(QtC.QObject):
             from . import flythrough as fl, gui_turn as gt
             v = self.spec["view"]; c = [(box[2].start + box[2].stop) / 2, (box[1].start + box[1].stop) / 2, (box[0].start + box[0].stop) / 2]
             reach = 0.5 * float(np.linalg.norm(np.array(ds.shape, float)))
-            t, a, _n = fl.clear_view(self.spec, ds, gt.framer(self.win), c, set(outs) | {key}, (max(float(v.get("tilt", 42)), 50.0), float(v.get("az", 0.0))), reach)
+            size = 0.5 * float(np.linalg.norm([q.stop - q.start for q in box])) + 2.0 * fl.CLEAR_MAX  # (round the model: its own object)
+            t, a, _n = fl.clear_view(self.spec, ds, gt.framer(self.win), c, set(outs) | {key}, (max(float(v.get("tilt", 42)), 50.0), float(v.get("az", 0.0))), reach,
+                                     beyond=set(outs), size=size)
             part["tilt"] = t; part["view"] = {"az": a}
         part["tomogram"] = dict(part.get("tomogram") or {}, mode="hidden")
         look = dict(m.get("look") or {})

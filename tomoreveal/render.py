@@ -585,6 +585,16 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             b_img = self.draw(dict(s, lkfrom=None), spec, size, aa, transparent, annotate, preview)
             from .layers import blend
             return blend(a_img, b_img, q, "dissolve", transparent)
+        if s.get("hand") and not s.get("card"):  # one close-up hands over to the next (2026-12-24)
+            h = s["hand"]; q = float(h["q"]); new = {k: v for k, v in s.items() if k != "hand"}
+            if q >= 0.999:
+                return self.draw(new, spec, size, aa, transparent, annotate, preview)
+            a_img = self.draw(dict(new, target=h["target"], others=h["others"]), spec, size, aa, transparent, annotate, preview)
+            if q <= 0.001:
+                return a_img
+            b_img = self.draw(new, spec, size, aa, transparent, annotate, preview)
+            from .layers import blend
+            return blend(a_img, b_img, q, "dissolve", transparent)
         if s.get("card"):
             return self.draw_card(s, spec, size, aa, transparent, annotate)
         if s.get("backdrop"):  # 2026-12-13 (photo mode): the slice drawn behind every structure, like a background

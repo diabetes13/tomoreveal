@@ -197,3 +197,27 @@ def test_the_usual_short_names_are_membranes():
     assert all(membrane_name(n) for n in ("OM", "IM", "Slayer", "S-layer", "Vescile", "dark vesciles", "light ves", "Extra membrane", "ER", "OMM 2"))
     assert not any(membrane_name(n) for n in ("Flagella", "Ribosomes", "actin", "PG", "MT", "int fila", "Omega", "image", "BACK", ""))
     assert not is_membrane({}, "k", "OM"), "projects made before are drawn as they were"
+
+
+def test_the_others_stay_faint_from_one_closeup_to_the_next(studio):
+    from tomoreveal import look as lk
+    ds, ren = studio.ds, studio.ren; spec = tr.default_spec(ds); lk.apply_look(spec, "soft"); spec["style"].update(legend=False, slice_label=False)
+    key = {c["name"]: c["key"] for c in ds.classes.values()}
+
+    def movie(soft):
+        ps = [sb.focus_shot({"class": key[n]}, "", motion="none", seconds=1.0, others={"colour": "grey", "opacity": 0.25}, soft_others=soft)
+              for n in ("vesicles", "filaments")]
+        for p in ps:
+            p["tomogram"] = dict(mode="hidden", opacity=0.4, fade=0.0)
+        s = dict(copy.deepcopy(spec), shots=ps, return_to_overview=False); return s, sb.build_plan(s, ds), ps
+
+    def red(s, f):  # the membrane, one of the others in both
+        a = ren.draw(f, s, (480, 270)).astype(int); return int(((a[..., 0] - a[..., 1] > 60) & (a[..., 0] - a[..., 2] > 25)).sum())
+    s, plan, ps = movie(True); fl = [f for f in plan.frames if f["part"] == ps[1]["id"] and f["phase"] == "transition"]
+    assert all(f["e"] > 0.99 and f["hand"]["target"] == ps[0]["target"] for f in fl) and json.dumps([f["hand"] for f in fl])
+    assert max(red(s, f) for f in fl[::6]) < 40
+    s2, plan2, ps2 = movie(False); fl2 = [f for f in plan2.frames if f["part"] == ps2[1]["id"] and f["phase"] == "transition"]
+    assert "hand" not in fl2[0] and max(red(s2, f) for f in fl2[::6]) > 400, "older parts are drawn as before"
+    ends = [ren.draw(f, s, (480, 270)).astype(int) for f in (fl[0], dict(fl[0], hand=None, target=ps[0]["target"]))]
+    assert np.abs(ends[0] - ends[1]).mean() < 1.0, "it begins as the close-up before it"
+    keys = [sb.state_key(f) for f in fl]; assert len(set(map(str, keys))) == len(keys)

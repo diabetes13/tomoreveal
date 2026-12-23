@@ -48,7 +48,7 @@ def draw_state(win, spec, frames, i, size):
             s.pop("dr", None)  # (the depth fade's range: this view's own)
             return s, dict(spec, style=dict(spec.get("style") or {}, ortho=True))
         i = js[0]
-    s = dict(frames[i], blend=None, lkfrom=None, card=None, e=0.0, target=None)
+    s = dict(frames[i], blend=None, lkfrom=None, hand=None, card=None, e=0.0, target=None)
     s["pose"] = top_pose(win, spec, size); s.pop("ann", None); s.pop("dr", None)  # (the depth fade's range: this view's own)
     dspec = dict(spec, style=dict(spec.get("style") or {}, ortho=True))
     return s, dspec

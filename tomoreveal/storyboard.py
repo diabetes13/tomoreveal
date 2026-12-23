@@ -931,7 +931,12 @@ def build_plan(spec, ds):
                     ra=ra, rb=owner()):
                 q = ease_curve(u, tr["ease_out_prev"], tr["ease_in_next"]); i = int(round(u * (nt - 1))) if nt > 1 else 0
                 d = dict(pose=flight_pose(i, nt, q, p0, p1, A, m2, nxt, tr), slice=s0 + (s1 - s0) * q, rng=(ra, rb, q))
-                if e0 > 0 and old is not None:  # hand over from the previous close-up
+                if e0 > 0 and old is not None and _soft(oldmode) and _soft(mode):
+                    # 2026-12-24: from one close-up to the next the other structures stay as faint as they are: the two
+                    # pictures are blended (they came back in full colour for half a second, and went again)
+                    d.update(e=e0 + (1.0 - e0) * q, target=tgt, others=mode, caption=cap if u > 0.8 else "",
+                             hand=dict(target=old, others=oldmode, q=round(smooth01(u), 4)))
+                elif e0 > 0 and old is not None:  # hand over from the previous close-up
                     if u < 0.5:
                         d.update(e=e0 * (1 - smooth01(2 * u)), target=old, others=oldmode, caption="")
                     else:
@@ -1141,6 +1146,11 @@ def part_at_frame(plan, frame):
     return None
 
 
+def _soft(others):
+    """Close-ups made since 2026-12-24 (parts' "soft_others"): what is around fades, outlines and all."""
+    return isinstance(others, dict) and others.get("lines") == "fade"
+
+
 def place_in(plan, f):
     """Where frame f is, in words that outlive an edit: {"part", "phase", "k" frames into that phase, "t" share of the movie}."""
     if plan is None or not 0 <= f < len(plan.frames):
@@ -1173,7 +1183,7 @@ def main_range(plan, part_id):
 DOLLY_MAX = 4.0  # 2026-12-16: a zoom above this narrows the field of view instead of moving the camera closer
 CLOSEUP_ZOOM_MAX = 50.0
 
-JSON_KEYS = ("om", "om2", "vgo", "crop", "cutq", "vis", "pop", "swq", "mch", "mfx", "mor", "mpl")
+JSON_KEYS = ("hand", "om", "om2", "vgo", "crop", "cutq", "vis", "pop", "swq", "mch", "mfx", "mor", "mpl")
 
 
 def state_key(s):

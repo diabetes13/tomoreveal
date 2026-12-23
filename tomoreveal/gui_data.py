@@ -58,6 +58,9 @@ class FileRow(QtW.QWidget):
             (self.renamed if self._twice else self.clicked).emit()  # (its second release closed what the first click opened)
         self._twice = False; super().mouseReleaseEvent(e)
 
+    def mousePressEvent(self, e):
+        self._twice = False; super().mousePressEvent(e)
+
     def mouseDoubleClickEvent(self, e):
         self._twice = e.button() == QtC.Qt.LeftButton; e.accept()
 

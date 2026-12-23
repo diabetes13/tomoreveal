@@ -184,7 +184,8 @@ def row_clicked(win, k):
 
 def row_renamed(win, k):
     """A double-click on a row: its settings, with the name ready to be typed over."""
-    win._sel_anchor = k; win.select_structure(k); win.sname_le.edit.setFocus(); win.sname_le.edit.selectAll()
+    win._sel_anchor = k; win.select_structure(k)
+    QtC.QTimer.singleShot(0, win, lambda: (win.sname_le.edit.setFocus(), win.sname_le.edit.selectAll()))
 
 
 def menu_for(win, k):

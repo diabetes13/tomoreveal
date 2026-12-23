@@ -7,6 +7,7 @@ from .gui_widgets import swatch_css
 from . import edits, storyboard as sb
 from .parts import opacity_in
 from .gui_theme import DIM, part_colour
+from .gui_timeline import ElidedLabel
 
 SCOPES = (("the whole movie", "movie"), ("the selected part only", "part"))
 
@@ -226,7 +227,7 @@ class PartEyes(QtW.QWidget):
             eye.setToolTip("Shown in the selected part; click to hide it in this part only")
             eye.setContextMenuPolicy(QtC.Qt.CustomContextMenu)
             eye.customContextMenuRequested.connect(lambda pos, k=k, eye=eye: self._menu(k, eye.mapToGlobal(pos)))
-            sw = QtW.QLabel(""); sw.setFixedSize(12, 12); name = QtW.QLabel("")
+            sw = QtW.QLabel(""); sw.setFixedSize(12, 12); name = ElidedLabel("")
             op = QtW.QSpinBox(); op.setRange(0, 100); op.setSuffix(" %"); op.setValue(100); op.setKeyboardTracking(False)
             op.setToolTip("Opacity of this structure in the selected part only, as a share of its opacity in the movie "
                           "(100 % = as in the rest of the movie). It fades in and out at the part's edges.")

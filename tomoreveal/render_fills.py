@@ -394,7 +394,7 @@ class FillFaces:
             for suffix, m, M, w in self._fill_pieces(f, self.fill_mask(spec, f)):
                 if m is not None and share * w > 0.002 and m.any():
                     want[f["id"] + suffix] = (f, m, share * w, M)
-        for fid, v in clouds.items():
+        for fid, v in clouds.items():  # (a piece of a fill is as dense as the whole: `like`, below)
             if fid not in want:
                 v.SetVisibility(False)
         for fid, (f, m, share, M) in want.items():
@@ -402,7 +402,7 @@ class FillFaces:
             if v is None or getattr(v, "_fill_mask", None) is not m:
                 if v is not None:
                     self.pl.remove_actor(v, render=False)
-                v = clouds[fid] = self._cloud_actor(m); v._fill_mask = m
+                v = clouds[fid] = self._cloud_actor(m, self.fill_mask(spec, f)); v._fill_mask = m
             self._cut_cloud(v, self._fill_cuts(spec, f))
             self._set_matrix(v, M); self._cloud_look(v, F.tint_colour(spec, f), share); v.SetVisibility(True)
 
@@ -424,18 +424,19 @@ class FillFaces:
             cover = cover.ravel()
         g.point_data["cover"] = cover; g.Modified(); v._cut_key = key
 
-    def _cloud_grid(self, m):
+    def _cloud_grid(self, m, like=None):
         """(point grid of the cover 0..1, binned and smoothed) of a mask (z, y, x) in voxel coordinates. The grid is as
         coarse as CLOUD_CELLS allows while it keeps CLOUD_KEEP of the fill (small insides, vesicles, need a finer one),
         and never more than CLOUD_MOST cells."""
+        part, m = m, m if like is None else like  # (a piece on the grid of the whole fill)
         nz, ny, nx = m.shape; total = max(1, int(m.sum()))
         coarse = max(1, int(np.ceil(max(nx, ny) / CLOUD_CELLS)))
         least = max(1, int(np.ceil((nx * ny * nz / CLOUD_MOST) ** (1 / 3))))
         for bxy in range(coarse, least - 1, -1):
             g, kept = self._binned(m, bxy)
             if kept >= CLOUD_KEEP * total or bxy <= least:
-                return g
-        return g
+                break
+        return g if part is m else self._binned(part, bxy)[0]
 
     def _binned(self, m, bxy):
         from scipy import ndimage as nd
@@ -452,16 +453,16 @@ class FillFaces:
         g.point_data["cover"] = np.ascontiguousarray(c.transpose(2, 1, 0)).ravel(order="F")
         return g, kept
 
-    def _cloud_actor(self, m):
+    def _cloud_actor(self, m, like=None):
         import vtk
-        g = self._cloud_grid(m)
+        like = m if like is None else like; g = self._cloud_grid(m, like)
         mapper = vtk.vtkSmartVolumeMapper(); mapper.SetInputData(g); mapper.SetBlendModeToComposite()
         mapper.SetScalarModeToUsePointFieldData(); mapper.SelectScalarArray("cover")
         mapper.AddClippingPlane(self.plane)
         for p in self.cplanes:
             mapper.AddClippingPlane(p)
         prop = vtk.vtkVolumeProperty(); prop.SetInterpolationTypeToLinear(); prop.ShadeOff()
-        prop.SetScalarOpacityUnitDistance(self._cloud_unit(m))
+        prop.SetScalarOpacityUnitDistance(self._cloud_unit(like))
         v = vtk.vtkVolume(); v.SetMapper(mapper); v.SetProperty(prop); v.SetPickable(False)
         v._grid = g; v._cover = np.array(g.point_data["cover"]); v._cut_key = ()  # (the whole cloud; no cuts yet)
         self.pl.renderer.AddVolume(v)

@@ -1,7 +1,6 @@
 """24 Dec 2026, findings of the overnight review of the drawing: see-through movies, the scale bar, memory, models close up,
 cuts with moving objects, arrows, damaged caches, tomograms with NaN, and the smaller ones."""
 import copy
-import json
 import os
 
 import numpy as np
@@ -11,6 +10,8 @@ import tomoreveal as tr
 from tomoreveal import annotations as an, cuts as cm, encode, fills as F, layers, look as lk, objects as ob, overlays as ov
 from tomoreveal import storyboard as sb
 from tomoreveal.common import hex2rgb
+
+from test_tidy_panels import pump, window  # noqa: F401 (fixture)
 
 SIZE = (480, 270)
 
@@ -368,3 +369,23 @@ def test_slanted_words_off_the_picture_are_left_out(monkeypatch):
     for x, y in ((-400, 50), (-90, 50), (50, -200), (700, 50), (50, 50)):
         Block("vesicle", None, "x", 20, italic=True).draw(im, x, y, (255,) * 4)
     assert np.asarray(im).any()
+
+
+def test_the_check_list_names_a_typed_bar_that_does_not_fit(window):
+    app, win, errs = window
+    assert win.spec["overlays"]["scale_bar"]["edge"], "new projects: a readable bar"
+    p = sb.new_part("focus", target={"items": [{"structure": keys(win.st.ds)["particles"], "component": 3}]}, seconds=1.0, zoom=2.0)
+    win.spec["shots"].append(p); ov.set_show(win.spec, "scale_bar", True); ov.set_item(win.spec, "scale_bar", length_nm=200)
+    win.editor.commit(); win.prev_timer.stop(); win.do_preview(); win.show_step(win.STEP_MAKE); pump(app); win.preflight.refresh()
+    row = next(r for r in win.preflight.rows if r[0] == "scale_bar"); assert row[1] == "warn" and "200 nm" in row[2] and win.go_btn.isEnabled()
+    row[4](); win.prev_timer.stop(); win.do_preview(); win.preflight.refresh()
+    assert "scale_bar" not in win.preflight.state() and win.spec["overlays"]["scale_bar"]["length_nm"] == "auto" and not errs, errs
+
+
+def test_the_window_says_once_that_voxels_hold_no_number(window, demo, tmp_path):
+    from PySide6 import QtCore
+    from tomoreveal.volumes import load_volume, write_mrc
+    app, win, errs = window; t = np.array(load_volume(demo["tomogram"])[0]); t[:, :20] = np.nan; write_mrc(str(tmp_path / "gaps.mrc"), t, 10.0)
+    loop = QtCore.QEventLoop(); win.load(paths=[str(tmp_path / "gaps.mrc")]); win.worker.finished.connect(loop.quit); loop.exec(); pump(app)
+    assert "gaps.mrc hold no number" in win.msg_lbl.text(), win.msg_lbl.text()
+    win.say(""); win.apply_info(win.st.info()); assert "hold no number" not in win.msg_lbl.text() and not errs, errs

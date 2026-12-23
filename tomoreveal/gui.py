@@ -70,7 +70,7 @@ def build_gui(args):
     from .gui_movie import MovieEditor, PartsPanel
     from .gui_theme import CHOICES as THEMES, DIM, apply_theme, message_color, variant
     from .gui_project import ProjectManager, log_exception, setup_crash_log, start_hang_watch
-    from .encode import read_partial
+    from .encode import in_use, read_partial
     from .gui_overlays import OverlayControls, OverlayDrag, OverlayToolbar, VoxelRow
     from .gui_clicks import ClickModes, CloseupObject, NewCloseup
     from .look import look_settings, AA_MOVIE, aa_mode, ensure as ensure_look
@@ -2635,6 +2635,8 @@ def build_gui(args):
             if spec["output"].get("layers") == "separate":  # 3.6: the layer movies and their list are replaced too
                 from . import layers as _lay
                 outs.update(output_paths(path, [_lay.FORMAT_OF[n] for n in _lay.wanted(spec)])); outs["layers.json"] = _lay.info_path(path)
+            if in_use(path):  # 2026-12-24
+                self.say(f"Another TomoReveal window is making {os.path.basename(path)}. Wait until it is finished, or give this movie another name.", "err"); return
             part = read_partial(path)
             if part and part.get("chunks_done"):
                 from .encode import settings_hash

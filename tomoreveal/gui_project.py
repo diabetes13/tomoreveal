@@ -10,7 +10,7 @@ from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
 from . import project as pj
 from .common import UserError
-from .encode import read_partial
+from .encode import in_use, read_partial
 
 RECENT = 10
 _FAULT_FILE = None
@@ -292,7 +292,8 @@ class ProjectManager(QtC.QObject):
             names = sorted(f[:-len(".partial.json")] for f in os.listdir(folder) if f.endswith(".partial.json"))
         except OSError:
             return
-        names = [n for n in names if (read_partial(os.path.join(folder, n + ".mp4")) or {}).get("chunks_done")]
+        names = [n for n in names if (read_partial(os.path.join(folder, n + ".mp4")) or {}).get("chunks_done")
+                 and not in_use(os.path.join(folder, n + ".mp4"))]  # (another window is making it: not interrupted)
         if names and not self.loaded:
             self.win.say(f"A movie was interrupted: {names[0]}. Load the same data (or restore the project) and press "
                          "Make movie with that name to continue it.")

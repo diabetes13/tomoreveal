@@ -109,6 +109,7 @@ class MovieJob:
 
     def _start(self, ren, spec, out, frames_dir, transparent, poster, resume, chunk_frames, plan):
         from . import encode
+        encode.refuse_in_use(out)
         self.ren, self.spec, self.out, self.frames_dir, self.transparent = ren, spec, out, frames_dir, transparent
         ren.reset_frame_state()  # nothing from the preview or other pictures carries into the movie (3.7 1.1, R24)
         for items in missing_paths(spec, ren.ds):  # (the window's plans leave a part out until its path is there)
@@ -280,7 +281,7 @@ class _Pieces:
     def __init__(self, job, formats, bg):
         from . import encode, pieces as P
         self.job, self.formats, self.bg = job, dict(formats), np.asarray(bg, np.float32)
-        self.total, self.paths, self.notes = len(job.frames), dict(job.paths), []
+        self.out, self.total, self.paths, self.notes = job.out, len(job.frames), dict(job.paths), []
         self.base = job.reuse.get("dir"); self.limit = job.reuse.get("limit_gb", P.DEFAULT_GB)
         self.layout = P.layout(job.frames)
         ctx = P.context(job.spec, job.ren.ds, sorted(self.formats), job.size, job.fps, job.alpha, job.frames_dir, job.ren)
@@ -291,6 +292,9 @@ class _Pieces:
         self.k = 0; self.pipes = None; self.tmp = None; self.n_in = 0
         self.reused_parts = sorted({job.frames[a].get("part") for (a, b), kept in zip(self.layout, self.kept) if kept} - {None}, key=str)
         self._encode = encode
+        # (the name is taken while it is made, as with ChunkedWriter; no chunks: there is nothing to continue by name)
+        encode.save_record(job.out, dict(who=encode.this_process(), total=self.total, formats=list(self.formats), chunks_done=0))
+        encode._WRITING[encode._name_key(job.out)] = self
 
     def frames_kept(self):
         return sum(b - a for (a, b), kept in zip(self.layout, self.kept) if kept)
@@ -366,12 +370,19 @@ class _Pieces:
                 except enc.EncoderError:
                     enc.join_encoded(files, tmps[f], self.formats[f])
                     self.notes.append("The pieces could not be joined as they are, so the movie was encoded again.")
+                why = enc.missing_frames(tmps[f], self.total)
+                if why:
+                    for k, file, (a, b) in zip(self.keys, files, self.layout):  # the pieces at fault are made again
+                        if enc.missing_frames(file, b - a):
+                            P.discard(P.piece_dir(self.base, k))
+                    raise UserError(why)
             for f in list(self.paths):
                 self.paths[f] = enc.ChunkedWriter._put(self, tmps[f], self.paths[f])
         finally:
             for t in tmps.values():
                 if os.path.exists(t):
                     os.remove(t)
+        enc.remove_partial(self.job.out, list(self.formats)); enc.ChunkedWriter._let_go(self)
         try:
             P.prune(self.base, self.limit, keep=set(self.keys))
         except OSError:
@@ -388,6 +399,8 @@ class _Pieces:
         self.kill()
         if self.tmp is not None:
             P.discard(self.tmp); self.tmp = None
+        if self._encode.ChunkedWriter._let_go(self):
+            self._encode.remove_partial(self.job.out, list(self.formats))
 
 
 def render_movie(ren, spec, out, frames_dir=None, transparent=False, progress=None, cancelled=None, poster=True, resume=False,

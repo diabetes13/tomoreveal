@@ -9,7 +9,7 @@ import hashlib
 import json
 import os
 
-from .common import UserError, __version__, norm_path
+from .common import UserError, __version__, norm_path, pid_alive  # noqa: F401 (pid_alive: its old place)
 from .surface_styles import used as _styles_used
 from .annotations import styles_used as _text_styles_used
 
@@ -568,31 +568,6 @@ def autosave_dir():
 def logs_dir():
     d = os.path.join(data_dir(), "logs"); os.makedirs(d, exist_ok=True)
     return d
-
-
-def pid_alive(pid):
-    try:
-        pid = int(pid)
-    except (TypeError, ValueError):
-        return False
-    if pid <= 0:
-        return False
-    if os.name == "nt":
-        import ctypes
-        k = ctypes.windll.kernel32; h = k.OpenProcess(0x1000, False, pid)
-        if not h:
-            return False
-        code = ctypes.c_ulong(); ok = k.GetExitCodeProcess(h, ctypes.byref(code)); k.CloseHandle(h)
-        return bool(ok) and code.value == 259
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
 
 
 class Autosave:

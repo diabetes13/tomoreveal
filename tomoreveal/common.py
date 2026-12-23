@@ -76,3 +76,75 @@ def free_memory():
     except Exception:
         return None
     return None
+
+
+def pid_alive(pid):
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        k = ctypes.windll.kernel32; h = k.OpenProcess(0x1000, False, pid)
+        if not h:
+            return False
+        code = ctypes.c_ulong(); ok = k.GetExitCodeProcess(h, ctypes.byref(code)); k.CloseHandle(h)
+        return bool(ok) and code.value == 259
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except (OSError, OverflowError):
+        return False
+    return True
+
+
+def process_start(pid):
+    """When process pid started, as a text that only this run of it has (after a restart its number may belong to another
+    program); None when it can't be told."""
+    import sys
+    try:
+        if sys.platform.startswith("linux"):
+            with open(f"/proc/{int(pid)}/stat", encoding="utf-8", errors="replace") as f:
+                ticks = f.read().rsplit(")", 1)[1].split()[19]
+            with open("/proc/sys/kernel/random/boot_id", encoding="utf-8") as f:
+                return f"{f.read().strip()} {ticks}"
+        if os.name == "nt":
+            import ctypes
+            k = ctypes.windll.kernel32; h = k.OpenProcess(0x1000, False, int(pid))
+            if not h:
+                return None
+            t = [ctypes.c_ulonglong() for _ in range(4)]
+            ok = k.GetProcessTimes(h, *(ctypes.byref(v) for v in t)); k.CloseHandle(h)
+            return str(t[0].value) if ok else None
+        if sys.platform == "darwin":
+            import subprocess
+            return subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True, timeout=5).stdout.strip() or None
+    except Exception:
+        return None
+    return None
+
+
+def this_process(pid=None):
+    """{pid, host, start}: who is using a file, for still_running (movies being made, autosaves)."""
+    import platform
+    pid = os.getpid() if pid is None else pid
+    return dict(pid=pid, host=platform.node(), start=process_start(pid))
+
+
+def still_running(who):
+    """Whether the process this_process described still runs: False when it ended, or its number is another program's now;
+    None when it ran on another computer (a shared folder), where nobody here can tell."""
+    import platform
+    if not isinstance(who, dict) or not who.get("pid"):
+        return False
+    if who.get("host") not in (None, platform.node()):
+        return None
+    if not pid_alive(who["pid"]):
+        return False
+    now = process_start(who["pid"]) if who.get("start") else None
+    return now is None or now == who["start"]

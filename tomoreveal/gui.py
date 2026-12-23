@@ -1001,6 +1001,7 @@ def build_gui(args):
                                                                                      self.explore, *self.steps.buttons[1:]]:
                 w.setEnabled(not flag)  # nothing may use Studio or the renderer while the worker replaces them
             self.data.set_busy(flag, msg or ""); self.editor.refresh_buttons()  # (Undo buttons and the Edit menu)
+            self.empty.set_busy(flag)  # the empty stage steps aside for the loading indicator
             self.loading.start(msg, self.cancel_job) if flag else self.loading.stop()
             if flag:
                 self.stop_play(); self.clicks.end(); self.export.stop()  # it starts again after a change

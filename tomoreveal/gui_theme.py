@@ -121,6 +121,7 @@ QFrame#snackbar { background: %(inverse-surface)s; border-radius: 8px; }
 QFrame#snackbar QLabel { color: %(surface)s; }
 QFrame#snackbar QPushButton { background: transparent; border: 0px; color: %(inverse-primary)s; font-weight: 600; }
 QFrame#snackbar QToolButton, QFrame#pickbanner QToolButton, QFrame#coachcard QToolButton { background: transparent; border: 0px; }
+QFrame#loading { background: %(surface-container-high)s; border-radius: 16px; }
 QFrame#pickbanner { background: %(tertiary-container)s; border-radius: 18px; }
 QFrame#pickbanner QLabel { color: %(on-tertiary-container)s; }
 QLabel#keycap { border: 1px solid %(on-tertiary-container)s; border-radius: 3px; padding: 0px 4px; }

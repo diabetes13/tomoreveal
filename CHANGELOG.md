@@ -66,6 +66,15 @@ code, and a scientist's movies from real sessions) went through the whole progra
 
 **Faster**: turning the view in a long movie (139 to 14 ms per picture with 15 parts), HD movies with soft shadows (about 2.5 times), soft shadows after opening a large session (4 s to 0.6 s), adding a part to a long movie, scrubbing.
 
+### Additions to try (24 December 2026)
+
+- **Ready-made movies** (Movie step, ⋮, or the button on the tip card): a **tour** of every structure (title, slices, the
+  segmentation revealed, a close-up of each structure with its name, the whole again), a **short teaser**, and a **loop**
+  for a slide. They are made for the data that are open; every part can be changed, and Undo brings your own parts back.
+- **File ▸ Save contact sheet...**: one page with a numbered picture of every part, its name and time, for a supplementary figure.
+- **Give all clear colours** (right-click a structure): colours that are easy to tell apart, also for colour-blind readers.
+- The check list of Make movie names a part that would show nothing.
+
 ### Earlier in December
 
 - **Zooming into a model fades the other structures too (2026-12-23)**: only the structure under the model went. New zoom-ins fade the rest to 12 % (**Other structures** in the part's settings says how much); what turns into the model keeps its own fade, and the space around the structures fades with them. Zoom-ins made before keep their setting.

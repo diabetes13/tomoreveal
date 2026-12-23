@@ -400,6 +400,7 @@ The strip under the preview is the **timeline**. Each part of the movie is a col
 The default movie has three parts: **Slide up through the slices**, **Slide back, revealing the segmentation**, and **Overview**. You can change all of it:
 
 - **Add a part** with **+ Add part** in the Movie step or under the timeline (the same menu), or the small **+** on the playhead. The new part goes directly after the part under the playhead.
+- **Start from a ready-made movie**: the ⋮ beside **+ Add part** ▸ **Ready-made movies** makes the parts for your data: a tour of every structure, a short teaser, or a loop for a slide. It replaces the parts you have; Undo brings them back.
 - **Remove a part** with **Delete** (or the Delete key). Any part can be removed, also the default ones. **Undo** brings it back. **Reset to the default movie** (the ⋮ beside **+ Add part**, Movie step) starts again from the three default parts.
 - **Make a part longer or shorter**: drag the right edge of its block. **Movie length**, above the list of parts, makes all parts longer or shorter together (flights, cards, clips, split and locked parts keep theirs).
 - **Move a part**: drag its block to another place.

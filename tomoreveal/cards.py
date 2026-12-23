@@ -50,11 +50,15 @@ def draw_card(part, size, font_fn):
             text = b.get("text", "") or ""
             align = b.get("align", "center")
             from .annotations import block_of, rich
-            if rich(b, b.get("runs")):  # PLAN-3.7 13.2: a font, styled words or text options
-                blk = block_of(text or " ", b.get("runs"), b, px, bold=bool(b.get("bold"))); r, bt = blk.width, blk.height
-            else:
-                f = font_fn(px, bool(b.get("bold")))
-                l, t, r, bt = d.multiline_textbbox((0, 0), text or " ", font=f, align=align, spacing=round(px * 0.25))
+            for _ in range(3):  # (2026-12-24: a long line, such as a file name as the title, ran off both sides: made smaller)
+                if rich(b, b.get("runs")):  # PLAN-3.7 13.2: a font, styled words or text options
+                    blk = block_of(text or " ", b.get("runs"), b, px, bold=bool(b.get("bold"))); r, bt = blk.width, blk.height
+                else:
+                    f = font_fn(px, bool(b.get("bold")))
+                    l, t, r, bt = d.multiline_textbbox((0, 0), text or " ", font=f, align=align, spacing=round(px * 0.25))
+                if r <= W or px <= 6:
+                    break
+                px = max(6, int(px * 0.94 * W / r))
             x0, y0 = place(b, r, bt, W, H, (W / 2 - r / 2, H / 2 - bt / 2))
             if text.strip() and rich(b, b.get("runs")):
                 blk.draw(im, x0, y0, _rgb(b.get("color", "#ffffff"), (255, 255, 255)) + (255,), align=align)

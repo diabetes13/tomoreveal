@@ -134,3 +134,30 @@ def test_the_points_of_a_path_can_be_seen_from_above(window):
     assert painted(True) == [True] * 3 and painted(False) == [False] * 3
     win.path_point = None; gt.stop(win); _draw(app, win); assert _part_shown(win) == pid and not errors
 
+
+
+def test_the_outlines_of_the_others_fade_with_them(studio):
+    from tomoreveal import look as lk
+    ds, ren = studio.ds, studio.ren; spec = tr.default_spec(ds); lk.apply_look(spec, "soft"); spec["style"].update(legend=False, slice_label=False)
+    key = next(c["key"] for c in ds.classes.values() if c["name"] == "vesicles")
+
+    def dark(soft):
+        p = sb.focus_shot({"class": key, "component": 1}, "", motion="none", others={"colour": "grey", "opacity": 0.25}, zoom=0.5)
+        p["tomogram"] = dict(mode="hidden", opacity=0.4, fade=0.0)
+        if soft:
+            p["soft_others"] = True
+        s = dict(copy.deepcopy(spec), shots=[p]); plan = sb.build_plan(s, ds); f = plan.frames[sum(sb.main_range(plan, p["id"])) - 5]
+        img = ren.draw(f, s, (640, 360)).astype(int); return img
+    a, b = dark(False), dark(True)
+    assert (b.max(-1) < 90).sum() < 0.6 * (a.max(-1) < 90).sum(), "fewer dark lines"
+    blue = (a[..., 2] - a[..., 0] > 60); assert np.abs(a[blue] - b[blue]).mean() < 3, "the object in focus is drawn as before"
+
+
+def test_a_long_title_stays_on_the_card():
+    from tomoreveal import cards
+    from tomoreveal.render import get_font
+    p = sb.new_part("title_card", title="Montage_21-A_cropA_recon_rotx_ddw_ep139_bin4_denoised")
+    im, rects = cards.draw_card(p, (960, 540), get_font); x0, _, x1, _ = rects["block:0"]["box"]
+    assert x0 >= 0 and x1 <= 960 and x1 - x0 > 700
+    short = sb.new_part("title_card", title="Demo"); a = cards.draw_card(short, (960, 540), get_font)[1]["block:0"]["box"]
+    assert a[2] - a[0] < 300

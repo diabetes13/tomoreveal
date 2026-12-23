@@ -579,7 +579,7 @@ class MovieEditor(QtC.QObject):
         part = sb.focus_shot({"items": [{"structure": key, "component": None}]}, m.get("name") or "Model",
                              others={"colour": "keep", "opacity": sb.ZOOM_OTHERS}, motion="none", seconds=8.0,
                              push={"on": True, "start": 0.15, "end": 1.6})
-        part["swap"] = {"out": outs, "in": [key], "at": list(sb.SWAP_AT)}
+        part["swap"] = {"out": outs, "in": [key], "at": list(sb.SWAP_AT)}; part["soft_others"] = True
         if order == "first":  # 2026-12-16: the camera zooms in to the box first, then the model fades in
             part["swap"], part["push"] = sb.with_zoom_order(part, "first")
         part["overlays"] = {**(part.get("overlays") or {}), "scale_bar": "show"}  # (2026-12-16: the model's own scale)

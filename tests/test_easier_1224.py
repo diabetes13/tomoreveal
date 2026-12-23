@@ -161,3 +161,13 @@ def test_a_long_title_stays_on_the_card():
     assert x0 >= 0 and x1 <= 960 and x1 - x0 > 700
     short = sb.new_part("title_card", title="Demo"); a = cards.draw_card(short, (960, 540), get_font)[1]["block:0"]["box"]
     assert a[2] - a[0] < 300
+
+
+def test_a_double_click_on_a_structure_types_its_name(window):
+    from PySide6 import QtTest
+    app, win, errors = window; win.show(); win.show_step(win.STEP_STRUCTURES); pump(app)
+    k = list(win._grid_rows)[1]; w = win._grid_rows[k]["w"]; at = QtCore.QPoint(w.width() // 2, w.height() // 2)
+    QtTest.QTest.mouseClick(w, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, at); assert win.selected_structure == k
+    QtTest.QTest.mouseDClick(w, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, at); pump(app)
+    assert win.selected_structure == k and win.sname_le.edit.textCursor().hasSelection() and not errors
+    QtTest.QTest.mouseClick(w, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, at); assert win.selected_structure is None

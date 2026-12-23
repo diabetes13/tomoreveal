@@ -161,7 +161,8 @@ def _child(conn):
             conn.send(("error", "memory", ""))
         except Exception as exc:  # a bug: the message goes to the log (allocation failures inside libraries: memory)
             text = str(exc).lower()
-            if any(w in text for w in ("cannot allocate", "failed to map", "out of memory", "bad_alloc", "unable to allocate")):
+            if any(w in text for w in ("cannot allocate", "failed to map", "out of memory", "bad_alloc", "unable to allocate",
+                                       "can't start new thread")):
                 conn.send(("error", "memory", "")); continue
             import traceback
             conn.send(("error", "bug", "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))))

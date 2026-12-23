@@ -1166,7 +1166,7 @@ class PartsPanel(QtW.QWidget):
         head.setCursor(QtC.Qt.PointingHandCursor)
         tick = Switch(); tick.setToolTip("Switch off to leave this part out of the movie without deleting it")
         num = QtW.QLabel(""); num.setFixedWidth(18)
-        name = QtW.QLabel(""); dur = QtW.QLabel(""); dur.setStyleSheet(DIM)
+        name = ElidedLabel(""); dur = QtW.QLabel(""); dur.setStyleSheet(DIM)
         head.setContextMenuPolicy(QtC.Qt.CustomContextMenu)  # 3.7: the ⋮ menu is the right-click menu
         head.customContextMenuRequested.connect(lambda pos: self.row_menu(pid).exec(head.mapToGlobal(pos)))
         stripe = QtW.QFrame(); stripe.setFixedWidth(5); stripe.setObjectName("stripe")  # 3.6: as on the timeline

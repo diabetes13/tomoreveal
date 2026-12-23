@@ -39,10 +39,10 @@ def dim(text, wrap=True, indent=0):
 
 class FileRow(QtW.QWidget):
     """One file in the lists: a click selects it (its settings open on the right)."""
-    clicked = QtC.Signal()
+    clicked = QtC.Signal(); renamed = QtC.Signal()  # (renamed: a double-click, to type a new name)
 
     def __init__(self, key):
-        super().__init__(); self.key = key; self.setAttribute(QtC.Qt.WA_StyledBackground)  # (3.7: the selected row's colour)
+        super().__init__(); self.key = key; self._twice = False; self.setAttribute(QtC.Qt.WA_StyledBackground)  # (3.7: the selected row's colour)
         self.setAutoFillBackground(False); self.setCursor(QtC.Qt.PointingHandCursor)
         self.setToolTip("Click to see this file's settings on the right of the picture")
 
@@ -55,8 +55,11 @@ class FileRow(QtW.QWidget):
 
     def mouseReleaseEvent(self, e):
         if e.button() == QtC.Qt.LeftButton and self.rect().contains(e.position().toPoint()):
-            self.clicked.emit()
-        super().mouseReleaseEvent(e)
+            (self.renamed if self._twice else self.clicked).emit()  # (its second release closed what the first click opened)
+        self._twice = False; super().mouseReleaseEvent(e)
+
+    def mouseDoubleClickEvent(self, e):
+        self._twice = e.button() == QtC.Qt.LeftButton; e.accept()
 
 
 class DataPanel(QtW.QWidget):

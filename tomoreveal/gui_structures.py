@@ -1,8 +1,6 @@
 """PLAN-3.7 Phase 5 in the window (R17, R21): one order for the structures, selecting several, removing structures from
 the project and bringing them back. The settings: spec["order"] (structure keys, the rest after them by number) and
 spec["removed"] (keys; the files are never changed). Every change is one undo step (`win.editor.record`)."""
-import time
-
 from PySide6 import QtCore as QtC
 from PySide6 import QtGui as QtG
 from PySide6 import QtWidgets as QtW
@@ -179,12 +177,14 @@ def row_clicked(win, k):
     elif mods & QtC.Qt.ShiftModifier and getattr(win, "_sel_anchor", None) in order:
         i, j = sorted((order.index(win._sel_anchor), order.index(k)))
         win.sel_structs = set(order[i:j + 1]); win.select_structure(k, keep=True)
-    elif getattr(win, "_row_click", (None, 0.0))[0] == k and time.monotonic() - win._row_click[1] < QtW.QApplication.doubleClickInterval() / 1000.0:
-        win._row_click = (None, 0.0); win.select_structure(k)  # a double-click: type a new name
-        win.sname_le.edit.setFocus(); win.sname_le.edit.selectAll()
     else:
-        win._row_click = (k, time.monotonic()); win._sel_anchor = k
+        win._sel_anchor = k
         win.select_structure(None if win.selected_structure == k and win.sel_structs == {k} else k)
+
+
+def row_renamed(win, k):
+    """A double-click on a row: its settings, with the name ready to be typed over."""
+    win._sel_anchor = k; win.select_structure(k); win.sname_le.edit.setFocus(); win.sname_le.edit.selectAll()
 
 
 def menu_for(win, k):

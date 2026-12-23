@@ -221,3 +221,18 @@ def test_the_others_stay_faint_from_one_closeup_to_the_next(studio):
     ends = [ren.draw(f, s, (480, 270)).astype(int) for f in (fl[0], dict(fl[0], hand=None, target=ps[0]["target"]))]
     assert np.abs(ends[0] - ends[1]).mean() < 1.0, "it begins as the close-up before it"
     keys = [sb.state_key(f) for f in fl]; assert len(set(map(str, keys))) == len(keys)
+
+
+def test_faded_neighbours_shade_the_focus_only_as_much_as_they_show(studio):
+    from tomoreveal import look as lk
+    ds, ren = studio.ds, studio.ren; spec = tr.default_spec(ds); lk.apply_look(spec, "soft"); lk.set_look(spec, outline="off", depth_fade="off", shadow="strong")
+    spec["style"].update(legend=False, slice_label=False); key = next(c["key"] for c in ds.classes.values() if c["name"] == "filaments")
+
+    def light(op):
+        p = sb.focus_shot({"class": key}, "", motion="none", seconds=1.0, others={"colour": "grey", "opacity": op}, soft_others=True)
+        p["tomogram"] = dict(mode="hidden", opacity=0.4, fade=0.0); s = dict(copy.deepcopy(spec), shots=[p]); plan = sb.build_plan(s, ds)
+        a = ren.draw(plan.frames[sum(sb.main_range(plan, p["id"])) - 1], s, (640, 360)).astype(float)
+        return a[..., 0]
+    alone, faint, half = light(0.0), light(0.1), light(0.6); m = alone < 235  # (where the filaments are: a white background)
+    m = m & np.roll(m, 1, 0) & np.roll(m, -1, 0) & np.roll(m, 1, 1) & np.roll(m, -1, 1)
+    assert abs(alone[m].mean() - faint[m].mean()) < 8 and faint[m].mean() > half[m].mean()

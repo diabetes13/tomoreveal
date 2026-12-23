@@ -169,7 +169,7 @@ def test_the_zoom_row_is_by_the_text_and_a_long_name_does_not_widen_the_timeline
     app, win, errors = window
     tl = win.timeline
     assert tl.buttons.indexOf(tl.zoom_bar) == -1 and tl.info_row.indexOf(tl.zoom_bar) >= 0
-    assert tl.buttons.indexOf(win.play_btn) == tl.buttons.count() - 1  # Play stays at the right end of the buttons
+    assert tl.info_row.indexOf(win.play_btn) == 0  # Play is beside the time (2026-12-24)
     w0 = tl.minimumSizeHint().width()
     from tomoreveal import storyboard as sb
     long = "x" * 100

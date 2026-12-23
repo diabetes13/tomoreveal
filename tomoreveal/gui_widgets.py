@@ -172,6 +172,8 @@ class FlowLayout(QtW.QLayout):
             if it.isEmpty():
                 continue
             hint = self._hint(it, r.width())
+            if hint.width() > r.width() > 0:  # (never past the panel's edge)
+                hint = QtC.QSize(max(r.width(), it.minimumSize().width() if it.widget() is None else 0), hint.height())
             if x > r.x() and x + hint.width() > r.right() + 1:  # no room left on this line: start the next one
                 put(); x = r.x(); y += line + self._gap; line = 0
             row.append((it, x, hint))

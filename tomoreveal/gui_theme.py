@@ -113,8 +113,8 @@ QLineEdit:focus { border: 2px solid %(primary)s; padding: 2px 5px; }
 QLineEdit:disabled { color: %(disabled-content)s; background: %(surface-container-low)s; }
 QComboBox, QAbstractSpinBox { background: %(surface)s; color: %(on-surface)s; border: 1px solid %(field-edge)s; border-radius: 4px;
                               min-height: 20px; selection-background-color: %(primary)s; selection-color: %(on-primary)s; }
-QComboBox { padding: 1px 20px 1px 6px; }
-QAbstractSpinBox { padding: 1px 0px 1px 2px; }
+QComboBox { padding: 1px 2px 1px 5px; }
+QAbstractSpinBox { padding: 0px 0px 0px 1px; }
 QComboBox:hover, QAbstractSpinBox:hover { border-color: %(primary)s; }
 QComboBox:focus, QAbstractSpinBox:focus { border: 1px solid %(primary)s; }
 QComboBox:disabled, QAbstractSpinBox:disabled { color: %(disabled-content)s; background: %(surface-container-low)s;
@@ -124,8 +124,8 @@ QComboBox::down-arrow { image: url(%(down-image)s); width: 10px; height: 10px; }
 QComboBox::down-arrow:disabled { image: url(%(down-off-image)s); }
 QComboBox QAbstractItemView { background: %(surface-container)s; color: %(on-surface)s; border: 1px solid %(outline-variant)s;
                               selection-background-color: %(secondary-container)s; selection-color: %(on-secondary-container)s; }
-QAbstractSpinBox QLineEdit, QComboBox QLineEdit { border: 0px; padding: 0px; background: transparent; }
-QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { subcontrol-origin: border; width: 16px; border: 0px; background: transparent; }
+QAbstractSpinBox QLineEdit, QComboBox QLineEdit { border: 0px; padding: 0px; min-height: 0px; background: transparent; }
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { subcontrol-origin: border; width: 15px; border: 0px; background: transparent; }
 QAbstractSpinBox::up-button { subcontrol-position: top right; margin-top: 1px; }
 QAbstractSpinBox::down-button { subcontrol-position: bottom right; margin-bottom: 1px; }
 QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover { background: %(surface-container-high)s; }

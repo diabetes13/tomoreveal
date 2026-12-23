@@ -1141,6 +1141,7 @@ class PartsPanel(QtW.QWidget):
                 self.lay.removeWidget(r["box"]); self.lay.insertWidget(i, r["box"])
             r["num"].setText(f"{i + 1}")
             self.refresh_line(p["id"])
+        self.rows = {p["id"]: self.rows[p["id"]] for p in self.win.spec["shots"]}  # (in the movie's order)
         if not self.win.spec["shots"]:
             lab = QtW.QLabel("The movie has no parts. Add one with + Add part."); lab.setStyleSheet(DIM); self.lay.addWidget(lab)
         if keep in self.rows:
@@ -1778,7 +1779,8 @@ class PartsPanel(QtW.QWidget):
         form.addRow("Zoom", slider("zoom", 30, 800, 100, lambda x: f"{x / 100:.2f}x"))
         from .gui_viewcube import AngleRow
         self.angle_row = AngleRow(self.win, pid); self.angle_row.setEnabled(not locked)
-        form.addRow("Turn", self.angle_row)  # typed angles (free rotation Phase 4)
+        fine = Fold("Exact angles", "exact_angles", tip="The same view as typed turns around X, Y and Z")
+        fine.form.addRow(self.angle_row); form.addRow(fine)  # typed angles (free rotation Phase 4)
         for s, val, _, _ in self.view_sliders.values():
             s.setEnabled(not locked)
 

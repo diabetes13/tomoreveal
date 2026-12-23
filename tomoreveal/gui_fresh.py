@@ -12,7 +12,7 @@ import copy
 FRESH = "__fresh__"
 # what a part adds to its frames: none of it shows in the fresh scene
 DROP = ("blend", "lkfrom", "lkq", "lk", "card", "card_fade", "dissolve", "dissolve_to", "clip_t", "clip_hide", "fx", "vis",
-        "pop", "om", "vgo", "ann", "cap_a", "crop", "an", "ax", "ak", "cutq", "ovp", "ovpfrom", "ovpq", "backdrop",
+        "pop", "om", "vgo", "ann", "cap_a", "crop", "an", "ax", "ak", "cutq", "cutfrom", "cutm", "ovp", "ovpfrom", "ovpq", "backdrop",
         "each", "mch", "mfx", "mor", "mpl")
 
 

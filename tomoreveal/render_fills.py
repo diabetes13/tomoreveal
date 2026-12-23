@@ -372,7 +372,53 @@ class FillFaces:
                     self.pl.remove_actor(v, render=False)
                 v = clouds[fid] = self._cloud_actor(m); v._fill_mask = m
             self._cut_cloud(v, self._fill_cuts(spec, f))
-            self._cloud_look(v, F.tint_colour(spec, f), share); v.SetVisibility(True)
+            self._cloud_look(v, F.tint_colour(spec, f), share); v.SetVisibility(not self._cloud_cut_off(v))
+
+    @staticmethod
+    def _cloud_cut_off(v):
+        """True when one of a cloud's clipping planes leaves nothing of it (no structures shown: the reveal plane)."""
+        b = np.asarray(v._grid.bounds, float).reshape(3, 2); pc = v.GetMapper().GetClippingPlanes()
+        for i in range(pc.GetNumberOfItems()):
+            p = pc.GetItem(i); n = np.asarray(p.GetNormal(), float)
+            if np.where(n > 0, b[:, 1], b[:, 0]) @ n <= np.asarray(p.GetOrigin(), float) @ n:
+                return True
+        return False
+
+    def _clouds_apart(self):
+        """The clouds of this frame, hidden for the picture itself, when a render pass draws it (smooth edges, SSAO,
+        shadows): VTK's volume mapper then tested the clouds against the depth of some earlier picture, so they showed
+        through the slice and the structures, in shifted tiles, each time another way (2026-12-24). [] otherwise."""
+        if self.pl.renderer.GetPass() is None:
+            return []
+        out = [v for v in (getattr(self, "fill_clouds", None) or {}).values() if v.GetVisibility()]
+        for v in out:
+            v.SetVisibility(False)
+        return out
+
+    def _add_clouds(self, img, clouds, size, transparent):
+        """The picture `img` (drawn without its clouds) with them: what they change in a plain drawing of the same
+        scene, twice as large and averaged when the edges are smooth. Pixels without a cloud stay exactly as they were."""
+        from .render import own_gl
+        W, H = size; q = 2 if self.aa != "off" else 1; rw = self.pl.ren_win
+        try:
+            if q > 1:
+                own_gl(rw); self.pl.window_size = [W * q, H * q]
+            with self._flat_pass():
+                pics = []
+                for on in (True, False):
+                    for v in clouds:
+                        v.SetVisibility(on)
+                    own_gl(rw); self.pl.render()
+                    pics.append(self.pl.screenshot(None, transparent_background=bool(transparent)).astype(np.int16))
+        finally:
+            for v in clouds:
+                v.SetVisibility(True)
+            if q > 1:
+                own_gl(rw); self.pl.window_size = [W, H]
+        d = pics[0] - pics[1]
+        if q > 1:
+            d = d.reshape(H, q, W, q, -1).mean((1, 3), dtype=np.float32)
+        return np.clip(np.round(img + d), 0, 255).astype(np.uint8)
 
     def _cut_cloud(self, v, cuts):
         """A cloud cut like the structures: boxes and straight planes tighten its clipping planes; the other cuts take

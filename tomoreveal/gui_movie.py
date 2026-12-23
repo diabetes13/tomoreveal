@@ -11,6 +11,7 @@ from .gui_icons import set_icon
 from .gui_widgets import when_set
 from .gui_data import clear_layout
 from .gui_fold import Fold, fold_rows
+from .gui_timeline import ElidedLabel
 from .gui_theme import DIM, part_colour
 from .transitions import ease_curve, transition_of
 

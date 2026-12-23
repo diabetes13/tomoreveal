@@ -1175,6 +1175,8 @@ def state_key(s):
         extra += (json.dumps(s.get("ovp"), sort_keys=True), json.dumps(s.get("ovpfrom"), sort_keys=True), s.get("ovpq"))
     if s.get("cuts") is not None:  # PLAN-3.7 10.1: the cuts on in this part
         extra += (tuple(s["cuts"]),)
+    if s.get("cutfrom") is not None:  # ... and dissolving into them (2026-12-24)
+        extra += (tuple(s["cutfrom"]), s["cutm"])
     if s.get("th"):  # 10.6: averaged slices
         extra += (int(s["th"]),)
     for name in JSON_KEYS:  # objects turning (11.1) / going (11.4), the slice cropped (10.5), cuts moving (10.2.2),

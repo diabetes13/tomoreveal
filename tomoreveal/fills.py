@@ -12,6 +12,7 @@ the user types one, and never changes the segmentation files. It is kept in the 
      "method": "auto" | "closed" | "slices" | "bridge" | "surrounded",
      "bridge_nm": 16, "surrounded_dirs": 7, "gap": 1, "open": True (2026-12-23: "auto" and clicks also close open
      shapes where the segmentation ends; missing = they are left out, as before),
+     "even": True (2026-12-24: also the slices the chosen way misses, see _evened; missing = as before),
      "colour": None | "#rrggbb", "opacity": 1.0, "texture": 0..1, "legend": None | "text", "in_3d": "cut" | "always"}
 
 Positions are voxels on the shown grid (x, y, z for points; x, y for lines and polygons); arrays here are (z, y, x).
@@ -53,7 +54,7 @@ class Leak(UserError):
 
 def new_fill(source, name=None, **kw):
     f = {"id": secrets.token_hex(4), "name": name or "Fill", "on": True, "source": source, "method": "auto",
-         "bridge_nm": 16.0, "surrounded_dirs": 7, "gap": 1, "colour": None, "opacity": CLOUD_DEFAULT, "open": True, "blend": "tint",
+         "bridge_nm": 16.0, "surrounded_dirs": 7, "gap": 1, "colour": None, "opacity": CLOUD_DEFAULT, "open": True, "even": True, "blend": "tint",
          "texture": 0.0, "legend": None, "in_3d": "cloud"}  # (2026-12-21, the user: every fill a soft cloud)
     f.update(kw)
     return f
@@ -221,10 +222,40 @@ def _surrounded(obj, dirs):
     return out
 
 
-def inside_object(obj, free, vox_nm, bridge_nm=16.0, surrounded=False, method="auto", dirs=7, ends=False):
+EVEN_IN = 0.6      # a space found another way counts when this share of it lies where the object is filled in other slices
+EVEN_GAP = 4       # slices: an empty stretch up to twice this long between two filled ones is filled too
+
+
+def _evened(f, obj, free, vox_nm, bridge_nm, surrounded, dirs):
+    """The fill f of an object with the slices it misses (2026-12-24): a ring is often closed in some slices only, and the
+    fill then flashed on and off from slice to slice. Other ways count only where the object is filled in other slices,
+    so the space between two touching vesicles stays free."""
+    from scipy import ndimage as nd
+
+    def add(f, g):
+        foot = f.any(0); out = f.copy()
+        for z in np.nonzero(g.any((1, 2)))[0]:
+            lab, n = nd.label(g[z])
+            if n:
+                share = nd.mean(foot, lab, np.arange(1, n + 1)); out[z] |= np.isin(lab, 1 + np.nonzero(share >= EVEN_IN)[0])
+        return out
+    f = add(f, _bridge(obj, vox_nm, bridge_nm) & free)
+    if surrounded:
+        f = add(f, _surrounded(obj, dirs) & free & f.any(0))
+    p = np.pad(f, ((EVEN_GAP, EVEN_GAP), (0, 0), (0, 0)))
+    return f | (nd.binary_closing(p, np.ones((2 * EVEN_GAP + 1, 1, 1), bool))[EVEN_GAP:-EVEN_GAP] & free)
+
+
+def _in_part(m, obj):
+    """Whether a fill reaches fewer than half of the slices its object is in (specks of it do not count)."""
+    n = m.sum((1, 2)); return int((n > 0.25 * n.max()).sum()) * 2 < int(obj.any((1, 2)).sum())
+
+
+def inside_object(obj, free, vox_nm, bridge_nm=16.0, surrounded=False, method="auto", dirs=7, ends=False, even=False):
     """(fill, method) of one object (bool, its box): the first way that fills more than MIN_VOXELS free voxels,
     in the order closed in 3D, closed in each slice, small gaps bridged, mostly surrounded (only when `surrounded`, or
-    chosen by name); (empty, None) when none does. free: voxels no structure occupies, same box."""
+    chosen by name); (empty, None) when none does. free: voxels no structure occupies, same box. even: with "auto", also
+    the slices that way misses (_evened)."""
     tries = [method] if method in METHODS else [m for m in METHODS if surrounded or m not in ("surrounded", "ends")]
     if method not in METHODS and not ends:
         tries = [m for m in tries if m != "ends"]
@@ -241,6 +272,8 @@ def inside_object(obj, free, vox_nm, bridge_nm=16.0, surrounded=False, method="a
             f = open_ends(obj, vox_nm, bridge_nm)
         f &= free
         if int(f.sum()) > MIN_VOXELS:
+            if even and method not in METHODS and m in ("closed", "slices", "bridge"):
+                f = _evened(f, obj, free, vox_nm, bridge_nm, surrounded, int(dirs))
             return f, m
     return np.zeros_like(obj), None
 
@@ -597,12 +630,12 @@ def _through(occupied, m2, zr):
 
 
 # ---- settings that need a new computation, and the disk cache
-COMPUTE_KEYS = ("source", "method", "bridge_nm", "surrounded_dirs", "gap", "open")
+COMPUTE_KEYS = ("source", "method", "bridge_nm", "surrounded_dirs", "gap", "open", "even")
 
 
 def compute_key(f, data_fp):
     h = hashlib.blake2b(CACHE_VERSION, digest_size=16)
-    h.update(json.dumps([data_fp, {k: f.get(k) for k in COMPUTE_KEYS if k != "open" or f.get(k)}], sort_keys=True, default=str).encode())
+    h.update(json.dumps([data_fp, {k: f.get(k) for k in COMPUTE_KEYS if k not in ("open", "even") or f.get(k)}], sort_keys=True, default=str).encode())
     return h.hexdigest()
 
 
@@ -849,9 +882,11 @@ def compute(spec, ds, f, cancelled=None):
                     continue
                 obj, box = object_mask(ds, k, cid, PAD)
                 m, how = inside_object(obj, ~occ[box], vox, float(f.get("bridge_nm", 16.0)), surr,
-                                       method, int(f.get("surrounded_dirs", 7)), bool(f.get("open")))
+                                       method, int(f.get("surrounded_dirs", 7)), bool(f.get("open")), bool(f.get("even")))
                 if how is not None:
                     out[box] |= m; got += int(m.sum())
+                    if f.get("even") and _in_part(m, obj):
+                        report["partly"] = report.get("partly", 0) + 1
                 report[how or "none"] = report.get(how or "none", 0) + 1
                 each.append([skey, cid, how])
             if whole and (method == "ends" or (method == "auto" and f.get("open") and _one_open_shape(_name_of(spec, ds, skey), got, int(sizes[1:].sum())))):
@@ -883,7 +918,7 @@ def compute(spec, ds, f, cancelled=None):
         lum = np.zeros(ds.shape, bool)
         if keep:
             lum, _ = compute(spec, ds, new_fill({"kind": "inside", "structures": keep, "objects": "all"},
-                                                bridge_nm=f.get("bridge_nm", 16.0), gap=0, open=False), cancelled)  # (no ring left)
+                                                bridge_nm=f.get("bridge_nm", 16.0), gap=0, open=False, even=bool(f.get("even"))), cancelled)  # (no ring left)
             lum = np.zeros(ds.shape, bool) if lum is None else lum
         out = around_mask(base, occ, lum)
         report = {"filled": int(out.sum()), "from": "label" if base is not None else "free", "left_out": bool(keep)}
@@ -912,4 +947,5 @@ def summary(report):
             f"; {n} closed object{'s' if n != 1 else ''} in it filled too" if n else "")
     if not n and not none:
         return ""
-    return f"{n} object{'s' if n != 1 else ''} filled, {none} not"
+    part = int(report.get("partly", 0))
+    return f"{n} object{'s' if n != 1 else ''} filled{f' ({part} only in part)' if part else ''}, {none} not"

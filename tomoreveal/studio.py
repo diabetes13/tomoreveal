@@ -28,7 +28,7 @@ from .volumes import (Dataset, bin_volume, binned_shape, clean_labels, guess_kin
 
 # what _init_sources creates: the whole state of the loaded sources, which a failed change puts back
 _SOURCE_STATE = ("ds", "sessions", "tomo_files", "seg_sources", "hidden", "tomo_source", "_tomo_auto", "_tomo_loaded",
-                 "_seg_loaded", "_matches", "_stale", "match_note", "bin", "_tomo_native", "models", "model_vox", "_model_src",
+                 "_seg_loaded", "_matches", "_stale", "match_note", "data_note", "bin", "_tomo_native", "models", "model_vox", "_model_src",
                  "model_notes")
 
 
@@ -321,7 +321,7 @@ class Studio:
             want = (src, None, None, self.flip, self.bin)
         if want != self._tomo_loaded:
             if src is None:
-                self.ds.set_tomogram(None, None, ""); self._tomo_native = None
+                self.ds.set_tomogram(None, None, ""); self._tomo_native = None; self.data_note = ""
             elif src.startswith("file:"):
                 fpath = src[5:]; f = self.tomo_files[fpath]
                 if want[2] is not None:
@@ -537,6 +537,7 @@ class Studio:
         self.sessions = {}; self.tomo_files = {}; self.seg_sources = []; self.hidden = {}
         self.tomo_source = None; self._tomo_auto = True; self._tomo_loaded = None; self._seg_loaded = None
         self._matches = {}; self._stale = False; self.match_note = ""
+        self.data_note = ""  # what is odd about the tomogram shown (voxels without a number)
         self._tomo_native = None  # the tomogram's grid before "Open smaller"
         self.bin = 1    # 3.6 "Open smaller": shown at 1/2 or 1/4 size in every direction (2 or 4); the files are unchanged
         self.models = []        # PLAN-3.7 14: the project's models (spec["models"], copied); placed on the grid as shown
@@ -566,6 +567,9 @@ class Studio:
     def _set_tomogram(self, arr, vox, name):
         self._tomo_native = tuple(arr.shape)
         self.ds.set_tomogram(self._flipped(arr, True), vox, name)
+        n = self.ds.missing; share = 100.0 * n / max(1, self.ds.tomo.size)
+        self.data_note = (f"{share:.1f} % of the voxels of {name}" if share >= 0.05 else f"{n:,} voxel{'s' if n != 1 else ''} of {name}") + \
+            (" hold no number (NaN or infinite). They are drawn black and left out of the contrast.") if n else ""
 
     def _vox(self, v):
         return v * self.bin if v else v
@@ -623,7 +627,7 @@ class Studio:
 
     def info(self):
         d = dict(can_show=self.can_show, has_tomogram=self.has_tomogram, has_segmentation=self.has_segmentation,
-                 outdir=self.outdir, views=VIEWS, version=__version__, match_note=self.match_note,
+                 outdir=self.outdir, views=VIEWS, version=__version__, match_note=self.match_note, data_note=self.data_note,
                  tomogram=self.tomo_source, tomogram_choices=self._tomogram_choices(), flip=list(self.flip), bin=self.bin,
                  sessions=[dict(key=f"session:{p}", label=os.path.basename(p), **self.hidden.get(p, {})) for p in self.sessions],
                  segmentation_sources=[dict(key=s["key"], kind=s["kind"], label=s["label"], group=s["group"], path=s["path"],

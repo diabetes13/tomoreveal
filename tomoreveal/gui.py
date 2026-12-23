@@ -1295,7 +1295,8 @@ def build_gui(args):
             self._models_sent = None; self.models_box.refresh()
 
         def apply_info(self, info, keep_message=False):
-            prev = self.info
+            prev = self.info; odd = info.get("data_note") or ""
+            odd = "" if prev and prev.get("data_note") == odd else odd  # (said once per tomogram)
             self.info = info; self.data.refresh(info)
             self.st.ds.path_async = True  # the window plans without waiting for paths (it may be a new dataset)
             if not info.get("can_show"):
@@ -1314,6 +1315,7 @@ def build_gui(args):
                     from .parts import tomogram_setting
                     apply_look(self.spec, "soft")
                     set_item(self.spec, "legend", fixed=True, empty_rows="close")  # 3.6: one box size; rows that leave fade (legend_fixed); 3.7: hidden rows close up
+                    set_item(self.spec, "scale_bar", edge=True)  # 24 Dec 2026: readable over dark structures
                     self.spec["view_mode"] = "free"  # free rotation: new projects turn like a ball (the user's answer)
                     self.spec["return_to_overview"] = False  # the movie ends on its last part (the user's choice)
                     for part in self.spec.get("shots", []):  # and still overviews (3.5: the user's choice)
@@ -1336,7 +1338,9 @@ def build_gui(args):
             if self.right.currentIndex() == 3:  # the empty stage: the picture comes
                 self.right.setCurrentIndex(0)
             self.build_controls()
-            if not keep_message and (note or not same):
+            if odd and not note:
+                self.say(odd, "warn")
+            elif not keep_message and (note or not same):
                 self.say(note or "Your movie is ready to play.", "ok", None if note else ("Play", self.start_play))
             elif not keep_message:  # (2026-12-17: adding a model or a flip said "ready to play" again: only the job's progress line goes)
                 self.say("")

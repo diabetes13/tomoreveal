@@ -128,7 +128,9 @@ def regrid(a, shape, src, log=print):
                         f"{shape[2]} x {shape[1]} x {shape[0]}, and the proportions differ, so it is not the same volume.")
     from scipy.ndimage import zoom
     log(f"{src}: resampling {a.shape[::-1]} -> {tuple(shape)[::-1]} (same field of view at a different binning)")
-    out = zoom(a.astype(np.float32), fac, order=1)
+    # (grid_mode: voxel k of the smaller grid covers the voxels k fac .. (k + 1) fac - 1 of the larger one; without it the
+    # outer voxels were lined up instead, and structures away from the middle were drawn (fac - 1) / 2 voxels off)
+    out = zoom(a.astype(np.float32), fac, order=1, mode="nearest", grid_mode=True)
     res = np.zeros(shape, np.float32); sl = tuple(slice(0, min(o, t)) for o, t in zip(out.shape, shape)); res[sl] = out[sl]
     return res
 
@@ -235,6 +237,8 @@ def bin_volume(arr, b, average=False):
     nz, ny, nx = binned_shape(arr.shape, b)
     if not average:
         return np.ascontiguousarray(arr[:nz * b:b, :ny * b:b, :nx * b:b])
+    if min(arr.shape) < b:  # (thinner than one block: its last slices stand for the missing ones)
+        arr = np.pad(arr, [(0, max(0, b - n)) for n in arr.shape], mode="edge")
     out = np.zeros((nz, ny, nx), np.float32)
     for z in range(b):  # one slice of the block at a time: no float copy of the whole volume
         sub = arr[z:nz * b:b, :ny * b, :nx * b].astype(np.float32)
@@ -243,6 +247,27 @@ def bin_volume(arr, b, average=False):
     if arr.dtype.kind in "iu":
         info = np.iinfo(arr.dtype); out = np.clip(np.rint(out), info.min, info.max).astype(arr.dtype)
     return out
+
+
+def missing_voxels(a):
+    """How many voxels of a tomogram hold no number (NaN) or an infinite one."""
+    if a.dtype.kind != "f" or not a.size or np.isfinite(a.min()) and np.isfinite(a.max()):
+        return 0
+    return int(sum(a[z].size - np.count_nonzero(np.isfinite(a[z])) for z in range(a.shape[0])))
+
+
+def greys(v, lo, hi, invert=False):
+    """Grey levels (uint8) of tomogram values between lo and hi; voxels that hold no number are black."""
+    v = np.asarray(v); bad = ~np.isfinite(v) if v.dtype.kind == "f" else None
+    if bad is not None and bad.any():
+        v = np.where(bad, lo, v)
+    else:
+        bad = None
+    g = np.clip((v - lo) * (255.0 / (hi - lo)), 0, 255).astype(np.uint8)
+    g = 255 - g if invert else g
+    if bad is not None:
+        g[bad] = 0
+    return g
 
 
 class Dataset:
@@ -254,6 +279,7 @@ class Dataset:
         self.tomo = None; self.vox = None; self._shape = None
         self._tomo_vox = self._seg_vox = None  # each source's own voxel size: the tomogram's wins
         self.tomo_name = self.seg_name = ""; self.tomo_version = None
+        self.missing = 0  # voxels of the tomogram that hold no number (NaN, infinite): drawn black, left out of the contrast
         self.flip = ()  # axes of the volume shown flipped (3.5): a subset of "x", "y", "z"
         self.classes, self.bbox, self.meshes, self.scores, self._comp, self._lev = {}, {}, {}, {}, {}, {}
         self._labels = {}      # structure id -> (label array of its source, label value)
@@ -305,13 +331,13 @@ class Dataset:
         self._tomo_vox = vox if arr is not None else None; self.vox = self._tomo_vox or self._seg_vox
         self.tomo_version = new_version() if arr is not None else None
         if arr is None:
-            self.tomo = None; self._lev = {}; self.tomo_name = ""
+            self.tomo = None; self._lev = {}; self.tomo_name = ""; self.missing = 0
             return
         # 3.6: whole numbers (8-, 16-, 32-bit) and float32 are kept as they are; only the slice drawn is converted.
         # An 8-bit 1.5 GB tomogram took 6 GB as float32.
         keep = (arr.dtype.kind in "iu" and arr.dtype.itemsize <= 4) or arr.dtype == np.float32
         self.tomo = arr if keep else np.asarray(arr, dtype=np.float32)
-        self._lev = {}; self.tomo_name = name
+        self._lev = {}; self.tomo_name = name; self.missing = missing_voxels(self.tomo)
 
     def has_seg(self):
         return bool(self.classes)
@@ -613,7 +639,9 @@ class Dataset:
         key = (float(p_lo), float(p_hi))
         if key not in self._lev:
             sub = self.tomo[::max(1, self.tomo.shape[0] // 32), ::4, ::4]
-            lo, hi = np.percentile(sub, key)
+            if self.missing:
+                sub = sub[np.isfinite(sub)]
+            lo, hi = np.percentile(sub, key) if sub.size else (0.0, 1.0)
             self._lev[key] = (float(lo), float(hi) if hi > lo else float(lo) + 1e-6)
         return self._lev[key]
 

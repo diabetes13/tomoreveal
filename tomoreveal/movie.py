@@ -177,7 +177,7 @@ class MovieJob:
             raise StopIteration
         # an error leaves the files as they are: the caller closes the job, and decides whether the chunks stay
         i, s = self.i, self.frames[self.i]
-        key = (state_key(s), s.get("part"), s.get("bar_nm"), s.get("card"), round(float(s.get("card_fade", 1)), 4),
+        key = (state_key(s), s.get("part"), s.get("bar_nm"), s.get("bar_a"), s.get("card"), round(float(s.get("card_fade", 1)), 4),
                round(float(s.get("dissolve", 0) or 0), 4)) + ((s["clip_t"],) if s.get("clip_t") is not None else ())  # overlays may differ per part
         self.ren.clock = i / float(self.fps)  # PLAN-looks 8: paint that flickers is painted afresh on the movie's clock
         key += (self._paint_seed(),)

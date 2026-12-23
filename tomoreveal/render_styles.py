@@ -4,21 +4,7 @@ surface_styles; this module keeps the VTK side and the caches (checked by identi
 import numpy as np
 
 from . import surface_styles as ss
-
-CACHE = 24
-
-
-def _remember(cache, key, owner, value):
-    cache[key] = (owner, value)
-    while len(cache) > CACHE:
-        cache.pop(next(iter(cache)))
-    return value
-
-
-def _lookup(cache, key, owner):
-    hit = cache.get(key)
-    return hit[1] if hit is not None and hit[0] is owner else None
-
+from .kept import Kept
 
 def _set_cb(act, rgb, mesh):
     """act._cb_rgb = rgb for `mesh`, keeping the earlier array when the colours are the same (PLAN-looks 2.1: then the
@@ -40,6 +26,8 @@ class MeshStyles:
             self.pl.remove_actor(acts.pop(key), render=False)  # (its structure or object is gone)
         for la in acts.values():
             la.SetVisibility(False)
+        for a in self.actors.values():
+            a._mesh_share = None
 
     def style_for(self, spec, kk):
         from .look import style_of
@@ -53,24 +41,23 @@ class MeshStyles:
     # ---- colour by a measurement
     def _values_of(self, spec, kk, mesh, cb):
         """(values per point of `mesh` (structure kk's surface, a cut or thinned copy, or one of its objects), lo, hi)."""
-        ds = self.ds; nm = ss.nm_per_voxel(spec, ds); base = self.mesh_of(kk)
-        other = None
+        ds = self.ds; nm = ss.nm_per_voxel(spec, ds)
+        base = self.uncut_of(kk); other = None  # (measured without the cuts: opening a structure does not change its
+                                                # distances or its curvature: 24 Dec 2026)
         if cb["by"] == "distance" and cb.get("to"):
-            oid = ds.id_of(cb["to"]); other = self.mesh_of(oid) if oid is not None else None
-        ck = (kk, id(base), id(other), nm, tuple(sorted((k, str(v)) for k, v in cb.items() if k not in ("ramp", "reverse"))))
+            oid = ds.id_of(cb["to"]); other = self.uncut_of(oid) if oid is not None else None
+        ck = (kk, nm, tuple(sorted((k, str(v)) for k, v in cb.items() if k not in ("ramp", "reverse"))))
         if not hasattr(self, "_cb_vals"):
-            self._cb_vals, self._cb_moved = {}, {}
-        got = _lookup(self._cb_vals, ck, base)
-        if got is None or (other is not None and got[3] is not other):
-            v, lo, hi = ss.values(ds, kk, base, cb, nm, other_mesh=other)
-            got = _remember(self._cb_vals, ck, base, (v, lo, hi, other))
-        v, lo, hi, _ = got
+            self._cb_vals, self._cb_moved = Kept(), Kept()
+        own = (base,) if other is None else (base, other); got = self._cb_vals.get(own, ck)
+        if got is None:
+            got = self._cb_vals.put(own, ck, ss.values(ds, kk, base, cb, nm, other_mesh=other))
+        v, lo, hi = got
         if mesh is not base:
-            tk = (id(mesh), ck)
-            moved = _lookup(self._cb_moved, tk, mesh)
-            if moved is None or moved[1] is not got:
-                moved = _remember(self._cb_moved, tk, mesh, (ss.transfer(np.asarray(base.points), v, np.asarray(mesh.points)), got))
-            v = moved[0]
+            moved = self._cb_moved.get((mesh, v), ck)
+            if moved is None:
+                moved = self._cb_moved.put((mesh, v), ck, ss.transfer(np.asarray(base.points), v, np.asarray(mesh.points)))
+            v = moved
         return v, lo, hi
 
     def _colour_by(self, spec, kk, act, st, mesh):
@@ -125,16 +112,15 @@ class MeshStyles:
     # ---- mesh styles
     def _lines_of(self, kk, mesh, kind, spacing):
         if not hasattr(self, "_line_cache"):
-            self._line_cache = {}
-        key = (id(mesh), kind, round(float(spacing), 2))
-        got = _lookup(self._line_cache, key, mesh)
+            self._line_cache = Kept()
+        key = (kind, round(float(spacing), 2)); got = self._line_cache.get((mesh,), key)
         if got is None:
             L = ss.lines_for(kind, mesh, spacing)
             try:  # (inner walls of hollow objects: their lines are left out)
                 L.drop_inner(ss.inner_walls(mesh, ss.object_of_points(self.ds, kk, np.asarray(mesh.points, np.float64))))
             except (KeyError, ValueError, IndexError, TypeError):
                 pass
-            got = _remember(self._line_cache, key, mesh, L)
+            got = self._line_cache.put((mesh,), key, L)
         return got
 
     def _line_actor(self, act):
@@ -195,6 +181,7 @@ class MeshStyles:
             op = float(st.get("surface_opacity") if st.get("surface_opacity") is not None else ss.SURFACE_OPACITY)
             set_opacity(act, ap.GetOpacity() * op)
             return True
+        act._mesh_share = float(ap.GetOpacity())  # (still there, as far as its fills go: 24 Dec 2026)
         act.SetVisibility(False)  # (the lines alone; the actor stays the structure's, for everything else)
         return False
 

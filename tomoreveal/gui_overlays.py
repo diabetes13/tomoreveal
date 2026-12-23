@@ -142,7 +142,11 @@ class OverlayControls(QtC.QObject):
         self.bar_mode.activated.connect(lambda j: self.set("scale_bar", mode=self.bar_mode.itemData(j)))
         self.bar_label = QtW.QCheckBox("Show the length"); self.bar_label.toggled.connect(lambda val: self.set("scale_bar", label=val))
         self.bar_label.setToolTip("The length in nm under the bar")
+        self.bar_edge = QtW.QCheckBox("Thin edge"); self.bar_edge.toggled.connect(lambda val: self.set("scale_bar", edge=val))
+        self.bar_edge.setToolTip("A thin edge round the bar and its length, light round dark and dark round light, so they can be read "
+                                 "over the structures")
         f.addRow("", self.bar_auto); f.addRow("Length", self.bar_len); f.addRow("Lies", self.bar_mode); f.addRow("", self.bar_label)
+        f.addRow("", self.bar_edge)
         self.bar_note = QtW.QLabel(""); self.bar_note.setStyleSheet(DIM); self.bar_note.setWordWrap(True); f.addRow(self.bar_note)
         # title: its text (win.title_le) is added by the window
         # captions (3.5): box, colour, bold, fade
@@ -376,6 +380,7 @@ class OverlayControls(QtC.QObject):
         _quiet(self.bar_len, lambda: self.bar_len.setValue(100.0 if auto else float(b["length_nm"]))); self.bar_len.setEnabled(not auto)
         self.bar_mode.setCurrentIndex(1 if b.get("mode") == "slice" else 0)
         _quiet(self.bar_label, lambda: self.bar_label.setChecked(bool(b.get("label", True))))
+        _quiet(self.bar_edge, lambda: self.bar_edge.setChecked(bool(b.get("edge"))))
         c = items["caption"]
         self.cap_box.setCurrentIndex(max(0, self.cap_box.findData(c.get("box", "dark"))))
         self.cap_col.setCurrentIndex(max(0, self.cap_col.findData(c.get("color", "auto"))))

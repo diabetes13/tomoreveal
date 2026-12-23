@@ -5,6 +5,7 @@ import contextlib
 
 import numpy as np
 
+from .kept import Kept
 from .shading import FLOOR_DARK
 
 from .common import hex2rgb
@@ -140,14 +141,11 @@ class PictureLooks:
         from .paint import flicker_seed, speckle
         gran = float(L35.get("granulation", 0.0) or 0.0)
         seed = flicker_seed(getattr(self, "clock", None), L35.get("texture_motion", "stuck"))
-        cache = self.__dict__.setdefault("_speck", {}); key = (id(mesh), round(gran, 4), seed)
-        hit = cache.get(key)
-        if hit is not None and hit[0] is mesh:
-            return hit[1]
-        if len(cache) > 128:
-            cache.clear()
-        arr = speckle(np.asarray(mesh.points), gran, seed); cache[key] = (mesh, arr)
-        return arr
+        cache = self.__dict__.setdefault("_speck", Kept()); hit = cache.get((mesh,), (round(gran, 4), seed))
+        if hit is None:
+            cache.drop(lambda extra: extra[1] == seed)  # (flickering paint: only the texture of now)
+            hit = cache.put((mesh,), (round(gran, 4), seed), speckle(np.asarray(mesh.points), gran, seed))
+        return hit
 
     def _glowing(self, f, mesh, kk, glow, col, cb=None):
         """PLAN-looks 9.5: the factor f (None, (n,) or (n, 3)) times the glow of thin parts (look.glow_factor: lighter
@@ -159,17 +157,14 @@ class PictureLooks:
         from .look import glow_factor
         t = self._ao.thickness(mesh, self.ds, kk)
         ctup = tuple(np.round(np.asarray(col, np.float32), 4))
-        cache = self.__dict__.setdefault("_glowf", {}); key = (id(f), id(t), id(cb), ctup, round(glow, 4))
-        hit = cache.get(key)
-        if hit is not None and hit[0] is f and hit[1] is t and hit[2] is cb:
-            return hit[3]
-        if len(cache) > 128:
-            cache.clear()
+        cache = self.__dict__.setdefault("_glowf", Kept()); own = tuple(x for x in (f, t, cb) if x is not None)
+        extra = (f is None, cb is None, ctup, round(glow, 4)); hit = cache.get(own, extra)
+        if hit is not None:
+            return hit
         base = col if cb is None else (cb[:, :3].astype(np.float32) / 255.0 if cb.dtype == np.uint8 else cb)
         g = glow_factor(base, t, glow)
         out = g if f is None else (g * (f[:, None] if np.ndim(f) == 1 else f)).astype(np.float32)
-        cache[key] = (f, t, cb, out)
-        return out
+        return cache.put(own, extra, out)
 
     def _painted_factor(self, f, mesh, dark, L35):
         """The baked shadow f with the look's shadow colour and paint texture (the same array again for the same
@@ -179,17 +174,14 @@ class PictureLooks:
         if hue <= 0 and gran <= 0:
             return f
         sp = self._speckle(mesh, L35) if gran > 0 else None
-        cache = self.__dict__.setdefault("_paintf", {}); key = (id(f), id(sp), round(hue, 4), round(dark, 4))
-        hit = cache.get(key)
-        if hit is not None and hit[0] is f and hit[1] is sp:
-            return hit[2]
-        if len(cache) > 128:
-            cache.clear()
+        cache = self.__dict__.setdefault("_paintf", Kept()); own = (f,) if sp is None else (f, sp)
+        extra = (round(hue, 4), round(dark, 4)); hit = cache.get(own, extra)
+        if hit is not None:
+            return hit
         g = cool_shadow(f, dark, hue)
         if sp is not None:
             g = (g * (sp[:, None] if g.ndim == 2 else sp)).astype(np.float32)
-        cache[key] = (f, sp, g)
-        return g
+        return cache.put(own, extra, g if g is not f else g.copy())  # (a value never refers to its owner)
 
     def _apply_floor(self, spec, L35, transparent, box):
         """PLAN-looks 2.3: a soft shadow on a floor under the lowest point of the shown box, from a light above the
@@ -209,9 +201,9 @@ class PictureLooks:
         x0, y0, z0 = max(float(x0), -0.5), max(float(y0), -0.5), max(float(z0), -0.5)
         x1, y1 = min(float(x1), nx - 0.5), min(float(y1), ny - 0.5)
         vis = self._visible_points(); zf = float(z0) - 0.5
-        key = (zf, x0, y0, x1, y1, bg, bool(L35.get("fit_background")), tuple((kk, id(m)) for kk, m in vis))
-        if getattr(self, "_floor_key", None) != key or not all(a is b for a, b in zip(getattr(self, "_floor_src", []), [m for _, m in vis])):
-            m, (ox, oy), cell = floor_shadow([mm.points for _, mm in vis], zf, (x0, y0), (x1, y1))
+        key = (zf, x0, y0, x1, y1, bg, bool(L35.get("fit_background")), tuple((kk, id(m), M, b) for kk, m, M, b in vis))
+        if getattr(self, "_floor_key", None) != key or not all(a is b for a, b in zip(getattr(self, "_floor_src", []), [w[1] for w in vis])):
+            m, (ox, oy), cell = floor_shadow(self._shadow_points(vis), zf, (x0, y0), (x1, y1))
             if L35.get("fit_background"):  # (2026-12-23: a crowded tomogram turned the whole floor a dirty grey)
                 m = m * min(1.0, FLOOR_COVER / max(1e-6, float(m.mean())))
             gy, gx = m.shape
@@ -223,7 +215,7 @@ class PictureLooks:
                                                           reset_camera=False, render=False, show_scalar_bar=False)
             else:
                 act.mapper.SetInputData(grid)
-            self._floor_key, self._floor_src = key, [m for _, m in vis]
+            self._floor_key, self._floor_src = key, [w[1] for w in vis]
         act.SetVisibility(True)
 
     def _slice_depth(self, W, H):

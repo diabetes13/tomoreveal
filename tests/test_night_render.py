@@ -116,3 +116,255 @@ def test_a_typed_scale_bar_longer_than_the_picture_is_left_out_and_named(studio)
     assert not ren.last_rects["scale_bar"]["shown"]
     assert b["id"] in ov.typed_bar_misfits(plan, s, ds, (1920, 1080)) and a["id"] not in ov.typed_bar_misfits(plan, s, ds, (1920, 1080))
     ov.set_item(s, "scale_bar", length_nm="auto"); assert ov.typed_bar_misfits(plan, s, ds, (1920, 1080)) == []
+
+
+def test_the_bar_fades_round_a_change_of_its_length_and_the_edge_makes_it_readable(studio):
+    ds, ren = studio.ds, studio.ren; s, a, b, c = close_and_wide(ds)
+    fs = sb.build_plan(copy.deepcopy(s), ds).frames
+    shown = [(f["bar_nm"], f.get("bar_a", 1.0), f["phase"]) for f in fs]
+    for (L0, a0, _), (L1, a1, _) in zip(shown, shown[1:]):
+        assert L0 == L1 or max(a0, a1) < 0.1, "the length only changes while the bar is not seen"
+    assert all(x == 1.0 for _, x, ph in shown[5:20]) and min(x for _, x, _ in shown) == 0.0
+    f = dict([g for g in fs if g["part"] == a["id"] and g["phase"] == "main"][3])
+    s["style"]["bg"] = "#ffffff"; s["style"]["tomogram"] = {"show": False}; f["slice"] = 0.0
+    ren.draw(f, s, SIZE); x0, y0, x1, y1 = ren.last_rects["scale_bar"]["box"]; assert ren.last_rects["scale_bar"]["shown"]
+    from PIL import Image, ImageDraw
+    for edge, light in ((False, 0), (True, 40)):
+        layer = Image.new("RGBA", SIZE, (0, 0, 0, 0)); P = ov.Painter(layer, ren._font, SIZE, (1, 1, 1))
+        P.scale_bar(dict(ov.DEFAULTS["scale_bar"], edge=edge), 80, "50 nm", True)
+        px = np.asarray(layer); assert ((px[..., :3].min(-1) > 200) & (px[..., 3] > 100)).sum() >= light and (edge or not ((px[..., 0] > 200) & (px[..., 3] > 100)).any())
+
+
+# ---- 3: memory of a moving cut
+def test_a_moving_cut_does_not_keep_the_surfaces_of_every_frame(studio, monkeypatch):
+    import gc
+    import pyvista as pv
+    from tomoreveal import render
+    monkeypatch.setattr(render, "CUTS_MB", 10)
+    ds, ren = studio.ds, studio.ren
+
+    def alive():
+        gc.collect(); return sum(isinstance(o, pv.PolyData) for o in gc.get_objects())
+    for look in ("soft", "painted", "wax"):
+        s = plain(ds, look); p = still(s, 2.0); c = cm.new_cut("half", ds.shape); c["tilted"] = {"tilt": 0, "turn": 20}
+        s["cuts"] = [c]; p["cuts"] = {"on": [c["id"]], "move": {c["id"]: {"kind": "close", "ease": "steady"}}}
+        s["classes"][keys(ds)["vesicles"]]["style"] = {"kind": "normal", "colour_by": {"by": "height"}}
+        fs = frames(s, ds, p)[::2]; ren.draw(fs[0], s, (160, 90)); n = alive()
+        for f in fs[1:]:
+            ren.draw(f, s, (160, 90))
+        assert alive() - n < 25, look  # (4 surfaces a frame, 29 frames)
+
+
+# ---- 4: models drawn as a tube
+def test_a_model_drawn_as_a_tube_stays_a_tube_close_up(demo, needs_3d, tmp_path):
+    from test_models import write_pdb
+    from tomoreveal import model_detail as D, models as M
+    st = tr.Studio(headless=True); st.add_files([demo["tomogram"], demo["labels"]], log=lambda *a: None, make_renderer=False); ds = st.ds
+    m = M.new_model(write_pdb(str(tmp_path / "long.pdb"), chains=3, n=400)); nz, ny, nx = ds.shape
+    m["place"] = {"centre": [nx / 2, ny / 2, nz / 2], "rot": [1.0, 0, 0, 0]}
+    for draw, own in (("tube", True), ("balls", True), ("surface", False)):
+        m["look"]["draw"] = draw; st.set_models([m], ds.vox, log=lambda *a: None); st.ensure_renderer(); k = ds.id_of(M.key_of(m))
+        s = plain(ds); s["models"] = [m]; p = still(s, view={"tilt": 60.0, "az": 0.0, "zoom": 6.0})
+        st.ren.draw(frames(s, ds, p)[-1], s, SIZE); assert (st.ren._shown[k] is ds.meshes[k]) == own, draw
+    m["look"]["chain_draw"] = {"A": "cartoon"}; a = D.detail(copy.deepcopy(m), 10.0, "mix"); m["look"]["draw"] = "tube"
+    assert D.detail(m, 10.0, "mix") is not a
+
+
+# ---- 5, 6, 10, 11, 14: cuts, moving objects, styles, fills and shadows together
+
+@pytest.mark.parametrize("tilted", [None, {"tilt": 0, "turn": 1}])
+def test_objects_that_move_stay_cut(studio, tilted):
+    ds, ren = studio.ds, studio.ren; V = keys(ds)["vesicles"]; k = ds.id_of(V); s = plain(ds); p = still(s); p["each"] = only(ds, "vesicles")
+    c = cm.new_cut("half", ds.shape); s["cuts"] = [c]; p["cuts"] = {"on": [c["id"]]}
+    if tilted:
+        c["tilted"] = tilted
+    f = frames(s, ds, p)[5]; a = ren.draw(f, s, SIZE)
+    p["object_move"] = ob.new_move([(V, 1)], kind="fade"); f = dict(frames(s, ds, p)[0]); b = ren.draw(f, s, SIZE)  # (not begun yet)
+    assert off(a, b, 60) < 40
+
+
+def test_a_peeled_object_leaves_nothing_behind(studio):
+    ds, ren = studio.ds, studio.ren; V = keys(ds)["vesicles"]; k = ds.id_of(V)
+    lo, hi = ds.targets_box({"items": [{"structure": V, "component": 1}]}, pad=False)
+
+    def pic(kind="normal", fill=None, shadow=False, comp=1):
+        s = plain(ds, bg="#ffffff", tomogram=shadow); p = still(s); p["each"] = only(ds, "vesicles"); s["classes"][V]["style"] = {"kind": kind}
+        if shadow:
+            s["look"]["shadows"] = {"slice": {"on": True, "strength": 0.9}}
+        if fill:
+            s["fills"] = [F.new_fill({"kind": "inside", "structures": [V], "objects": "all"}, in_3d=fill, colour="#ff00ff", opacity=1.0)]
+        if comp:
+            p["object_move"] = ob.new_move([(V, comp)], kind="fade")
+        im = ren.draw(frames(s, ds, p)[-1], s, SIZE)
+        fx, _ = ren.project((np.asarray(lo) + np.asarray(hi)) / 2); x, y = int(fx[0] * SIZE[0]), int(fx[1] * SIZE[1])
+        return im[y - 12:y + 13, x - 20:x + 21].astype(int)
+    for kind in ("dots", "cartoon"):
+        assert pic(kind).min() > 240, kind
+    for fill in ("cloud", "always"):
+        assert pic(fill=fill).min() > 240, fill
+    assert (pic(shadow=True).max(-1) < 40).mean() < 0.2
+
+
+def test_a_fill_goes_with_the_object_that_turns_and_with_a_shrinking_structure(studio):
+    ds, ren = studio.ds, studio.ren; V = keys(ds)["vesicles"]; s = plain(ds); p = still(s); p["each"] = only(ds, "vesicles")
+    s["fills"] = [F.new_fill({"kind": "inside", "structures": [V], "objects": "all"}, in_3d="always", opacity=1.0)]
+    p["object_move"] = ob.new_move([(V, 1)], kind="turn"); ren.draw(frames(s, ds, p)[-1], s, SIZE)
+    seen = {n: a for n, a in ren.fill_surfaces.items() if a.GetVisibility()}
+    assert len(seen) == 2 and sum(getattr(a, "_om_M", None) is not None for a in seen.values()) == 1
+    b = sb.new_part("overview", motion="none", seconds=1.0); b["each"] = {x: "hide" for x in keys(ds).values()}; b["go"] = "shrink"
+    p.pop("object_move"); s["shots"] = [p, b]
+    f = min((f for f in sb.build_plan(copy.deepcopy(s), ds).frames if f.get("vgo")), key=lambda f: abs(f["vis"].get(V, 0) - 0.7))
+    ren.draw(f, s, SIZE); assert all(a.GetProperty().GetOpacity() < 0.6 for a in ren.fill_surfaces.values() if a.GetVisibility())
+
+
+def test_a_fill_stays_inside_a_structure_drawn_as_a_mesh(studio):
+    ds, ren = studio.ds, studio.ren; V = keys(ds)["vesicles"]; s = plain(ds); p = still(s)
+    s["classes"][V]["style"] = {"kind": "mesh"}; s["fills"] = [F.new_fill({"kind": "inside", "structures": [V], "objects": "all"})]
+    ren.draw(frames(s, ds, p)[5], s, SIZE); assert any(v.GetVisibility() for v in ren.fill_clouds.values())
+    p["each"] = {V: "hide"}; ren.draw(frames(s, ds, p)[5], s, SIZE); assert not any(v.GetVisibility() for v in ren.fill_clouds.values())
+
+
+@pytest.mark.parametrize("floor", [False, True])
+def test_what_a_straight_cut_takes_away_casts_no_shadow(studio, floor):
+    ds, ren = studio.ds, studio.ren; pics = []
+    for t in (None, {"tilt": 0, "turn": 0.2}):  # (tilted a little: cut on the processor, which was always right)
+        s = plain(ds, "clay" if floor else "classic", tomogram=not floor); p = still(s)
+        s["look"]["shadows"] = {"slice": {"on": not floor, "strength": 0.9}}
+        c = cm.new_cut("half", ds.shape, applies_to=list(keys(ds).values())); c["tilted"] = t; s["cuts"] = [c]; p["cuts"] = {"on": [c["id"]]}
+        pics.append(ren.draw(frames(s, ds, p)[5], s, SIZE))
+    assert off(*pics, 30) < 700
+
+
+def test_the_highlight_ring_is_cut_too(studio):
+    ds, ren = studio.ds, studio.ren; V = keys(ds)["vesicles"]; s = plain(ds)
+    p = sb.new_part("focus", target={"items": [{"structure": V, "component": 1}]}, seconds=2.0, others=dict(colour="hide", opacity=0), motion="none")
+    s["shots"] = [p]; f = dict(frames(s, ds, p)[30], fx={"glow": 1.0}); a = ren.draw(f, s, SIZE); lit = np.argwhere(a.max(-1) > 40)
+    c = cm.new_cut("half", ds.shape); s["cuts"] = [c]; f = dict(frames(s, ds, p)[30], fx={"glow": 1.0}); b = ren.draw(f, s, SIZE)
+    top = int(lit[:, 0].min()); assert (b[top:top + 60].max(-1) > 40).sum() == 0
+
+
+# ---- 7: arrows
+def test_an_arrow_goes_with_what_it_points_at(studio):
+    ds, ren = studio.ds, studio.ren; V = keys(ds)["vesicles"]; lo, hi = ds.targets_box({"items": [{"structure": V, "component": 1}]}, pad=False)
+    mid = [float(v) for v in (np.asarray(lo) + np.asarray(hi)) / 2]
+
+    def shown(**kw):
+        s = plain(ds); p = still(s, 2.0); c = kw.pop("cut", None); p.update(kw)
+        if c is not None:
+            s["cuts"] = [c]; p["cuts"] = {"on": [c["id"]]}
+        a = an.new_arrow(mid, V, 1, label="vesicle"); s["annotations"] = [a]; ren.draw(frames(s, ds, p)[-1], s, SIZE)
+        return "ann:" + a["id"] in ren.last_rects
+    c = cm.new_cut("half", ds.shape); c["box"]["x"] = [200, ds.shape[2] - 1]
+    assert shown() and shown(opacity={V: 0.3})
+    assert not shown(each={V: "hide"}) and not shown(opacity={V: 0.0}) and not shown(cut=c)
+    assert not shown(object_move=ob.new_move([(V, None)], kind="fade")) and not shown(object_move=ob.new_move([(V, 1)], kind="fade"))
+    assert shown(object_move=ob.new_move([(V, 2)], kind="fade"))
+
+
+def test_an_arrow_follows_an_exploding_object_and_a_slide_at_an_angle(studio):
+    ds, ren = studio.ds, studio.ren; V = keys(ds)["vesicles"]; lo, hi = ds.targets_box({"items": [{"structure": V, "component": 3}]}, pad=False)
+    mid = [float(v) for v in (np.asarray(lo) + np.asarray(hi)) / 2]; s = plain(ds); p = still(s, 2.0); a = an.new_arrow(mid, V, 3); s["annotations"] = [a]
+    p["object_move"] = ob.new_move([(V, None)], kind="explode")
+    f = max(frames(s, ds, p), key=lambda f: ((f.get("om") or {}).get("ex") or {"a": 0})["a"]); assert f["om"]["ex"]["a"] > 0.5
+    ren.draw(f, s, SIZE); m = ren.actors[ds.id_of(V)]._shown_mesh
+    P = np.asarray(m.points); q = np.array(an._moved(ds, f, a["anchor"], mid)); assert np.linalg.norm(q - mid) > 5
+    d = np.linalg.norm(P - q, axis=1); assert 5 < d.min() < 20  # (in the middle of a hollow vesicle again)
+    p = sb.new_part("slide", seconds=2.0, structures="above", slice_axis="any", slice_angle={"tilt": 90, "turn": 0}); s["shots"] = [p]; a["show"]["fade"] = 0
+    seen = []
+    for f in frames(s, ds, p)[::10]:
+        ren.draw(f, s, (320, 180)); up = (np.array(mid) - (np.array(ds.shape[::-1]) - 1) / 2) @ np.asarray(f["an"]) > f["ak"] + 0.5
+        seen.append((("ann:" + a["id"]) in ren.last_rects, bool(up and f["reveal"])))
+    assert all(x == y for x, y in seen) and {y for _, y in seen} == {True, False}
+
+
+# ---- 8: damaged files in TomoReveal's own folder
+def test_a_cache_file_cut_short_is_made_again(studio, monkeypatch, tmp_path):
+    from tomoreveal import shading, surface_cache as sc
+    monkeypatch.setenv("TOMOREVEAL_DATA_DIR", str(tmp_path)); ds = studio.ds; s = plain(ds)
+    f = F.new_fill({"kind": "inside", "structures": [keys(ds)["vesicles"]], "objects": "all"})
+    mesh = next(iter(ds.meshes.values())); sc.save("abc", mesh); m, _ = F.compute(s, ds, f); img = shading.make_matcap("plastic", 32)
+    files = [os.path.join(d, n) for d, _, ns in os.walk(tmp_path) for n in ns if n.endswith(".npz")]; assert len(files) == 3
+    for keep in (0, 100, 0.5):
+        for p in files:
+            with open(p, "rb") as fh:
+                raw = fh.read()
+            with open(p, "wb") as fh:
+                fh.write(raw[:int(len(raw) * keep) if keep == 0.5 else keep])
+        assert sc.load("abc") is None
+        assert np.array_equal(F.compute(s, ds, f)[0], m) and np.allclose(shading.make_matcap("plastic", 32), img); sc.save("abc", mesh)
+
+
+# ---- 9, 13, 16: volumes
+def test_voxels_without_a_number_are_black_and_named(demo, needs_3d, tmp_path):
+    from tomoreveal.volumes import load_volume, write_mrc
+    t = np.array(load_volume(demo["tomogram"])[0]); t[:, :20] = np.nan; t[5, 40, 40] = np.inf; write_mrc(str(tmp_path / "t.mrc"), t, 10.0)
+    st = tr.Studio(headless=True); st.add_files([str(tmp_path / "t.mrc")], as_tomogram=[str(tmp_path / "t.mrc")], log=lambda *a: None)
+    lo, hi = st.ds.levels(1, 99); assert np.isfinite([lo, hi]).all() and st.ds.missing == 20 * t.shape[0] * t.shape[2] + 1
+    assert "hold no number" in st.info()["data_note"] and "6.3 %" in st.info()["data_note"]
+    from tomoreveal.explore import grey_slice
+    for inv in (False, True):
+        g = grey_slice(st.ds, 10, (1, 99), inv); assert not g[:20].any() and 60 < g[20:].mean() < 200
+    s = plain(st.ds, tomogram=True)
+    for kw in ({}, dict(slice_axis="x"), dict(slice_axis="any", slice_angle={"tilt": 40, "turn": 0})):
+        p = sb.new_part("slide", seconds=1.0, structures="none", **kw); s["shots"] = [p]; f = frames(s, st.ds, p); im = st.ren.draw(f[len(f) // 2], s, SIZE)
+        assert (im.max(-1) > 60).sum() > 3000, kw
+
+
+def test_open_smaller_works_on_very_thin_volumes():
+    from tomoreveal.volumes import bin_volume
+    a = np.random.default_rng(0).random((3, 40, 32)).astype(np.float32)
+    for n in (1, 2, 3):
+        for b in (2, 4):
+            out = bin_volume(a[:n], b, average=True); assert out.shape == (max(1, n // b), 40 // b, 32 // b) and abs(out.mean() - 0.5) < 0.1
+
+
+@pytest.mark.parametrize("fac", [2, 4, 8])
+def test_a_score_map_at_another_binning_lies_where_it_belongs(fac):
+    from tomoreveal.volumes import regrid
+    a = np.zeros((8, 32, 24), np.float32); a[2, 1, 21] = 1.0
+    o = regrid(a, tuple(n * fac for n in a.shape), "x", log=lambda *q: None); w = np.indices(o.shape).reshape(3, -1) @ o.ravel() / o.sum()
+    assert np.allclose(w, [(i + 0.5) * fac - 0.5 for i in (2, 1, 21)], atol=0.3)
+
+
+# ---- 12: colours from a measurement
+def test_cutting_the_other_structure_open_does_not_change_the_distances(studio):
+    from tomoreveal import surface_styles as ss
+    ds, ren = studio.ds, studio.ren; K = keys(ds); k = ds.id_of(K["vesicles"]); s = plain(ds); p = still(s); out = []
+    for by in ("distance", "curvature"):
+        s["classes"][K["vesicles"]]["style"] = {"kind": "normal", "colour_by": {"by": by, "to": K["membrane"], "within": 60.0}}; s["cuts"] = []
+        for cut in (False, True):
+            if cut:
+                c = cm.new_cut("half", ds.shape); c["tilted"] = {"tilt": 0, "turn": 5}; s["cuts"] = [c]
+            ren.draw(frames(s, ds, p)[3], s, SIZE); cb = ss.colour_of(s["classes"][K["vesicles"]]["style"]); out.append(ren._values_of(s, k, ren.uncut_of(k), cb))
+        assert np.array_equal(out[-1][0], out[-2][0]) and out[-1][1:] == out[-2][1:]
+
+
+# ---- 15, 17, 18: labels
+def test_the_bar_on_the_slice_waits_while_the_slice_is_at_an_angle(studio):
+    ds, ren = studio.ds, studio.ren; s = plain(ds, tomogram=True); ov.set_show(s, "scale_bar", True); ov.set_item(s, "scale_bar", mode="slice")
+    for kw, shown in (({}, True), (dict(slice_axis="any", slice_angle={"tilt": 60, "turn": 0}), False)):
+        p = sb.new_part("slide", seconds=1.0, structures="none", **kw); s["shots"] = [p]; ren.draw(frames(s, ds, p)[9], s, SIZE)
+        assert bool(ren.last_rects["scale_bar"]["shown"]) == shown
+
+
+def test_a_styled_legend_name_stays_styled_while_it_fades():
+    from PIL import Image
+    from tomoreveal.render import get_font
+
+    def row(alpha, runs):
+        layer = Image.new("RGBA", SIZE, (0, 0, 0, 0)); P = ov.Painter(layer, get_font, SIZE, (0, 0, 0)); P.name_runs = {"vesicles": runs}
+        P.legend(dict(ov.DEFAULTS["legend"], fixed=True, box=False), [("vesicles", "#45b9e8", alpha)], True); return np.asarray(layer)[..., 3].astype(float)
+    bold = [{"text": "vesicles", "b": True}]; full, faint, plain_ = row(1.0, bold), row(0.9, bold), row(0.9, None)
+    assert np.abs(faint - 0.9 * full).mean() < 0.3 * np.abs(faint - plain_).mean()
+
+
+def test_slanted_words_off_the_picture_are_left_out(monkeypatch):
+    from PIL import Image
+    from tomoreveal import fonts
+    from tomoreveal.render import get_font
+    from tomoreveal.textruns import Block
+    monkeypatch.setattr(fonts, "face", lambda fam, px, b=False, i=False: (get_font(px, b), i))
+    im = Image.new("RGBA", SIZE)
+    for x, y in ((-400, 50), (-90, 50), (50, -200), (700, 50), (50, 50)):
+        Block("vesicle", None, "x", 20, italic=True).draw(im, x, y, (255,) * 4)
+    assert np.asarray(im).any()

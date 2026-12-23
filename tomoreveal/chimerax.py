@@ -230,9 +230,8 @@ def slice_picture(spec, ds, frame):
         g = np.asarray(mean_slice(ds.tomo, k, int(frame.get("th") or 1)), np.float32)
     else:
         g = np.asarray(ds.tomo[:, :, k] if ax == 0 else ds.tomo[:, k, :], np.float32)
-    g = np.clip((g - lo) * (255.0 / ((hi - lo) or 1.0)), 0, 255).astype(np.uint8)
-    if st.get("invert"):
-        g = 255 - g
+    from .volumes import greys
+    g = greys(g, lo, hi if hi > lo else lo + 1.0, st.get("invert"))
     u, v = {0: (1, 2), 1: (0, 2), 2: (0, 1)}[ax]; E = np.eye(3); o = np.zeros(3); o[ax] = k
     cb = clip_box(spec, ds.shape)
     if cb:

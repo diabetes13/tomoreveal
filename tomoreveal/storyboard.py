@@ -1063,7 +1063,7 @@ def build_plan(spec, ds):
                 j += 1
             f["dissolve_to"] = frames[j] if j < len(frames) else None
     from .overlays import add_bar_lengths
-    add_bar_lengths(frames, spec, ds, w, h, fr.fov, fr.ortho)
+    add_bar_lengths(frames, spec, ds, w, h, fr.fov, fr.ortho, fps)
     from .look import part_style35
     if any(part_style35(spec, part_look(p))["depth_fade"] != "off" for p in shots + [{}]):  # in the movie, or in one part
         depth_ranges(spec, ds, frames, segments, fr, main_box(spec, shape), ov())

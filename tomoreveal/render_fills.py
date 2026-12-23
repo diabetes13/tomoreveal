@@ -12,6 +12,7 @@ import numpy as np
 from . import cuts as cutm
 from . import fills as F
 from .common import hex2rgb
+from .kept import Kept
 
 LEGEND_INDENT = "    "  # a fill's legend row sits under its structure's, indented
 FACE_LIFT = 0.55  # voxels off the plane, towards the camera: the face lies just above the slice it colours
@@ -117,9 +118,41 @@ class FillFaces:
         best = 0.0
         for key in keys:
             k = self.ds.id_of(key); a = self.actors.get(k) if k is not None else None
-            if a is not None and a.GetVisibility():
-                best = max(best, float(a.GetProperty().GetOpacity()))
+            drawn = getattr(a, "_mesh_share", None)  # (drawn as a mesh: its lines stand for it)
+            if a is not None and (a.GetVisibility() or drawn is not None):
+                best = max(best, float(a.GetProperty().GetOpacity() if drawn is None else drawn))
         return best
+
+    def _fill_pieces(self, f, m):
+        """[(suffix, mask, matrix or None, share)] of a fill as this frame draws it: whole, or in two when objects of its
+        structure move or peel away on their own (24 Dec 2026: their fills stood in the air without them)."""
+        moves = getattr(self, "_fill_moves", None) or {}
+        if not moves or (f.get("source") or {}).get("kind") != "inside" or m is None:
+            return [("", m, None, 1.0)]
+        for key in F.parents(f):
+            k = self.ds.id_of(key)
+            for cids, M, share in moves.get(k) or ():
+                if cids is None:
+                    return [("", m, M, share)]
+                mine, rest = self._fill_split(k, cids, m)
+                return [("", rest, None, 1.0), (":moved", mine, M, share)]
+        return [("", m, None, 1.0)]
+
+    def _fill_split(self, k, cids, m):
+        """(the part of the mask m inside objects cids of structure k, the rest of it), kept while the mask is."""
+        cache = self.__dict__.setdefault("_fill_splits", Kept()); got = cache.get((m,), (k, cids))
+        if got is None:
+            from scipy import ndimage as nd
+            mine = np.zeros_like(m)
+            for cid in cids:  # (what lies in the object's box and touches it: a fill keeps `gap` voxels away from its wall)
+                try:
+                    obj, box = F.object_mask(self.ds, k, cid)
+                except (IndexError, TypeError):  # (no such object any more)
+                    continue
+                lab, _ = nd.label(m[box]); near = np.unique(lab[nd.binary_dilation(obj, iterations=4)])
+                mine[box] |= np.isin(lab, near[near > 0])
+            got = cache.put((m,), (k, cids), (mine, m & ~mine))
+        return got
 
     def _face_planes(self, s):
         """(axis 0/1/2 = x/y/z, position in voxels, side +1 / -1 the camera is on, through, the cut's id or None) of each
@@ -159,14 +192,13 @@ class FillFaces:
             share = self._fill_share(spec, f) * float(f.get("opacity", 1.0))
             if share <= 0.002:
                 continue
-            m = self.fill_mask(spec, f)
-            if m is None or not m.any():
-                continue
-            want[f["id"]] = (f, m, share)
+            for suffix, m, M, w in self._fill_pieces(f, self.fill_mask(spec, f)):
+                if m is not None and share * w > 0.002 and m.any():
+                    want[f["id"] + suffix] = (f, m, share * w, M)
         for fid, a in acts.items():
             if fid not in want:
                 a.SetVisibility(False)
-        for fid, (f, m, share) in want.items():
+        for fid, (f, m, share, M) in want.items():
             a = acts.get(fid)
             if a is None or getattr(a, "_fill_mask", None) is not m:
                 if a is not None:
@@ -182,7 +214,7 @@ class FillFaces:
                 a.GetMapper().SetInputData(mesh); a._fill_drawn = mesh
             self._own_planes(a, self._fill_bounds(cs))
             a.GetProperty().SetColor(*hex2rgb(F.colour_of(spec, f)))
-            set_opacity(a, share); a.SetVisibility(mesh.n_cells > 0)
+            self._set_matrix(a, M); set_opacity(a, share); a.SetVisibility(mesh.n_cells > 0)
 
     def _fill_mesh(self, m):
         from .volumes import surface
@@ -282,6 +314,7 @@ class FillFaces:
             m = self.fill_mask(spec, f)
             if m is None:
                 continue
+            _, m, _, w = self._fill_pieces(f, m)[0]; share *= w  # (a moved object's fill leaves the face)
             # (z, y, x) -> the plane's points in ImageData order (its first axis fastest): (y, x), (z, x) or (z, y)
             if through is not None:
                 lo, hi = max(0, through[0]), min(n, through[1])
@@ -358,21 +391,20 @@ class FillFaces:
             share = self._fill_share(spec, f) * float(f.get("opacity", F.CLOUD_DEFAULT))
             if share <= 0.002:
                 continue
-            m = self.fill_mask(spec, f)
-            if m is None or not m.any():
-                continue
-            want[f["id"]] = (f, m, share)
+            for suffix, m, M, w in self._fill_pieces(f, self.fill_mask(spec, f)):
+                if m is not None and share * w > 0.002 and m.any():
+                    want[f["id"] + suffix] = (f, m, share * w, M)
         for fid, v in clouds.items():
             if fid not in want:
                 v.SetVisibility(False)
-        for fid, (f, m, share) in want.items():
+        for fid, (f, m, share, M) in want.items():
             v = clouds.get(fid)
             if v is None or getattr(v, "_fill_mask", None) is not m:
                 if v is not None:
                     self.pl.remove_actor(v, render=False)
                 v = clouds[fid] = self._cloud_actor(m); v._fill_mask = m
             self._cut_cloud(v, self._fill_cuts(spec, f))
-            self._cloud_look(v, F.tint_colour(spec, f), share); v.SetVisibility(True)
+            self._set_matrix(v, M); self._cloud_look(v, F.tint_colour(spec, f), share); v.SetVisibility(True)
 
     def _cut_cloud(self, v, cuts):
         """A cloud cut like the structures: boxes and straight planes tighten its clipping planes; the other cuts take

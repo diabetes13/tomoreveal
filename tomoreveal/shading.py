@@ -5,6 +5,8 @@ one point array, "shade_rgb": the structure's colour (or its colours from a meas
 baked soft shadow. It is sent to the graphics card only when one of its inputs changed (about 60 ms at 9 M triangles)."""
 import numpy as np
 
+from .kept import Kept
+
 ARRAY = "shade_rgb"
 
 
@@ -118,13 +120,14 @@ def make_matcap(kind, size=256):
     formula out per pixel (shader_code), which needs no texture."""
     import os
     from .project import data_dir
+    from .surface_cache import DAMAGED
     path = os.path.join(data_dir(), "matcaps", f"{kind}-v{MATCAP_VERSION}-{int(size)}.npz")
     try:
         with np.load(path) as z:
             img = z["img"]
         if img.shape == (size, size, 6):
             return img
-    except (OSError, KeyError, ValueError):
+    except DAMAGED:
         pass
     x = np.linspace(-1.0, 1.0, size); y = np.linspace(1.0, -1.0, size)
     X, Y = np.meshgrid(x, y); r2 = X * X + Y * Y; out = r2 > 1.0
@@ -300,7 +303,7 @@ def apply(actors, L35):
             act._shade_code = code
 
 
-_STEPPED = {}  # (id(f), darkest, steps) -> (f, stepped): the same factor gives the same array (nothing re-sent)
+_STEPPED = Kept()  # (f) x (darkest, steps) -> stepped: the same factor gives the same array (nothing re-sent)
 
 
 def stepped_shadow(f, darkest, steps):
@@ -309,18 +312,13 @@ def stepped_shadow(f, darkest, steps):
     steps = int(steps or 0)
     if steps < 2 or not len(f):
         return f
-    key = (id(f), round(float(darkest), 4), steps)
-    hit = _STEPPED.get(key)
-    if hit is not None and hit[0] is f:
-        return hit[1]
+    extra = (round(float(darkest), 4), steps); hit = _STEPPED.get((f,), extra)
+    if hit is not None:
+        return hit
     span = max(1e-6, 1.0 - float(darkest))
     u = np.clip((np.asarray(f, np.float32) - darkest) / span, 0.0, 1.0)  # 0 deepest .. 1 open
     k = np.minimum(np.floor(u * steps), steps - 1) / (steps - 1)
-    out = (darkest + k * span).astype(np.float32)
-    if len(_STEPPED) > 256:
-        _STEPPED.clear()
-    _STEPPED[key] = (f, out)
-    return out
+    return _STEPPED.put((f,), extra, (darkest + k * span).astype(np.float32))
 
 
 _EMPTY = []

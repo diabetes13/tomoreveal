@@ -200,9 +200,8 @@ def _plan_one(a, frames, ds, fr, fps, aspect):
         alpha[j] = min(ain, aout)
     anchor = anchor_xyz(a)
     if anchor is not None:  # fade out (over the fade time) while the point is outside the picture
-        from .objects import moved_point
         ad = (a.get("pin") or {}) if a["kind"] == "text" else a.get("anchor")
-        on = np.array([(lambda p: p[2] and -0.02 <= p[0] <= 1.02 and -0.02 <= p[1] <= 1.02)(project(fr, f["pose"], moved_point(f, ad, anchor), aspect))
+        on = np.array([(lambda p: p[2] and -0.02 <= p[0] <= 1.02 and -0.02 <= p[1] <= 1.02)(project(fr, f["pose"], _moved(ds, f, ad, anchor), aspect))
                        for f in frames], bool)
         nf = max(1, int(round(fade * fps)))
         if not on.all():
@@ -260,10 +259,36 @@ def _colour(c, dark):
     return tuple(int(round(255 * v)) for v in hex2rgb(c))
 
 
-def _visible_here(a, s, spec, ds, xyz, anc=None):
+def _moved(ds, s, anc, xyz):
+    """Where a pinned point is in frame s: with its object, also while the objects of its structure move apart (11.5)."""
+    from .objects import moved_point, object_centres
+    om = (s or {}).get("om") or {}; ex = om.get("ex"); key = (anc or {}).get("structure"); cid = (anc or {}).get("component")
+    if ex is not None and xyz is not None and cid is not None and any(k == key and c in (None, cid) for k, c in om.get("items") or []):
+        oc = object_centres(ds, ds.id_of(key)).get(int(cid)) if ds.id_of(key) is not None else None
+        if oc is not None:
+            return [float(v) for v in np.asarray(xyz, float) + (oc - np.asarray(om["c"], float)) * float(ex["a"]) * float(ex.get("far", 1.0))]
+    return moved_point(s, anc, xyz)
+
+
+def _still_there(s, key, cid, cuts, at, shape):
+    """0..1: how much of the spot `at` (where it stands, before any move) this part leaves: hidden or see-through in this
+    part, peeled away, taken away by a cut. (A structure that is only faint is still pointed at.)"""
+    w = min(1.0, (1.0 - float((s.get("vis") or {}).get(key, 0.0))) / 0.25) * min(1.0, float((s.get("pop") or {}).get(key, 1.0)) / 0.1)
+    om = s.get("om") or {}
+    if om.get("fade") and any(k == key and c in (None, cid) for k, c in om.get("items") or []):
+        w *= 1.0 - float(om["fade"])
+    if cuts:
+        from .cuts import applies, kept_distance
+        if any(applies(c, key) and float(kept_distance(c, *at, shape)) < -1.0 for c in cuts):
+            return 0.0
+    return min(1.0, max(0.0, w))
+
+
+def _visible_here(a, s, spec, ds, xyz, anc=None, cuts=(), at=None):
     """0..1: hidden while its structure is switched off or fully see-through, cut away by the reveal or the clip box, or
     faded or hidden in a close-up (look.closeup_factor: the others, and this structure's own setting in the close-up).
-    Glass is not hiding: the opacity they draw with is not asked."""
+    Glass is not hiding: the opacity they draw with is not asked. cuts: those of this frame; at: the point before it
+    moved with its object (24 Dec 2026: an arrow stayed, pointing at a structure hidden, peeled or cut away)."""
     if not a.get("hide_when_hidden", True) or xyz is None:
         return 1.0
     from .look import closeup_factor
@@ -284,11 +309,15 @@ def _visible_here(a, s, spec, ds, xyz, anc=None):
     cut = s.get("cut") or ("above" if s.get("reveal") else "none")
     if s.get("ax") in ("x", "y"):  # PLAN-3.7 10.2: revealed along X or Y
         z, kk = (x if s["ax"] == "x" else y), float(s["ak"])
+    elif s.get("ax") == "any" and s.get("an") is not None:  # (10.2.5: along any angle, measured from the middle)
+        n = np.asarray(s["an"], float); n = n / (np.linalg.norm(n) or 1.0)
+        z, kk = float((np.asarray(xyz, float) - (np.array(ds.shape[::-1], float) - 1) / 2) @ n), float(s["ak"])
     else:
         kk = float(s["k"])
     if not s.get("reveal") or (cut == "above" and z < kk + 0.5):
         return 0.0  # not yet revealed: the cutting plane has not passed it
-    return closeup_factor(s, key, (anc or {}).get("component"))
+    cid = (anc or {}).get("component")
+    return closeup_factor(s, key, cid) * _still_there(s, key, cid, cuts, xyz if at is None else at, ds.shape)
 
 
 def is_2d(a):
@@ -381,15 +410,14 @@ def _draw_all(d, P, ren, s, spec, W, H, ds, dark, px, vis, zbuf, only=None):
         alpha *= float(st.get("opacity", 1.0))
         anc = anchor_xyz(a)
         if anc is not None:  # PLAN-3.7 11.3: pinned to an object that turns: the point turns with it
-            from .objects import moved_point
-            anc = moved_point(s, (a.get("pin") or {}) if a["kind"] == "text" else a.get("anchor"), anc)
+            at = anc; anc = _moved(ds, s, (a.get("pin") or {}) if a["kind"] == "text" else a.get("anchor"), anc)
         tip = (float(a["tip2d"][0]) * W, float(a["tip2d"][1]) * H) if is_2d(a) and a["kind"] == "arrow" else None
         if anc is not None:
             (fx, fy), front = ren._project(anc)
             if not front:
                 continue
             tip = (fx * W, fy * H)
-            alpha *= _visible_here(a, s, spec, ds, anc)
+            alpha *= _visible_here(a, s, spec, ds, anc, cuts=getattr(ren, "_cuts_now", None) or (), at=at)
             if zbuf is not None and a.get("behind", "normal") != "normal":
                 ren_ = ren.pl.renderer; ren_.SetWorldPoint(*[float(v) for v in anc], 1.0); ren_.WorldToDisplay(); _, _, zt = ren_.GetDisplayPoint()
                 xi, yi = int(round(tip[0])), int(round(H - tip[1]))
@@ -403,10 +431,9 @@ def _draw_all(d, P, ren, s, spec, W, H, ds, dark, px, vis, zbuf, only=None):
         outline = (0, 0, 0, int(A * 0.7)) if sum(col) > 380 else (255, 255, 255, int(A * 0.7))
         extra = []  # more things it points at: (index, screen point, opacity)
         for j, m in enumerate(pointers(a)):
-            from .objects import moved_point
-            mxyz = moved_point(s, m, m["xyz"])
+            mxyz = _moved(ds, s, m, m["xyz"])
             (mx, my), front = ren._project(mxyz)
-            aj = _visible_here(a, s, spec, ds, mxyz, m) if front else 0.0
+            aj = _visible_here(a, s, spec, ds, mxyz, m, cuts=getattr(ren, "_cuts_now", None) or (), at=m["xyz"]) if front else 0.0
             if front and -0.02 <= mx <= 1.02 and -0.02 <= my <= 1.02 and aj > 0.002:
                 extra.append((j, (mx * W, my * H), aj))
         if a["kind"] in DRAWN:

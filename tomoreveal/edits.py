@@ -492,6 +492,25 @@ def whole_structure(spec, key):
     return n
 
 
+def put_back_size(now, then, was):
+    """The settings `now` with everything that did not change since `then` put back as it is in `was`: back at a size the
+    volume was shown at before (Open smaller), `then` = the settings of that time moved along through every size since."""
+    if now == then:
+        return copy.deepcopy(was)
+    if isinstance(now, dict) and isinstance(then, dict) and isinstance(was, dict):
+        out = {k: put_back_size(v, then[k], was[k]) if k in then and k in was else v for k, v in now.items()
+               if k not in then or k in was or v != then[k]}  # (what only the other size had, like "bin", goes)
+        out.update({k: copy.deepcopy(v) for k, v in was.items() if k not in now and k not in then})
+        return out
+    if isinstance(now, list) and isinstance(then, list) and isinstance(was, list):
+        if all(isinstance(v, dict) and v.get("id") for v in now + then + was):
+            t, w = ({v["id"]: v for v in q} for q in (then, was))
+            return [put_back_size(v, t[v["id"]], w[v["id"]]) if v["id"] in t and v["id"] in w else v for v in now]
+        if len(now) == len(then) == len(was):
+            return [put_back_size(*q) for q in zip(now, then, was)]
+    return now
+
+
 class History:
     """Undo and redo for the movie settings: deep copies of the whole spec, the last `limit` kept."""
     def __init__(self, limit=100):

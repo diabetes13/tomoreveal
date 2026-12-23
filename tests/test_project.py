@@ -687,8 +687,8 @@ def test_undo_outlives_a_change_of_data(work, tmp_path):
     assert win.spec["view"]["zoom"] == pytest.approx(2.6) and win.spec["classes"][new]["show"]
     k = win.st.ds.id_of(new)
     assert win.st.ren.actors[k].GetVisibility() and len(h.states) == n + 2
-    wait(app, win, lambda: win.flip_volume(("z",)))  # older steps hold object numbers that mean other objects now
-    assert len(h.states) == 1 and not h.can_undo
+    wait(app, win, lambda: win.flip_volume(("z",)))  # the older steps are flipped along (2026-12-24)
+    assert len(h.states) == n + 2 and h.can_undo and all(s["flip"] == ["z"] for s in h.states)
     win.set_view(zoom=2.0); pause(app, 800); assert h.can_undo
     a, vox = load_volume(d["tomogram"]); other = str(tmp_path / "other.mrc"); write_mrc(other, a[:40, :100, :90], vox)
     wait(app, win, lambda: win.load(paths=[other]))  # another grid

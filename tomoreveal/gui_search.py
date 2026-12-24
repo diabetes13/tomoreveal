@@ -88,6 +88,9 @@ def _things(win):
         out.append(Hit("Add a part", _clean(name), line + (f" ({why})" if why else ""),
                        (lambda: (win.show_step(win.STEP_MOVIE), win.gallery.button.showMenu())) if kind in SUBMENUS else
                        (lambda kind=kind, why=why: win.say(f"Not now: {why}.", "err") if why else (win.show_step(win.STEP_MOVIE), add_kind(win, kind))), "add part " + PartGallery.TIPS[kind], off=bool(why)))
+    from .ready_made import KINDS
+    for kind, name, tip in KINDS:
+        out.append(Hit("A whole movie", name, tip, lambda kind=kind: win.editor.ready_made(kind), "ready-made movie tour template"))
     for a in sp.get("annotations") or []:
         text = _clean(a.get("text") or (a.get("label") or {}).get("text") or "")
         out.append(Hit("Label", text or a.get("kind", "arrow").capitalize(), f"{a.get('kind', 'arrow')} in the picture",
@@ -259,7 +262,7 @@ class SearchBox(QtW.QLineEdit):
             return
         h = self.hits[row]; self.list.hide(); self.clear()
         h.go()
-        if h.kind not in ("How to", "Add a part"):  # (those say something themselves)
+        if h.kind not in ("How to", "Add a part", "A whole movie"):  # (those say something themselves)
             self.win.say(f"{h.kind}: {h.title}", "ok")
 
     def keyPressEvent(self, e):

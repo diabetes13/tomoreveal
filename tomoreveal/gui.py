@@ -342,8 +342,9 @@ def build_gui(args):
 
         def show_ready_made(self):
             """The tip card's button: the menu of ready-made movies, under the mouse."""
-            from .gui_movie import exec_menu
-            exec_menu(self.ready_menu, QtG.QCursor.pos())
+            from .gui_gallery import fill_ready_made
+            from . import gui_movie as gm
+            m = QtW.QMenu(self); fill_ready_made(self, m); gm.exec_menu(m, QtG.QCursor.pos())  # (deleted after the click)
 
         def show_side_panel(self, on):
             """View ▸ Side panel (F9): the step's own panel, or its room for the picture (2026-12-24, small windows)."""

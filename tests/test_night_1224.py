@@ -37,7 +37,7 @@ def test_both_add_part_menus_are_the_same(window):
     app, win, errors = window; m = QtWidgets.QMenu()
     win.gallery.sync(); win.editor.fill_add_menu(m)
     names = lambda menu: [a.text() for a in menu.actions()]  # noqa: E731
-    assert names(m) == names(win.gallery.menu) and names(m).count("") == 3
+    assert names(m) == names(win.gallery.menu) and names(m).count("") == 4
     n = len(win.spec["shots"]); next(a for a in m.actions() if a.text() == "Hold").trigger()
     assert len(win.spec["shots"]) == n + 1 and not errors
 

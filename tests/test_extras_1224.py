@@ -81,3 +81,21 @@ def test_clear_colours_for_every_structure(window):
     now = [win.spec["classes"][c["key"]]["color"] for c in win.listed_structures() if not c.get("background")]
     assert now == CLEAR_COLOURS[:len(now)] and len(set(CLEAR_COLOURS)) == len(CLEAR_COLOURS)
     win.editor.undo(); pump(app); assert {k: c["color"] for k, c in win.spec["classes"].items()} == before and not errors
+
+
+def test_ready_made_movies_can_be_asked_for_again_and_again(window, monkeypatch):
+    from tomoreveal import gui_movie as gm, gui_search as gs
+    app, win, errors = window; seen = []
+    monkeypatch.setattr(gm, "exec_menu", lambda menu, pos: (seen.append([a.text() for a in menu.actions()]), menu.deleteLater()))
+    for _ in range(2):
+        win.show_ready_made(); pump(app)
+    assert seen == [[n for _, n, _ in rm.KINDS]] * 2 and [a.text() for a in win.ready_menu.actions()] == [n for _, n, _ in rm.KINDS]
+    sub = [a for a in win.gallery.menu.actions() if a.menu() is not None][-1].menu(); assert [a.text() for a in sub.actions()] == [n for _, n, _ in rm.KINDS]
+    assert gs.results(win, "tour")[0].kind == "A whole movie" and not errors
+
+
+def test_the_tour_says_what_it_leaves_out(studio, monkeypatch):
+    ds = studio.ds; spec = tr.default_spec(ds); assert rm.left_out(spec, ds) == []
+    monkeypatch.setattr(rm, "MOST", 2); left = rm.left_out(spec, ds)
+    close = [p["caption"] for p in rm.make("tour", spec, ds) if p["type"] == "focus"]
+    assert len(close) == 2 and sorted(left + close) == sorted(n for _, _, n in rm.shown_structures(spec, ds))

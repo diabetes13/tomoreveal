@@ -793,11 +793,13 @@ class MovieEditor(QtC.QObject):
                 self.spec["shots"] = got["shots"]; first = got["shots"][0]["id"]
                 self.commit(select=first, show=first)
                 name = next(n for k, n, _ in rm.KINDS if k == kind)
-                self.win.say(f"{name}: {len(got['shots'])} parts, ready to change. Undo brings your own parts back.", "ok",
+                self.win.say(f"{name}: {len(got['shots'])} parts, ready to change. " + (
+                    f"No close-up of {', '.join(got['left'])} (the smallest). " if got.get("left") else "") + "Undo brings your own parts back.", "ok",
                              [("Play", lambda: self.win.toggle_play()), ("Undo", lambda: self.undo())], stay=True)
 
         def job(_log):
-            got["shots"] = rm.make(kind, self.spec, self.win.st.ds, title); return self.win.st.info()
+            got["shots"] = rm.make(kind, self.spec, self.win.st.ds, title)
+            got["left"] = rm.left_out(self.spec, self.win.st.ds) if kind == "tour" else []; return self.win.st.info()
 
         def then():
             QtC.QTimer.singleShot(0, self, put); return ""

@@ -247,6 +247,20 @@ def add_kind(win, kind, after=None):
         ed.add(kind, after)
 
 
+def fill_ready_made(win, menu):
+    """The ready-made movies (ready_made.py)."""
+    from .ready_made import KINDS
+    menu.setToolTipsVisible(True)
+    for kind, name, tip in KINDS:
+        menu.addAction(name, lambda kind=kind: win.editor.ready_made(kind)).setToolTip(tip + ". It replaces the parts you have; Undo brings them back.")
+
+
+def add_ready_made(win, menu):
+    """The last entry of + Add part: a whole movie made for the data."""
+    menu.addSeparator(); sub = menu.addMenu("A whole movie, ready-made"); fill_ready_made(win, sub)
+    sub.menuAction().setToolTip("Every part of a movie at once, made for the data that are open")
+
+
 def fill_part_menu(win, menu, after=None):
     """The same menu under the timeline and in a part's right-click menu as in the Movie step."""
     menu.clear(); menu.setToolTipsVisible(True)
@@ -262,6 +276,7 @@ def fill_part_menu(win, menu, after=None):
             else:
                 a = menu.addAction(icon, text, lambda kind=kind: add_kind(win, kind, after))
             a.setEnabled(not why); a.setToolTip(PartGallery.TIPS[kind])
+    add_ready_made(win, menu)
 
 
 class PartGallery(QtW.QWidget):
@@ -307,7 +322,7 @@ class PartGallery(QtW.QWidget):
                 self.menu.addSeparator()
             for kind, name, line in group:
                 self._entry(kind, name, line)
-        self.menu.aboutToShow.connect(self.sync)
+        add_ready_made(win, self.menu); self.menu.aboutToShow.connect(self.sync)
 
     def _entry(self, kind, name, line):
         tip = self.TIPS[kind] + ". It goes after the part under the playhead."

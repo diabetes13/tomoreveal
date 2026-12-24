@@ -12,7 +12,8 @@ from . import parts as P
 KINDS = (("tour", "A tour of every structure", "Title, slices, the segmentation revealed, a close-up of each structure with its name, and the whole again"),
          ("teaser", "A short teaser", "The segmentation revealed, then one slow turn: about 15 seconds"),
          ("loop", "A loop for a slide", "One full, even turn that ends where it began, so it can repeat behind a talk"))
-MOST = 6           # close-ups in a tour at most: the largest structures
+MOST = 10          # close-ups in a tour at most: the largest structures
+MANY = 6           # more than this: shorter ones
 MOST_OBJECTS = 400  # a structure in more pieces than this (or the noise of a segmentation) is shown whole
 ONE_OF = 0.6       # a close-up shows one object when the largest is less than this share of its structure
 LABEL_MOST = 250_000_000  # voxels: larger boxes are not taken apart into objects (minutes); the structure is shown whole
@@ -61,6 +62,13 @@ def title_card(spec, title):
     return p
 
 
+def left_out(spec, ds):
+    """Names of the shown structures a tour has no close-up for: more than MOST of them (the smallest)."""
+    found = shown_structures(spec, ds)
+    large = sorted(found, key=lambda t: -float(ds.classes[t[0]].get("voxels") or 0))[:MOST]
+    return [name for k, key, name in found if (k, key, name) not in large]
+
+
 def make(kind, spec, ds, title=""):
     """The parts of a ready-made movie, for spec["shots"]."""
     tomo, seg = ds.tomo is not None, bool(shown_structures(spec, ds))
@@ -76,7 +84,7 @@ def make(kind, spec, ds, title=""):
             for k, key, name in [t for t in found if t in large]:
                 cid = best_object(ds, k)
                 target = {"class": key} if cid is None else {"class": key, "component": cid}
-                out.append(P.focus_shot(target, name, motion="none", seconds=4, tilt=45.0, zoom=1.0 if cid is None else 0.8))
+                out.append(P.focus_shot(target, name, motion="none", seconds=4 if len(large) <= MANY else 3, tilt=45.0, zoom=1.0 if cid is None else 0.8))
         out.append(P.new_part("overview", motion="none", seconds=4))
     elif kind == "teaser":
         if tomo and seg:

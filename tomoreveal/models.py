@@ -566,6 +566,14 @@ def field(mf, look=None):
     return out
 
 
+def own_arrays(m):
+    """The same surface in ordinary arrays. 2026-12-24: VTK's accelerated contour filter hands out arrays that are filled
+    in when they are first read; the smoothing after it reads them on several threads at once, and now and then that ended
+    the program ("pure virtual method called", about once in 200 models placed)."""
+    import pyvista as pv
+    return pv.PolyData(np.array(m.points), np.array(m.faces)) if m.n_points else m
+
+
 def _contour(g, lo, step, level, edges_fixed=False):
     """The surface at level; edges_fixed: its open edges are not smoothed (pieces that must meet their neighbours)."""
     import pyvista as pv
@@ -573,7 +581,7 @@ def _contour(g, lo, step, level, edges_fixed=False):
     use_threads()  # (and VTK's own contour filter: see diagnose.plain_filters)
     img = pv.ImageData(dimensions=g.shape[::-1], spacing=tuple(float(s) for s in step), origin=tuple(float(v) for v in lo))
     img.point_data["d"] = np.ascontiguousarray(g, np.float32).ravel(order="C")
-    m = img.contour([float(level)], scalars="d")
+    m = own_arrays(img.contour([float(level)], scalars="d"))
     if m.n_points == 0:
         return None
     return m.smooth_taubin(n_iter=15, pass_band=0.1, boundary_smoothing=not edges_fixed)

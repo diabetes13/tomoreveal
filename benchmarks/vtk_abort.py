@@ -1,10 +1,10 @@
-"""The abort in VTK's smoothing ("pure virtual method called", exit 134), made to happen on purpose.
+"""The crash in VTK's smoothing ("pure virtual method called", exit 134, or a segmentation fault, 139), made on purpose.
 
     python benchmarks/vtk_abort.py [seconds] [--accelerated]
 
 Contours small noisy balls, smooths them and gives them normals, over and over, with VTK's filters on all cores, as a
 model's surface is made. With --accelerated (VTK 9.6's Viskores filters left on, as TomoReveal ran until 24 Dec 2026) the
-process is gone within seconds to a minute; without it (diagnose.plain_filters) it must run to the end."""
+process is gone within seconds to a minute (24 Dec 2026, a busy computer: 11 aborts and 7 segmentation faults in 24 runs); without it (diagnose.plain_filters) it must run to the end."""
 import sys
 import time
 

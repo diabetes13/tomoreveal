@@ -26,8 +26,8 @@ class Hit:
         t = self.title.lower()
         if not all(_hits(x, self.words) for x in terms):
             return None
-        exact = all(x in self.words for x in terms)
-        return (0 if t.startswith(terms[0]) else 1 if all(x in t for x in terms) else 2 if exact else 3, len(t))
+        exact = all(x in self.words for x in terms); near = all(_hits(x, t) for x in terms)
+        return (0 if t.startswith(terms[0]) else 1 if all(x in t for x in terms) else 2 if near else 3 if exact else 4, len(t))
 
 
 # everyday words -> the words the window uses (any of them counts)
@@ -75,6 +75,13 @@ def _things(win):
     out.append(Hit("How to", "Change the order of the parts", "Drag a block on the timeline, or right-click a part ▸ Move up",
                    lambda: (win.show_step(win.STEP_MOVIE), win.say("Drag a block on the timeline to another place, or right-click "
                             "a part ▸ Move up or Move down.", "ok", stay=True)), "reorder move up move down sort"))
+    first = next(iter(getattr(win, "_grid_rows", None) or {}), None)
+    if first is not None:
+        def rename():
+            from .gui_structures import row_renamed
+            win.show_step(win.STEP_STRUCTURES); row_renamed(win, win.selected_structure or first)
+        out.append(Hit("How to", "Rename a structure", "Double-click it in the Structures step", lambda: (rename(), win.say(
+            "Double-click any structure in the list to type its name.", "ok")), "rename name structure"))
     from .gui_gallery import PART_TILES, PartGallery, add_kind, why_not, SUBMENUS
     for kind, name, line in PART_TILES:  # the kinds of part to add
         why = why_not(win, kind)

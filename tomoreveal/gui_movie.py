@@ -234,6 +234,8 @@ class MovieEditor(QtC.QObject):
     def _push(self):
         """One undo step, after the lock guard: what changed in a locked part or item is put back, with a message."""
         old = self.history.current
+        if hasattr(self.win, "snack"):
+            self.win.snack.drop_undo()  # (an Undo offered beside an older message would undo this change instead)
         from .gui_models import keep_inside
         kept = keep_inside(self.win)  # 2026-12-16: a model's box stays inside the volume
         if kept:

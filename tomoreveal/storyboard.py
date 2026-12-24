@@ -1178,6 +1178,29 @@ def frame_of_place(frames, place):
     return max(0, min(n - 1, int(round(float(place.get("t", 0.5)) * (n - 1)))))
 
 
+SETTLE_S = 0.75  # seconds after a part's start by when what the part before showed has faded
+
+
+def settled(plan, i):
+    """Frame i, near the start of its part, as the part looks once its fades are done: structures shown or hidden here, the
+    tomogram's opacity, arrows and text. For the picture of a part that was just selected, and photos of it (2026-12-24:
+    its first frame is half-way through every fade, so an edit seemed to have worked by halves). The camera, the slice and
+    everything that moves are the frame's own; the movie does not change."""
+    f = plan.frames[i]; r = main_range(plan, f.get("part")); n = int(round(SETTLE_S * plan.fps))
+    if r is None or not r[0] <= i < r[0] + min(n, r[1] // 2) or f.get("card"):
+        return f
+    g = plan.frames[r[0] + min(n, r[1] // 2)]; out = dict(f)
+    for k in ("vis", "pop") + (() if f.get("type") == "slide" else ("slice",)):
+        if g.get(k) is not None:
+            out[k] = g[k]
+        else:
+            out.pop(k, None)
+    ann = {**(f.get("ann") or {}), **(g.get("ann") or {})}
+    if ann:
+        out["ann"] = {k: [max((f.get("ann") or {}).get(k, [0])[0], v[0]), *v[1:]] for k, v in ann.items()}
+    return out
+
+
 def main_range(plan, part_id):
     """(first frame, number of frames) of a part's main phase, or None when it is not in the movie."""
     for sg in plan.segments:

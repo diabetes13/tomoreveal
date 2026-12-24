@@ -140,7 +140,8 @@ class Morph:
     def at(self, t):
         """The surface at t (0 = the first model's shape at its place, 1 = the second's)."""
         import pyvista as pv
-        from .models import own_arrays
+        from .diagnose import use_threads
+        use_threads()  # (and VTK's own contour filter: see diagnose.plain_filters)
         k = int(round(min(1.0, max(0.0, float(t))) * STEPS))
         if k in self._kept:
             return self._kept[k]
@@ -151,7 +152,7 @@ class Morph:
         step = 2.0 * half / (self.n - 1)
         g = pv.ImageData(dimensions=(self.n,) * 3, spacing=(step,) * 3, origin=tuple(c - half))
         g.point_data["s"] = s.ravel(order="F")
-        mesh = own_arrays(g.contour([0.0], scalars="s"))
+        mesh = g.contour([0.0], scalars="s")
         if mesh.n_points:
             mesh = mesh.smooth_taubin(n_iter=10, pass_band=0.1) if hasattr(mesh, "smooth_taubin") else mesh
             mesh = mesh.compute_normals(auto_orient_normals=False, consistent_normals=False, split_vertices=False)

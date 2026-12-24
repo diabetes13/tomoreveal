@@ -472,16 +472,16 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             cam.parallel_projection = False; cam.view_angle = angle
 
     def _off_axis(self):
-        """An orthographic view exactly along X, Y or Z with a fill cloud in it: turned by a thousandth of a degree (nothing
-        of it can be seen). 2026-12-24: VTK's volume drawing went on for ever at some turns of the picture, and the window
+        """An orthographic view exactly along X, Y or Z with a fill cloud in it: turned by 0.02 degrees (a tenth of a voxel
+        from top to bottom: nothing of it can be seen; with a thousandth of a degree 1 turn in 80 still stopped, with 0.006 none). 2026-12-24: VTK's volume drawing went on for ever at some turns of the picture, and the window
         stood still for good."""
         cam = self.pl.renderer.GetActiveCamera()
         if not cam.GetParallelProjection() or not any(v.GetVisibility() for v in (getattr(self, "fill_clouds", None) or {}).values()):
             return
         p, f, up = (np.asarray(v, float) for v in (cam.GetPosition(), cam.GetFocalPoint(), cam.GetViewUp()))
         d = f - p; L = float(np.linalg.norm(d)); d = d / (L or 1.0); side = np.cross(d, up)
-        if L > 0 and np.sort(np.abs(d))[1] < 1e-5:
-            cam.SetPosition(*(p + L * 1.75e-5 * (up / (np.linalg.norm(up) or 1.0) + 0.7 * side / (np.linalg.norm(side) or 1.0))))
+        if L > 0 and np.sort(np.abs(d))[1] < 2e-4:
+            cam.SetPosition(*(p + L * 3e-4 * (up / (np.linalg.norm(up) or 1.0) + 0.7 * side / (np.linalg.norm(side) or 1.0))))
 
     def _font(self, px, bold=False):
         if (px, bold) not in self._fonts:

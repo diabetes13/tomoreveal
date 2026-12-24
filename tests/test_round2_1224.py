@@ -140,7 +140,7 @@ key = {c["name"]: c["key"] for c in ds.classes.values()}
 s["fills"] = [F.new_fill({"kind": "inside", "structures": [key[n]], "objects": "all"}) for n in ("vesicles", "membrane")]
 p = sb.new_part("overview", seconds=1); p["tomogram"] = P.tomogram_setting("hidden"); s["shots"] = [p]; s["view"].update(tilt=0.0)
 f0 = sb.build_plan(s, ds).frames[5]
-for az in (-26.272519579670927, 17.3, -141.77):
+for az in (-26.272519579670927, 17.3, -141.77, -51.13658180513863, 40.51, -77.11, 170.71):
     f = dict(f0, slice=0.0); f["pose"] = dict(f["pose"], tilt=0.0, az=az, scale=192.32758171288688, c=np.array([127.5, 159.5, 23.5]), dist=742.2163066493487)
     st.ren.draw(f, s, (960, 540))
 print("drawn"); sys.stdout.flush(); os._exit(0)

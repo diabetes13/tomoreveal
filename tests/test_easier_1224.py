@@ -257,13 +257,15 @@ def test_an_undo_beside_an_older_message_goes_with_the_next_change(window):
     assert not errors
 
 
-def test_return_in_a_number_box_gives_the_keys_back(window):
+def test_undo_from_inside_a_number_box(window):
     from PySide6 import QtTest
-    app, win, errors = window; win.show(); win.show_step(win.STEP_MOVIE); _draw(app, win); win.activateWindow(); pump(app)
-    win.length_sb.setFocus(); pump(app)
-    if not win.length_sb.hasFocus():
+    app, win, errors = window; win.show(); win.show_step(win.STEP_MOVIE); _draw(app, win); win.activateWindow(); pump(app); box = win.length_sb
+    box.setFocus(); pump(app)
+    if not box.hasFocus():
         pytest.skip("no keyboard focus without a desktop")
-    QtTest.QTest.keyClick(win.length_sb, QtCore.Qt.Key_Return); pump(app); assert win.prev.hasFocus() and not errors
+    before = json.dumps(win.spec["shots"]); box.selectAll(); QtTest.QTest.keyClicks(box, "12"); QtTest.QTest.keyClick(box, QtCore.Qt.Key_Return); pump(app)
+    assert json.dumps(win.spec["shots"]) != before and box.hasFocus()
+    QtTest.QTest.keyClick(box, QtCore.Qt.Key_Z, QtCore.Qt.ControlModifier); pump(app); assert json.dumps(win.spec["shots"]) == before and not errors
 
 
 def test_the_panel_button_in_the_rail(window):

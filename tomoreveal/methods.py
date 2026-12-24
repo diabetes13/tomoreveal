@@ -135,6 +135,20 @@ def _blurred(level):
     return f"the mask first blurred (Gaussian, σ = {s:g} voxel{'s' if s != 1 else ''}) and {SOFTEN_STEPS[int(level)]} more smoothing steps" if s else "the mask not blurred"
 
 
+def _speck_words(spec, ds):
+    """'Objects smaller than 30 voxels (2 080 nm³) were left out of A and B.' for each size, or nothing (2026-12-24)."""
+    by = {}
+    for k, name, _ in _shown_structures(spec, ds):
+        n = int(ds.param(k, "min_object_voxels") or 0)
+        if n > 1:
+            by.setdefault(n, []).append(name)
+    vox = _voxel(spec, ds); out = []
+    for n, names in sorted(by.items()):
+        nm = f" ({_num(n * (vox / 10.0) ** 3)} nm³)" if vox else ""
+        out.append(f"Objects smaller than {n} voxels{nm} were left out of {_and(names)}.")
+    return out
+
+
 def _surface_words(spec, ds):
     """', with 15 Taubin smoothing steps' and what else decides the surfaces (+ exceptions per structure) and the flat-sheet clause."""
     from collections import Counter
@@ -224,7 +238,7 @@ def paragraph(spec, ds, srcs=None):
         segs = [x["name"] for x in srcs or [] if x["kind"].startswith("segmentation")]
         files = " and ".join(segs) if segs else BLANK
         s.append(f"Surfaces were made from {files} by marching cubes{main}" + (f"; {flat}." if flat else "."))
-        s += _part_surface_words(spec, ds)
+        s += _speck_words(spec, ds); s += _part_surface_words(spec, ds)
     s += _colour_words(spec, ds)  # PLAN-3.7 12
     s += _model_words(spec, ds)  # PLAN-3.7 14
     s += _clip_words(spec, ds)  # PLAN-3.7 15

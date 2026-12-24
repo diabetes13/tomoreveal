@@ -67,12 +67,18 @@ def when_slid(slider, fn):
 WHEEL_PROOF = (QtW.QComboBox, QtW.QAbstractSpinBox, QtW.QAbstractSlider)
 
 
-def _keys_back(box):
-    """After Return in a number box the keys go to the picture again (2026-12-24: Ctrl+Z and the arrow keys stayed in the
-    box and seemed to do nothing). Not in dialogs."""
-    prev = getattr(box.window(), "prev", None)
-    if prev is not None and box.hasFocus():
-        prev.setFocus()
+def _number_keys(box, t, e):
+    """2026-12-24: Ctrl+Z (and Redo) in a number box undoes the movie's last change once the number was given with Return;
+    the box kept the keys to itself and nothing seemed to happen. While a number is being typed they are the box's own."""
+    if t == QtC.QEvent.KeyPress:
+        if e.key() in (QtC.Qt.Key_Return, QtC.Qt.Key_Enter):
+            box.setProperty("tomoreveal_given", True)
+        elif e.text() and not e.modifiers() & (QtC.Qt.ControlModifier | QtC.Qt.MetaModifier):
+            box.setProperty("tomoreveal_given", False)
+        return False
+    if box.property("tomoreveal_given") and (e.matches(QtG.QKeySequence.Undo) or e.matches(QtG.QKeySequence.Redo)):
+        e.ignore(); return True  # (the window's own Undo takes it)
+    return False
 
 
 class TipFilter(QtC.QObject):
@@ -82,8 +88,8 @@ class TipFilter(QtC.QObject):
         t = e.type()
         if t == QtC.QEvent.Wheel:
             return wheel_to_panel(obj, e)
-        if t == QtC.QEvent.KeyPress and e.key() in (QtC.Qt.Key_Return, QtC.Qt.Key_Enter) and isinstance(obj, QtW.QAbstractSpinBox):
-            QtC.QTimer.singleShot(0, obj, lambda: _keys_back(obj))
+        if t in (QtC.QEvent.KeyPress, QtC.QEvent.ShortcutOverride) and isinstance(obj, QtW.QAbstractSpinBox):
+            return _number_keys(obj, t, e)
         return t == QtC.QEvent.ToolTip and QtW.QApplication.instance().property("tomoreveal_tips") is False
 
 

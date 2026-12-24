@@ -94,3 +94,28 @@ def test_a_fault_in_the_check_list_never_stops_what_asked_for_the_badges(window,
     from tomoreveal import gui_guide as gg
     app, win, errors = window; monkeypatch.setattr(win.preflight, "checks", lambda: 1 / 0)
     assert win.STEP_DATA in gg.step_badges(win)
+
+
+def test_the_methods_name_the_specks_left_out(studio):
+    from tomoreveal import methods
+    ds = studio.ds; spec = tr.default_spec(ds); old = ds.params; a, b = _key(ds, "vesicles"), _key(ds, "particles")
+    assert methods._speck_words(spec, ds) == []
+    try:
+        ds.params = {**old, a: {**old.get(a, {}), "min_object_voxels": 30}, b: {**old.get(b, {}), "min_object_voxels": 30}}
+        s = methods._speck_words(spec, ds); assert len(s) == 1 and s[0].startswith("Objects smaller than 30 voxels") and s[0].endswith("were left out of vesicles and particles.")
+        assert s[0] in methods.paragraph(spec, ds, [])
+    finally:
+        ds.params = old
+
+
+def test_a_cut_with_a_long_name_stays_in_its_panel(window):
+    app, win, errors = window; win.show(); win.show_step(win.STEP_MOVIE); win.cuts_panel.add("box"); pump(app)
+    wide = win.steps.panel.width(); win.spec["cuts"][0]["name"] = "Cut 1 (opens Membrane bound structures of the second cell)"; win.editor.commit(); pump(app)
+    b = next(iter(win.cuts_panel.rows.values())); b = b if hasattr(b, "text") else next(x for x in b.values() if hasattr(x, "text") and "second cell" in x.text())
+    assert "second cell" in b.text() and b.width() <= wide and win.pages[win.STEP_MOVIE].minimumSizeHint().width() <= 400 and "second cell" in b.toolTip() and not errors
+
+
+def test_a_renamed_membrane_stays_a_membrane(window):
+    from tomoreveal.look import is_membrane
+    app, win, errors = window; key = _key(win.st.ds, "vesicles"); win.spec["classes"][key]["name"] = "Organelles"
+    assert is_membrane(win.spec, key, "Organelles") and not is_membrane(win.spec, _key(win.st.ds, "filaments"), "filaments")

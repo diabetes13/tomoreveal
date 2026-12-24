@@ -401,3 +401,29 @@ def test_a_models_surface_is_made_of_ordinary_arrays_that_threads_may_read(tmp_p
     mf = M.read(write_pdb(str(tmp_path / "m.pdb"), chains=2, n=20)); M.drawn(mf, {"resolution": 8.0})
     for cls in (vtk.vtkContourFilter, vtk.vtkThreshold, vtk.vtkCutter, vtk.vtkTableBasedClipDataSet):
         assert "vtkm" not in cls().GetClassName(), "TomoReveal's filters are VTK's own"
+
+
+@pytest.mark.parametrize("what", ["model", "morph"])
+def test_a_surface_is_smoothed_from_ordinary_arrays(what):
+    """The same crash, met after Size: half with a model (falsifier, 24 Dec 2026). In a process of its own: only there is
+    this the first use of VTK."""
+    import subprocess
+    import sys
+    code = """
+import numpy as np, pyvista as pv, vtk
+seen = []; real = pv.PolyData.smooth_taubin
+def smooth(self, *a, **k):
+    seen.extend(x.GetClassName() for x in (self.GetPoints().GetData(), self.GetPolys().GetConnectivityArray(), self.GetPolys().GetOffsetsArray()))
+    return real(self, *a, **k)
+pv.PolyData.smooth_taubin = smooth
+if WHAT == "model":
+    from tomoreveal import models as M
+    z, y, x = np.mgrid[0:30, 0:30, 0:30]; g = np.sqrt((z - 15.0) ** 2 + (y - 15.0) ** 2 + (x - 15.0) ** 2)
+    m = M._contour(g, (0, 0, 0), (1, 1, 1), 8.0); assert np.allclose(np.linalg.norm(np.asarray(m.points) - 15.0, axis=1), 8.0, atol=0.4)
+else:
+    from tomoreveal.morph import Morph
+    Morph(pv.Sphere(radius=8.0), pv.Sphere(radius=12.0)).at(0.5)
+assert seen and not any("vtkm" in c.lower() for c in seen), seen
+""".replace("WHAT", repr(what))
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=os.path.dirname(os.path.dirname(os.path.abspath(tr.__file__))))
+    assert r.returncode == 0, r.stderr[-600:]

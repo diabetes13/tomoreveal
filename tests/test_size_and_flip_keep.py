@@ -114,3 +114,20 @@ def test_another_grid_says_that_places_and_undo_start_again(window, tmp_path):
         job(app, win, lambda: win.set_tomogram("file:" + p))
     assert win.st.ds.shape == (20, 60, 50) and win.spec["clip"] is None and not win.act_undo.isEnabled()
     assert "start again" in win.msg_lbl.text() and "Undo" in win.msg_lbl.text() and not errs
+
+
+def test_a_surface_is_smoothed_from_ordinary_arrays(monkeypatch):
+    """The crash after Size: half with a model: VTK's accelerated contour filter gives arrays filled in at the first read,
+    which the smoothing did on many threads at once."""
+    import numpy as np
+    import pyvista as pv
+    import vtk  # noqa: F401 (loads the accelerated filters, as the window does)
+    seen = []; real = pv.PolyData.smooth_taubin
+    def smooth(self, *a, **k):
+        seen.append([x.GetClassName() for x in (self.GetPoints().GetData(), self.GetPolys().GetConnectivityArray(), self.GetPolys().GetOffsetsArray())])
+        return real(self, *a, **k)
+    monkeypatch.setattr(pv.PolyData, "smooth_taubin", smooth)
+    z, y, x = np.mgrid[0:30, 0:30, 0:30]; g = np.sqrt((z - 15.0) ** 2 + (y - 15.0) ** 2 + (x - 15.0) ** 2)
+    m = M._contour(g, (0, 0, 0), (1, 1, 1), 8.0)
+    assert seen and not any("vtkm" in c.lower() for c in seen[0]), seen
+    assert np.linalg.norm(np.asarray(m.points) - 15.0, axis=1) == pytest.approx(8.0, abs=0.4)

@@ -265,6 +265,7 @@ TILE = 48.0               # Å: the side of one piece (about; a whole number of 
 FINE_PX = 6.0             # the far surface looks coarse once its resolution spans this many pixels: pieces there
 MAX_TILES = 240           # pieces made for one picture at the resolution set; with more in view, all of them are coarser
 MOST_TILES = 1200         # (a piece costs 1 / resolution³: more pieces, the same work); beyond this: the far surface
+MOSTLY = 0.4              # share of the pieces in view that need it for all of them to be fine
 COARSER = (1.0, 1.25, 1.5, 2.0, 2.5, 3.0)
 _TILES = {}; _TILE_KEEP = 1600
 
@@ -388,6 +389,8 @@ def _pieces_seen(mf, res, far, pos, d, scale, angle, H):
         t = np.tan(np.radians(float(angle)) / 2); zn = np.maximum(z - r, 1e-3)
         vis = (z > -r) & (lat < (np.maximum(z, 0) + r) * t * 2.0 + r)  # (2.0: wide pictures and a margin)
         need = vis & (far * H / (2.0 * zn * t) > FINE_PX)
+    if need.sum() > MOSTLY * vis.sum():  # (most of what is in view: all of it, so the set stays the same while a model turns;
+        need = vis                       # it was put together again in every frame, seconds each for a large one)
     return [tuple(int(x) for x in idx[i]) for i in np.flatnonzero(need)]
 
 

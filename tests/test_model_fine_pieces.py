@@ -56,6 +56,15 @@ def test_a_large_model_is_evenly_fine(long_pdb, monkeypatch):
     monkeypatch.setattr(D, "MOST_TILES", 2); assert seen() is None
 
 
+def test_a_turning_model_keeps_its_pieces(long_pdb):
+    """24 Dec 2026: seen whole and turned, a few pieces crossed the limit in every frame and the surface was built again."""
+    mf = M.read(long_pdb); look = {"resolution": 2.0}; mid = (mf.atoms.min(0) + mf.atoms.max(0)) / 2; up = np.array([0.0, 0.0, 1.0])
+    size = float(np.linalg.norm(np.ptp(mf.atoms, 0))); sets = set()
+    for a in np.radians(range(0, 360, 15)):
+        d = np.array([np.cos(a), np.sin(a), 0.0]); sets.add(D.seen_tiles(mf, look, mid - 1.15 * size * d, d, up, 60.0, None, 1080))
+    assert len(sets) == 1 and len(next(iter(sets))[1]) == len(D._bins(mf, 2.0))
+
+
 def test_the_renderer_swaps_in_the_pieces_near_its_camera(demo, long_pdb, needs_3d):
     import tomoreveal as tr
     from tomoreveal import storyboard as sb

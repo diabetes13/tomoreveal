@@ -69,6 +69,14 @@ def _large(ds, k, cid):
     return max((hi[0] - lo[0]) / nx, (hi[1] - lo[1]) / ny) > 0.3
 
 
+def _apart(ds, a, b):
+    """Whether the objects of two close-ups are small and far from each other: the flight between them would go through
+    whatever lies in between, a flicker of grey walls (24 Dec 2026, the user's sele7 tour)."""
+    (lo, hi), (lo2, hi2) = ds.target_box(a, pad=False), ds.target_box(b, pad=False)
+    size = max(float(np.max(hi - lo)), float(np.max(hi2 - lo2)))
+    return size < 0.25 * max(ds.shape) and float(np.linalg.norm((lo + hi) / 2 - (lo2 + hi2) / 2)) > 1.5 * size
+
+
 def left_out(spec, ds):
     """Names of the shown structures a tour has no close-up for: more than MOST of them (the smallest)."""
     found = shown_structures(spec, ds)
@@ -87,11 +95,14 @@ def make(kind, spec, ds, title=""):
         if seg:
             out.append(P.new_part("reveal", seconds=6) if tomo else P.new_part("overview", motion="none", seconds=4))
             found = shown_structures(spec, ds)
-            large = sorted(found, key=lambda t: -float(ds.classes[t[0]].get("voxels") or 0))[:MOST]
+            large = sorted(found, key=lambda t: -float(ds.classes[t[0]].get("voxels") or 0))[:MOST]; last = None
             for k, key, name in [t for t in found if t in large]:
                 cid = best_object(ds, k)
                 target = {"class": key} if cid is None else {"class": key, "component": cid}
                 out.append(P.focus_shot(target, name, motion="none", seconds=4 if len(large) <= MANY else 3, tilt=45.0, zoom=1.0 if cid is None or _large(ds, k, cid) else 0.8))
+                if last is not None and _apart(ds, last, target):
+                    out[-1].update(transition=1.0, transition_in={"kind": "dissolve"})
+                last = target
         out.append(P.new_part("overview", motion="none", seconds=4))
     elif kind == "teaser":
         if tomo and seg:

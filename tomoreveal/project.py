@@ -77,6 +77,8 @@ FEATURES = {
     "label_places": ("labels in places of their own in some parts",  # 5.2: an older version would draw them elsewhere
                      lambda spec: any(isinstance(p, dict) and isinstance(p.get("overlay_place"), dict) and p["overlay_place"]
                                       for p in spec.get("shots") or [])),
+    "equal_voxels": ("voxels that are not cubes, drawn in their true shape",  # 24 Dec 2026: an older version would show the
+                     lambda spec: bool(spec.get("equal_voxels"))),            # volume squashed, with every place beside it
     "part_opacity": ("structures see-through in some parts only",  # 2026-12-13: an older version would draw them
                      lambda spec: any(isinstance(p, dict) and p.get("opacity") for p in spec.get("shots") or [])),  # as in the movie
     "model_chains": ("chains of a model hidden in some parts only",  # 2026-12-16: an older version would show them
@@ -557,10 +559,15 @@ def _load_into(st, data, resolved, log):
     st.flip = tuple(a for a in "xyz" if a in ((data.get("spec") or {}).get("flip") or ()))  # shown flipped (3.5)
     b = (data.get("spec") or {}).get("bin")  # shown smaller (3.6 "Open smaller")
     st.bin = int(b) if b in (2, 4) else 1
+    if data.get("spec"):  # none: as cubes, or made before unequal voxels were read; its places are on the grid as stored
+        st.as_stored = not data["spec"].get("equal_voxels")
     t = remap(data.get("tomogram_source"), mapping)
     if not data.get("tomogram_auto", False) and t in [c["key"] for c in st._tomogram_choices()]:
         st.tomo_source = t; st._tomo_auto = False
-    return st._update(log, make_renderer=False)
+    info = st._update(log, make_renderer=False)
+    if not st.unequal:  # (nothing to choose here: files added later are read as in a new project)
+        st.as_stored = None
+    return info
 
 
 def project_spec(data, resolved):

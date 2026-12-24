@@ -310,17 +310,19 @@ def _file_ss(s, names):
 
 def _read_map(mf):
     import mrcfile
+    from .volumes import mrc_order, mrc_sizes, mrc_voxels
     size = os.path.getsize(mf.path); check_room(os.path.basename(mf.path), size, free=free_memory()); half = size > BIG_MAP and not mf.path.lower().endswith(".gz")
     with mrcfile.open(mf.path, permissive=True) as f:  # (mrcfile opens .gz files too)
-        a = f.data
+        a = mrc_voxels(f)  # (z, y, x) in any axis order: read as stored, a map could come out as its mirror image
         if a is None or a.ndim != 3:
             raise UserError(f"{os.path.basename(mf.path)} is not a 3D map")
-        vs = f.voxel_size; st = np.array([float(vs.x), float(vs.y), float(vs.z)])
+        st = np.array(mrc_sizes(f))
         if not np.all(st > 0):
             st = np.ones(3)
         h = f.header; o = np.array([float(h.origin.x), float(h.origin.y), float(h.origin.z)])
         if not np.any(o):  # older maps: the start index times the voxel size
-            o = np.array([float(h.nxstart), float(h.nystart), float(h.nzstart)]) * st
+            first = dict(zip(mrc_order(f), (h.nxstart, h.nystart, h.nzstart)))  # (of the columns, rows and sections)
+            o = np.array([float(first[ax]) for ax in (1, 2, 3)]) * st
         if half:
             a = a[::2, ::2, ::2]; st = st * 2; mf.note = "read at half size (a large map)"
         mf.map = (np.asarray(a, np.float32), o, st)

@@ -1255,7 +1255,7 @@ def build_gui(args):
                 return
             from .volumes import binned_shape
             self.editor.record_pending(); r = old / b; ds = self.st.ds
-            native = self.st._tomo_native or tuple(int(n) * old for n in ds.shape)
+            native = self.st.full_shape()
             # the settings, every Undo step, and the settings kept as they were at other sizes: all of them move along
             states = [self.spec, *self.editor.history.states, *(then for _was, then in self._at_size.values())]; seen = {}
             kept = {**self._at_size, old: (copy.deepcopy(self.spec), copy.deepcopy(self.spec))}
@@ -1378,8 +1378,8 @@ def build_gui(args):
         def apply_info(self, info, keep_message=False, grid_kept=False):
             """Show what is loaded now. grid_kept: the volume was only flipped or made smaller, and the settings and Undo
             steps moved along (_flip_settings, _bin_settings)."""
-            prev = self.info; odd = info.get("data_note") or ""
-            odd = "" if prev and prev.get("data_note") == odd else odd  # (said once per tomogram)
+            prev = self.info; odd = " ".join(info[n] for n in ("shape_note", "data_note")
+                                             if info.get(n) and not (prev and prev.get(n) == info[n]))  # (said once per tomogram)
             self.info = info; self.data.refresh(info)
             self.st.ds.path_async = True  # the window plans without waiting for paths (it may be a new dataset)
             if not info.get("can_show"):

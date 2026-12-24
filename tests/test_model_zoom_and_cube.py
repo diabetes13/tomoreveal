@@ -126,3 +126,15 @@ def test_a_fill_of_no_structure_fades_with_the_others(zoomed):
     f = FI.new_around(win.spec, win.st.ds)
     _goto(app, win, 0); assert ren._fill_share(win.spec, f) == 1.0
     _goto(app, win, _frames(win, z["id"])[-1]); assert ren._fill_share(win.spec, f) == pytest.approx(sb.ZOOM_OTHERS)
+
+
+def test_a_step_after_the_zoom_keeps_the_model(zoomed):
+    """24 Dec 2026: every other part leaves the model out, so + Next step left it out of the new step too: it was gone."""
+    app, win, part, key = zoomed
+    ids = [win.editor.next_step(part["id"])]; _wait(app, win)
+    ids.append(win.editor.next_step(ids[0])); _wait(app, win)
+    for pid in ids:
+        step = win.parts_panel.part(pid)
+        assert (step.get("each") or {}).get(key) != "hide"
+        last = win.editor.plan.frames[_frames(win, pid)[-1]]
+        assert (last.get("vis") or {}).get(key, 0.0) == 0.0

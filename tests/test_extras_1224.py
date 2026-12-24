@@ -131,13 +131,13 @@ def test_specks_go_from_every_structure_at_once(window, monkeypatch):
     win.editor.undo(); pump(app); assert json.dumps(win.spec["classes"]) == before and not errors
 
 
-def test_a_tour_dissolves_between_small_objects_far_apart(tmp_path):
+def test_a_tour_dissolves_to_and_from_tiny_objects_far_away(tmp_path):
     """Two dots at opposite ends: the camera does not fly from one to the other through what lies between them."""
     import numpy as np
     import tomoreveal as tr
     from tomoreveal import ready_made as rm
     from tomoreveal.volumes import write_mrc
-    lab = np.zeros((20, 120, 120), np.int8); lab[8:12, 10:16, 10:16] = 1; lab[8:12, 100:106, 100:106] = 2; lab[4:16, 5:115, 55:60] = 3
+    lab = np.zeros((20, 120, 120), np.int8); lab[8:12, 10:16, 10:16] = 1; lab[8:12, 100:106, 100:106] = 2; lab[4:16, 5:115, 55:60] = 3; lab[4:16, 5:115, 65:70] = 4
     p = str(tmp_path / "labels.mrc"); write_mrc(p, lab, 10.0); st = tr.Studio(headless=True); st.add_files([p], log=lambda *a: None, make_renderer=False)
     ps = [q for q in rm.make("tour", tr.default_spec(st.ds), st.ds, "x") if q["type"] == "focus"]
-    assert [(q.get("transition_in") or {}).get("kind") for q in ps] == [None, "dissolve", None]
+    assert [(q.get("transition_in") or {}).get("kind") for q in ps] == [None, "dissolve", "dissolve", None]  # (to the long walls and between them)

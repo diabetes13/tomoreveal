@@ -70,11 +70,11 @@ def _large(ds, k, cid):
 
 
 def _apart(ds, a, b):
-    """Whether the objects of two close-ups are small and far from each other: the flight between them would go through
-    whatever lies in between, a flicker of grey walls (24 Dec 2026, the user's sele7 tour)."""
+    """Whether one of two close-ups shows something tiny, far from the other: the flight there, or away from it, would go
+    through whatever lies in between, a flicker of grey walls (24 Dec 2026, the user's sele7 tour)."""
     (lo, hi), (lo2, hi2) = ds.target_box(a, pad=False), ds.target_box(b, pad=False)
-    size = max(float(np.max(hi - lo)), float(np.max(hi2 - lo2)))
-    return size < 0.25 * max(ds.shape) and float(np.linalg.norm((lo + hi) / 2 - (lo2 + hi2) / 2)) > 1.5 * size
+    size = min(float(np.max(hi - lo)), float(np.max(hi2 - lo2)))
+    return size < 0.12 * max(ds.shape) and float(np.linalg.norm((lo + hi) / 2 - (lo2 + hi2) / 2)) > 1.5 * size
 
 
 def left_out(spec, ds):

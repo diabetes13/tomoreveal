@@ -1138,11 +1138,25 @@ def build_gui(args):
                 checked.cancelled = lambda: self._job_cancel  # flat sheets made during a load check it (3.7 3.2.2)
                 libraries().join()  # (never two threads loading them at once)
                 with st._rollback():
-                    return fn(checked)
+                    got = fn(checked); self._find_objects(st)
+                    return got
             self.worker = Worker(job); self._then, self._back = then, back
             self.worker.log.connect(while_alive(self, lambda m: (self.say(m), self.data.log(m), self.loading.label.setText(m))))
             self.worker.done.connect(self._loaded); self.worker.failed.connect(self._load_failed)
             self.worker.start()
+
+        def _find_objects(self, st):
+            """At the end of a job, still in its thread: the structures of which the movie names single objects are taken
+            apart into them (2026-12-24: done on the window's thread it stood still for 1.4 to 3.7 s with real sessions)."""
+            from .parts import object_structures
+            pend = getattr(self.project, "pending", None); spec = (pend.data.get("spec") if pend is not None else None) or self.spec
+            for key in object_structures(spec) if st.ds is not None else ():
+                k = st.ds.id_of(key)
+                if k is not None and st.ds.bbox.get(k) is not None:
+                    try:
+                        st.ds.components(k)
+                    except Exception:  # (said where it is needed)
+                        traceback.print_exc()
 
         def load(self, paths=(), roi=None, image=None, features=()):
             if self.busy or self.gen is not None:

@@ -362,6 +362,7 @@ class PresetsPanel(QtC.QObject):
             if p is None:
                 return
             apply_preset(sp, p)
+        lk.set_look(sp, glow=0.0)  # (light through thin parts, Wax: not seen at this size, and 4 s of work on a large session)
         try:
             plan, i = w.st.plan_frame(sp, w.here_req())
             img = w.st.ren.draw(plan.frames[i], sp, THUMB, aa="fxaa", annotate=False)  # no smoothing setting here: Fast

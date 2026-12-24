@@ -314,7 +314,11 @@ def step_badges(win):
     out[win.STEP_MOVIE] = "done" if "movie" in seen else None
     out[win.STEP_LOOK] = "done" if "look" in seen else None
     out[win.STEP_LABELS] = "done" if "labels" in seen else None
-    stops = [r for r in win.preflight.checks() if r[1] == "stop"] if hasattr(win, "preflight") else []
+    try:
+        stops = [r for r in win.preflight.checks() if r[1] == "stop"] if hasattr(win, "preflight") else []
+    except Exception:  # (a badge must never stop what called it, such as a project being opened, 2026-12-24)
+        import traceback
+        traceback.print_exc(); stops = []
     if stops:
         out[win.STEP_MAKE] = len(stops)
     else:

@@ -43,6 +43,7 @@ code, and a scientist's movies from real sessions) went through the whole progra
 - **The scale bar is true in every frame**: it fades when its length has to change, and a typed length that can't fit is left out and said in the check list. It can have a thin edge.
 - Transparent movies show see-through structures at full strength.
 - **+ Next step** after the zoom into a model keeps the model (it was gone in the new step).
+- A large model close up is evenly fine; the nearest part was fine and the rest coarse, a patch on its surface.
 - The zoom into a model avoids other filaments; its outlines and legend rows change smoothly.
 - Structures that run out of the tomogram are no longer nearly black along its edge (soft shadows).
 - The methods text says how a model was fitted, how masks were smoothed, and what the slice, clips and thresholds really were.

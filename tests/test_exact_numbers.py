@@ -139,4 +139,4 @@ def test_a_session_s_voxel_size_is_in_angstrom(tmp_path):
     from tomoreveal.dragonfly import OrsSession
     p = str(tmp_path / "s.ORSSession"); write_session(p); s = OrsSession(p)  # (its voxels are 1 nm)
     el = next(e for e in s.root.iter() if e.find("orientationBox") is not None)
-    assert s._grid(el) == ((6, 5, 4), pytest.approx(10.0))
+    dims, sizes = s._grid(el); assert dims == (6, 5, 4) and sizes == pytest.approx((10.0, 10.0, 10.0))

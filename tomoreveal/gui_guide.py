@@ -109,6 +109,11 @@ class Snackbar(_Floating):
         y = p.height() - tall - 16 if self.where == "bottom" else self.top_y()
         self.move(max(8, (p.width() - w) // 2), max(4, y)); self.raise_()
 
+    def drop_undo(self):
+        """Another change was made: a message that offers to undo the one before goes."""
+        if not self.isHidden() and any(not b.isHidden() and b.text() == "Undo" for b in [self.action, *self.more]):
+            self.timer.stop(); self.hide()
+
     def _act(self):
         fn, self._fn = self._fn, None; self.hide()
         if fn is not None:

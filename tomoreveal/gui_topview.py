@@ -127,6 +127,11 @@ def paint_inset(p, prev, win):
     a, b = prev.to_widget(0, 0), prev.to_widget(1, 1); W = b.x() - a.x()
     w = W * INSET; h = w * img.height() / max(1, img.width()); m = 10
     r = QtC.QRectF(a.x() + m, b.y() - m - h, w, h)
+    marks = ((win.st.ren.shown_path or {}).get("marks") or []) if win.st.ren is not None else []
+    pts = [prev.to_widget(q["look"][0], q["look"][1]) for q in marks]
+    if any(r.adjusted(-14, -30, 14, 14).contains(q) for q in pts):  # (a point under it: the upper left corner, when free)
+        up = QtC.QRectF(a.x() + m, a.y() + m + 30, w, h)
+        r = r if any(up.adjusted(-14, -30, 14, 14).contains(q) for q in pts) else up
     p.drawImage(r, img)
     p.setPen(QtG.QPen(QtG.QColor("#ffd23f"), 2)); p.setBrush(QtC.Qt.NoBrush); p.drawRect(r)
     text = f"What the camera sees at point {i + 1}"

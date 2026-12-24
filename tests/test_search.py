@@ -39,7 +39,8 @@ def test_choosing_a_setting_opens_it(window):
     h = next(h for h in gui_search.results(win, "colour strength") if h.kind == "Setting")
     h.go(); pump(app)
     assert win.steps.currentIndex() == win.STEP_LOOK and win.inspector.current() == "look"
-    s = win.look35.strength.s; w = s if s.property("tomoreveal_flash") else s._val  # (the slider, or the number beside it)
+    from PySide6 import QtWidgets
+    s = win.look35.strength.s; w = next((x for x in s.parentWidget().findChildren(QtWidgets.QWidget) if x.property("tomoreveal_flash")), s)
     assert w.isVisibleTo(win) and w.property("tomoreveal_flash")
     h = next(h for h in gui_search.results(win, "part 2") if h.kind == "Part"); h.go(); pump(app)
     assert win.steps.currentIndex() == win.STEP_MOVIE and win.selected_part == win.spec["shots"][1]["id"]

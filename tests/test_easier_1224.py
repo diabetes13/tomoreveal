@@ -236,3 +236,43 @@ def test_faded_neighbours_shade_the_focus_only_as_much_as_they_show(studio):
     alone, faint, half = light(0.0), light(0.1), light(0.6); m = alone < 235  # (where the filaments are: a white background)
     m = m & np.roll(m, 1, 0) & np.roll(m, -1, 0) & np.roll(m, 1, 1) & np.roll(m, -1, 1)
     assert abs(alone[m].mean() - faint[m].mean()) < 8 and faint[m].mean() > half[m].mean()
+
+
+def test_a_selected_part_is_shown_with_its_fades_done(window):
+    from tomoreveal.gui_visibility import show_only
+    app, win, errors = window; ids = [p["id"] for p in win.spec["shots"]]; key = next(c["key"] for c in win.st.ds.classes.values() if c["name"] == "vesicles")
+    show_only(win, ids[-1], key); win.parts_panel.open(ids[-1]); win.req = {"at": {"part": ids[-1], "u": 0}}; _draw(app, win)
+    plan = win.timeline.canvas.plan; i = win.frame; assert plan.frames[i]["vis"][key] > 0.2, "the movie's own frame is half-way through"
+    s = win._at_rest(plan, i); assert s.get("vis", {}).get(key, 0.0) < 0.01 and s["slice"] < 0.01 and s["pose"] == plan.frames[i]["pose"]
+    assert win.screen_state(win.spec_for())[0].get("vis", {}).get(key, 0.0) < 0.01, "a photo saves what is seen"
+    win.timeline.set_frame(i); win.on_scrub(i); _draw(app, win); assert win._at_rest(plan, i) is plan.frames[i], "moved by hand: the movie's own frame"
+    j = sb.main_range(plan, ids[-1])[0] + 90; assert sb.settled(plan, j) is plan.frames[j] and not errors
+
+
+def test_an_undo_beside_an_older_message_goes_with_the_next_change(window):
+    app, win, errors = window; _draw(app, win); win.length_sb.setValue(12.0); win._length_typed(); pump(app)
+    assert win.snack.action.text() == "Undo" and not win.snack.isHidden()
+    win.parts_panel.set_on(win.spec["shots"][0]["id"], False); pump(app)
+    assert win.snack.isHidden() or win.snack.action.text() != "Undo"
+    assert not errors
+
+
+def test_return_in_a_number_box_gives_the_keys_back(window):
+    from PySide6 import QtTest
+    app, win, errors = window; win.show(); win.show_step(win.STEP_MOVIE); _draw(app, win); win.activateWindow(); pump(app)
+    win.length_sb.setFocus(); pump(app)
+    if not win.length_sb.hasFocus():
+        pytest.skip("no keyboard focus without a desktop")
+    QtTest.QTest.keyClick(win.length_sb, QtCore.Qt.Key_Return); pump(app); assert win.prev.hasFocus() and not errors
+
+
+def test_the_panel_button_in_the_rail(window):
+    app, win, errors = window; win.show(); pump(app); win.steps.hide_btn.click(); pump(app)
+    assert win.steps.panel.isHidden() and win.steps.hide_btn.text() == "Show panel"
+    win.steps.hide_btn.click(); pump(app); assert not win.steps.panel.isHidden() and not errors
+
+
+@pytest.mark.parametrize("words, first", [("rename", "Rename a structure"), ("peel", "Peel away")])
+def test_the_best_hit_comes_first(window, words, first):
+    from tomoreveal import gui_search as gs
+    app, win, errors = window; assert first in gs.results(win, words)[0].title

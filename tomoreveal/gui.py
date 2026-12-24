@@ -338,11 +338,11 @@ def build_gui(args):
             from .lengths import seconds_of
             plan = self.timeline.canvas.plan
             if plan is not None and not self.length_sb.hasFocus():
-                self._setv(self.length_sb, round(seconds_of(plan), 1))
+                self._setv(self.length_sb, round(seconds_of(plan), 1)); self.length_sb.seen[0] = self.length_sb.value()
 
         def show_side_panel(self, on):
             """View ▸ Side panel (F9): the step's own panel, or its room for the picture (2026-12-24, small windows)."""
-            sizes = self.hsplit.sizes()
+            self.steps.hide_btn.setText("Hide panel" if on else "Show panel"); sizes = self.hsplit.sizes()
             if on == (not self.steps.panel.isHidden()):
                 return
             if on:
@@ -1751,9 +1751,9 @@ def build_gui(args):
         def _struct_closeup(self, k=None):
             k = self.selected_structure if k is None else k
             if k is not None and str(k).startswith("model:"):  # a model: the zoom-in made for models
-                self.editor.zoom_to_model(k[6:].split("#")[0], self.editor.anchor()); return
+                self.editor.zoom_to_model(k[6:].split("#")[0], self.selected_part or self.editor.anchor()); return
             if k is not None and self.spec is not None and k in self.spec["classes"]:
-                self.add_focus({"class": k}, self.spec["classes"][k]["name"])
+                self.add_focus({"class": k}, self.spec["classes"][k]["name"], self.selected_part)
 
         def _struct_menu(self, k, pos):  # 5.1 / 5.3: Move, Sort, Remove (gui_structures.menu_for)
             from . import gui_structures
@@ -1831,7 +1831,7 @@ def build_gui(args):
                 self.sclose_btn.setEnabled(rows[k]["mesh"]); model = str(k).startswith("model:")
                 self.sclose_btn.setText("Zoom into it" if model else "Add close-up"); self.sfill_btn.setVisible(not model)
                 self.sclose_btn.setToolTip("Add a zoom-in: the camera flies in, and what lies under the model fades into it" if model else
-                                           "Add a close-up of this structure to the movie (after the part under the playhead)")
+                                           "Add a close-up of this structure to the movie (after the selected part)")
             for key, row in rows.items():
                 row["w"].mark(key == k or key in self.sel_structs); row["det"].setVisible(key == k)
             if hasattr(self, "cuts_panel"):
@@ -2295,7 +2295,14 @@ def build_gui(args):
         def screen_state(self, spec):
             """(state, spec) of the frame at the playhead as the preview shows it (photo mode saves exactly that)."""
             plan, i = self.st.plan_frame(spec, self.here_req())
-            return self._held(plan.frames[i], i), spec
+            return self._held(self._at_rest(plan, i), i), spec
+
+        def _at_rest(self, plan, i):
+            """Frame i for the picture: right after a part was selected (or got an arrow), as the part looks once its fades
+            are done (storyboard.settled); as in the movie as soon as the playhead is moved by hand."""
+            from .storyboard import settled
+            pid = getattr(self, "_settle", None)
+            return settled(plan, i) if pid is not None and plan.frames[i].get("part") == pid and not self.playing else plan.frames[i]
 
         def here_req(self):
             """The place on screen, for a picture of the changed movie: the same moment of the same part (2026-12-24; it was
@@ -2326,13 +2333,15 @@ def build_gui(args):
                 plan, i = turned
             else:
                 asked = self.req is not None; req = self.req or self.here_req(); self.req = None
+                if (req.get("at") or {}).get("part") and float(req["at"].get("u", 0.5) or 0.0) == 0.0:
+                    self._settle = req["at"]["part"]
                 plan, i = self.st.plan_frame(spec, req); hold = getattr(self, "_view_hold", None)
                 if hold is not None and not asked and hold[0] == self.shown_frame() == self.frame:  # the same place, with another number: flights
                     self._view_hold = (i, hold[1])  # before it got longer (the turned view was let go, and the picture jumped)
             frames = plan.frames
             w, h = self.st._psize(spec); size = (w * 2 // 3, h * 2 // 3) if quick else (w, h)
             self.st.ren.preview_part = self.selected_part
-            state, dspec = self._held(frames[i], i), spec; self._shown_i = i
+            state, dspec = self._held(self._at_rest(plan, i), i), spec; self._shown_i = i
             if turned is not None:
                 from .gui_turn import with_depth_range
                 state = with_depth_range(self, state)
@@ -2660,6 +2669,7 @@ def build_gui(args):
             if self.right.currentIndex() == 2:  # the finished movie was shown: back to the picture
                 self.right.setCurrentIndex(0)
             self.stop_play()  # any click or key on the timeline stops playback, first: then the frame it points at counts
+            self._settle = None  # (the movie's own frames from here on)
             self.nav.finish()  # a glide ends at its end view, on the view it started on
             if getattr(self, "top_edit", None) is not None:  # (2026-12-19: the playhead left the path seen from above)
                 from . import gui_topview, storyboard as sb

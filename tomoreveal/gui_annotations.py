@@ -688,7 +688,7 @@ def to_where_it_shows(win, aid):
         if g.get("part") != pid or g.get("tp") is None:
             return
         if g["tp"] >= fade:
-            win.timeline.set_frame(i); win.req = {"frame": i}; win.schedule(0); return
+            win.timeline.set_frame(i); win.req = {"frame": i}; win._settle = pid; win.schedule(0); return
 
 
 def add_arrow_at(win, f):

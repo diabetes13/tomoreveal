@@ -94,6 +94,8 @@ def _draw(p, name, col, filled):
         else:
             p.drawPath(_P((8, 11), (8, 8))); p.drawArc(QtC.QRectF(8, 4, 8, 8), 0, 180 * 16); p.drawPath(_P((16, 8), (16, 9)))
         p.setBrush(col); p.setPen(QtC.Qt.NoPen); p.drawEllipse(QtC.QPointF(12, 16), 1.5, 1.5)
+    elif name == "side_panel":
+        p.drawRoundedRect(QtC.QRectF(4, 5, 16, 14), 2, 2); p.drawLine(QtC.QPointF(10, 5), QtC.QPointF(10, 19))
     elif name == "add":
         p.drawLine(QtC.QPointF(12, 5), QtC.QPointF(12, 19)); p.drawLine(QtC.QPointF(5, 12), QtC.QPointF(19, 12))
     elif name == "check":

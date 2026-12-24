@@ -44,7 +44,7 @@ def when_set(box, fn):
     """fn() when the number in a spin box was changed: at Return or on leaving the box, and (2026-12-23) a moment after its
     arrows were clicked; they used to change the number and nothing else until Return. For changes too heavy for every
     single step of the arrows."""
-    box.setKeyboardTracking(False); seen = [box.value()]
+    box.setKeyboardTracking(False); seen = box.seen = [box.value()]  # (box.seen: whoever sets the box itself says so there)
     timer = QtC.QTimer(box); timer.setSingleShot(True); timer.setInterval(SETTLE)
 
     def go():
@@ -67,6 +67,14 @@ def when_slid(slider, fn):
 WHEEL_PROOF = (QtW.QComboBox, QtW.QAbstractSpinBox, QtW.QAbstractSlider)
 
 
+def _keys_back(box):
+    """After Return in a number box the keys go to the picture again (2026-12-24: Ctrl+Z and the arrow keys stayed in the
+    box and seemed to do nothing). Not in dialogs."""
+    prev = getattr(box.window(), "prev", None)
+    if prev is not None and box.hasFocus():
+        prev.setFocus()
+
+
 class TipFilter(QtC.QObject):
     """The one application-wide filter: swallows tooltips while Help > Show tips on hover is off, and keeps the mouse
     wheel from changing drop-down lists, number boxes and sliders (3.5): the wheel scrolls the panel instead."""
@@ -74,6 +82,8 @@ class TipFilter(QtC.QObject):
         t = e.type()
         if t == QtC.QEvent.Wheel:
             return wheel_to_panel(obj, e)
+        if t == QtC.QEvent.KeyPress and e.key() in (QtC.Qt.Key_Return, QtC.Qt.Key_Enter) and isinstance(obj, QtW.QAbstractSpinBox):
+            QtC.QTimer.singleShot(0, obj, lambda: _keys_back(obj))
         return t == QtC.QEvent.ToolTip and QtW.QApplication.instance().property("tomoreveal_tips") is False
 
 

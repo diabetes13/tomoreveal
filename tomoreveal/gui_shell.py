@@ -80,6 +80,11 @@ class Steps(QtC.QObject):
             self.buttons.append(b); self.texts.append(text); self.tips.append(tip); self._shown.append(True)
             b.setToolTip(tip)
         rl.addStretch(1)
+        from .gui_icons import set_icon
+        b = self.hide_btn = QtW.QToolButton(); b.setText("Hide panel"); b.setAutoRaise(True); b.setToolButtonStyle(QtC.Qt.ToolButtonTextUnderIcon)
+        set_icon(b, "side_panel", 20); b.setSizePolicy(QtW.QSizePolicy.Expanding, QtW.QSizePolicy.Fixed)
+        b.setToolTip("Hide the panel beside this, so the picture has more room (F9). A step brings it back.")
+        b.clicked.connect(lambda: self.panel.window().panel_act.toggle()); rl.addWidget(b)
         self._current = -1
 
     # ---- pages ----

@@ -119,3 +119,14 @@ def test_a_renamed_membrane_stays_a_membrane(window):
     from tomoreveal.look import is_membrane
     app, win, errors = window; key = _key(win.st.ds, "vesicles"); win.spec["classes"][key]["name"] = "Organelles"
     assert is_membrane(win.spec, key, "Organelles") and not is_membrane(win.spec, _key(win.st.ds, "filaments"), "filaments")
+
+
+def test_a_structure_without_its_object_is_taken_from_its_own_surface(studio):
+    from tomoreveal.volumes import surface
+    ds, ren = studio.ds, studio.ren
+    for name, cids in (("vesicles", [1]), ("vesicles", [2, 3]), ("particles", [5]), ("filaments", [1])):
+        k = ds.id_of(_key(ds, name)); src = ren.uncut_of(k); got = ren._without_objects(src, k, cids); assert got is not None, name
+        lbl, _, _ = ds.components(k); sl = ds.bbox[k]
+        want = surface(ds.kept_mask(k, sl) & ~np.isin(lbl, cids), [x.start for x in sl], ds.param(k, "smoothing"), ds.step, ds.param(k, "soften"), ds.shape)
+        assert got.n_cells == want.n_cells and got.area == pytest.approx(want.area, rel=1e-4) and np.allclose(got.bounds, want.bounds, atol=1e-3)
+        assert len(got["Normals"]) == got.n_points and ren._without_objects(src, k, cids) is got

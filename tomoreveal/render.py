@@ -1036,6 +1036,38 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self.path_view = dict(lines=lines, marks=marks)
 
     # ---------- close-up animations (fx) ----------
+    def _without_objects(self, mesh, k, cids):
+        """The surface `mesh` of structure k without the closed pieces that are its objects cids, or None when they can't be
+        told apart there (softened into their neighbours). (2026-12-24: made anew from the voxels it stopped the window for 1
+        to 3 s at the first picture of a close-up in a large session; the pieces are the same ones.)"""
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
+        from .surface_styles import object_of_points
+        got = self.__dict__.setdefault("_rest_kept", Kept()).get((mesh,), (k, tuple(cids)))
+        if got is not None:
+            return got[0]
+        ds = self.ds; out = None; pts = np.asarray(mesh.points)
+        if k in getattr(ds, "_models", {}) or not mesh.n_cells or not mesh.is_all_triangles:
+            return None
+        near = np.zeros(len(pts), bool); key = ds.classes[k]["key"]
+        for cid in cids:
+            lo, hi = ds.target_box({"class": key, "component": int(cid)}, pad=False)
+            near |= np.all((pts >= np.asarray(lo) - 3.0) & (pts <= np.asarray(hi) + 3.0), axis=1)
+        tri = np.asarray(mesh.faces).reshape(-1, 4)[:, 1:]; some = near[tri].any(1); idx = np.flatnonzero(near)
+        if len(idx):
+            t = tri[some]; use, inv = np.unique(t, return_inverse=True); inv = inv.reshape(t.shape)
+            e = np.vstack([inv[:, :2], inv[:, 1:]]); n = len(use)
+            _, piece = connected_components(coo_matrix((np.ones(len(e), np.int8), (e[:, 0], e[:, 1])), shape=(n, n)), directed=False)
+            ids = object_of_points(ds, k, pts[use]); mine = np.isin(ids, [int(c) for c in cids])
+            theirs = np.isin(piece, np.unique(piece[mine])); other = theirs & ~mine & (ids > 0)
+            if mine.any() and not other.any() and near[use][theirs].all():  # (whole pieces of these objects only)
+                drop = np.zeros(len(pts), bool); drop[use[theirs]] = True; keep = ~drop[tri[:, 0]]; new = np.cumsum(~drop) - 1
+                f = new[tri[keep]]; out = self.pv.PolyData(pts[~drop], np.column_stack([np.full(len(f), 3), f]).ravel()) if len(f) else self.pv.PolyData()
+                if len(f) and "Normals" in mesh.point_data:
+                    out.point_data["Normals"] = np.asarray(mesh.point_data["Normals"])[~drop]
+        self._rest_kept.put((mesh,), (k, tuple(cids)), (out,))
+        return out
+
     def _fx_mesh(self, k, cid, kind="item"):
         """Surfaces used by the effects, cached: the item itself, the item with outward-facing polygons (for capped
         clipping), and the rest of a structure without some of its objects (cid: a tuple of them)."""
@@ -1052,6 +1084,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 if self._flat_pending(k, cids, "rest"):
                     return src  # the whole sheet meanwhile (not kept: asked again next frame)
                 m = ds.flat_piece(k, cids, "rest", self._soften_now.get(k))
+            elif kind == "rest" and self._without_objects(own[0], k, cids) is not None:
+                m = self._without_objects(own[0], k, cids)
             elif kind == "rest":
                 from .volumes import surface
                 lbl, _, _ = ds.components(k); sl = ds.bbox[k]

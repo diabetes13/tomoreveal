@@ -152,7 +152,7 @@ class Morph:
         step = 2.0 * half / (self.n - 1)
         g = pv.ImageData(dimensions=(self.n,) * 3, spacing=(step,) * 3, origin=tuple(c - half))
         g.point_data["s"] = s.ravel(order="F")
-        mesh = own_arrays(g.contour([0.0], scalars="s"))
+        mesh = g.contour([0.0], scalars="s")
         if mesh.n_points:
             mesh = mesh.smooth_taubin(n_iter=10, pass_band=0.1) if hasattr(mesh, "smooth_taubin") else mesh
             mesh = mesh.compute_normals(auto_orient_normals=False, consistent_normals=False, split_vertices=False)

@@ -115,13 +115,28 @@ def crop_outside(g, crop, bg):
     return np.where(inside, f, out).astype(np.uint8)
 
 
+def steps_pass(p):
+    """The vtkRenderStepsPass inside a render pass p (as PyVista nests them), or None."""
+    if p is None or p.GetClassName() == "vtkRenderStepsPass":
+        return p
+    if hasattr(p, "GetPasses") and p.GetPasses() is not None:
+        ps = p.GetPasses()
+        return next((q for q in (steps_pass(ps.GetItemAsObject(i)) for i in range(ps.GetNumberOfItems())) if q is not None), None)
+    return steps_pass(p.GetDelegatePass()) if hasattr(p, "GetDelegatePass") else None
+
+
+SOLID = 0.999  # from this opacity on a structure is drawn solid
+
+
 def set_opacity(act, op):
     """Opacity of a structure's actor (3.5 phase 1A). Opacity 0 hides it, so its outline (which follows the actor's
     visibility and opacity) and its shadow go too. A see-through closed surface would show its near and its far wall,
     so 40 % would look like 64 %: see-through surfaces draw only the walls that face the camera. Our surfaces are wound
     inwards, so those are the faces VTK calls back faces, and the front faces are culled."""
     op = float(min(1.0, max(0.0, op)))
-    pr = act.GetProperty(); pr.SetOpacity(op); pr.SetFrontfaceCulling(op < 0.999)
+    if op >= SOLID:  # (exactly 1: VTK draws 0.9995 with the see-through ones, unsorted when nothing else is see-through)
+        op = 1.0
+    pr = act.GetProperty(); pr.SetOpacity(op); pr.SetFrontfaceCulling(op < SOLID)
     if op <= 0.002:
         act.SetVisibility(False)
 
@@ -829,6 +844,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         if rough and self._vig is not None:
             self._vig = dict(self._vig, blur=0.0)  # (the background blur waits for the full picture)
         self._apply_blur(self._vig)
+        self._peel_steps(translucent)  # (last: the lighting may have made the render passes anew)
         self.pl.renderer.ResetCameraClippingRange()
         self._bar_label = self._prepare_slice_bar(s, spec, size, show_slice and flat_z) if annotate else None
         self._off_axis()  # (before anything is drawn: the first picture of a program draws once here)
@@ -871,7 +887,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 or isinstance(s.get("crop"), dict):  # (a slice crop's inset is a picture of its own)
             return None
         q = closeup_factor(s, "")
-        return q if 0.002 < q < 0.998 else None
+        return q if 0.002 < q < SOLID else None  # (up to where they are solid: a frame between 0.998 and 0.999 was drawn
+        # see-through, a flash of everything inside: 24 Dec 2026, seen by the user at 1:04 of a movie)
 
     def _draw_others_once(self, q, s, spec, size, aa, transparent, annotate, preview):
         """A close-up whose other structures show at q, 0..1: drawn solid with them and once more without, then mixed.
@@ -972,6 +989,19 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         else:
             ren.SetUseDepthPeeling(0)
         self.peeling = on
+
+    def _peel_steps(self, on):
+        """The same for pictures drawn through render passes (smooth edges "Best" in movies, SSAO, real shadows): their own
+        list of steps draws see-through surfaces one after the other, whatever the renderer is told, so the structure
+        listed last showed through every wall (24 Dec 2026: the preview was right, the movie was not)."""
+        steps = steps_pass(self.pl.renderer.GetPass())
+        if steps is None or (steps.GetTranslucentPass().GetClassName() != "vtkTranslucentPass") == bool(on):
+            return
+        import vtk
+        old = steps.GetTranslucentPass(); plain = vtk.vtkTranslucentPass()
+        if on:
+            peel = vtk.vtkDualDepthPeelingPass(); peel.SetTranslucentPass(plain); peel.SetMaximumNumberOfPeels(PEELS); peel.SetOcclusionRatio(0.0)
+        steps.SetTranslucentPass(peel if on else plain); old.ReleaseGraphicsResources(self.pl.ren_win)
 
     # ---------- camera paths: drawn in the preview only ----------
     def _show_path(self, s, spec, preview):
@@ -1164,7 +1194,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 h, sat, v = rgb_to_hsv(*pr.GetColor()); v = min(1.0, v * (1 + 0.35 * float(fx["pulse"])))
                 pr.SetColor(*hsv_to_rgb(h, sat, v))
             if "fade" in fx:
-                pr.SetOpacity(pr.GetOpacity() * float(fx["fade"])); pr.SetFrontfaceCulling(pr.GetOpacity() < 0.999); act.SetVisibility(act.GetVisibility() and fx["fade"] > 0.002)
+                set_opacity(act, pr.GetOpacity() * float(fx["fade"])); act.SetVisibility(act.GetVisibility() and fx["fade"] > 0.002)
                 translucent |= float(fx["fade"]) < 0.999
             if "cut" in fx:
                 c = fx["cut"]; body, cap = self._clipped(k, cid, c["normal"], c["origin"]); cut_body = body

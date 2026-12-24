@@ -43,6 +43,8 @@ code, and a scientist's movies from real sessions) went through the whole progra
 - **The scale bar is true in every frame**: it fades when its length has to change, and a typed length that can't fit is left out and said in the check list. It can have a thin edge.
 - Transparent movies show see-through structures at full strength.
 - **+ Next step** after the zoom into a model keeps the model (it was gone in the new step).
+- **See-through structures in movies with smooth edges (Best) are right.** What was listed last showed through every wall; the preview was right, the movie was not. Fades into a model and glass membranes change most.
+- No more flash of one frame where a close-up's other structures are almost faded in or out.
 - A large model close up is evenly fine; the nearest part was fine and the rest coarse, a patch on its surface.
 - A large model that turns close up is drawn about 10 times faster (its surface was put together again in every frame).
 - The zoom into a model avoids other filaments; its outlines and legend rows change smoothly.

@@ -37,6 +37,7 @@ code, and a scientist's movies from real sessions) went through the whole progra
 - **The scale bar is true in every frame**: it fades when its length has to change, and a typed length that can't fit is left out and said in the check list. It can have a thin edge.
 - Transparent movies show see-through structures at full strength.
 - The zoom into a model avoids other filaments; its outlines and legend rows change smoothly.
+- Structures that run out of the tomogram are no longer nearly black along its edge (soft shadows).
 - The methods text says how a model was fitted, how masks were smoothed, and what the slice, clips and thresholds really were.
 
 **Your work is safer**
@@ -49,6 +50,7 @@ code, and a scientist's movies from real sessions) went through the whole progra
 - Files and models larger than the free memory get a plain message. Moving cuts, and opening one project after another, no longer fill the memory.
 - A rare crash while surfaces or models were made is gone.
 - A name or caption pasted with a line break no longer stops the picture and the movie.
+- A project is never saved while it is still being opened.
 
 **Easier to use**
 
@@ -58,13 +60,14 @@ code, and a scientist's movies from real sessions) went through the whole progra
 - A close-up of what you click keeps the angle you turned to. **Zoom into it** on a model's page makes its zoom-in, and its offer stays until you use it.
 - New arrows show at once, their words are kept when you go to another step, and photos have them in full.
 - A camera path seen from above shows its points numbered and joined.
+- A part you select is shown with its fades done, also in photos. Ctrl+Z works from inside a number box.
 - Search knows everyday words (duration, crop, transparent, reorder). A double-click on a structure types its name.
 - **View ▸ Side panel** (F9) gives the picture more room. Play is beside the time. Both Add part menus are the same, in groups.
 - Drop-downs, number boxes and scroll bars have the design's look; names on the timeline can be read; nothing is cut off in Make movie and Preferences.
 - About 80 texts are clearer: right step names, a model is called a model, errors say what to do, buttons say what they do.
 - New projects know OM, IM, S-layer and similar names as membranes. Long titles stay on their card.
 
-**Faster**: turning the view in a long movie (139 to 14 ms per picture with 15 parts), HD movies with soft shadows (about 2.5 times), soft shadows after opening a large session (4 s to 0.6 s), adding a part to a long movie, scrubbing.
+**Faster**: turning the view in a long movie (139 to 14 ms per picture with 15 parts), HD movies with soft shadows (about 2.5 times), soft shadows after opening a large session (4 s to 0.6 s), moving a cut through a large surface (1.5 s to 0.25 s), the first picture of a close-up, the Look step, adding a part to a long movie, scrubbing.
 
 ### Earlier in December
 

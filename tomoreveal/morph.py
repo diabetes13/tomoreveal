@@ -140,6 +140,8 @@ class Morph:
     def at(self, t):
         """The surface at t (0 = the first model's shape at its place, 1 = the second's)."""
         import pyvista as pv
+        from .diagnose import use_threads
+        use_threads()  # (and VTK's own contour filter: see diagnose.plain_filters)
         k = int(round(min(1.0, max(0.0, float(t))) * STEPS))
         if k in self._kept:
             return self._kept[k]

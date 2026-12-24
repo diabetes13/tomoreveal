@@ -44,6 +44,7 @@ code, and a scientist's movies from real sessions) went through the whole progra
 - Transparent movies show see-through structures at full strength.
 - **+ Next step** after the zoom into a model keeps the model (it was gone in the new step).
 - A large model close up is evenly fine; the nearest part was fine and the rest coarse, a patch on its surface.
+- A large model that turns close up is drawn about 10 times faster (its surface was put together again in every frame).
 - The zoom into a model avoids other filaments; its outlines and legend rows change smoothly.
 - Structures that run out of the tomogram are no longer nearly black along its edge (soft shadows).
 - The methods text says how a model was fitted, how masks were smoothed, and what the slice, clips and thresholds really were.

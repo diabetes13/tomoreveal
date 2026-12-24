@@ -191,8 +191,12 @@ def test_save_close_open(demo, tmp_path, errors):
     if win.st.ren is None:
         pytest.skip("3D rendering is not available here")
     assert win.windowTitle() == "TomoReveal – Untitled"
-    change_things(win); wait(app, win); pause(app, 500)
-    assert win.windowTitle().endswith(" *") and win.project.dirty
+    change_things(win); wait(app, win); assert win.project.dirty  # (known at once; the title's * follows 0.4 s later)
+    for _ in range(50):
+        if win.windowTitle().endswith(" *"):
+            break
+        pause(app, 100)
+    assert win.windowTitle().endswith(" *")
     path = str(tmp_path / "data" / "demo.tomoreveal")
     assert win.project.save_to(path)
     assert win.windowTitle() == "TomoReveal – demo.tomoreveal" and not win.project.dirty

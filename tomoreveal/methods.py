@@ -228,6 +228,8 @@ def paragraph(spec, ds, srcs=None):
         nz, ny, nx = ds.shape; vox = _voxel(spec, ds)
         grid = f"{nx} × {ny} × {nz} voxels, {(_angstrom(vox) if vox else BLANK)} Å per voxel"
         b = int(spec.get("bin") or 1)
+        if getattr(ds, "stretch", None):  # 24 Dec 2026
+            grid += f", interpolated from voxels of {' × '.join(f'{v:.4g}' for v in ds.file_sizes)} Å"
         if b > 1 and getattr(ds, "tomo", None) is not None:  # Size: half / quarter
             grid += f", the mean of {b} × {b} × {b} voxels of the file"
         tw = _tomogram_words(spec, ds)

@@ -147,6 +147,13 @@ class DataPanel(QtW.QWidget):
                                "and close-ups move along.")
         self.bin_cb.activated.connect(lambda j: self.bin_changed(self.bin_cb.itemData(j))); sl.addWidget(self.bin_cb, 1)
         self.size_lbl = dim(""); sv.addWidget(self.size_lbl)
+        self.cubes_cb = QtW.QCheckBox("Treat the voxels as cubes")  # 24 Dec 2026
+        self.cubes_cb.setToolTip("For a file that gives a wrong voxel size in one direction: its voxels are drawn the same size in "
+                                 "every direction. Switched off, the volume is drawn out to the shape the file describes. Your "
+                                 "files are not changed; places set before (clip box, cuts, slice numbers) start again.")
+        self.cubes_cb.clicked.connect(lambda on: self.run(lambda log: self.st.set_as_stored(on, log=log, make_renderer=False),
+                                                          "Changing the shape of the voxels ..."))
+        sv.addWidget(self.cubes_cb); self.shape_lbl = dim(""); sv.addWidget(self.shape_lbl)
         self.big_note = dim(""); sv.addWidget(self.big_note); self.big_note.setVisible(False)
 
         # ---- the inspector: one file ----
@@ -391,6 +398,9 @@ class DataPanel(QtW.QWidget):
             cb.blockSignals(True); cb.setChecked(a in (info.get("flip") or ())); cb.blockSignals(False)
         b = int(info.get("bin") or 1)
         self.bin_cb.blockSignals(True); self.bin_cb.setCurrentIndex(max(0, self.bin_cb.findData(b))); self.bin_cb.blockSignals(False)
+        self.cubes_cb.blockSignals(True); self.cubes_cb.setChecked(bool(info.get("as_stored"))); self.cubes_cb.blockSignals(False)
+        self.cubes_cb.setVisible(bool(info.get("unequal")))
+        self.shape_lbl.setText(info.get("shape_note") or ""); self.shape_lbl.setVisible(bool(info.get("shape_note")))
         if dims and b > 1:
             txt += f" (shown at 1/{b} size)"
         self.dims_lbl.setText(txt); self.dims_lbl.setVisible(bool(txt) and loaded)

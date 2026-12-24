@@ -25,6 +25,12 @@ code, and a scientist's movies from real sessions) went through the whole progra
 - Fill clouds, see-through movies, scale bars during flights, and binned score maps change: they were drawn wrongly.
 - Movie pieces kept for reuse are made again once.
 
+**Reading files**
+
+- **MRC files stored in another axis order** are read the right way round; a density map used as a model came out as its mirror image.
+- **Bytes of older IMOD files** are read as 0 to 255, as IMOD wrote them; the grey values were scrambled.
+- **Voxels that are not the same size in every direction** (10 × 10 × 30 Å, MRC files and Dragonfly sessions) are drawn in their true shape, with a note. *Treat the voxels as cubes* (Data step, Size) is for a file whose header is wrong. Tilt series and projects made before stay as they were.
+
 **Movies**
 
 - Splitting or duplicating a part takes its cuts along, and Duplicate its arrows and text; a copied cross-section has a cut of its own.

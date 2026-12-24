@@ -865,6 +865,7 @@ def default_spec(ds):
                    tomogram=dict(show=True, opacity=1.0)),
         shots=default_parts(),
         return_to_overview=True, z_range=None, clip=None, **({"flip": list(ds.flip)} if ds.flip else {}),
+        **({"equal_voxels": list(ds.stretch)} if ds.stretch else {}),  # (z, y, x) drawn out: every place in here is on that grid
         output=dict(size=[1920, 1080], fps=30, aa=True, formats=["mp4"], codec="h264", file_size="balanced"))
 
 
@@ -881,6 +882,10 @@ def merge_settings(spec, new, same_grid=True):
     for k, v in old.items():  # settings of structures that are not loaded now are kept, for when they come back
         spec["classes"].setdefault(k, v)
     migrate_spec(spec)
+    if new.get("equal_voxels"):
+        spec["equal_voxels"] = new["equal_voxels"]
+    else:
+        spec.pop("equal_voxels", None)
     if not same_grid:  # the slice range and the clip box belonged to the old grid
         spec["clip"] = None; spec["z_range"] = None
         for mo in spec.get("models") or []:  # PLAN-3.7 14: so did a model's place (it starts in the middle again)

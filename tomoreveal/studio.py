@@ -23,13 +23,13 @@ from .matching import apply_match, match_volume
 from .movie import render_movie
 from .render import Renderer
 from .storyboard import build_plan, build_timeline, class_spec, default_spec, frame_of_place
-from .volumes import (Dataset, bin_volume, binned_shape, clean_labels, guess_kind, load_volume, looks_like_scores, new_version,
-                      regrid, score_scale, sidecar_classes)
+from .volumes import (EQUAL_WITHIN, Dataset, bin_volume, binned_shape, clean_labels, equal_shape, equal_voxels, guess_kind, looks_like_scores,
+                      new_version, read_volume, regrid, score_scale, sidecar_classes, to_equal)
 
 # what _init_sources creates: the whole state of the loaded sources, which a failed change puts back
 _SOURCE_STATE = ("ds", "sessions", "tomo_files", "seg_sources", "hidden", "tomo_source", "_tomo_auto", "_tomo_loaded",
                  "_seg_loaded", "_matches", "_stale", "match_note", "data_note", "bin", "_tomo_native", "models", "model_vox", "_model_src",
-                 "model_notes")
+                 "model_notes", "as_stored", "cubes", "unequal", "shape_note")
 
 
 def _atomic(method):
@@ -127,10 +127,10 @@ class Studio:
             nx, ny, nz = o["dims"]
             self.seg_sources.append(dict(key=f"dragonfly:{p}:{o['title']}", kind="dragonfly", label=o["title"], title=o["title"],
                                          path=p, group=os.path.basename(p), obj=o, roi=o["kind"] == "ROI", enabled=on,
-                                         native=(nz, ny, nx), vox=o["voxel"], preview=ses.preview_classes(o)))
+                                         native=(nz, ny, nx), vox=o["voxel"], sizes=o["sizes"], preview=ses.preview_classes(o)))
 
     def _add_volume(self, p, as_features, as_segmentation, as_tomogram, as_labels, nvol, log=print):
-        a, vox = self._timed_read(p, lambda: load_volume(p), log); stem = os.path.splitext(os.path.basename(p))[0]
+        a, vox, sizes = self._timed_read(p, lambda: read_volume(p), log); stem = os.path.splitext(os.path.basename(p))[0]
         if p in as_tomogram:  # a role you give always wins over the guess
             kind = "tomogram"
         elif p in as_labels:
@@ -147,9 +147,9 @@ class Studio:
         for other in ("file:", "labels:", "scores:"):  # the same file dropped again, perhaps as something else
             self._drop(other + p)
         if kind == "tomogram":
-            self.tomo_files[p] = dict(arr=a, vox=vox, version=new_version())
+            self.tomo_files[p] = dict(arr=a, vox=vox, sizes=sizes, version=new_version())
             return
-        src = dict(key=f"{kind}:{p}", kind=kind, path=p, group=os.path.basename(p), enabled=True, native=tuple(a.shape), vox=vox, raw=a)
+        src = dict(key=f"{kind}:{p}", kind=kind, path=p, group=os.path.basename(p), enabled=True, native=tuple(a.shape), vox=vox, sizes=sizes, raw=a)
         if kind == "labels":
             src.update(label=os.path.basename(p), title=os.path.basename(p), classes=sidecar_classes(p))
             src["preview"] = {int(v): dict(dict(name=f"class {v}"), **src["classes"].get(int(v), {}))
@@ -286,7 +286,7 @@ class Studio:
                 log(f"comparing your tomogram file with the image stored in {os.path.basename(p)} ...")
                 try:
                     v, notes, r, tf = match_volume(f["arr"], f["vox"], ses.read_image(imgs[0]), imgs[0]["voxel"], log)
-                    self._matches[mkey] = dict(key=mkey, v=v, notes=notes, r=r, tf=tf, error=None, vox=imgs[0]["voxel"])
+                    self._matches[mkey] = dict(key=mkey, v=v, notes=notes, r=r, tf=tf, error=None, vox=imgs[0]["voxel"], sizes=imgs[0]["sizes"])
                 except UserError as exc:
                     self._matches[mkey] = dict(key=mkey, v=None, notes=[], r=0.0, tf=None, error=str(exc))
             m = self._matches[mkey]
@@ -311,14 +311,16 @@ class Studio:
                 tf = m["tf"] if not m["tf"]["identity"] else None
                 self.match_note = (f"Your tomogram file was lined up with Dragonfly's copy: {'; '.join(m['notes'])} (similarity {m['r']:.2f})."
                                    if m["notes"] else "Your tomogram file and Dragonfly's copy are on the same grid.")
+        self._set_stretch(src, m)
         # what is shown: the source, the version of the file, how it was lined up (None: as it is, or a session's image), the
         # flip and the size ("Open smaller", 3.6). None: no tomogram. Anything else than what was put in last time is put in anew.
         if src is None:
             want = None
         elif src.startswith("file:"):
-            want = (src, self.tomo_files[src[5:]]["version"], m["key"] if m is not None and m["error"] is None else None, self.flip, self.bin)
+            want = (src, self.tomo_files[src[5:]]["version"], m["key"] if m is not None and m["error"] is None else None, self.flip,
+                    self.bin, self.stretch)
         else:
-            want = (src, None, None, self.flip, self.bin)
+            want = (src, None, None, self.flip, self.bin, self.stretch)
         if want != self._tomo_loaded:
             if src is None:
                 self.ds.set_tomogram(None, None, ""); self._tomo_native = None; self.data_note = ""
@@ -335,6 +337,48 @@ class Studio:
                 self._set_tomogram(self.sessions[p].read_image(im), self._vox(im["voxel"]), im["title"])
             self._tomo_loaded = want
         return tf
+
+    def _set_stretch(self, src, m):
+        """Voxels that are not the same size in every direction (the tomogram's, or the first segmentation's when there is no
+        tomogram or it does not say): how much everything is drawn out, and a note that says so. src: the tomogram shown."""
+        first = next((s for s in self.seg_sources if s["enabled"]), None); grid = None
+        if src is None:
+            sizes = None; grid = first["native"] if first is not None else None
+        elif src.startswith("file:"):
+            f = self.tomo_files[src[5:]]; lined = m is not None and m["error"] is None
+            sizes = m["sizes"] if lined and not m["tf"]["identity"] else f["sizes"] or (m["sizes"] if lined else None)
+            grid = m["v"].shape if lined else f["arr"].shape
+        else:
+            p, i = src[8:].rsplit(":", 1); sizes = self.sessions[p].images()[int(i)]["sizes"]
+        if sizes is None and grid is not None:
+            sizes = next((s["sizes"] for s in self.seg_sources if s["enabled"] and s.get("sizes") and tuple(s["native"]) == tuple(grid)), None)
+        by = equal_voxels(sizes); self.unequal = by is not None
+        # z finer than x and y: a tilt series (its size in z means nothing; every one of 102 real files like this was one)
+        stack = by is not None and sizes[2] < min(sizes[:2]) / (1 + EQUAL_WITHIN)
+        self.cubes = by is not None and (stack if self.as_stored is None else self.as_stored)
+        self.ds.stretch = None if self.cubes else by
+        self.ds.file_sizes = tuple(sizes) if by is not None else None; self.shape_note = ""
+        if by is not None:
+            says = " × ".join(f"{v:.4g}" for v in sizes) + " Å"
+            if self.cubes and self.as_stored is None:
+                self.shape_note = (f"The file says its voxels are {says} (x, y, z). That is usual in a tilt series, where the size in z means "
+                                   "nothing, so they are drawn as cubes. If this is a real volume, switch off Treat the voxels as "
+                                   "cubes (Data step, Size).")
+            elif self.cubes:
+                self.shape_note = (f"The file says its voxels are {says} (x, y, z), but they are drawn as cubes. If the file is right, "
+                                   "shapes and lengths are wrong: switch off Treat the voxels as cubes.")
+            else:
+                drawn = " and ".join(f"{f:.3g} times in {a}" for a, f in zip("xyz", by[::-1]) if f > 1)
+                self.shape_note = (f"The file says its voxels are {says} (x, y, z), so the volume is drawn out {drawn} to show true shapes "
+                                   "and lengths. If the file is wrong, switch on Treat the voxels as cubes (Data step, Size).")
+        elif sizes and max(sizes) > 1.5 * min(sizes):  # (further apart than any real voxel)
+            self.shape_note = ("The file says its voxels are " + " × ".join(f"{v:.4g}" for v in sizes) + " Å (x, y, z), which can't be "
+                               "right. They are drawn as cubes: check the voxel size.")
+
+    @property
+    def stretch(self):
+        """How much (z, y, x) are drawn out so that unequal voxels become cubes, or None (kept in the dataset, like the flip)."""
+        return self.ds.stretch
 
     def _default_session_image(self):
         for p, ses in self.sessions.items():
@@ -400,21 +444,21 @@ class Studio:
         for s in self.seg_sources:
             self._place(s, ref, ref_name, tf, log)
         use = [s for s in self.seg_sources if s["enabled"] and s["usable"]]
-        mparts = self._model_parts(binned_shape(ref, self.bin) if ref is not None else None, log)
-        sig = (tuple((s["key"], s["version"]) for s in use), tuple(ref) if ref is not None else None, self.keep_background, self.flip, self.bin,
+        mparts = self._model_parts(self._shown(ref) if ref is not None else None, log)
+        sig = (tuple((s["key"], s["version"]) for s in use), tuple(ref) if ref is not None else None, self.keep_background, self.flip, self.bin, self.stretch,
                tuple((p["key"], p["version"]) for p in mparts))
         if sig != self._seg_loaded:
             parts = []
             for s in use:
-                if self.flip or self.bin > 1:  # shown flipped or smaller: a copy of the source's settings (statistics of its own)
-                    parts.append(dict(s, arr=self._flipped(s["arr"]), _stats=None, **({} if s["kind"] in ("labels", "scores") else {"kind": "labels"})))
+                if self.flip or self.bin > 1 or self.stretch:  # not shown as stored: a copy of the source's settings (statistics of its own)
+                    parts.append(dict(s, arr=self._flipped(s["arr"], smooth=s["kind"] == "scores"), _stats=None, **({} if s["kind"] in ("labels", "scores") else {"kind": "labels"})))
                 else:
                     parts.append(s if s["kind"] in ("labels", "scores") else dict(s, kind="labels"))
             parts += mparts
             self.ds.set_segmentation(parts, vox=self._vox(next((s["vox"] for s in use if s.get("vox")), None)),
-                                     keep_background=self.keep_background, shape=binned_shape(ref, self.bin) if ref is not None else None)
+                                     keep_background=self.keep_background, shape=self._shown(ref) if ref is not None else None)
             for s, part in zip(use, parts):  # keep label statistics for the next rebuild
-                if part is not s and not self.flip and self.bin == 1:
+                if part is not s and not self.flip and self.bin == 1 and not self.stretch:
                     s["_stats"] = part.get("_stats")
             self._seg_loaded = sig; self._stale = True
         if self.has_segmentation and any(k not in self.ds.meshes and self.ds.bbox.get(k) is not None and not c["background"]
@@ -542,6 +586,11 @@ class Studio:
         self.data_note = ""  # what is odd about the tomogram shown (voxels without a number)
         self._tomo_native = None  # the tomogram's grid before "Open smaller"
         self.bin = 1    # 3.6 "Open smaller": shown at 1/2 or 1/4 size in every direction (2 or 4); the files are unchanged
+        # 24 Dec 2026: unequal voxels drawn as cubes, whatever the file says (True), or in their true shape (False); None: not
+        # chosen, so in their true shape unless it looks like a tilt series. cubes: what is done now
+        self.as_stored = None; self.cubes = False
+        self.unequal = False    # the file says its voxels are not the same size in every direction
+        self.shape_note = ""    # ... and what is done about it
         self.models = []        # PLAN-3.7 14: the project's models (spec["models"], copied); placed on the grid as shown
         self.model_vox = None   # Å per voxel of the grid as shown, for models (the window's voxel size, else the files')
         self._model_src = {}    # model id -> (settings signature, its source for Dataset.set_segmentation)
@@ -558,12 +607,22 @@ class Studio:
     def flip(self, axes):
         self.ds.flip = tuple(axes)
 
-    def _flipped(self, arr, average=False):
+    def _shown(self, native):
+        """The grid (nz, ny, nx) as shown of a volume of this grid in its file: with equal voxels, then at the chosen size."""
+        return binned_shape(equal_shape(native, self.stretch), self.bin)
+
+    def full_shape(self):
+        """The grid as shown at full size ("Open smaller" left out)."""
+        return equal_shape(self._tomo_native, self.stretch) if self._tomo_native else tuple(int(n) * self.bin for n in self.ds.shape)
+
+    def _flipped(self, arr, average=False, smooth=False):
         """The volume as shown: flipped in the chosen axes (a view: nothing is copied and the files are not changed), and
         made smaller when "Open smaller" is chosen (3.6): every b-th voxel (segmentations), or the mean of b x b x b
-        voxels (the tomogram, average=True)."""
+        voxels (the tomogram, average=True). Voxels that are not cubes are made cubes in between (smooth: with values mixed)."""
         ax = tuple(sorted(self.FLIP_AXES[a] for a in self.flip))
         out = np.flip(arr, ax) if ax and arr is not None else arr
+        if out is not None and self.stretch:
+            out = to_equal(out, self.stretch, smooth=average or smooth)
         return bin_volume(out, self.bin, average) if out is not None and self.bin > 1 else out
 
     def _set_tomogram(self, arr, vox, name):
@@ -574,7 +633,20 @@ class Studio:
             (" hold no number (NaN or infinite). They are drawn black and left out of the contrast.") if n else ""
 
     def _vox(self, v):
+        """Å per voxel as shown: v (the size along x in the file), or the smallest size of voxels that are made cubes."""
+        v = min(self.ds.file_sizes) if self.stretch else v
         return v * self.bin if v else v
+
+    @_atomic
+    def set_as_stored(self, on, log=print, make_renderer=True):
+        """Draw voxels that are not the same size in every direction as cubes, for a file whose header is wrong (True), or drawn
+        out to their true shape (False)."""
+        was, self.as_stored = self.cubes, bool(on)
+        if self.unequal and was == self.as_stored:
+            return self.info()
+        self._drop_renderer()
+        log("changing the shape of the voxels and building 3D surfaces ...")
+        return self._update(log, make_renderer)
 
     @_atomic
     def set_bin(self, b, log=print, make_renderer=True):
@@ -630,6 +702,7 @@ class Studio:
     def info(self):
         d = dict(can_show=self.can_show, has_tomogram=self.has_tomogram, has_segmentation=self.has_segmentation,
                  outdir=self.outdir, views=VIEWS, version=__version__, match_note=self.match_note, data_note=self.data_note,
+                 shape_note=self.shape_note, unequal=self.unequal, as_stored=self.cubes,
                  tomogram=self.tomo_source, tomogram_choices=self._tomogram_choices(), flip=list(self.flip), bin=self.bin,
                  sessions=[dict(key=f"session:{p}", label=os.path.basename(p), **self.hidden.get(p, {})) for p in self.sessions],
                  segmentation_sources=[dict(key=s["key"], kind=s["kind"], label=s["label"], group=s["group"], path=s["path"],

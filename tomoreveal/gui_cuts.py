@@ -78,7 +78,7 @@ class CutsPanel(QtW.QWidget):
         v.addWidget(self.box); self.rows = {}
 
     def _row(self, text, tip):
-        b = QtW.QPushButton(text); b.setFlat(True); b.setCheckable(True); b.setToolTip(tip)
+        b = ShortButton(text, tip); b.setFlat(True); b.setCheckable(True)
         b.setStyleSheet("text-align: left; padding: 3px 6px;"); return b
 
     def open_clip(self):
@@ -391,6 +391,31 @@ class CutSettings(QtW.QWidget):
             for s in vs:
                 s.valueChanged.connect(lambda _v: self.change(put_dir))
             self.form.addRow("Faces", d); self.form.addRow("", flow_row(*vs))
+
+
+class ShortButton(QtW.QPushButton):
+    """A row's button that shortens a long name with "..." and never makes the panel wider (2026-12-24: a cut named after a
+    long structure pushed the switches of the parts out of the panel). `text()` is the whole text."""
+
+    def __init__(self, text, tip):
+        super().__init__(); self._full, self._tip = text, tip
+        self.setSizePolicy(QtW.QSizePolicy.Ignored, QtW.QSizePolicy.Fixed); self._fit()
+
+    def text(self):
+        return self._full
+
+    def setText(self, text):  # noqa: N802
+        self._full = text; self._fit()
+
+    def minimumSizeHint(self):  # noqa: N802
+        return QtC.QSize(0, super().minimumSizeHint().height())
+
+    def resizeEvent(self, e):  # noqa: N802
+        super().resizeEvent(e); self._fit()
+
+    def _fit(self):
+        short = self.fontMetrics().elidedText(self._full, QtC.Qt.ElideRight, max(0, self.width() - 16))
+        super().setText(short); self.setToolTip(self._tip if short == self._full else f"{self._full}\n{self._tip}")
 
 
 def part_rows(panel, pid, p, form):

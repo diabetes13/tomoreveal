@@ -430,6 +430,9 @@ class MovieEditor(QtC.QObject):
             k = M.key_of(m)
             if k in edits.about(part):
                 continue  # (a close-up of the model itself: it was left out of it, and a grey wall was all there was)
+            before = next((p for p in self.spec["shots"] if p["id"] == after), None)
+            if before is not None and k in edits.about(before) and part.get("type") == "hold" and not part.get("view") and (before.get("each") or {}).get(k) != "hide":
+                continue  # (2026-12-24: a step after the zoom into a model: the model vanished from it)
             on = [p for p in self.spec["shots"] if p.get("on", True) and k not in edits.about(p)]
             if on and all((p.get("each") or {}).get(k) == "hide" for p in on) and k not in (part.get("each") or {}):
                 part["each"] = {**(part.get("each") or {}), k: "hide"}

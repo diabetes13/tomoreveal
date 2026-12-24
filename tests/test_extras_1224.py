@@ -99,3 +99,17 @@ def test_the_tour_says_what_it_leaves_out(studio, monkeypatch):
     monkeypatch.setattr(rm, "MOST", 2); left = rm.left_out(spec, ds)
     close = [p["caption"] for p in rm.make("tour", spec, ds) if p["type"] == "focus"]
     assert len(close) == 2 and sorted(left + close) == sorted(n for _, _, n in rm.shown_structures(spec, ds))
+
+
+def test_opening_a_project_while_an_empty_part_is_on_screen(window, tmp_path):
+    from tomoreveal import project as pj
+    app, win, errors = window; path = tmp_path / "mine.tomoreveal"; win.editor.add("hold"); pump(app); win.do_preview(); pump(app)
+    ids = [p["id"] for p in win.spec["shots"]]; assert win.project.save_to(str(path))
+    win.spec["shots"].insert(0, sb.new_part("slide_up", tomogram=dict(mode="hidden", opacity=0.4, fade=0.0))); win.editor.commit(); win.prev_timer.stop(); win.do_preview(); pump(app)
+    assert win.preflight.state()["parts"] == "warn" or any(r[0] == "parts" and "shows nothing" in r[2] for r in win.preflight.checks())
+    loop = QtCore.QEventLoop(); win.project.open(str(path), ask=False); win.worker.finished.connect(loop.quit)
+    if win.worker.isRunning():
+        loop.exec()
+    pump(app, 40)
+    assert [p["id"] for p in win.spec["shots"]] == ids and win.project.path == str(path) and win.project.pending is None and not errors
+    assert [p["id"] for p in pj.read_project(str(path))["spec"]["shots"]] == ids

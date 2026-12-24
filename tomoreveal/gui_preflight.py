@@ -39,7 +39,8 @@ def empty_parts(spec, ds, plan):
         some = f.get("reveal") and any(float(vis.get(key, 0.0)) < 0.98 for key in shown)
         if f.get("card") is not None or float(f.get("slice", 0.0) or 0.0) > 0.02 or some:
             full.add(pid)
-    return [pid for pid in seen if pid not in full] if not (spec.get("fills") or spec.get("models")) else []
+    here = {p.get("id") for p in spec.get("shots") or []}  # (the plan on the timeline may still be another movie's)
+    return [pid for pid in seen if pid not in full and pid in here] if not (spec.get("fills") or spec.get("models")) else []
 
 
 def breakable(text):

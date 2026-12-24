@@ -62,6 +62,13 @@ def title_card(spec, title):
     return p
 
 
+def _large(ds, k, cid):
+    """Whether an object spans much of the tomogram: its close-up is not zoomed out further (it was smaller than in the
+    overview)."""
+    lo, hi = ds.target_box({"class": ds.classes[k]["key"], "component": cid}, pad=False); nz, ny, nx = ds.shape
+    return max((hi[0] - lo[0]) / nx, (hi[1] - lo[1]) / ny) > 0.3
+
+
 def left_out(spec, ds):
     """Names of the shown structures a tour has no close-up for: more than MOST of them (the smallest)."""
     found = shown_structures(spec, ds)
@@ -84,7 +91,7 @@ def make(kind, spec, ds, title=""):
             for k, key, name in [t for t in found if t in large]:
                 cid = best_object(ds, k)
                 target = {"class": key} if cid is None else {"class": key, "component": cid}
-                out.append(P.focus_shot(target, name, motion="none", seconds=4 if len(large) <= MANY else 3, tilt=45.0, zoom=1.0 if cid is None else 0.8))
+                out.append(P.focus_shot(target, name, motion="none", seconds=4 if len(large) <= MANY else 3, tilt=45.0, zoom=1.0 if cid is None or _large(ds, k, cid) else 0.8))
         out.append(P.new_part("overview", motion="none", seconds=4))
     elif kind == "teaser":
         if tomo and seg:

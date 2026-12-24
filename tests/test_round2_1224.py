@@ -55,11 +55,11 @@ def test_only_the_triangles_a_cut_goes_through_are_cut(studio):
     for fn in (pl, box, both):
         for keep_in in (True, False):
             f = vtk.vtkClipPolyData(); f.SetValue(0.0); f.SetInsideOut(keep_in); f.SetClipFunction(fn); f.SetInputData(m); f.Update(); want = pv.wrap(f.GetOutput())
-            got = ren._clipped(m, fn, keep_in)
+            got = ren._clip_through(m, fn, keep_in)
             assert got.n_cells == want.n_cells and got.area == pytest.approx(want.area, rel=1e-6) and np.allclose(got.bounds, want.bounds)
             assert set(got.point_data.keys()) >= {"Normals", "v"} and len(got["v"]) == got.n_points
     far = vtk.vtkPlane(); far.SetOrigin(500, 0, 0); far.SetNormal(1, 0, 0)
-    assert ren._clipped(m, far, True).n_cells == m.n_cells and ren._clipped(m, far, False).n_cells == 0
+    assert ren._clip_through(m, far, True).n_cells == m.n_cells and ren._clip_through(m, far, False).n_cells == 0
 
 
 def test_a_structure_that_runs_out_of_the_tomogram_is_not_dark_at_its_edge():
@@ -130,3 +130,25 @@ def test_a_structure_without_its_object_is_taken_from_its_own_surface(studio):
         want = surface(ds.kept_mask(k, sl) & ~np.isin(lbl, cids), [x.start for x in sl], ds.param(k, "smoothing"), ds.step, ds.param(k, "soften"), ds.shape)
         assert got.n_cells == want.n_cells and got.area == pytest.approx(want.area, rel=1e-4) and np.allclose(got.bounds, want.bounds, atol=1e-3)
         assert len(got["Normals"]) == got.n_points and ren._without_objects(src, k, cids) is got
+
+
+HANG = """
+import sys, os, numpy as np, tomoreveal as tr
+from tomoreveal import fills as F, look as lk, parts as P, storyboard as sb
+st = tr.Studio(headless=True); st.load(sys.argv[1:3], log=lambda *a: None); ds = st.ds; s = tr.default_spec(ds); lk.apply_look(s, "soft"); s["style"]["ortho"] = True
+key = {c["name"]: c["key"] for c in ds.classes.values()}
+s["fills"] = [F.new_fill({"kind": "inside", "structures": [key[n]], "objects": "all"}) for n in ("vesicles", "membrane")]
+p = sb.new_part("overview", seconds=1); p["tomogram"] = P.tomogram_setting("hidden"); s["shots"] = [p]; s["view"].update(tilt=0.0)
+f0 = sb.build_plan(s, ds).frames[5]
+for az in (-26.272519579670927, 17.3, -141.77):
+    f = dict(f0, slice=0.0); f["pose"] = dict(f["pose"], tilt=0.0, az=az, scale=192.32758171288688, c=np.array([127.5, 159.5, 23.5]), dist=742.2163066493487)
+    st.ren.draw(f, s, (960, 540))
+print("drawn"); sys.stdout.flush(); os._exit(0)
+"""
+
+
+def test_a_cloud_seen_exactly_from_above_does_not_stop_the_program(demo, needs_3d):
+    import subprocess
+    import sys
+    r = subprocess.run([sys.executable, "-c", HANG, demo["tomogram"], demo["labels"]], timeout=60, capture_output=True, text=True)
+    assert "drawn" in r.stdout, r.stderr[-800:]

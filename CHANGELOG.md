@@ -48,7 +48,7 @@ code, and a scientist's movies from real sessions) went through the whole progra
 - **Open at half size and back keeps** the clip box, cuts, model places, slice range and Undo (they were lost). A flip keeps Undo too.
 - A clip recorded again in ChimeraX is used at once. A file you skip when opening a project stays in it.
 - Files and models larger than the free memory get a plain message. Moving cuts, and opening one project after another, no longer fill the memory.
-- A rare crash while surfaces or models were made is gone.
+- TomoReveal no longer closes by itself now and then while a model is placed, seen close up or morphed, and no longer stands still for good with a fill seen exactly from above in orthographic view.
 - A name or caption pasted with a line break no longer stops the picture and the movie.
 - A project is never saved while it is still being opened.
 

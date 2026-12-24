@@ -88,7 +88,7 @@ def test_photo_mode_takes_pictures_and_puts_the_camera_back(window, tmp_path):
     assert win.prev.help_btn.isVisible() and all(b.isVisible() for b in win.stage_btns.values())
     assert win.spec["view"]["az"] == view0["az"]
     plan, i = win.st.plan_frame(win.spec_for(), {"t": win.frame / max(1, win.total - 1)})
-    assert sb.state_key(win.screen_state(win.spec_for())[0]) == sb.state_key(sb.settled(plan, i))  # (the movie's frame again, its fades done: the part was selected)
+    assert sb.state_key(win.screen_state(win.spec_for())[0]) == sb.state_key(win._at_rest(plan, i))  # (the movie's frame again, its fades done: the part was selected)
     assert win.photo.state({"k": 1}) == {"k": 1}
     # kept: the new view stays
     win.photo.enter(); pump(app); win.photo.bar.keep.setChecked(True)

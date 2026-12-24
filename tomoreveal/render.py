@@ -471,6 +471,18 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         else:
             cam.parallel_projection = False; cam.view_angle = angle
 
+    def _off_axis(self):
+        """An orthographic view exactly along X, Y or Z with a fill cloud in it: turned by a thousandth of a degree (nothing
+        of it can be seen). 2026-12-24: VTK's volume drawing went on for ever at some turns of the picture, and the window
+        stood still for good."""
+        cam = self.pl.renderer.GetActiveCamera()
+        if not cam.GetParallelProjection() or not any(v.GetVisibility() for v in (getattr(self, "fill_clouds", None) or {}).values()):
+            return
+        p, f, up = (np.asarray(v, float) for v in (cam.GetPosition(), cam.GetFocalPoint(), cam.GetViewUp()))
+        d = f - p; L = float(np.linalg.norm(d)); d = d / (L or 1.0); side = np.cross(d, up)
+        if L > 0 and np.sort(np.abs(d))[1] < 1e-5:
+            cam.SetPosition(*(p + L * 1.75e-5 * (up / (np.linalg.norm(up) or 1.0) + 0.7 * side / (np.linalg.norm(side) or 1.0))))
+
     def _font(self, px, bold=False):
         if (px, bold) not in self._fonts:
             self._fonts[(px, bold)] = get_font(px, bold)
@@ -819,6 +831,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self._apply_blur(self._vig)
         self.pl.renderer.ResetCameraClippingRange()
         self._bar_label = self._prepare_slice_bar(s, spec, size, show_slice and flat_z) if annotate else None
+        self._off_axis()  # (before anything is drawn: the first picture of a program draws once here)
         if not self.shown:
             self.pl.show(auto_close=False); self.shown = True
         lit = unlit_to_ambient(self.pl.renderer) if self._real_shadows else []
@@ -1845,7 +1858,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         if sa is not None and act.GetMapper().GetClippingPlanes() is not sa.GetMapper().GetClippingPlanes():
             act.GetMapper().SetClippingPlanes(sa.GetMapper().GetClippingPlanes())
 
-    def _clipped(self, mesh, fn, keep_in):
+    def _clip_through(self, mesh, fn, keep_in):
         """mesh without what the implicit function fn takes away (keep_in: its negative side stays). VTK cuts only the
         triangles the cut goes through; the others are kept or dropped whole (2026-12-24: 6 million triangles went through
         VTK's filter for each new place of a cut: 1.5 s, now 0.25 s)."""
@@ -1921,7 +1934,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                     g.SetOperationTypeToIntersection(); g.AddFunction(fn); g.AddFunction(box)
                 fn, keep_in = g, False
             # the function is negative inside the cut's shape; clip keeps the positive side unless InsideOut
-            out = self._clipped(out, fn, keep_in)
+            out = self._clip_through(out, fn, keep_in)
         cache = self._cpu_cut_cache; cache[key] = (mesh, out, out.actual_memory_size / 1024.0)
         total = sum(v[2] for v in cache.values())  # MB: a moving cut makes new surfaces in every frame
         for old in list(cache):

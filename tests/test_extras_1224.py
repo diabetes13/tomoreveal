@@ -113,3 +113,19 @@ def test_opening_a_project_while_an_empty_part_is_on_screen(window, tmp_path):
     pump(app, 40)
     assert [p["id"] for p in win.spec["shots"]] == ids and win.project.path == str(path) and win.project.pending is None and not errors
     assert [p["id"] for p in pj.read_project(str(path))["spec"]["shots"]] == ids
+
+
+def test_specks_go_from_every_structure_at_once(window, monkeypatch):
+    from tomoreveal import gui_structures as gs
+    app, win, errors = window; ds = win.st.ds; keys = [c["key"] for c in win.listed_structures()]; seen = []
+    k = next(k for k, c in ds.classes.items() if c["name"] == "particles"); before = json.dumps(win.spec["classes"]); n = np.sort(ds.components(k)[2][1:])
+    assert gs.speck_size(ds, keys) >= 30
+    monkeypatch.setattr(gs, "ask_specks", lambda w, start, note: seen.append((start, note)) or int(n[len(n) // 2]))
+    next(a for a in gs.menu_for(win, keys[0]).actions() if a.text() == "Remove specks everywhere...").trigger()
+    for _ in range(200):
+        pump(app, 5)
+        if win._surf_worker is None or not win._surf_worker.isRunning():
+            break
+    pump(app, 30); assert seen and all(win.spec["classes"][x]["min_object_voxels"] == int(n[len(n) // 2]) for x in keys)
+    assert int(win.st.ds.param(k, "min_object_voxels")) == int(n[len(n) // 2])
+    win.editor.undo(); pump(app); assert json.dumps(win.spec["classes"]) == before and not errors

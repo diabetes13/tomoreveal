@@ -76,6 +76,7 @@ code, and a scientist's movies from real sessions) went through the whole progra
   for a slide. They are made for the data that are open; every part can be changed, and Undo brings your own parts back.
 - **File ▸ Save contact sheet...**: one page with a numbered picture of every part, its name and time, for a supplementary figure.
 - **Give all clear colours** (right-click a structure): colours that are easy to tell apart, also for colour-blind readers.
+- **Remove specks everywhere...** (right-click a structure): one size for all structures, with a suggestion; the files are not changed.
 - The check list of Make movie names a part that would show nothing.
 
 ### Earlier in December

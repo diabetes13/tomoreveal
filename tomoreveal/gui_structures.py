@@ -192,6 +192,47 @@ def row_renamed(win, k):
     QtC.QTimer.singleShot(0, win, lambda: (win.sname_le.edit.setFocus(), win.sname_le.edit.selectAll()))
 
 
+def ask_specks(win, start, note):
+    """The smallest size to keep (voxels), or None. Tests replace this."""
+    n, ok = QtW.QInputDialog.getInt(win, "Remove specks", note, start, 0, 100_000_000, 50)
+    return n if ok else None
+
+
+def speck_size(ds, keys):
+    """A size to begin with (voxels): pieces so small that together they are under 2 % of each structure and yet are most
+    of its pieces; at least 30."""
+    import numpy as np
+    out = []
+    for key in keys:
+        k = ds.id_of(key)
+        if k is None or ds.classes[k].get("kind") == "model" or ds.bbox.get(k) is None or k not in ds._comp:
+            continue  # (only structures already taken apart: it must not stop the window)
+        n = np.sort(np.asarray(ds.components(k)[2][1:], float)); n = n[n > 0]
+        if len(n) > 3:
+            small = np.searchsorted(np.cumsum(n), 0.02 * n.sum()); out.append(float(n[min(small, len(n) - 1)]))
+    return int(max(30, round(float(np.median(out)), -1))) if out else 30
+
+
+def remove_specks(win):
+    """Every structure's "Remove specks smaller than" at once; one Undo step."""
+    from .overlays import voxel_size
+    keys = [c["key"] for c in win.listed_structures() if not c.get("background") and c.get("kind") != "model"]
+    if not keys or win.st.ds is None:
+        return
+    vox = voxel_size(win.spec, win.st.ds); n = speck_size(win.st.ds, keys)
+    note = "Leave out every piece smaller than this many voxels, in all structures" + (
+        f"\n(1000 voxels are {1000 * (vox / 10.0) ** 3:,.0f} nm\u00b3 here). 0 keeps everything." if vox else ".\n0 keeps everything.")
+    import tomoreveal.gui_structures as me
+    n = me.ask_specks(win, n, note)
+    if n is None:
+        return
+    for key in keys:
+        win.spec["classes"].setdefault(key, {})["min_object_voxels"] = int(n)
+    win.editor.commit(); win.apply_params()
+    win.say(f"Pieces smaller than {n:,} voxels are left out of {len(keys)} structures." if n else "Every piece is shown again.", "ok",
+            ("Undo", lambda: win.editor.undo()))
+
+
 def clear_colours(win):
     """Every structure gets the next colour of common.CLEAR_COLOURS, in the window's order; one Undo step."""
     from .common import CLEAR_COLOURS
@@ -224,6 +265,8 @@ def menu_for(win, k):
         a.setToolTip("Lists, menus and the legend follow this order; the picture is not changed")
     a = m.addAction("Give all clear colours", lambda: clear_colours(win))
     a.setToolTip("New colours for every structure that are easy to tell apart, also for colour-blind readers. Undo brings yours back.")
+    a = m.addAction("Remove specks everywhere...", lambda: remove_specks(win))
+    a.setToolTip("Leave the small pieces of every structure out of the movie at once. Your files are not changed; 0 brings them back.")
     sub = m.addMenu("Sort all"); sub.setToolTipsVisible(True)
     for text, by in SORTS:
         a = sub.addAction(text, lambda by=by: sort(win, by)); a.setToolTip("Put every structure in this order")

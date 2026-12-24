@@ -150,7 +150,7 @@ def kept_inside(place, lo, hi, shape):
     if k < 1.0:
         out["scale"] = round(max(SCALE_MIN, scale_of(place) * k * 0.999), 4); C = corners_at(out, lo, hi)
     d = shift_inside(C, shape)
-    if not np.any(np.abs(d) > 1e-6) and k >= 1.0:
+    if not np.any(np.abs(d) > 2e-3) and k >= 1.0:  # (the centre is kept to 0.001: else it was a hair outside for ever)
         return place
     out["centre"] = [round(float(v), 3) for v in np.asarray(out.get("centre") or (0, 0, 0), float) + d]
     return out

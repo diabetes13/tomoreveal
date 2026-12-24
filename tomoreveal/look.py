@@ -937,7 +937,7 @@ def bands(n, parts=THREADS):
     return [(int(a), int(b)) for a, b in zip(e[:-1], e[1:]) if b > a]
 
 
-def blurred(arrs, sigmas):
+def blurred(arrs, sigmas, mode="reflect"):
     """[ndimage.gaussian_filter(a, s) for a, s in zip(arrs, sigmas)], the same numbers: the pass along each axis is cut
     into slabs across another axis and run in threads. The arrays (2D or 3D, one shape) are not changed."""
     from scipy import ndimage
@@ -947,7 +947,7 @@ def blurred(arrs, sigmas):
 
         def one(job):
             i, (a, b) = job; sl = (slice(a, b),) if cut == 0 else (slice(None), slice(a, b))
-            ndimage.gaussian_filter1d(src[i][sl], sigmas[i], axis=ax, output=out[i][sl])
+            ndimage.gaussian_filter1d(src[i][sl], sigmas[i], axis=ax, output=out[i][sl], mode=mode)
         in_threads(one, [(i, ab) for i in range(len(src)) for ab in bands(src[0].shape[cut])])
         src, out = out, (spare if ax == 0 else src)
     return src
@@ -1024,7 +1024,8 @@ class BakedShadows:
             sub = occ[Z:Z + c.shape[0], Y:Y + c.shape[1], X:X + c.shape[2]]
             np.maximum(sub, c[:sub.shape[0], :sub.shape[1], :sub.shape[2]], out=sub)
         s = REACH_SCALE.get(reach, 1.0)
-        self.fields = blurred([occ] * 3, [r * s / q for r in self.RADII])
+        self.fields = blurred([occ] * 3, [r * s / q for r in self.RADII], mode="constant")  # (outside the tomogram there is
+        # nothing: mirrored, a structure that runs out of it was nearly black along the edge, 2026-12-24)
         self.occ = occ; self.key = key; self.reach = s
         self._sets.append((key, (self.fields, occ, s))); del self._sets[:-self.KEEP_SETS]
         kept = {k0 for k0, _ in self._sets}  # vertex shadows of sets no longer kept are dropped
@@ -1136,7 +1137,7 @@ class BakedShadows:
         n = np.asarray(n, np.float32)
 
         def sample(f, pts):
-            return ndimage.map_coordinates(f, [pts[:, 2] / q, pts[:, 1] / q, pts[:, 0] / q], order=1, mode="nearest")
+            return ndimage.map_coordinates(f, [pts[:, 2] / q, pts[:, 1] / q, pts[:, 0] / q], order=1, mode="constant", cval=0.0)
         step = max(1, len(p) // 4000)  # which way is outside: where there is less of the structures
         a = sample(self.occ, p[::step] + 1.5 * n[::step]).mean(); b = sample(self.occ, p[::step] - 1.5 * n[::step]).mean()
         if a > b:

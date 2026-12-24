@@ -40,6 +40,26 @@ TOMOGRAM_MODES = ("default", "shown", "faded", "hidden")
 
 
 # ---- close-up targets and the other structures ----
+def object_structures(spec):
+    """Keys of the structures of which the settings name single objects (close-ups, arrows, moves, fills): what has to be
+    taken apart into objects before the movie can be planned."""
+    out = set()
+
+    def walk(v):
+        if isinstance(v, dict):
+            if v.get("component") is not None:
+                out.update(v[k] for k in ("structure", "class") if isinstance(v.get(k), str))
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                walk(x)
+            if len(v) == 2 and isinstance(v[0], str) and isinstance(v[1], int) and "#" in v[0]:  # (a fill's [key, object])
+                out.add(v[0])
+    walk([(spec or {}).get(k) for k in ("shots", "annotations", "fills")])
+    return out
+
+
 def target_items(tgt):
     """[(structure key, component or None)] of a close-up target: {"items": [{"structure", "component"}, ...]} (3.4),
     or the older single {"class", "component"}."""

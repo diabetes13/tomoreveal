@@ -826,13 +826,13 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             clouds = self._clouds_apart()  # 2026-12-24: hidden here, laid over the picture below
             self.pl.render()
             fr_img = self.pl.screenshot(None, transparent_background=bool(transparent))
-            if transparent:
-                from .layers import unmixed
-                fr_img = unmixed(fr_img, hex2rgb(bg))
         finally:
             restore_unlit(lit)
-        if clouds:
+        if clouds:  # (before the colours are taken apart from the background: the clouds' pictures are as VTK gives them)
             fr_img = self._add_clouds(fr_img, clouds, size, transparent)
+        if transparent:
+            from .layers import unmixed
+            fr_img = unmixed(fr_img, hex2rgb(bg))
         self._depth_ok = True  # scene_depth() may be asked from now on
         fr_img = self._effects(fr_img, s, spec, size, L35, transparent, preview)
         under, self._under = self._under, None
@@ -1602,9 +1602,12 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             if k is not None and k in self.actors:
                 byk.setdefault(k, []).append(comp)
         for k, comps in byk.items():
-            sa = self.actors[k]
-            if not sa.GetVisibility():
+            sa = self.actors[k]; there = sa.GetVisibility()
+            focus = [int(x) for x in comps if x is not None and self.comp_actors.get((k, int(x))) is not None and self.comp_actors[(k, int(x))].GetVisibility()]
+            if not there and not focus:  # (hidden others of a close-up: what is in focus still moves, 2026-12-24)
                 continue
+            if not there:
+                comps = focus
             shift = max(0.0, 1.0 - 8.0 * float(ex["a"])) if ex is not None else 1.0  # (exploding: the fills are gone early)
             self._fill_moves.setdefault(k, []).append((None if any(c is None for c in comps) else tuple(sorted(int(x) for x in comps)),
                                                        None if ex is not None or gone > 0.0 else M,
@@ -1648,7 +1651,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                     act.mapper.SetInputData(m); act._shown_mesh = m
                 act._om_cut = n is not None
                 col, op = appearance(spec, ds, L35, s, k, cid)
-                op = min(op, sa.GetProperty().GetOpacity()) * (1.0 - gone)
+                op = (min(op, sa.GetProperty().GetOpacity()) if there else op) * (1.0 - gone)
                 act.SetVisibility(gone < 0.999); act.GetProperty().SetColor(*col); set_opacity(act, op)
                 translucent |= op < 0.999
                 Mi = M
@@ -1808,15 +1811,53 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         if sa is not None and act.GetMapper().GetClippingPlanes() is not sa.GetMapper().GetClippingPlanes():
             act.GetMapper().SetClippingPlanes(sa.GetMapper().GetClippingPlanes())
 
+    def _clipped(self, mesh, fn, keep_in):
+        """mesh without what the implicit function fn takes away (keep_in: its negative side stays). VTK cuts only the
+        triangles the cut goes through; the others are kept or dropped whole (2026-12-24: 6 million triangles went through
+        VTK's filter for each new place of a cut: 1.5 s, now 0.25 s)."""
+        vtk, pv = self.vtk, self.pv
+
+        def clip(m):
+            f = vtk.vtkClipPolyData(); f.SetValue(0.0); f.SetInsideOut(keep_in); f.SetClipFunction(fn); f.SetInputData(m); f.Update()
+            return pv.wrap(f.GetOutput())
+        if mesh.n_cells < 20000 or not mesh.is_all_triangles or len(mesh.cell_data):
+            return clip(mesh)
+        from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy
+        val = vtk.vtkDoubleArray(); fn.FunctionValue(numpy_to_vtk(np.asarray(mesh.points, np.float64)), val)
+        v = vtk_to_numpy(val); v = -v if keep_in else v
+        tri = np.asarray(mesh.faces).reshape(-1, 4)[:, 1:]; s = np.sign(v).astype(np.int8)[tri]
+        whole = (s > 0).all(1); through = ~whole & ~(s < 0).all(1)
+
+        def part(rows):  # (these triangles with only their own points)
+            t = tri[rows]; used = np.zeros(mesh.n_points, bool); used[t.ravel()] = True; new = np.cumsum(used) - 1
+            m = pv.PolyData(np.asarray(mesh.points)[used], np.column_stack([np.full(len(t), 3), new[t]]).ravel())
+            for name in mesh.point_data.keys():
+                m.point_data[name] = np.asarray(mesh.point_data[name])[used]
+            return m
+        if not through.any():
+            return part(whole)
+        cut = clip(part(through))
+        if not whole.any() or not cut.n_cells:
+            return cut if not whole.any() else part(whole)
+        a = part(whole); fa = np.asarray(a.faces); fb = np.asarray(cut.faces)
+        if not cut.is_all_triangles:
+            return clip(mesh)
+        fb = fb.reshape(-1, 4).copy(); fb[:, 1:] += a.n_points
+        out = pv.PolyData(np.vstack([a.points, cut.points]), np.concatenate([fa, fb.ravel()]))
+        for name in a.point_data.keys():
+            if name in cut.point_data:
+                out.point_data[name] = np.concatenate([np.asarray(a.point_data[name]), np.asarray(cut.point_data[name])])
+        return out
+
     def _cpu_cut(self, k, mesh, cc):
         """Structure k's surface with the processor cuts cc applied (no caps yet: 10.4); kept per surface and cut."""
         key = (k, id(mesh), cutm.cpu_key(cc, self.shape))
         hit = self._cpu_cut_cache.get(key)
         if hit is not None and hit[0] is mesh:
             return hit[1]
-        vtk, pv = self.vtk, self.pv; out = mesh
+        vtk = self.vtk; out = mesh
         for c in cc:
-            f = vtk.vtkClipPolyData(); f.SetValue(0.0); keep_in = c.get("keep", "inside") == "inside"
+            keep_in = c.get("keep", "inside") == "inside"
             if c["shape"] == "box" and cutm.box_turn(c) is not None:  # 2026-12-13: a tilted box, in its own frame
                 m, R, bd = cutm.box_frame(c, self.shape); fn = vtk.vtkBox(); fn.SetBounds(*[v for lo_hi in bd for v in lo_hi])
                 M = np.eye(4); M[:3, :3] = R.T; M[:3, 3] = -R.T @ m  # world -> the box's frame (its middle at 0)
@@ -1845,8 +1886,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                     g.SetOperationTypeToIntersection(); g.AddFunction(fn); g.AddFunction(box)
                 fn, keep_in = g, False
             # the function is negative inside the cut's shape; clip keeps the positive side unless InsideOut
-            f.SetInsideOut(keep_in); f.SetClipFunction(fn); f.SetInputData(out); f.Update()
-            out = pv.wrap(f.GetOutput())
+            out = self._clipped(out, fn, keep_in)
         cache = self._cpu_cut_cache; cache[key] = (mesh, out, out.actual_memory_size / 1024.0)
         total = sum(v[2] for v in cache.values())  # MB: a moving cut makes new surfaces in every frame
         for old in list(cache):

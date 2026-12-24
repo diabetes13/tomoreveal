@@ -262,8 +262,11 @@ def _colour(c, dark):
 def _moved(ds, s, anc, xyz):
     """Where a pinned point is in frame s: with its object, also while the objects of its structure move apart (11.5)."""
     from .objects import moved_point, object_centres
-    om = (s or {}).get("om") or {}; ex = om.get("ex"); key = (anc or {}).get("structure"); cid = (anc or {}).get("component")
-    if ex is not None and xyz is not None and cid is not None and any(k == key and c in (None, cid) for k, c in om.get("items") or []):
+    from .objects import moves_in
+    key = (anc or {}).get("structure"); cid = (anc or {}).get("component")
+    mine = [m for m in moves_in(s) if any(k == key and c in (None, cid) for k, c in m.get("items") or [])]
+    om = mine[-1] if mine else {}; ex = om.get("ex")  # (the newest move of this object, also one that ended and is held)
+    if ex is not None and xyz is not None and cid is not None:
         oc = object_centres(ds, ds.id_of(key)).get(int(cid)) if ds.id_of(key) is not None else None
         if oc is not None:
             return [float(v) for v in np.asarray(xyz, float) + (oc - np.asarray(om["c"], float)) * float(ex["a"]) * float(ex.get("far", 1.0))]
@@ -274,9 +277,10 @@ def _still_there(s, key, cid, cuts, at, shape):
     """0..1: how much of the spot `at` (where it stands, before any move) this part leaves: hidden or see-through in this
     part, peeled away, taken away by a cut. (A structure that is only faint is still pointed at.)"""
     w = min(1.0, (1.0 - float((s.get("vis") or {}).get(key, 0.0))) / 0.25) * min(1.0, float((s.get("pop") or {}).get(key, 1.0)) / 0.1)
-    om = s.get("om") or {}
-    if om.get("fade") and any(k == key and c in (None, cid) for k, c in om.get("items") or []):
-        w *= 1.0 - float(om["fade"])
+    from .objects import moves_in
+    for om in moves_in(s):
+        if om.get("fade") and any(k == key and c in (None, cid) for k, c in om.get("items") or []):
+            w *= 1.0 - float(om["fade"])
     if cuts:
         from .cuts import applies, kept_distance
         if any(applies(c, key) and float(kept_distance(c, *at, shape)) < -1.0 for c in cuts):

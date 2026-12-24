@@ -143,6 +143,9 @@ FEATURES = {
                        lambda spec: _styles_used(spec)),  # plain surfaces
     "clips": ("video clips",  # PLAN-3.7 15: an older version would refuse the part
               lambda spec: any(isinstance(p, dict) and p.get("type") == "clip" for p in spec.get("shots") or [])),
+    "camera_track": ("a camera made in Blender",  # 2026-12-24: an older version has no points to fly through
+                     lambda spec: any(isinstance(p, dict) and isinstance(p.get("source"), dict) and p["source"].get("kind") == "track"
+                                      for p in spec.get("shots") or [])),
     "models": ("models (atomic models, maps or meshes)",  # PLAN-3.7 14: an older version would leave them out
                lambda spec: any(isinstance(m, dict) and m.get("id") for m in spec.get("models") or [])),
     "slice_axis": ("slides along X or Y",  # PLAN-3.7 10.2: an older version would slide along Z

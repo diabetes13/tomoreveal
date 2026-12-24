@@ -109,8 +109,9 @@ def box_of(points, place):
 
 
 def grid_limits(shape):
-    """(lo, hi) of the volume in grid voxels (x y z): where a model's box must stay (2026-12-16, the user)."""
-    return np.zeros(3), np.array(shape[::-1], float) - 1
+    """(lo, hi) of the volume in grid voxels (x y z): where a model's box must stay (2026-12-16, the user). To the outer
+    voxels' own edges (2026-12-24: from middle to middle, a structure that fills the volume did not fit into it)."""
+    return np.full(3, -0.5), np.array(shape[::-1], float) - 0.5
 
 
 def local_box(points, place):
@@ -147,10 +148,10 @@ def kept_inside(place, lo, hi, shape):
     The same dict when it already does."""
     C = corners_at(place, lo, hi); size = C.max(0) - C.min(0); glo, ghi = grid_limits(shape)
     out = dict(place); k = float(np.min(np.where(size > 1e-9, (ghi - glo) / np.maximum(size, 1e-9), np.inf)))
-    if k < 1.0:
+    if k < 0.9999:
         out["scale"] = round(max(SCALE_MIN, scale_of(place) * k * 0.999), 4); C = corners_at(out, lo, hi)
     d = shift_inside(C, shape)
-    if not np.any(np.abs(d) > 2e-3) and k >= 1.0:  # (the centre is kept to 0.001: else it was a hair outside for ever)
+    if not np.any(np.abs(d) > 2e-3) and k >= 0.9999:  # (the centre is kept to 0.001: else it was a hair outside for ever)
         return place
     out["centre"] = [round(float(v), 3) for v in np.asarray(out.get("centre") or (0, 0, 0), float) + d]
     return out

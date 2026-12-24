@@ -122,3 +122,21 @@ def test_a_flip_mirrors_which_way_a_model_points():
     out = M.flip_place(place, ("x",), (16, 40, 48))
     assert out["centre"] == [37.0, 5.0, 3.0] and np.allclose(orient.matrix(out["rot"]) @ np.array([0.0, 0, 1]), way * [-1, 1, 1], atol=1e-5)
     assert np.linalg.det(orient.matrix(out["rot"])) == pytest.approx(1.0)  # turned, never mirrored
+
+
+def test_a_surface_lies_exactly_on_its_voxels():
+    """2026-12-24: surfaces shifted by half a voxel (planted on purpose) were noticed by no test."""
+    from tomoreveal.volumes import surface
+    z, y, x = np.mgrid[:24, :30, :40]; ball = (x - 25) ** 2 + (y - 11) ** 2 + (z - 9) ** 2 <= 36
+    for smooth in (0, 15):
+        m = surface(ball, (100, 50, 7), smooth, 1)
+        assert np.allclose(m.center, (25 + 7, 11 + 50, 9 + 100), atol=0.02) and abs(abs(m.volume) / ball.sum() - 1) < 0.05
+
+
+def test_a_session_s_voxel_size_is_in_angstrom(tmp_path):
+    """2026-12-24: ten times the wrong size (planted on purpose) was noticed by no test without the real sessions."""
+    from fake_session import write_session
+    from tomoreveal.dragonfly import OrsSession
+    p = str(tmp_path / "s.ORSSession"); write_session(p); s = OrsSession(p)  # (its voxels are 1 nm)
+    el = next(e for e in s.root.iter() if e.find("orientationBox") is not None)
+    assert s._grid(el) == ((6, 5, 4), pytest.approx(10.0))

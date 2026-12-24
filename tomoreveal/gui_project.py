@@ -154,6 +154,13 @@ class ProjectManager(QtC.QObject):
         self.act_picture.setToolTip("Save the frame at the playhead as a PNG, TIFF or SVG picture, drawn like the movie")
         self.act_merge = m.addAction("Merge layer movies...", lambda: self.win.export.merge_dialog())
         self.act_merge.setToolTip("Lay separate arrow and label movies back over their 3D movie, into one MP4 (no drawing again)")
+        from . import gui_blender  # 2026-12-24
+        m.addSeparator()
+        self.act_blender = m.addAction("Send to Blender...", lambda: gui_blender.send(self.win))
+        self.act_blender.setToolTip("The whole movie as a Blender scene: the surfaces, the slices and the camera, moving as they do here")
+        self.act_from_blender = m.addAction("Bring back from Blender...", lambda: gui_blender.bring_back(self.win))
+        self.act_from_blender.setToolTip("Add a movie, numbered pictures, a camera or objects from Blender to this movie")
+        m.addSeparator()
         from . import gui_trparts  # PLAN-3.7 15
         self.act_import_parts = m.addAction("Import parts...", lambda: gui_trparts.import_file(self.win))
         self.act_import_parts.setToolTip("Bring in parts exported from another project (.trparts), after the part under "

@@ -52,6 +52,7 @@ class Ask(QtW.QDialog):
 
     def _show_program(self):
         self.open_btn.setText("Open in ChimeraX" if self.program else "Find ChimeraX…")
+        self.open_btn.setMinimumWidth(self.open_btn.fontMetrics().horizontalAdvance(self.open_btn.text()) + 56)  # (its bold text was cut)
         self.open_btn.setToolTip(f"Write the files and open them in {self.program}" if self.program else
                                  "ChimeraX was not found on this computer: choose its program file")
         self.note.setText("" if self.program else "ChimeraX was not found on this computer. Choose its program file, or save "
@@ -82,14 +83,19 @@ def ask(win, has, start):
 
 
 def launch(exe, path):
-    """Open the command file in ChimeraX, a program of its own (it stays open when TomoReveal closes). Without the
-    settings of TomoReveal's own Python, which would break ChimeraX's. Tests replace this."""
+    """Open the command file in ChimeraX. Tests replace this."""
+    return start_program(exe, [path], os.path.dirname(path))
+
+
+def start_program(exe, args, folder):
+    """Start a program of its own (it stays open when TomoReveal closes), without the settings of TomoReveal's own
+    Python, which would break the other program's."""
     env = QtC.QProcessEnvironment.systemEnvironment()
     for k in list(env.keys()):
         if k.startswith(("PYTHON", "QT_", "CONDA", "PYVISTA", "VTK")) or k in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "LD_PRELOAD"):
             env.remove(k)
-    p = QtC.QProcess(); p.setProcessEnvironment(env); p.setProgram(exe); p.setArguments([path])
-    p.setWorkingDirectory(os.path.dirname(path)); p.setStandardOutputFile(QtC.QProcess.nullDevice())
+    p = QtC.QProcess(); p.setProcessEnvironment(env); p.setProgram(exe); p.setArguments(list(args))
+    p.setWorkingDirectory(folder); p.setStandardOutputFile(QtC.QProcess.nullDevice())
     p.setStandardErrorFile(QtC.QProcess.nullDevice())
     got = p.startDetached()
     return bool(got[0] if isinstance(got, tuple) else got)

@@ -672,6 +672,14 @@ Save the movies in a folder that is not your data folder.
 
 ![The finished movie](docs/images/09-movie-saved.png)
 
+### Blender
+
+**File ▸ Send to Blender...** writes a folder with the whole movie as a Blender scene: the surfaces with their colours, the tomogram slice, the reveal and the camera, moving frame by frame as they do here, at their true size (1 Blender unit is 100 nm). It opens Blender when it is on the computer; otherwise open `open_in_blender.py` in Blender's **Scripting** tab and press **Run**. Text, the legend, the scale bar, cards, cuts, fills and moving objects are not taken along (the folder's `READ_ME.txt` says what your movie leaves behind).
+
+In Blender's 3D view press **N** and choose the **TomoReveal** tab. Its buttons send your work back: **Render the movie and send it**, **Send the camera** (its flight becomes a part here) and **Send the selected objects** (they become models here, at the same place and size). TomoReveal offers to add what you sent while its window is open; **File ▸ Bring back from Blender...** adds it by hand, and also takes any movie or numbered PNG pictures made in Blender.
+
+This was made without Blender at hand and has not been tried in Blender itself yet.
+
 ## Save your work
 
 - **File > Save** (Ctrl+S) saves a project file (`.tomoreveal`). It records where your data files are, which tomogram and segmentations are switched on, and every setting of the movie. It does not copy the data. **File > Open project** (or dropping the project file on the window) brings everything back. The window title shows the project's name, with a * when there are unsaved changes; opening another project, starting over or quitting asks whether to save first. **File > Revert to saved** takes back every change since the last save, and **File > Go back to the version before...** opens the project as it was before it was last saved.

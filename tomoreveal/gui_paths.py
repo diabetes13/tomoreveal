@@ -121,6 +121,9 @@ def path_rows(panel, pid, p, form):
             tv.start(win, pid)
         else:
             panel.set(pid, "source", dict(part().get("source") or {}, kind=v), rebuild=True)
+    if kind == "track":  # 2026-12-24
+        n = QtW.QLabel("Moves exactly as it did in Blender. To change it, move the camera there and send it again."); n.setWordWrap(True)
+        form.addRow("The camera", n); return
     form.addRow("The camera", _combo((("follows a structure", "follow"), ("moves through points", "points")), kind, camera_kind))
     if kind == "follow":
         items = [(it.get("structure"), it.get("component")) for it in src.get("items", [])]

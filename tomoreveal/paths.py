@@ -634,6 +634,31 @@ def points_poses(part, fr, cam, n, fps, main_dir, main_up):
     return res
 
 
+def track_poses(part, fr, n):
+    """The camera of part["track"], a row per frame as it was made (blender.camera_part): [position 3, looking at 3, up 3,
+    field of view (0: the movie's), height of an orthographic view (0: worked out)], spread over n frames."""
+    try:
+        T = np.array(part.get("track"), float).reshape(-1, 11)
+    except (TypeError, ValueError):
+        T = np.empty((0, 11))
+    if len(T) < 2 or not np.isfinite(T).all():
+        raise UserError("This part's camera from Blender is damaged. Send it from Blender again.")
+    at = np.linspace(0.0, len(T) - 1.0, max(1, int(n))); near = np.arange(len(T), dtype=float); out = []
+    for row in np.array([np.interp(at, near, T[:, i]) for i in range(11)]).T:
+        up = row[6:9]; up = up / (np.linalg.norm(up) or 1.0); p = _pose(fr, row[:3], row[3:6], up); fov = float(row[9])
+        if fr.ortho:
+            p["scale"] = float(row[10]) / 2.0 if row[10] > 0 else p["dist"] * math.tan(math.radians(fov or fr.fov) / 2)
+        elif fov > 0:
+            p["fov"] = fov
+        else:  # (an orthographic camera in Blender, a picture with perspective here: as large at the middle)
+            f, h = p["c"], float(row[10]) / 2.0
+            if h > 0:
+                back = p["pos"] - f; back = back / (np.linalg.norm(back) or 1.0)
+                p = _pose(fr, f + back * h / math.tan(math.radians(fr.fov) / 2), f, up)
+        out.append(p)
+    return out
+
+
 def path_poses(part, ds, fr, spec, n, fps, cb):
     """Camera poses of a path part: along the centre line of a structure ("follow"), or through waypoints ("points")."""
     src = part.get("source") or {}; cam = dict(PATH_CAMERA, **(part.get("camera") or {}))
@@ -670,6 +695,8 @@ def path_poses(part, ds, fr, spec, n, fps, cb):
             pos.append(C); foc.append(F); dirs.append(F - C)
         ups = stable_up(dirs, z if cam.get("side") not in ("above",) else (sample(line, cum, L) - sample(line, cum, 0)))
         return [_pose(fr, p, f, u) for p, f, u in zip(pos, foc, ups)]
+    if src.get("kind") == "track":  # 2026-12-24: a camera made in Blender
+        return track_poses(part, fr, n)
     wps = part.get("waypoints") or []
     if len(wps) < 2:
         raise UserError("Add at least two points for the camera to move through.")

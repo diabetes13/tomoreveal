@@ -243,6 +243,8 @@ def flip_spec(spec, shape, axes):
             for key in ("point", "pos", "focal"):
                 if isinstance(w, dict) and w.get(key) is not None:
                     w[key] = pt(w[key])
+        if isinstance(p.get("track"), list):  # 2026-12-24: a camera from Blender: the same places, never mirrored
+            p["track"] = [[*pt(r[:3]), *pt(r[3:6]), *offset(r[6:9]), *r[9:]] for r in p["track"]]
         if isinstance(p.get("centre"), list) and len(p["centre"]) == 3:  # Phase 9: a clicked turning centre
             p["centre"] = pt(p["centre"])
         om = p.get("object_move")  # Phase 11: a moving object's centre, own axis and cut plane go with it
@@ -345,6 +347,8 @@ def rescale_spec(spec, to_point, to_length, to_index, shape=None):
             for key in ("point", "pos", "focal"):
                 if isinstance(w, dict) and w.get(key) is not None:
                     w[key] = pt(w[key])
+        if isinstance(p.get("track"), list):  # 2026-12-24: a camera from Blender
+            p["track"] = [[*pt(r[:3]), *pt(r[3:6]), *r[6:10], to_length(r[10])] for r in p["track"]]
         if isinstance(p.get("centre"), list) and len(p["centre"]) == 3:  # Phase 9 (a direction of its own stays)
             p["centre"] = pt(p["centre"])
         om = p.get("object_move")  # Phase 11 (its axis and cut direction stay)
@@ -965,6 +969,8 @@ def part_name(p, spec=None, ds=None):
         return "Cross-section" if isinstance(p.get("section"), dict) and p["section"].get("on", True) else "Hold"
     if t == "path":
         src = p.get("source") or {}
+        if src.get("kind") == "track":
+            return "Camera from Blender"
         if src.get("kind") == "points":
             n = len(p.get("waypoints") or [])
             return f"Camera path through {n} point{'s' if n != 1 else ''}"

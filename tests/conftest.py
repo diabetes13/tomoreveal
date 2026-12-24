@@ -115,6 +115,8 @@ def private_data_dir(tmp_path_factory):
     gm.ask_group = lambda win, pid: None  # 2026-12-18 (tests set their own answer)
     import tomoreveal.gui_chimerax as gcx
     gcx.ask = lambda win, has, start: None; gcx.launch = lambda exe, path: True  # 2026-12-18 (tests set their own answer)
+    import tomoreveal.gui_blender as gbl  # 2026-12-24 (tests set their own answer)
+    gbl.ask = lambda win, start, has_slice: None; gbl.ask_file = lambda win, start: None; gbl.launch = lambda exe, path: True
     import tomoreveal.gui_trparts as gt  # PLAN-3.7 15 (tests set their own answers)
     gt.ask_export = lambda win, pid: None
     gt.ask_import = lambda win, data, mapping: None

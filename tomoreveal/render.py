@@ -1823,8 +1823,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         if mesh.n_cells < 20000 or not mesh.is_all_triangles or len(mesh.cell_data):
             return clip(mesh)
         from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy
-        val = vtk.vtkDoubleArray(); fn.FunctionValue(numpy_to_vtk(np.asarray(mesh.points, np.float64)), val)
-        v = vtk_to_numpy(val); v = -v if keep_in else v
+        pts = np.ascontiguousarray(mesh.points, np.float64); given = numpy_to_vtk(pts)  # (kept while VTK reads them)
+        val = vtk.vtkDoubleArray(); val.SetNumberOfTuples(len(pts)); fn.FunctionValue(given, val)  # (it does not make room itself)
+        v = vtk_to_numpy(val).copy(); v = -v if keep_in else v
         tri = np.asarray(mesh.faces).reshape(-1, 4)[:, 1:]; s = np.sign(v).astype(np.int8)[tri]
         whole = (s > 0).all(1); through = ~whole & ~(s < 0).all(1)
 
@@ -1835,7 +1836,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 m.point_data[name] = np.asarray(mesh.point_data[name])[used]
             return m
         if not through.any():
-            return part(whole)
+            return part(whole) if whole.any() else pv.PolyData()
         cut = clip(part(through))
         if not whole.any() or not cut.n_cells:
             return cut if not whole.any() else part(whole)

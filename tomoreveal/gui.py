@@ -2358,8 +2358,9 @@ def build_gui(args):
                 plan, i = turned
             else:
                 asked = self.req is not None; req = self.req or self.here_req(); self.req = None
-                if (req.get("at") or {}).get("part") and float(req["at"].get("u", 0.5) or 0.0) == 0.0:
-                    self._settle = req["at"]["part"]
+                at = req.get("at") or {}
+                if at.get("part") and at["part"] == self.selected_part and float(at.get("u", 0.5) or 0.0) == 0.0:
+                    self._settle = at["part"]
                 plan, i = self.st.plan_frame(spec, req); hold = getattr(self, "_view_hold", None)
                 if hold is not None and not asked and hold[0] == self.shown_frame() == self.frame:  # the same place, with another number: flights
                     self._view_hold = (i, hold[1])  # before it got longer (the turned view was let go, and the picture jumped)

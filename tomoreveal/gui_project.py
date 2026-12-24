@@ -470,7 +470,7 @@ class ProjectManager(QtC.QObject):
 
     def save_to(self, path):
         path = os.path.abspath(path)
-        if self.pending is not None:  # (2026-12-24: a project still being opened: what the window shows is not it yet)
+        if self.pending is not None and self.win.spec is not None:  # (2026-12-24: a project still being opened: what the window shows is not it yet)
             self.win.say("The project is still being opened, so it can't be saved yet. Open it again if this stays.", "err"); return False
         try:
             pj.write_atomic(path, pj.with_file_facts(self.data(), path))

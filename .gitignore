@@ -1,11 +1,103 @@
-# Never publish data by accident: tomograms, segmentations, sessions and movies stay out of the repository.
+# Public-repository policy: ignore everything unless it is explicitly allowed.
+# This reduces the chance of accidentally publishing tomograms, plans, local
+# configuration, credentials, reports, or machine-specific files.
+# A new top-level file or folder must be allowed below before git sees it.
+/*
+
+# Repository policy and public root files
+!/.gitignore
+!/README.md
+!/CHANGELOG.md
+!/LICENSE
+!/LICENSE.*
+!/NOTICE
+!/CONTRIBUTING.md
+!/CODE_OF_CONDUCT.md
+!/SECURITY.md
+!/environment.yml
+!/pyproject.toml
+!/asv.conf.json
+
+# Application source, tests, benchmarks, installers and documentation
+!/tomoreveal/
+!/tests/
+!/benchmarks/
+!/installers/
+!/docs/
+
+# Plans and working notes: never published
+[Pp][Ll][Aa][Nn]*/
+[Pp][Ll][Aa][Nn]*.md
+*[-_][Pp][Ll][Aa][Nn].md
+*[-_][Pp][Ll][Aa][Nn][-_]*.md
+handoff*
+*-answers.md
+*-survey.md
+findings*.md
+
+# Never publish local agent/editor/configuration state or credentials
+.agents/
+.claude/
+.codex/
+AGENTS.md
+CLAUDE.md
+CLAUDE.local.md
+.idea/
+.vscode/
+.env
+.env.*
+*.env
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*credentials*
+*secrets*
+settings.json
+settings.local.json
+
+# Generated Python, test, build, log, and temporary output
+__pycache__/
+*.py[cod]
+*.so
+*.dll
+*.pdb
+*.lib
+*.exp
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.asv/
+.venv/
+build/
+dist/
+tmp/
+temp/
+*.log
+*.tmp
+*.bak
+*.swp
+*.crash
+
+# OS-generated files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Tomograms, segmentations, sessions and movies
 *.mrc
 *.mrcs
 *.rec
 *.map
 *.st
+*.mdoc
+*.eer
 *.tif
 *.tiff
+*.hdf
+*.h5
 *.ORSSession
 *.orssession
 *.ORSObject
@@ -16,21 +108,21 @@ tomoreveal_output/
 TomoReveal movies/
 segmented/
 
-# Python and tooling
-__pycache__/
-*.py[cod]
-*.egg-info/
-build/
-dist/
-.pytest_cache/
-.venv/
-.idea/
-.vscode/
-.DS_Store
-Thumbs.db
+# Pictures, exports, reports, and archives
+*.jpg
+*.jpeg
+*.png
+*.pdf
+*.csv
+*.tsv
+*.db
+*.sqlite
+*.sqlite3
+*.zip
+*.7z
+*.tar
+*.tar.gz
+*.tgz
 
-# Pictures and movies for the user to look at (PLAN-3.7 hand-offs); never committed
-handoff/
-
-# Benchmark results (asv)
-.asv/
+# The only publishable pictures are the README screenshots.
+!/docs/images/*.png

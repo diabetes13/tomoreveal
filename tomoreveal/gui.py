@@ -141,13 +141,15 @@ def build_gui(args):
             self.param_timer = QtC.QTimer(self); self.param_timer.setSingleShot(True); self.param_timer.setInterval(500)
             self.param_timer.timeout.connect(self.apply_params)
             self.render_timer = QtC.QTimer(self); self.render_timer.setInterval(0); self.render_timer.timeout.connect(self._render_step)
+            from .gui_levels import Levels
+            self.levels = Levels(self)  # 26 Dec 2026: normal and advanced options (before the pages are made)
             self._build(); self._menus(); self.editor = MovieEditor(self); self.show_empty()
             from .gui_search import install as install_search
             install_search(self)  # 2026-12-13: Edit ▸ Find… (Ctrl+F) and the search field in the app bar
             from .gui_structures import install as structure_keys
             structure_keys(self)  # 5.1: Alt+↑ / Alt+↓ move the selected structures
             self.project = ProjectManager(self, getattr(args, "files", None) or ())
-            self._help_menu(); self.apply_help()
+            self._help_menu(); self.levels.menus_made(); self.apply_help()
             QtC.QTimer.singleShot(500, self, self._test_real_shadows)
             # playback in the preview (real time: frames are skipped when drawing is slower than the frame rate)
             self.play_btn = QtW.QPushButton("Play"); self.play_btn.setToolTip("Play the movie in the preview from the playhead (Space)")
@@ -430,7 +432,7 @@ def build_gui(args):
             self.inspector.put("file", self.data.file_box)
             g, gl = self._group("Scale", dpl, "insp_scale", True)
             self.voxel_row = VoxelRow(self); gl.addWidget(self.voxel_row); self.voxel_row.setVisible(False)
-            g, gl = self._group("Orientation", dpl, "insp_orientation", True); gl.addWidget(self.data.flip_w)
+            g, gl = self._group("Orientation", dpl, "insp_orientation", True); gl.addWidget(self.data.flip_w); self.flip_group = g
             g, gl = self._group("Size", dpl, "insp_size", True); gl.addWidget(self.data.size_w)
             # structures (3.6: a panel docked on the right, with an eye per structure; 3.7: the Structures step)
             from .gui_visibility import ScopeRow
@@ -453,7 +455,7 @@ def build_gui(args):
                                          "hide a structure, and the colour to change it.")
             from .gui_fills import FillsPanel, FillSettings  # PLAN-looks 10.6: fills, under the structures
             self.selected_fill = None
-            self.fills_panel = FillsPanel(self); lay.addWidget(self.fills_panel)
+            self.fills_panel = FillsPanel(self); lay.addWidget(self.fills_panel); lay.addWidget(self.levels.note("left_structures"))
             lay.addStretch(1)
             # explore (3.7: the Slices view of the stage; its settings are in the inspector while it is shown)
             self.explore = ExplorePanel(self.st, lambda: self.spec, self.spec_for, self._set_z_range,
@@ -468,7 +470,7 @@ def build_gui(args):
             # view
             lay = lays[self.STEP_MOVIE]; self.movie_lay = lay
             self._movie_page(lay)  # 3.7: the gallery of kinds of part, the outline; Main view folded under them
-            self.movie_tools.addWidget(self.cuts_panel); self.movie_tools.addWidget(self.models_box)  # 2026-12-13: cuts and models are made for the movie
+            self.movie_tools.addWidget(self.cuts_panel); self.movie_tools.addWidget(self.models_box); self.movie_tools.addWidget(self.levels.note("left_movie"))  # 2026-12-13: cuts and models are made for the movie
             self.view_group, vl = self._group("Main view", lay, "main_view", False,
                                               "The camera of the overview and of parts without a view of their own. "
                                               "Drag in the preview to rotate, scroll to zoom.")
@@ -485,7 +487,7 @@ def build_gui(args):
             # the Data step points to it)
             clip_page = QtW.QWidget(); cpl = QtW.QVBoxLayout(clip_page); cpl.setContentsMargins(0, 0, 0, 0)
             self.inspector.put("clip", clip_page)
-            g, gl = self._group("Keep only a part", dpl, "insp_clip_link", True)
+            g, gl = self._group("Keep only a part", dpl, "insp_clip_link", True); self.clip_link_group = g
             self.clip_link = QtW.QPushButton("✂ Open the clip box (Movie ▸ Cuts)")
             self.clip_link.setToolTip("Keeping only a part of the tomogram is the first cut in the Movie step's Cuts "
                                       "list: Whole movie (clip box)")
@@ -554,7 +556,7 @@ def build_gui(args):
             from .gui_annotations import AnnotationMouse, AnnotationPanel, preview_menu
             self.ann_panel = AnnotationPanel(self, lays[self.STEP_LABELS], lbl); self.ann_mouse = AnnotationMouse(self)
             self.inspector.put("label", self.label_page)
-            lays[self.STEP_LABELS].addStretch(1)
+            lays[self.STEP_LABELS].addWidget(self.levels.note("left_labels")); lays[self.STEP_LABELS].addStretch(1)
             self.label_editor = None; self.preview_menu_extras = [preview_menu(self)]
             self.legend_cb, self.slabel_cb = self.overlay_controls.cb["legend"], self.overlay_controls.cb["slice_label"]
             from .gui_presets import PresetsPanel
@@ -699,7 +701,7 @@ def build_gui(args):
                 press_corner(b)
             self.empty = EmptyState(lambda: self.data.add_files(), self.load_demo); self.right.addWidget(self.empty)  # index 3
             sv.addWidget(self.right, 1)
-            build_frame(self, self.steps, stage, self.inspector, self.timeline)
+            build_frame(self, self.steps, stage, self.inspector, self.timeline); self.levels.pages_made(det)
             press_corner(self.app_bar.make); press_corner(self.empty.add_btn)
             self.steps.panel.setMinimumWidth(PANEL_W); self.inspector.setMinimumWidth(PANEL_W)
             self.hsplit.setSizes([PANEL_W + 60, 900, PANEL_W])  # (phase 1: some pages are still laid out for about 400 px)
@@ -888,7 +890,7 @@ def build_gui(args):
             if i != self.STEP_MOVIE and getattr(self, "top_edit", None) is not None:  # (2026-12-19)
                 from . import gui_topview
                 gui_topview.leave(self)
-            self.show_done(False); self.stop_play(); self._sync_stage_bars(); self.schedule(0)
+            self.show_done(False); self.stop_play(); self._sync_stage_bars(); self.schedule(0); self.levels.fresh()
             if i == self.STEP_MAKE:  # the check list follows what happens (surfaces, paths, files) once a second
                 self.purposes.sync(); self.preflight.refresh(); self.preflight.timer.start()
             else:
@@ -1008,7 +1010,7 @@ def build_gui(args):
             """What is on the picture and the Draw tools sit over the picture in the Labels step only (3.7)."""
             on = self.spec is not None and self.steps.currentIndex() == self.STEP_LABELS and not (
                 getattr(self, "photo", None) is not None and self.photo.on)
-            self.toolbar.setVisible(on); self.drawbar.setVisible(on)
+            self.toolbar.setVisible(on and self.levels.on); self.drawbar.setVisible(on and self.levels.on)  # (26 Dec 2026: advanced)
 
         def show_step(self, i):
             """Open step i (STEP_DATA ... STEP_MAKE) when it is available."""
@@ -1439,6 +1441,7 @@ def build_gui(args):
                 self.say(odd, "warn")
             elif not keep_message and (note or not same):
                 self.say(note or "Your movie is ready to play.", "ok", None if note else ("Play", self.start_play))
+                QtC.QTimer.singleShot(12000, self, self.levels.tell_once)
             elif not keep_message:  # (2026-12-17: adding a model or a flip said "ready to play" again: only the job's progress line goes)
                 self.say("")
             if same and (grid_kept or prev.get("dims") == info.get("dims") and prev.get("flip") == info.get("flip")):
@@ -1455,12 +1458,12 @@ def build_gui(args):
         # ---------- controls ----------
         def _struct_details(self, c, sc):
             """The settings of one structure, in the inspector (3.7: sections Appearance, Surface, Style, In the look)."""
-            w = QtW.QWidget(); v = QtW.QVBoxLayout(w); v.setContentsMargins(0, 0, 0, 6); k = c["key"]
+            w = QtW.QWidget(); v = QtW.QVBoxLayout(w); v.setContentsMargins(0, 0, 0, 6); k = c["key"]; groups, forms = {}, {}
 
             def section(title, key):
-                g, gl = self._group(title, v, key, True); f = QtW.QFormLayout(); f.setContentsMargins(0, 0, 0, 0)
+                g, gl = self._group(title, v, key, True); groups[key] = g; f = QtW.QFormLayout(); f.setContentsMargins(0, 0, 0, 0)
                 f.setRowWrapPolicy(QtW.QFormLayout.WrapLongRows); gl.addLayout(f)  # about 360 px wide
-                return f
+                forms[key] = f; return f
 
             def slider(lo, hi, val0, fmt, fn):
                 row = QtW.QWidget(); h = QtW.QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0)
@@ -1524,6 +1527,7 @@ def build_gui(args):
             membrane_row(self, inlook, k, self.spec["classes"].get(k, {}).get("name", c.get("name", "")), label="")
             from .gui_paint import family_row
             family_row(self, inlook, k)  # PLAN-looks 8: colour family (Painted)
+            self.levels.structure_rows(k, groups, forms)
             return w
 
         def flat_progress(self, key, text):
@@ -1914,6 +1918,7 @@ def build_gui(args):
             self.bg_row.show_kind(kind); self.look35.sync(); self.presets.sync()
             self._setv(self.contrast_s, st.get("contrast", [1, 99])[0] * 2)
             self.title_le.blockSignals(True); self.title_le.set_content(st.get("title", ""), st.get("title_runs")); self.title_le.blockSignals(False)
+            self.levels.apply()
             # PLAN-3.7 14: models placed as the settings say (also after undo). Last: the placing runs in a worker thread,
             # and nothing above may run beside it (2026-12-16: the panels filled while it ran, and the window crashed in VTK).
             sync_models(self)
@@ -1990,7 +1995,7 @@ def build_gui(args):
             def sync_line():
                 q = self.parts_panel.part(pid) if pid else sh
                 text, acts = tomo_change(self.spec or {}, self.timeline.canvas.plan, pid, has_t) if q is not None else ("", True)
-                line.setText(text); line.setVisible(bool(text)); low.setEnabled(acts)
+                line.setText(text); line.setVisible(bool(text)); low.setEnabled(acts); low.setVisible(bool(acts))  # (26 Dec 2026: greyed-out rows took room)
 
             def put(**kw):
                 sh["tomogram"] = dict(shot_tomogram(sh), **kw); sh.pop("slice", None); self.schedule(); sync_line()

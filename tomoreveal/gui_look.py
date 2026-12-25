@@ -642,6 +642,8 @@ class Look35Controls(QtC.QObject):
         self.mem_form.setRowVisible(self.glass_line, bool(L["glass"]))
         self.reach.setEnabled(L["shadow"] != "none"); self.ocol.setEnabled(L["outline"] != "off"); self.between.setEnabled(L["outline"] != "off")
         self.outline_small.setEnabled(L["outline"] != "off")
+        if getattr(w, "levels", None) is not None:
+            w.levels.apply("look")  # (an advanced setting that was changed shows)
 
 
 def _row(*ws):

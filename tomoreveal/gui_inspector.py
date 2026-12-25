@@ -36,13 +36,13 @@ class Inspector(QtW.QStackedWidget):
             f = head.font(); f.setBold(True); f.setPointSizeF(f.pointSizeF() * 1.1); head.setFont(f)
             sub = QtW.QLabel(""); sub.setStyleSheet(DIM); sub.setWordWrap(True)
             body = QtW.QWidget(); bl = QtW.QVBoxLayout(body); bl.setContentsMargins(0, 0, 0, 0)
-            v.addWidget(head); v.addWidget(sub); v.addWidget(body); v.addStretch(1)
+            v.addWidget(head); v.addWidget(sub); v.addWidget(body); v.addWidget(win.levels.note(key)); v.addStretch(1)
             self.addWidget(_scrolled(page)); self.pages[key] = dict(page=page, head=head, sub=sub, body=body, lay=bl)
         self.pages["data"]["head"].setText("The data")
         self.pages["data"]["sub"].setText("For the tomogram and the segmentation together. Your files are never changed.")
         self.pages["look"]["head"].setText("The look")
         self.pages["look"]["sub"].setText("For the whole movie. A part can have a look of its own: select it, then "
-                                          "Look and effects in this part.")
+                                          "Look and effects in this part (Advanced).")
         self.pages["make"]["head"].setText("Make movie")
         self.pages["make"]["sub"].setText("Check the list, then press Make movie. The window stays usable while it is made.")
         self.pages["clip"]["head"].setText("✂ Whole movie (clip box)")
@@ -86,6 +86,8 @@ class Inspector(QtW.QStackedWidget):
                                     ("label", w.steps.currentIndex() == w.STEP_LABELS and getattr(w, "selected_label", None) is not None)) if on and w.spec is not None]  # something selected before the step's page
             key = getattr(w, "_insp_last", "part") if getattr(w, "_insp_last", "part") in have else (have[0] if have else None)
         was = self.current()
+        if key is not None:
+            w.levels.sync_note(key)  # (another part, structure or label on the same page)
         if key == was:
             return
         sizes = w.hsplit.sizes()

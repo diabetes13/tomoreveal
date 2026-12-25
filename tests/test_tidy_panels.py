@@ -63,7 +63,7 @@ def test_new_overview_in_the_window_is_still_and_parts_fold(window):
     more = next(f for f in folds if f._text == "More settings")
     labels = [more.form.itemAt(i, QFormLayout.LabelRole).widget().text() for i in range(more.form.rowCount())
               if more.form.itemAt(i, QFormLayout.LabelRole) is not None]
-    assert "Caption" in labels and "Highlight" in labels
+    assert "Caption" not in labels and "Highlight" in labels  # (26 Dec 2026: the caption is always in view)
     more.button.setChecked(True); pump(app)
     assert not more.body.isHidden()
     panel.fill_details(part["id"]); pump(app)  # rebuilt: still open

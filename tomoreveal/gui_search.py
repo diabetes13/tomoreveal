@@ -159,7 +159,8 @@ def _settings(win):
     out, seen = [], set()
     for page, i, opener in _places(win):
         for w in page.findChildren(QtW.QWidget):
-            if not isinstance(w, INTERACTIVE) or isinstance(w.parentWidget(), QtW.QAbstractSpinBox) or w.isHidden():
+            if not isinstance(w, INTERACTIVE) or isinstance(w.parentWidget(), QtW.QAbstractSpinBox) or (
+                    w.isHidden() and win.levels.entry_of(w) is None):  # (the advanced options are found too)
                 continue
             lab, own = _label_of(w)
             title = " – ".join(x for x in (lab, own) if x) or _clean(w.toolTip()).split(". ")[0][:60]
@@ -196,7 +197,7 @@ def results(win, text):
 def show_widget(win, w, opener):
     """Open the place of a setting, unfold its groups, scroll to it, give it the focus and highlight it for a moment."""
     from .gui_fold import Fold, Section
-    opener()
+    opener(); win.levels.reveal(w)
     p = w.parentWidget()
     while p is not None:
         if isinstance(p, Section) and not p.is_open():

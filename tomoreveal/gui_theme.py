@@ -68,11 +68,14 @@ QToolTip { background: %(inverse-surface)s; color: %(surface)s; border: 0px; pad
 QPushButton { color: %(on-surface)s; background: %(surface-container-low)s; border: 1px solid %(outline-variant)s;
               border-radius: 8px; padding: 4px 12px; min-height: 20px; }
 QPushButton:hover { background: %(surface-container-hover)s; }
+QToolButton#levels_note { color: %(primary)s; background: transparent; border: 0px; padding: 6px 4px; text-align: left; }
+QToolButton#levels_note:hover { text-decoration: underline; }
 QPushButton:pressed { background: %(surface-pressed)s; border-radius: 6px; }
 QPushButton:checked { background: %(secondary-container)s; color: %(on-secondary-container)s; border-color: %(primary)s; }
 QPushButton:disabled { color: %(disabled-content)s; background: %(disabled-container)s; border-color: %(disabled-container)s; }
 QPushButton:flat { background: transparent; border: 0px; color: %(primary)s; }
 QPushButton:flat:hover { background: %(surface-hover)s; }
+QPushButton:flat:checked { background: %(secondary-container)s; color: %(on-secondary-container)s; }
 QPushButton:flat:pressed { background: %(surface-pressed)s; }
 QPushButton:flat:disabled { color: %(disabled-content)s; background: transparent; }
 QPushButton[variant="filled"] { background: %(primary)s; color: %(on-primary)s; border: 0px; border-radius: 18px;

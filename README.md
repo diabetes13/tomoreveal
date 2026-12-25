@@ -142,6 +142,7 @@ The window leads from your files to a finished movie in six steps, but it never 
 - **The settings** of what you selected are on the right: a part, a structure, a file, a label, the look, or Make movie. When nothing is selected, the picture takes the room.
 - **The timeline** runs along the bottom.
 - Messages appear for a moment at the bottom of the picture, some with a button such as **Play**. While a click in the picture chooses something (a structure for a close-up, points of a path), a banner at the top of the picture says so; Esc ends it.
+- **Advanced** at the top right shows every option of the window. Without it you see the options most movies need, and those you changed; a line at the foot of each page says how many more there are. If an option in this guide is not where it says, switch **Advanced** on, or look for it with **Search** (Ctrl+F), which finds it either way.
 - **Edit ▸ Undo** (Ctrl+Z) undoes any change: a part, a structure, the look, a label or the view. **Make movie** at the top right goes to the last step.
 
 The short way: drop your files on the window, press **Play** to see the default movie, then **Make movie**.

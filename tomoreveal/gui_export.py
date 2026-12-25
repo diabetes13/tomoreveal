@@ -32,6 +32,7 @@ LAYERS_NOTE = ("Separate: the movie has the 3D picture only; arrows and text, an
 
 # what the estimate says before its first result (it starts 2 s after the Make movie step opens, never while a movie is made)
 PENDING = "<span style='color:palette(placeholder-text)'>worked out in a moment, from a few frames of this movie</span>"
+from .gui_levels import show_row  # (rows that may also be advanced)
 
 
 class ExportControls(QtC.QObject):
@@ -176,7 +177,7 @@ class ExportControls(QtC.QObject):
         if "mov-transparent" in formats:
             notes.append(TRANSPARENT_NOTE)
         self.keep_bg.blockSignals(True); self.keep_bg.setChecked(bool(o.get("keep_background"))); self.keep_bg.blockSignals(False)
-        self.form.setRowVisible(self.keep_bg, "mov-transparent" in formats)
+        show_row(self.form, self.keep_bg, "mov-transparent" in formats)
         if any(f in ("mov-transparent", "mov-prores") for f in formats):
             notes.append(PRORES_NOTE)
         if o.get("layers") == "separate":

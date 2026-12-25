@@ -1084,7 +1084,7 @@ class AnnotationPanel(QtC.QObject):
         dd = QtW.QMenu(menu); dd.aboutToShow.connect(lambda: item_menu(w, aid, None, into=dd)); menu.setMenu(dd)
         self.more_menu = dd  # (tests)
         dele = QtW.QPushButton("Delete"); dele.setToolTip("Delete this item (Undo brings it back)"); dele.clicked.connect(lambda: delete(w, aid))
-        f.addRow("", _hrow(menu, dele))
+        f.addRow("", _hrow(menu, dele)); w.levels.arrow_rows(f, a, fine, whole[0].parentWidget(), None if not arrow or an.is_drawn(a) else lb)
         return box
 
     def delete_clicked(self):

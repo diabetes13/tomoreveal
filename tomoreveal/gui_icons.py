@@ -37,6 +37,9 @@ def _draw(p, name, col, filled):
     if name == "folder_open":
         p.drawPath(_P((3, 18), (3, 6), (9, 6), (11, 8), (19, 8), (19, 11)))
         p.setBrush(col if filled else QtC.Qt.NoBrush); p.drawPath(_P((3, 18), (6, 11), (22, 11), (19, 18), (3, 18)))
+    elif name == "tune":  # (three sliders)
+        for y, x in ((6, 9), (12, 16), (18, 7)):
+            p.drawLine(QtC.QPointF(3, y), QtC.QPointF(21, y)); p.setBrush(col); p.drawEllipse(QtC.QPointF(x, y), 2.4, 2.4); p.setBrush(QtC.Qt.NoBrush)
     elif name == "folder":
         path = _P((3, 18), (3, 6), (9, 6), (11, 8), (21, 8), (21, 18)); path.closeSubpath(); p.drawPath(path)
     elif name == "category":

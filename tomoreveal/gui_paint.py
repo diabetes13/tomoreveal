@@ -13,6 +13,7 @@ from .gui_look import _quiet, _setv, _slider
 PAINT_KEYS = ("granulation", "edge_pool", "outline_wobble", "paper")
 PAINTED_RESOLUTION = 12.0  # Å: models' molecular surface in the Painted look (PLAN-looks 8.6: 10-15 Å)
 MOLECULES_HINT = "To put molecules in the scene, add models (Movie step, Models)."
+from .gui_levels import show_row  # (rows that may also be advanced)
 
 
 def painted_anywhere(spec):
@@ -80,9 +81,9 @@ class PaintRows:
     def sync(self, L):
         on = painted(L)
         for r in self.rows:
-            self.form.setRowVisible(r, on)
-        self.form.setRowVisible(self.cool, on and L.get("shading") == "bands")
-        self.form.setRowVisible(self.group, on and float(L.get("family_pull") or 0) > 0)
+            show_row(self.form, r, on)
+        show_row(self.form, self.cool, on and L.get("shading") == "bands")
+        show_row(self.form, self.group, on and float(L.get("family_pull") or 0) > 0)
         for w, k in ((self.texture, "granulation"), (self.wet, "edge_pool"), (self.wobble, "outline_wobble"),
                      (self.cool, "band_hue"), (self.grain, "paper")):
             _setv(w, 100 * float(L.get(k) or 0))
@@ -135,7 +136,7 @@ def sync_families(win, only=None):
         if only is not None and key != only:
             continue
         try:
-            form.setRowVisible(row, on)
+            show_row(form, row, on)
         except RuntimeError:  # (its structure's settings were made again)
             rows.pop(key, None); continue
         if [cb.itemData(i) for i in range(cb.count())] != [None] + names:

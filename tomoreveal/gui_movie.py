@@ -249,7 +249,7 @@ class MovieEditor(QtC.QObject):
                 self.win.build_controls(); self.win.schedule(0)
             else:
                 self._note_locked(old)
-        self.history.push(self.spec)
+        self.history.push(self.spec); self.win.levels.apply()  # (an advanced option changed elsewhere comes into view)
 
     def _note_locked(self, old):
         """A movie-wide change (structures, the look, the order ...) changes locked parts too: say so."""
@@ -1083,13 +1083,14 @@ STRUCTURES = (("hidden", "none"), ("above the slice", "above"), ("all", "all"), 
 # rows of a part's settings that go under "More settings" (3.5), by part type; the unnamed rows after one go with it
 SLICE_MORE = ("Slice crop", "Slice thickness")  # PLAN-3.7 10.5 / 10.6
 MORE_ROWS = {
-    "focus": ("Camera push-in", "Highlight", "Object effect", "Zoom", "Tilt", "Vignette", "Caption", "On the picture", "Slow down at the end") + SLICE_MORE,
-    "overview": ("Caption", "On the picture", "Slow down at the end") + SLICE_MORE,
-    "slide": ("Pause before", "Pause after", "Caption", "On the picture", "Slow down at the end") + SLICE_MORE,
-    "path": ("Looks", "Other structures", "Caption", "On the picture") + SLICE_MORE,
-    "hold": ("Caption", "On the picture") + SLICE_MORE,
-    "card": ("Caption", "On the picture"),
-    "clip": ("Caption", "On the picture"),
+    # (26 Dec 2026: the caption, how the slice is shown and a close-up's zoom are always in view; the rest is advanced)
+    "focus": ("Camera push-in", "Highlight", "Object effect", "Tilt", "Vignette", "On the picture", "Slow down at the end") + SLICE_MORE,
+    "overview": ("On the picture", "Slow down at the end") + SLICE_MORE,
+    "slide": ("Pause before", "Pause after", "On the picture", "Slow down at the end") + SLICE_MORE,
+    "path": ("Looks", "Other structures", "On the picture") + SLICE_MORE,
+    "hold": ("On the picture",) + SLICE_MORE,
+    "card": ("On the picture",),
+    "clip": ("On the picture",),
 }
 EACH_CHOICES = (("as above", ""), ("see-through", "glass"), ("hidden", "hide"))
 HIGHLIGHTS = (("none", "none"), ("pulse (brighter and back)", "pulse"), ("glowing outline", "glow"))
@@ -1397,13 +1398,13 @@ class PartsPanel(QtW.QWidget):
         """Make the settings of one part (again)."""
         if getattr(self, "_both_for", None) and self._both_for[0] != pid:
             self._both_for = None
-        self._fill_details(pid)
+        self._fill_details(pid); self.win.levels.part_rows(self, pid)
         if self.part(pid) is not None:
             self._filled = (pid, self._detail_key(pid))  # after the rows: making them may tidy the part
 
     def _fill_details(self, pid):
         r, p = self.rows[pid], self.part(pid)
-        form = r["form"]; clear_layout(form)
+        form = r["form"]; clear_layout(form); self.win.levels.begin("part", pid)
         QtC.QTimer.singleShot(0, self.win, self.win.apply_help)  # tooltips for the new rows
         add = form.addRow
         t = p["type"]
@@ -1423,7 +1424,7 @@ class PartsPanel(QtW.QWidget):
                 gentle = QtW.QCheckBox("Start gently"); gentle.setChecked(p.get("ease_start") in ("gentle", "very_gentle"))
                 gentle.setToolTip("The turn starts slowly instead of at full speed")
                 gentle.toggled.connect(lambda on: self.set(pid, "ease_start", "gentle" if on else None))
-                add("", _hrow(steady, gentle))
+                add("Motion", _hrow(steady, gentle))
                 own = p.get("view") or {}
                 free = orient.view_rot(own) if ("rot" in own or "tilt" in own or "az" in own) else orient.view_rot(self.win.spec.get("view"))
                 if free is not None and moves.move_of(p)["axis"] == "z" and kind in ("turn", "spin", "rock"):  # free rotation: only a rolled or tipped view needs it
@@ -1707,9 +1708,9 @@ class PartsPanel(QtW.QWidget):
 
     def _fold_more(self, t, form):
         """Put the less used rows of a part under "More settings" (closed unless the user opened it before)."""
-        fd = Fold("More settings", key=f"part_more_{t}", tip="Captions, what is shown on the picture, and finer settings of this part")
+        fd = Fold("More settings", key=f"part_more_{t}", tip="What is shown on the picture, and finer settings of this part")
         if fold_rows(form, MORE_ROWS.get(t, ()), fd):
-            form.addRow(fd)
+            form.addRow(fd); self.win.levels.part_more(self, fd, MORE_ROWS[t])
         else:
             fd.deleteLater()
 
@@ -1732,7 +1733,7 @@ class PartsPanel(QtW.QWidget):
                 self.set(pid, "transition_in", cur); pic.setPixmap(speed_picture(cur))
         head = QtW.QLabel(f"<b>{self.transition_heading(pid)}</b>"); r["transition_head"] = head
         fd = Fold("", key="part_transition", header=head, tip="How the movie gets from the previous part to this one")
-        form.addRow(fd); form = fd.form
+        form.addRow(fd); form = fd.form; r["transition_fold"] = fd
         trs = p.get("transition")
         secs = _spin(-0.1, 10, -0.1 if trs is None else float(trs), lambda v: self.set(pid, "transition", None if v < 0 else v),
                      step=0.1, special="automatic")

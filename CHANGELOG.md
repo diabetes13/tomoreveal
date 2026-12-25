@@ -18,6 +18,10 @@ code, and a scientist's movies from real sessions) went through the whole progra
 
 **What older projects notice**
 
+- **Normal and advanced options:** the window shows the options most movies need. **Advanced** at the top right (also View ▸
+  Show advanced options, and the line at the foot of each page that says how many more there are) shows all the others;
+  the choice is remembered. An advanced option you have changed always stays in view, so nothing works on the movie out
+  of sight, and Search (Ctrl+F) finds them all. Movies and projects are not changed by it.
 - **Labels ▸ Label automatically:** an arrow with its name to every structure a part, or the whole movie, shows. The tips
   point at where each structure is seen, the words stand where the picture is empty; while the view turns, the labels
   change with it, and the proteins or chains of a model get their names. They are ordinary arrows: those you change stay

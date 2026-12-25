@@ -180,6 +180,8 @@ class GalleryTile(QtW.QAbstractButton):
 
 # (kind, name, line). "closeup", "path", "card" and "reveal" (10.2) open a short menu; "pick" waits for a click in the preview.
 # In groups: slices; structures; the camera; cards and files (None: a line between groups).
+from .gui_levels import KINDS as _LEVEL_KINDS  # noqa: E402
+
 PART_GROUPS = ((("slide_up", "Slide up", "Through the slices"),
                 ("reveal", "Reveal", "Slide back, a wall sweeping, a box opening"),
                 ("slice_close", "One slice, zoomed in", "Draw the area on the slice")),
@@ -196,6 +198,9 @@ PART_GROUPS = ((("slide_up", "Slide up", "Through the slices"),
                 ("clip", "Video clip\u2026", "A movie file: a clip from another movie")))
 PART_TILES = tuple(t for g in PART_GROUPS for t in g)
 SUBMENUS = ("closeup", "path", "card", "reveal", "model")  # these open a menu of their own
+
+
+ADVANCED_KINDS = _LEVEL_KINDS  # (26 Dec 2026: only with Advanced)
 
 
 def why_not(win, kind):
@@ -268,6 +273,8 @@ def fill_part_menu(win, menu, after=None):
         if i:
             menu.addSeparator()
         for kind, name, _line in group:
+            if kind in ADVANCED_KINDS and not win.levels.on:
+                continue
             why = why_not(win, kind); icon = QtG.QIcon(kind_picture(kind, 40, 24)); text = name + (f"  ({why})" if why else "")
             if kind in SUBMENUS:
                 sub = menu.addMenu(icon, text); sub.setToolTipsVisible(True); a = sub.menuAction()
@@ -342,6 +349,7 @@ class PartGallery(QtW.QWidget):
     def sync(self):
         """Grey out the kinds that can't be used now, with the reason in the entry."""
         for kind, a in self.entries.items():
+            a.setVisible(self.win.levels.on or kind not in ADVANCED_KINDS)
             a.why = why_not(self.win, kind); a.setEnabled(not a.why); a.setText(a.name + (f"  ({a.why})" if a.why else ""))
         self.button.setEnabled(self.win.spec is not None)
 

@@ -61,6 +61,7 @@ def private_settings(tmp_path_factory):
     # On Windows the native format is the registry, and setPath cannot move it; so tests use INI files instead.
     QtCore.QSettings.setDefaultFormat(QtCore.QSettings.IniFormat)
     QtCore.QSettings.setPath(QtCore.QSettings.IniFormat, QtCore.QSettings.UserScope, str(tmp_path_factory.mktemp("settings")))
+    QtCore.QSettings(QtCore.QSettings.IniFormat, QtCore.QSettings.UserScope, "TomoReveal", "TomoReveal").setValue("ui/advanced", True)  # (26 Dec 2026: every option in view; test_levels.py tests Normal)
 
 
 @pytest.fixture(autouse=True)

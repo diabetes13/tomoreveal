@@ -7,7 +7,7 @@ import numpy as np
 from .animations import closeup_animation, fx_settings, steady_framing
 from .frame_passes import (  # noqa: F401 (used from here)
     LOOK_BLEND, OUTLINE_ONLY, OVERVIEW, PART_LOOK, caption_fades, depth_ranges, dress_taken_back, part_look, part_looks,
-    part_opacity, ramp_apart)
+    keep_side_slice, part_opacity, ramp_apart)
 from .chain_moves import chain_frames
 from .morph import morph_frames
 from . import moves, orient
@@ -1100,6 +1100,7 @@ def build_plan(spec, ds):
         caption_fades(frames, max(1, int(round(cap_fade * fps))))
     if any(isinstance(p.get("look"), dict) and p["look"] for p in spec.get("shots", [])):
         part_looks(spec, frames, fps)  # effects only in some parts (3.5)
+    keep_side_slice(frames)
     part_visibility(spec, frames, fps); part_opacity(spec, frames, fps, HIDE_FADE); chain_frames(spec, frames, fps); morph_frames(spec, frames, fps)
     from .model_steps import model_frames
     model_frames(spec, frames, fps, shape)  # 2026-12-17 Steps stage 2: a model placed its own way in some parts  # hidden (3.6) / see-through in some parts

@@ -285,6 +285,23 @@ def ramp(target, n):
     return (c[lo + n] - c[lo]) / n
 
 
+def keep_side_slice(frames):
+    """After a slide along X, Y or an angle, a slice that fades out stays where it stood until it is gone. (25 Dec 2026:
+    it jumped to the flat slice for the fade, a flash across the whole picture.) A slice that stays shown is the next
+    part's own, as before."""
+    for i in range(1, len(frames)):
+        last, f = frames[i - 1], frames[i]
+        if not last.get("ax") or f.get("ax") or f.get("card") or last.get("card") or f.get("blend"):
+            continue
+        j = i; shown = float(last.get("slice", 0) or 0)
+        while j < len(frames) and not frames[j].get("ax") and not frames[j].get("card") and not frames[j].get("blend") \
+                and frames[j].get("cut") == "all" and 0.0 < float(frames[j].get("slice", 0) or 0) <= shown + 1e-9:
+            shown = float(frames[j]["slice"]); j += 1
+        if j > i and j < len(frames) and float(frames[j].get("slice", 0) or 0) == 0.0:
+            for g in frames[i:j]:
+                g.update({q: last[q] for q in ("ax", "ak", "an") if last.get(q) is not None})
+
+
 def ramp_apart(target, n, frames):
     """`ramp`, but never across the start of a dissolve or a fade through black or white: those show two whole pictures,
     and each keeps what it shows (25 Dec 2026: on the way out of a zoomed-in model the hidden segmentation came up

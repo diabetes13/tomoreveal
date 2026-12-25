@@ -175,3 +175,21 @@ def test_reveal_presets_in_the_window(window):
     part = next(p for p in win.spec["shots"] if p["id"] == win.selected_part)
     assert part["slice_axis"] == "y" and part["structures"] == "above"
     assert not errors, errors
+
+
+@pytest.mark.parametrize("axis", ["x", "y", "any"])
+def test_a_side_slice_fades_out_where_it_stood(studio, axis):
+    """2026-12-25: after a reveal from the side the slice jumped to the flat one while it faded, across the picture."""
+    ds = studio.ds; spec = tr.default_spec(ds); a = sb.new_part("reveal", seconds=1); a["slice_axis"] = axis
+    if axis == "any":
+        a["slice_angle"] = {"tilt": 40.0, "turn": 20.0}
+    b = sb.new_part("overview", motion="none", seconds=2); b["tomogram"] = sb.tomogram_setting("hidden"); spec["shots"] = [a, b]
+    fr = sb.build_plan(spec, ds).frames; last = [f for f in fr if f["part"] == a["id"]][-1]; into = [f for f in fr if f["part"] == b["id"]]
+    fading = [f for f in into if f["slice"] > 0]; assert len(fading) > 5 and into[-1]["slice"] == 0
+    assert all(f.get("ax") == axis and f["ak"] == last["ak"] and f.get("an") == last.get("an") for f in fading)
+    assert not any(f.get("ax") for f in into if f["slice"] == 0)
+    size = (320, 180); step = [np.abs(studio.ren.draw(q, spec, size).astype(int) - studio.ren.draw(r, spec, size)).mean()
+                               for q, r in zip([last] + fading[:-1], fading)]
+    assert max(step) < 4 * np.median(step) + 1.0  # it fades, nothing jumps
+    b["tomogram"] = sb.tomogram_setting("shown")  # a slice that stays is the next part's own
+    assert not any(f.get("ax") for f in sb.build_plan(spec, ds).frames if f["part"] == b["id"])

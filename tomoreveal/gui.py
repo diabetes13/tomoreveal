@@ -1224,8 +1224,11 @@ def build_gui(args):
                 flip_spec(s, before.shape, toggled); s.pop("flip", None)
                 if axes:
                     s["flip"] = list(axes)
-            self._grid_kept = True
-            return [self._refind(fix, "flip") for fix in fixes][0]
+            self._grid_kept = True; lost = [self._refind(fix, "flip") for fix in fixes][0]
+            if len(toggled) % 2 and self.spec.get("models"):  # 25 Dec 2026: a fitted model was left out of its density without a word
+                lost = " ".join(t for t in (lost, "The volume is now a mirror image of what it was. Models keep their hand, so they no "
+                                                  "longer fit: check them, and place them again.") if t)
+            return lost
 
         def _object_points(self, move, ds=None, spec=None, seen=None):
             """(ref, field, new xyz) of every object in focus: one of its voxels, moved by move({"x","y","z"}). ds: the

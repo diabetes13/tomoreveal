@@ -81,7 +81,10 @@ class Preflight(QtW.QWidget):
         else:
             out.append(("parts", "ok", "All parts can be drawn.", None, None))
         from . import overlays as ov
-        if ov.voxel_size(sp, w.st.ds):
+        if ov.voxel_size(sp, w.st.ds) and ov.voxel_in_doubt(sp, w.st.ds):  # 25 Dec 2026: it said "known"
+            out.append(("voxel", "warn", "The file says 1 Å per voxel, which is probably wrong. The scale bar would be wrong too.",
+                        "Set the voxel size", self._voxel))
+        elif ov.voxel_size(sp, w.st.ds):
             out.append(("voxel", "ok", "The voxel size is known (scale bar, depth).", None, None))
         else:
             out.append(("voxel", "warn", "The voxel size is not known: no scale bar and no depth in nm.", "Set the voxel size",

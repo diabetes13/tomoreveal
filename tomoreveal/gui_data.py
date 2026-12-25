@@ -132,7 +132,8 @@ class DataPanel(QtW.QWidget):
         for a, tip in (("x", "left and right"), ("y", "front and back"), ("z", "top and bottom: the slices in the other order")):
             cb = QtW.QCheckBox(a.upper()); cb.setToolTip(f"Show the tomogram and the segmentation flipped in {a.upper()} ({tip}), for "
                                                          "example when it looks mirrored compared with another program. "
-                                                         "Your files are not changed. Arrows, frames and close-ups move along.")
+                                                         "Your files are not changed. Arrows, frames and close-ups move along. "
+                                                         "Models keep their hand: they no longer fit a mirrored volume.")
             cb.clicked.connect(lambda _=False: self.flip_changed()); fl.addWidget(cb); self.flip_cb[a] = cb
         fl.addStretch(1)
         self.size_w = QtW.QWidget(); sv = QtW.QVBoxLayout(self.size_w); sv.setContentsMargins(0, 0, 0, 0)

@@ -392,6 +392,25 @@ def pictures_to_movie(folder, fps, start=1, out=None):
     return out
 
 
+def _true_size(path, d, vox, r):
+    """The object's file, or a copy of it in the size it has with today's voxel size. The files are in Å, by the voxel size
+    known when the scene was sent (25 Dec 2026: set or corrected since then, the object came back 10 times too small)."""
+    try:
+        was = float(d.get("angstrom") or 0)
+    except (TypeError, ValueError):
+        was = 0.0
+    k = float(vox) * r / was if vox and np.isfinite(was) and was > 0 else 1.0
+    if abs(k - 1.0) < 1e-3:
+        return path
+    try:
+        pts, tri = BS.read_ply(path)
+    except (OSError, ValueError):
+        raise UserError(f"{os.path.basename(path)} could not be read. Send the objects from Blender again.") from None
+    new = BS.free_name(os.path.dirname(path), os.path.splitext(os.path.basename(path))[0] + "_sized", ".ply")
+    BS.write_ply(new, pts * k, tri)
+    return new
+
+
 def models_of_back(d, folder, shape, vox=None):
     """[(model settings, colour "#rrggbb")] of the objects sent: each a mesh model at the place it had in Blender. vox: the
     shown voxel size (Å), to keep them inside the volume as every model is (else each Undo would only undo that)."""
@@ -404,6 +423,7 @@ def models_of_back(d, folder, shape, vox=None):
             raise UserError("The objects from Blender could not be read. Send them again.") from None
         if not os.path.isfile(path):
             raise UserError(f"{fn} is missing beside the file Blender wrote. Keep them together.")
+        path = _true_size(path, d, vox, r)
         m = M.new_model(path, str(o.get("name") or "From Blender")); m["place"] = dict(centre=at, rot=[1.0, 0.0, 0.0, 0.0], on=None); m["marker"] = "none"
         if vox:
             half = (lambda b: (np.array(b[1::2]) - np.array(b[0::2])) / 2.0 / float(vox))(M.read(path).mesh.bounds)

@@ -285,8 +285,8 @@ def voxel_problem(win):
     v = ov.voxel_size(win.spec, win.st.ds)
     if not v:
         return "The voxel size is not known, so there is no scale bar and no depth in nm."
-    if abs(float(v) - 0.1) < 1e-6:
-        return "The file says 1 Å per voxel. The scale bar will be wrong."
+    if ov.voxel_in_doubt(win.spec, win.st.ds):
+        return "The file says 1 Å per voxel, which is probably wrong. Type the real size, or the scale bar will be wrong."
     return None
 
 

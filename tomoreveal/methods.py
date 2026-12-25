@@ -55,9 +55,36 @@ def _with_fingerprints(srcs):
 
 # ---- the values ----
 def _voxel(spec, ds):
-    from .overlays import voxel_size, suspicious_voxel
+    from .overlays import voxel_in_doubt, voxel_size
     v = voxel_size(spec, ds)
-    return None if (v is None or ((spec.get("data") or {}).get("voxel_size_nm") is None and suspicious_voxel(v))) else float(v)
+    return None if v is None or voxel_in_doubt(spec, ds) else float(v)
+
+
+def _seen(spec, ds):
+    """Keys of the structures and models that show in some frame of the movie, or None when that can't be worked out (then
+    the eyes of the whole movie decide). 25 Dec 2026: surfaces were described in a movie of slices alone."""
+    import copy
+    from .look import closeup_factor
+    from .parts import target_items
+    from .storyboard import build_plan
+    try:
+        frames = build_plan(copy.deepcopy(dict(spec, annotations=[])), ds).frames
+        left = {c["key"] for c in ds.classes.values()}; out = set()
+        for s in frames:
+            if not left:
+                break
+            if s.get("card") or not s.get("reveal"):
+                continue
+            vis, pop = s.get("vis") or {}, s.get("pop") or {}; focus = {}
+            for k, c in target_items(s.get("target")):
+                focus.setdefault(k, []).append(c)
+            for k in list(left):
+                w = max(closeup_factor(s, k, c) for c in focus.get(k) or [None])
+                if w * (1.0 - float(vis.get(k, 0.0))) * float(pop.get(k, 1.0)) > 0.02:
+                    out.add(k); left.discard(k)
+    except (UserError, AttributeError, KeyError, IndexError, TypeError, ValueError, OSError):
+        return None
+    return out if frames else None
 
 
 def _num(x):
@@ -79,13 +106,13 @@ def _part_looks(spec):
     return [p["look"] for p in _on(spec) if isinstance(p.get("look"), dict)]
 
 
-def _shown_structures(spec, ds):
-    """[(id, name, key)] of the segmented structures the movie draws (a model has a sentence of its own)."""
+def _shown_structures(spec, ds, seen=None):
+    """[(id, name, key)] of the segmented structures the movie draws (a model has a sentence of its own). seen: of _seen."""
     from .parts import class_spec
     out = []
     for k in sorted(getattr(ds, "meshes", {}) or {}):
         c = class_spec(spec, ds, k)
-        if c.get("show", True) and ds.classes[k].get("kind") != "model":
+        if c.get("show", True) and ds.classes[k].get("kind") != "model" and (seen is None or ds.classes[k]["key"] in seen):
             out.append((k, c.get("name") or ds.classes[k]["name"], ds.classes[k]["key"]))
     return out
 
@@ -135,10 +162,10 @@ def _blurred(level):
     return f"the mask first blurred (Gaussian, σ = {s:g} voxel{'s' if s != 1 else ''}) and {SOFTEN_STEPS[int(level)]} more smoothing steps" if s else "the mask not blurred"
 
 
-def _speck_words(spec, ds):
+def _speck_words(spec, ds, seen=None):
     """'Objects smaller than 30 voxels (2 080 nm³) were left out of A and B.' for each size, or nothing (2026-12-24)."""
     by = {}
-    for k, name, _ in _shown_structures(spec, ds):
+    for k, name, _ in _shown_structures(spec, ds, seen):
         n = int(ds.param(k, "min_object_voxels") or 0)
         if n > 1:
             by.setdefault(n, []).append(name)
@@ -149,11 +176,11 @@ def _speck_words(spec, ds):
     return out
 
 
-def _surface_words(spec, ds):
+def _surface_words(spec, ds, seen=None):
     """', with 15 Taubin smoothing steps' and what else decides the surfaces (+ exceptions per structure) and the flat-sheet clause."""
     from collections import Counter
     from .volumes import FLAT
-    shown = _shown_structures(spec, ds)
+    shown = _shown_structures(spec, ds, seen)
     if not shown:
         return None, None
     sm = {k: ds.param(k, "smoothing") for k, _, _ in shown}
@@ -194,11 +221,11 @@ def _surface_words(spec, ds):
     return f"{how}, {main}", flat
 
 
-def _part_surface_words(spec, ds):
+def _part_surface_words(spec, ds, seen=None):
     """2026-12-24: the membranes a part draws smoother than the movie does, or as flat sheets (a model, not the data)."""
     from .look import is_membrane
     from .volumes import FLAT
-    out = []; shown = _shown_structures(spec, ds)
+    out = []; shown = _shown_structures(spec, ds, seen)
     for level in sorted({lk["soften"] for lk in _part_looks(spec) if isinstance(lk.get("soften"), int)}):
         names = [n for k, n, key in shown if is_membrane(spec, key, n) and ds.param(k, "soften") not in (level, FLAT)]
         if names:
@@ -223,28 +250,30 @@ def _encoding_words(spec):
 
 def paragraph(spec, ds, srcs=None):
     """The methods paragraph for this movie (plain text, one paragraph)."""
-    s = [f"Movies were made with TomoReveal {__version__}."]
+    s = [f"Movies were made with TomoReveal {__version__}."]; seen = _seen(spec, ds)
     if getattr(ds, "shape", None) is not None:
         nz, ny, nx = ds.shape; vox = _voxel(spec, ds)
         grid = f"{nx} × {ny} × {nz} voxels, {(_angstrom(vox) if vox else BLANK)} Å per voxel"
         b = int(spec.get("bin") or 1)
         if getattr(ds, "stretch", None):  # 24 Dec 2026
-            grid += f", interpolated from voxels of {' × '.join(f'{v:.4g}' for v in ds.file_sizes)} Å"
+            grid += f", interpolated from voxels of {' × '.join(f'{v * _typed_by(spec, ds, vox):.4g}' for v in ds.file_sizes)} Å"
         if b > 1 and getattr(ds, "tomo", None) is not None:  # Size: half / quarter
             grid += f", the mean of {b} × {b} × {b} voxels of the file"
         tw = _tomogram_words(spec, ds)
         if tw is not None:
             s.append(f"The tomogram ({grid}) was shown as {tw}." if tw != "not shown" else f"The tomogram ({grid}) was not shown.")
-    main, flat = _surface_words(spec, ds)
+        s += _flip_words(spec)
+    main, flat = _surface_words(spec, ds, seen)
     if main is not None:
         segs = [x["name"] for x in srcs or [] if x["kind"].startswith("segmentation")]
         files = " and ".join(segs) if segs else BLANK
         s.append(f"Surfaces were made from {files} by marching cubes{main}" + (f"; {flat}." if flat else "."))
-        s += _speck_words(spec, ds); s += _part_surface_words(spec, ds)
-    s += _colour_words(spec, ds)  # PLAN-3.7 12
-    s += _model_words(spec, ds)  # PLAN-3.7 14
+        s += _speck_words(spec, ds, seen); s += _part_surface_words(spec, ds, seen)
+    s += _colour_words(spec, ds, seen)  # PLAN-3.7 12
+    s += _model_words(spec, ds, seen)  # PLAN-3.7 14
     s += _clip_words(spec, ds)  # PLAN-3.7 15
     s += _motion_words(spec)  # 2026-12-16
+    s += _moved_words(spec, ds, seen)  # 25 Dec 2026
     s += _look_words(spec, ds)  # PLAN-looks 12
     s += _fill_words(spec, ds)  # PLAN-looks 10.7
     o = spec.get("output") or {}; size = o.get("size") or [None, None]
@@ -253,6 +282,55 @@ def paragraph(spec, ds, srcs=None):
              f"{' with motion blur' if o.get('motion_blur') else ''} and encoded as "
              f"{_encoding_words(spec)}.")
     return " ".join(s)
+
+
+def _typed_by(spec, ds, vox):
+    """How much larger the typed voxel size is than the file's (1: nothing typed): the file's three sizes go with it."""
+    if not vox or not (spec.get("data") or {}).get("voxel_size_nm"):
+        return 1.0
+    return vox / (int(spec.get("bin") or 1) * min(ds.file_sizes))
+
+
+def _flip_words(spec):
+    """25 Dec 2026: a volume shown flipped: along one or three axes it is a mirror image, along two only turned."""
+    axes = [a.upper() for a in "xyz" if a in (spec.get("flip") or ())]
+    if not axes:
+        return []
+    along = f"along {_and(axes)}"
+    return [f"The volume was shown mirrored {along} compared with the files, which reverses its handedness." if len(axes) % 2 else
+            f"The volume was shown turned by 180° compared with the files (flipped {along}; its handedness is unchanged)."]
+
+
+def _moved_words(spec, ds, seen=None):
+    """25 Dec 2026: objects and models drawn away from their places in the data, said so nobody takes them for data."""
+    from . import models as M
+    from .model_steps import movie_place, places_of
+    from .objects import move_of
+    from .parts import class_spec
+    classes = {c["key"]: class_spec(spec, ds, k).get("name", c.get("name", c["key"])) for k, c in (getattr(ds, "classes", None) or {}).items()}
+    names = {M.key_of(m): os.path.basename(m.get("path") or "") or BLANK for m in M.models_of(spec)}; out, objs = [], []
+    for p in _on(spec):
+        mv = move_of(p)
+        if mv is not None and mv["move"]["kind"] != "fade":
+            objs += [k for k, _c in mv["items"] if k not in objs and (seen is None or k in seen)]
+    if objs:
+        out.append(f"Objects of {_and([classes.get(k, names.get(k, BLANK)) for k in objs])} were turned or moved away from their places for the "
+                   "movie only; their places there are not those in the data.")
+    if getattr(ds, "shape", None) is None:
+        return out
+    for key, name in names.items():
+        if seen is not None and key not in seen:
+            continue
+        own = [q[key] for q in map(places_of, _on(spec)) if key in q]; base = movie_place(spec, key, ds.shape) if own else None
+        if not own or base is None:
+            continue
+        def far(q):
+            return any(abs(float(a) - float(b)) > 1e-3 for f in ("centre", "rot") for a, b in zip(q.get(f) or (), base.get(f) or ()))
+        sizes = sorted({round(M.scale_of(q), 3) for q in own} - {round(M.scale_of(base), 3)})
+        if any(far(q) for q in own) or sizes:
+            out.append(f"The model {name} was moved or turned in parts of the movie for illustration" +
+                       (f", and shown there at {_and([f'{v:.3g}' for v in sizes])} times its real size (not to scale)" if sizes else "") + ".")
+    return out
 
 
 def _motion_words(spec):
@@ -330,14 +408,32 @@ def _fit_words(spec, fit):
     return f", fitted into one object of {sname} by the overlap of their shapes{how}" + (", then moved by hand" if fit.get("moved") else "")
 
 
-def _model_words(spec, ds):
+def _resolution_words(spec, m):
+    """'2 Å resolution', or for a long model '8 Å resolution, and at 2 Å where seen close up' (25 Dec 2026: its surface
+    from afar is coarser than the one chosen: models.far_resolution)."""
+    from . import models as M
+    from .frame_passes import model_forms_of
+    lk = m.get("look") or {}; near = float(lk.get("resolution") or M.RESOLUTION)
+    try:
+        far = float(M.far_resolution(M.read(m["path"]), lk))
+    except (UserError, OSError, KeyError, ValueError):
+        return f"{near:g} Å resolution"
+    if far <= near * 1.02:
+        return f"{near:g} Å resolution"
+    shots = [p for p in _on(spec) if p.get("type") not in ("card", "clip")]
+    if shots and all(model_forms_of(p).get(M.key_of(m)) == "far" for p in shots):
+        return f"{far:.3g} Å resolution"
+    return f"{far:.3g} Å resolution, and at {near:g} Å where seen close up"
+
+
+def _model_words(spec, ds, seen=None):
     """PLAN-3.7 14: one sentence per model shown: its file, how it was drawn, how it was placed."""
     from . import models as M
     from .frame_passes import model_forms_of
     from .model_detail import close_of
     from .parts import class_spec
     shown = {c["key"] for k, c in (getattr(ds, "classes", None) or {}).items()
-             if c.get("kind") == "model" and class_spec(spec, ds, k).get("show", True)}
+             if c.get("kind") == "model" and class_spec(spec, ds, k).get("show", True) and (seen is None or c["key"] in seen)}
     out = []
     for m in M.models_of(spec):
         if M.key_of(m) not in shown:
@@ -345,8 +441,7 @@ def _model_words(spec, ds):
         name = os.path.basename(m.get("path") or "") or BLANK; lk = m.get("look") or {}
         if m.get("kind") == "atoms":
             how = {"tube": "a tube through the backbone (Cα atoms)", "balls": "atoms as balls"}.get(
-                lk.get("draw"), f"a molecular surface at {float(lk.get('resolution') or M.RESOLUTION):g} Å resolution "
-                                "(the sum of a Gaussian for each atom)")
+                lk.get("draw"), f"a molecular surface at {_resolution_words(spec, m)} (the sum of a Gaussian for each atom)")
             what = f"The atomic model {name} was drawn as {how}"
             close = close_of(lk, "atoms")[0]
             if close in FORMS:
@@ -407,7 +502,7 @@ def _look_words(spec, ds):
     if any(painted):  # PLAN-looks 12 (Painted)
         out.append("Surfaces were drawn in a painted style: their texture and darker edges are for illustration and do not "
                    "show density.")
-    if float(L.get("glow", 0.0) or 0.0) > 0:  # PLAN-looks 9.5 (Wax)
+    if any(float(x.get("glow", 0.0) or 0.0) > 0 for x in [L] + [lk.part_style35(spec, own) for own in _part_looks(spec)]):  # 9.5 (Wax)
         out.append("Thin parts of the structures were drawn lighter, as if light shone through them; this is for "
                    "illustration and does not show density.")
     return out
@@ -473,7 +568,7 @@ def _fill_shown(fl):
         kinds.pop() if len(kinds) == 1 else "", "filled with colour")
 
 
-def _colour_words(spec, ds):
+def _colour_words(spec, ds, seen=None):
     """PLAN-3.7 12: one sentence per structure coloured by a measurement (in the whole movie or in some part), with the
     range its colour ramp spans (as the colour key shows it)."""
     from . import surface_styles as ss
@@ -483,16 +578,18 @@ def _colour_words(spec, ds):
     styles = [None] + [own.get("styles") for own in _part_looks(spec)]
     vox = _voxel(spec, ds); nm = vox / 10.0 if vox else None
     names = {c["key"]: class_spec(spec, ds, kk).get("name", c.get("name", c["key"])) for kk, c in classes.items()}
-    out, seen = [], set()
+    out, done = [], set()
     for kk, c in classes.items():
+        if not class_spec(spec, ds, kk).get("show", True) or (seen is not None and c["key"] not in seen):
+            continue  # (25 Dec 2026: a structure that never shows)
         for own in styles:
             cb = ss.colour_of(style_of(spec, c["key"], own))
             if cb is None:
                 continue
             sig = (c["key"], tuple(sorted((k, str(v)) for k, v in cb.items())))
-            if sig in seen:
+            if sig in done:
                 continue
-            seen.add(sig)
+            done.add(sig)
             mesh = (getattr(ds, "meshes", None) or {}).get(kk)
             if mesh is None:
                 continue

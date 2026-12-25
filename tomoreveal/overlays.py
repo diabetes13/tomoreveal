@@ -222,6 +222,14 @@ def suspicious_voxel(vox):
     return not vox or abs(float(vox) - 1.0) < 1e-6
 
 
+def voxel_in_doubt(spec, ds):
+    """True when the file's voxel size is missing or the usual placeholder and nobody typed one. (25 Dec 2026: the size as
+    shown was asked, so a placeholder of 1 Å counted as real 2 Å at half size.)"""
+    if (spec.get("data") or {}).get("voxel_size_nm"):
+        return False
+    return suspicious_voxel(float(ds.vox) / shown_bin(spec) if ds.vox else None)
+
+
 def nice_lengths(lo, hi):
     """'Nice' lengths 1, 2, 5 x 10^n between lo and hi (nm), largest last."""
     out = []
@@ -584,8 +592,7 @@ class Painter:
                 yy = y
                 for (n, c, a), hh in zip(g, hs):
                     if a >= 0.999:
-                        self.d.rectangle([x, yy + px * 0.15, x + px * 0.95, yy + px * 1.1], fill=c,
-                                         outline=None if box else ((0, 0, 0) if light else (255, 255, 255)))
+                        self._swatch(self.d, x, yy, px, c, None if box else ((0, 0, 0) if light else (255, 255, 255)))
                         if n in blocks:
                             blocks[n].draw(self.layer, x + px * 1.5, yy, fg, stroke=kw.get("stroke_width", 0), stroke_fill=kw.get("stroke_fill"))
                         else:
@@ -596,14 +603,25 @@ class Painter:
                 x += gw + gap
         self._record("legend", x0, y0, bw, bh, shown and bool(rows))
 
+    @staticmethod
+    def _swatch(d, x, y, px, colour, edge):
+        """A legend row's square; a list of colours (a structure coloured by a measurement) as a piece of its ramp."""
+        box = [x, y + px * 0.15, x + px * 0.95, y + px * 1.1]
+        if isinstance(colour, list):
+            n = len(colour); w = (box[2] - box[0]) / n
+            for i, c in enumerate(colour):
+                d.rectangle([x + i * w, box[1], x + (i + 1) * w, box[3]], fill=c)
+            if edge is not None:
+                d.rectangle(box, outline=edge)
+            return
+        d.rectangle(box, fill=colour, outline=edge)
+
     def _faded_row(self, x, y, px, name, colour, a, fg, f, box, light, kw, blk=None):
-        from PIL import Image, ImageColor, ImageDraw
-        c = ImageColor.getrgb(colour)[:3] if isinstance(colour, str) else tuple(colour)[:3]
+        from PIL import Image, ImageDraw
         X, Y = int(math.floor(x)) - 2, int(math.floor(y)) - 2; dx, dy = x - X, y - Y  # same sub-pixel place as a full row
         w = int(dx + px * 1.5 + (blk.width if blk is not None else self.d.textlength(name, font=f)) + px + 4); h = int(dy + px * 1.6 + 4)
         sub = Image.new("RGBA", (w, h), (0, 0, 0, 0)); d = ImageDraw.Draw(sub)
-        d.rectangle([dx, dy + px * 0.15, dx + px * 0.95, dy + px * 1.1], fill=c + (255,),
-                    outline=None if box else ((0, 0, 0) if light else (255, 255, 255)))
+        self._swatch(d, dx, dy, px, colour, None if box else ((0, 0, 0) if light else (255, 255, 255)))
         if blk is not None:  # (13.2: styled words or a font of its own stay so while the row fades)
             blk.draw(sub, dx + px * 1.5, dy, fg, stroke=kw.get("stroke_width", 0), stroke_fill=kw.get("stroke_fill"))
         else:
@@ -612,35 +630,51 @@ class Painter:
         region = self.layer.crop((X, Y, X + w, Y + h)); self.layer.paste(Image.alpha_composite(region, sub), (X, Y))
 
     def colour_key(self, item, entries, shown, below=None):
-        """PLAN-3.7 12: entries = [(title, lo, hi, colour_at(t) -> rgb 0..1)]: one bar per structure coloured by a
-        measurement, its name and units above, its lowest and highest value under the ends. Its own place is under the
+        """PLAN-3.7 12: entries = [(title, lo, hi, colour_at(t) -> rgb 0..1, there)]: one bar per structure coloured by a
+        measurement (there 0..1: how far its structure is in this part; its bar fades, then its place closes), its name and units above, its lowest and highest value under the ends. Its own place is under the
         legend (below: the legend's lower edge, when the legend is shown at its own place)."""
-        entries = [(one_line(e[0]), *e[1:]) for e in entries]
+        entries = [(one_line(e[0]), *e[1:4], float(e[4]) if len(e) > 4 else 1.0) for e in entries]
+        entries = [e for e in entries if e[4] > 0.002]
         s = _size(item); px = self.px * s; f = self._font_exact(px * 0.9); fs = self._font_exact(px * 0.8)
         if item.get("font"):  # 13.2: a font of its own
             from .fonts import face
             f, fs = face(item["font"], round(px * 0.9))[0], face(item["font"], round(px * 0.8))[0]
         bar_w, bar_h = px * 9.0, px * 0.7; step = px * 3.3
-        tw = max([self.d.textlength(t, font=f) for t, _, _, _ in entries] or [0])
-        bw = max(bar_w, tw) + px * 1.2; bh = step * len(entries) + px * 0.4
+        tw = max([self.d.textlength(e[0], font=f) for e in entries] or [0])
+        bw = max(bar_w, tw) + px * 1.2; bh = step * sum(min(1.0, 2.0 * e[4]) for e in entries) + px * 0.4
         x0, y0 = place(item, bw, bh, self.W, self.H, (self.W - px * 0.6 - bw, (below + px * 0.5) if below is not None else px * 0.6))
         if shown and entries:
             if item.get("box", True):
                 self.d.rounded_rectangle([x0, y0, x0 + bw, y0 + bh], radius=px * 0.5, fill=self._back(item.get("box_opacity", 0.47)))
             y = y0 + px * 0.3
-            for title, lo, hi, at in entries:
+            for title, lo, hi, at, there in entries:
                 x = x0 + px * 0.6
-                self.d.text((x, y), title, fill=self.fg, font=f)
-                yb = y + px * 1.25; n = max(2, int(bar_w))
-                for i in range(n):
-                    r, g, b = at(i / (n - 1))
-                    self.d.line([(x + bar_w * i / (n - 1), yb), (x + bar_w * i / (n - 1), yb + bar_h)],
-                                fill=(int(r * 255), int(g * 255), int(b * 255), 255), width=max(1, int(math.ceil(bar_w / n)) + 1))
-                lt, ht = _short(lo), _short(hi)
-                self.d.text((x, yb + bar_h + px * 0.1), lt, fill=self.fg, font=fs)
-                self.d.text((x + bar_w - self.d.textlength(ht, font=fs), yb + bar_h + px * 0.1), ht, fill=self.fg, font=fs)
-                y += step
+                if there < 0.999:  # leaving or coming: first its picture, then its place
+                    self._faded_key(x, y, px, title, lo, hi, at, max(0.0, 2.0 * there - 1.0), f, fs, bar_w, bar_h)
+                    y += step * min(1.0, 2.0 * there); continue
+                self._key_bar(self.d, x, y, px, title, lo, hi, at, f, fs, bar_w, bar_h); y += step
         self._record("colour_key", x0, y0, bw, bh, shown and bool(entries))
+
+    def _faded_key(self, x, y, px, title, lo, hi, at, a, f, fs, bar_w, bar_h):
+        from PIL import Image, ImageDraw
+        if a <= 0.002:
+            return
+        X, Y = int(math.floor(x)) - 2, int(math.floor(y)) - 2
+        w = int(max(bar_w, self.d.textlength(title, font=f)) + px + 6); h = int(px * 3.3 + 6)
+        sub = Image.new("RGBA", (w, h), (0, 0, 0, 0)); self._key_bar(ImageDraw.Draw(sub), x - X, y - Y, px, title, lo, hi, at, f, fs, bar_w, bar_h)
+        sub.putalpha(sub.getchannel("A").point(lambda v: int(round(v * a))))
+        region = self.layer.crop((X, Y, X + w, Y + h)); self.layer.paste(Image.alpha_composite(region, sub), (X, Y))
+
+    def _key_bar(self, d, x, y, px, title, lo, hi, at, f, fs, bar_w, bar_h):
+        d.text((x, y), title, fill=self.fg, font=f)
+        yb = y + px * 1.25; n = max(2, int(bar_w))
+        for i in range(n):
+            r, g, b = at(i / (n - 1))
+            d.line([(x + bar_w * i / (n - 1), yb), (x + bar_w * i / (n - 1), yb + bar_h)],
+                   fill=(int(r * 255), int(g * 255), int(b * 255), 255), width=max(1, int(math.ceil(bar_w / n)) + 1))
+        lt, ht = _short(lo), _short(hi)
+        d.text((x, yb + bar_h + px * 0.1), lt, fill=self.fg, font=fs)
+        d.text((x + bar_w - d.textlength(ht, font=fs), yb + bar_h + px * 0.1), ht, fill=self.fg, font=fs)
 
     def axes(self, item, dirs, shown):
         """The orientation marker (3.6): dirs = {"x"|"y"|"z": (right, up, towards the viewer)} of the tomogram's axes as

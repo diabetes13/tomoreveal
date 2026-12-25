@@ -7,6 +7,7 @@ spec["classes"][key]["style"] = {"kind": "normal" | "cartoon" | "dots" | "glossy
 The "default" lighting preset is the lighting of every earlier version, so old movies look the same.
 """
 import copy
+import functools
 import math
 import os
 
@@ -710,18 +711,39 @@ GREY_SET = ("#4e79a7", "#e15759", "#59a14f", "#f28e2b", "#b07aa1", "#76b7b2", "#
 
 def grey_colour(spec, ds, k):
     """A colour for structure k when its own colour is grey (white, grey or black), else None: the n-th grey structure
-    gets the n-th colour of GREY_SET, so each one differs from the others."""
-    import colorsys
+    gets the n-th colour of GREY_SET, or, when another structure has that one already, the colour farthest from all of
+    them (25 Dec 2026: labels 1 and 10 of a file without colours were the same blue)."""
     from .common import hex2rgb
     from .parts import class_spec
-
-    def grey(kk):
-        r, g, b = hex2rgb(class_spec(spec, ds, kk).get("color", ds.classes[kk]["color"]))
-        return colorsys.rgb_to_hsv(r, g, b)[1] < GREY_SATURATION
-    if not grey(k):
+    ids = [kk for kk in sorted(ds.classes, key=lambda x: (str(type(x)), x)) if not ds.classes[kk].get("background")]
+    if k not in ids:
         return None
-    greys = [kk for kk in sorted(ds.classes, key=lambda x: (str(type(x)), x)) if not ds.classes[kk].get("background") and grey(kk)]
-    return hex2rgb(GREY_SET[greys.index(k) % len(GREY_SET)]) if k in greys else None
+    col = _for_greys(tuple(str(class_spec(spec, ds, kk).get("color", ds.classes[kk]["color"])) for kk in ids))[ids.index(k)]
+    return None if col is None else hex2rgb(col)
+
+
+SAME_COLOUR = 0.12  # colours nearer than this (RGB, 0..1) are taken for one
+
+
+@functools.lru_cache(maxsize=64)
+def _for_greys(colours):
+    """The colour each grey one of these gets (None for the others)."""
+    import colorsys
+    from .common import CLEAR_COLOURS, PALETTE, hex2rgb
+    grey = [colorsys.rgb_to_hsv(*hex2rgb(c))[1] < GREY_SATURATION for c in colours]
+    used = [np.array(hex2rgb(c)) for c, g in zip(colours, grey) if not g]; out, n = [], 0
+
+    def apart(c):
+        return min([float(np.linalg.norm(np.array(hex2rgb(c)) - u)) for u in used] or [9.0])
+    pool = [c for c in (*GREY_SET, *CLEAR_COLOURS, *PALETTE) if colorsys.rgb_to_hsv(*hex2rgb(c))[1] >= GREY_SATURATION]
+    for g in grey:
+        if not g:
+            out.append(None); continue
+        c = GREY_SET[n % len(GREY_SET)]; n += 1
+        if apart(c) < SAME_COLOUR:
+            c = max(pool, key=apart)
+        used.append(np.array(hex2rgb(c))); out.append(c)
+    return tuple(out)
 
 
 def watercolour(rgb):

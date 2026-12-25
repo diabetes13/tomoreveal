@@ -177,7 +177,7 @@ def test_methods_say_what_the_colours_show(data):
     text = methods.paragraph(spec, data)
     lo, hi = min(ss.object_sizes(data, _ids(data)["vesicles"], False, 1.0).values()), \
         max(ss.object_sizes(data, _ids(data)["vesicles"], False, 1.0).values())
-    assert f"Colours of vesicles show the size of each object (the mean of the two longest sides of its box along X, Y and Z) ({lo:.0f}–{hi:.0f} nm, viridis colour ramp)." in text
+    assert f"Colours of vesicles show the size of each object (its length along its own long axis) ({lo:.0f}–{hi:.0f} nm, viridis colour ramp)." in text
     assert "Colours of membrane show the distance to particles (0–25 nm, viridis colour ramp)." in text
     assert "Colours of" not in methods.paragraph(tr.default_spec(data), data)
 

@@ -2110,7 +2110,13 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         e, tgt, mode = float(s["e"]), s["target"], s["others"]
         focused = {k for k, _ in self._focus_items(tgt)}
         keep = mode == "keep" if not isinstance(mode, dict) else others_of(mode) == ("keep", 1.0)
+        from .surface_styles import ramp_colour  # PLAN-3.7 12
+        cks = getattr(self, "_cb_keys", {})
+
         def legend_colour(kk):
+            ck = cks.get(ds.classes[kk]["key"])
+            if ck is not None:  # (25 Dec 2026: coloured by a measurement: a piece of its ramp, not a colour nothing has)
+                return ["#%02x%02x%02x" % tuple(int(round(255 * v)) for v in ramp_colour(ck["cb"], t)) for t in (0.0, 0.25, 0.5, 0.75, 1.0)]
             c = getattr(self, "_legend_col", {}).get(kk)
             return "#%02x%02x%02x" % tuple(int(round(255 * v)) for v in c) if c is not None else \
                 class_spec(spec, ds, kk).get("color", ds.classes[kk]["color"])
@@ -2162,10 +2168,12 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                              (("x", np.array([1.0, 0, 0])), ("y", np.array([0, 1.0, 0])), ("z", np.array([0, 0, 1.0])))}, True)
         else:
             P.axes(ax_item, {}, False)
-        from .surface_styles import ramp_colour  # PLAN-3.7 12: the colour key, in the legend's order
-        order = [ds.classes[kk]["key"] for kk in ov.legend_order(spec, ds, self.actors)]
-        cks = getattr(self, "_cb_keys", {})
-        P.colour_key(items["colour_key"], [(cks[k]["title"], cks[k]["lo"], cks[k]["hi"], lambda t, cb=cks[k]["cb"]: ramp_colour(cb, t))
+        # the colour key, in the legend's order; a structure hidden in this part takes its bar along (25 Dec 2026)
+        order, there = [], {}
+        for kk in ov.legend_order(spec, ds, self.actors):
+            key = ds.classes[kk]["key"]; go, hid = leaves(kk); gone = go and (hid or others_of(mode)[1] <= 0.0)
+            there[key] = (1.0 - pvis.get(key, 0.0)) * (1.0 - min(1.0, e) if gone else 1.0); order.append(key)
+        P.colour_key(items["colour_key"], [(cks[k]["title"], cks[k]["lo"], cks[k]["hi"], lambda t, cb=cks[k]["cb"]: ramp_colour(cb, t), there[k])
                                            for k in order if k in cks], shown("colour_key", True),
                      below=(P.rects["legend"]["box"][3] if P.rects.get("legend", {}).get("shown") and items["legend"].get("x") is None
                             and items["legend"].get("anchor", "top-right") == "top-right" else None))

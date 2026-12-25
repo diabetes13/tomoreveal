@@ -3,8 +3,9 @@ whole thing"; no Qt).
 
 `spec["part_groups"]` = [{id, name, first, last, speed}]: the parts from `first` to `last` (part ids, in the movie's
 order) play at `speed` (1 = as set, 2 = twice as fast, 0.5 = half as fast). Each part keeps its own settings; the plan
-is made from a copy in which every length inside a group is divided by its speed (`with_speeds`). Clips play at
-their own speed (a video's frames are not stretched). A group whose first or last part is gone is left out."""
+is made from a copy in which every length inside a group is divided by its speed (`with_speeds`); the lengths the app
+chooses itself, such as an automatic flight, are divided in `build_plan`. Clips play at their own speed (a video's
+frames are not stretched). A group whose first or last part is gone is left out."""
 import copy
 import uuid
 
@@ -147,13 +148,19 @@ def _scaled(part, f, fps=30):
             p[k] = float(p[k]) * f
     if isinstance(p.get("transition"), (int, float)) and not isinstance(p.get("transition"), bool):
         p["transition"] = float(p["transition"]) * f
+    from .parts import shot_tomogram, step_of
+    tomo = shot_tomogram(p); p["tomogram"] = dict(tomo, fade=float(tomo["fade"]) * f)  # (E-11: with the usual 0.5 s too)
+    for w in p.get("waypoints") or []:  # (E-11: a path's pauses, and the time set for a stretch of it)
+        for k in ("pause", "seconds") if isinstance(w, dict) else ():
+            if isinstance(w.get(k), (int, float)) and not isinstance(w.get(k), bool):
+                w[k] = float(w[k]) * f
     t = p.get("transition_in")
     if isinstance(t, dict):
         for k in ("overlap_prev", "overlap_next"):
             if isinstance(t.get(k), (int, float)) and not isinstance(t.get(k), bool):
                 t[k] = float(t[k]) * f
-    if isinstance(p.get("step"), dict) and isinstance(p["step"].get("change"), (int, float)):
-        p["step"]["change"] = float(p["step"]["change"]) * f
+    if step_of(p) is not None:
+        p["step"]["change"] = step_of(p)["change"] * f
     for k in ("fade_in", "fade_out"):  # (cards)
         if isinstance(p.get(k), (int, float)) and not isinstance(p.get(k), bool):
             p[k] = float(p[k]) * f

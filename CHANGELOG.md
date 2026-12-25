@@ -20,6 +20,26 @@ them once, and they need to be fitted or placed again. A project with such a map
 that are shown flipped stay as they are; version 3.15.0 still calls a fitted model fitted while the volume is a mirror
 image. Movie pieces kept for reuse are made again once.
 
+- **Cuts, splitting and copying (2026-12-26)**, the third part of the fixes from that review:
+  - **A split part plays exactly as before the split**: a moving cut plays its move once over the two halves (each half
+    played the whole move), a cut of that part stays on in both, and an object the part turned stays as the second half left
+    it. A part put between the halves shows the cut where the first half stopped.
+  - **Duplicate, Next step and one close-up per object** keep the cuts that are on in the part only. A duplicate and the
+    close-ups per object get the part's arrows and texts too, as copies of their own, and a duplicate of a painted
+    cross-section gets a cut of its own.
+  - **One close-up per object** from the second half of a split close-up: the camera flies to every object, and each one
+    plays the whole movement over the length of that half. It jumped from object to object.
+  - **Next step** after a part with a moving cut: the cut stays where the part left it; it played its move again.
+  - **Cuts in this part**: a cut added to a part that had its own choice of cuts was never drawn there, and the only cut of
+    the movie could not be switched off in one part. A cut that was hidden by this in an older project now shows; switch
+    it off in the part's settings if you do not want it.
+  - **A group's speed** reaches all of its parts: automatic flights, pauses and times on a camera path, and the tomogram's
+    fade. Movies with a faster group get a little shorter, with a slower group a little longer. A copy of a group's last
+    part belongs to the group.
+  - **Painted cross-sections**: the depth fade follows the cut while it moves.
+  - "This also changes locked part 2" is no longer said for a cut that the locked part does not show.
+  - Projects with a split part whose cut or object moves, or with a moving cross-section, look different: they were wrong.
+
 - **Numbers and scientific statements are right (2026-12-26)**, the second part of the fixes from that review:
   - **Slides at an angle**: box and straight cuts and the clip box no longer move the plane that reveals the structures, and
     nothing below the clip box is drawn. Cuts that cut the slice cut the tilted slice too. Arrows appear when the plane

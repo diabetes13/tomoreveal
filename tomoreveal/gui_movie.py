@@ -245,7 +245,7 @@ class MovieEditor(QtC.QObject):
         nums = [i + 1 for i, p in enumerate(self.spec.get("shots") or []) if edits.part_locked(p)]
         if not nums:
             return
-        a = {k: v for k, v in old.items() if k not in self.MOVIE_WIDE}; b = {k: v for k, v in self.spec.items() if k not in self.MOVIE_WIDE}
+        a, b = (dict({k: v for k, v in s.items() if k not in self.MOVIE_WIDE}, cuts=None, part_groups=edits.locked_share(s)) for s in (old, self.spec))
         if a != b:
             which = f"locked part {nums[0]}" if len(nums) == 1 else "locked parts " + ", ".join(map(str, nums[:-1])) + f" and {nums[-1]}"
             self.win.say(f"This also changes {which}.")
@@ -728,18 +728,10 @@ class MovieEditor(QtC.QObject):
         """One close-up per object in focus, in a row (a quick tour); undo brings the single close-up back."""
         if self.is_locked(pid):
             return
-        i = [p["id"] for p in self.spec["shots"]].index(pid); p = self.spec["shots"][i]
-        items = sb.target_items(p.get("target"))
-        if len(items) < 2:
+        new = edits.closeup_each(self.spec, pid, self.win.parts_panel._name)
+        if not new:
             return
-        name = self.win.parts_panel._name; new = []
-        for key, comp in items:
-            q = copy.deepcopy(p); q["id"] = sb.new_id(); q["target"] = sb.make_target([(key, comp)])
-            q["caption"] = sb.closeup_caption([(key, comp)], name); new.append(q)
-        from .groups import replaced
-        replaced(self.spec, pid, [q["id"] for q in new])
-        self.spec["shots"][i:i + 1] = new
-        self.commit(select=new[0]["id"], show=new[0]["id"])
+        self.commit(select=new[0], show=new[0])
         self.win.say(f"{len(new)} close-ups, one for each object. Undo brings the single close-up back.", "ok")
 
     def move_by(self, pid, delta):

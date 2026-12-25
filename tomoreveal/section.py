@@ -46,8 +46,14 @@ def new_section(spec, grid, at=None, name=None):
     return part, cut
 
 
+def sharing(spec, part):
+    """The parts that show the same cut as this cross-section (itself, and the other pieces of a split one)."""
+    cid = (section_of(part) or {}).get("cut")
+    return [p for p in spec.get("shots") or [] if cid is not None and (section_of(p) or {}).get("cut") == cid]
+
+
 def set_depth(spec, part, depth):
-    """How far behind the cut things show (the slab keeps its front face where it is)."""
+    """How far behind the cut things show (the slab keeps its front face where it is); in every part that shares it."""
     from . import cuts as cm
     s = section_of(part)
     if s is None:
@@ -58,7 +64,8 @@ def set_depth(spec, part, depth):
         if p is not None:  # (the face nearer the camera, the top one, stays)
             c["plane"]["point"] = [float(v) for v in p + n * (w0 - depth) / 2.0]
         c["width"] = depth
-    s["depth"] = depth
+    for p in (part, *sharing(spec, part)):
+        section_of(p)["depth"] = depth
 
 
 def section_frames(spec, ds, frames, fr):
@@ -80,7 +87,7 @@ def section_frames(spec, ds, frames, fr):
             if pose.get("pos") is not None:
                 c = np.asarray(pose["c"], float); pose["pos"] = c + (np.asarray(pose["pos"], float) - c) * k
         f["pose"] = pose
-        cut = next((c for c in cm.active(spec, f, ds.shape) if c["id"] == section_of(p).get("cut")), None)
+        cut = next((c for c in cm.active(spec, f, ds.shape, cm.reach_of(spec, ds, f)) if c["id"] == section_of(p).get("cut")), None)
         if cut is None:
             continue
         cam, d, _, _ = frame_axes(fr, pose)

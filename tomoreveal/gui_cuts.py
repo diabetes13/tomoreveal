@@ -405,7 +405,7 @@ def part_rows(panel, pid, p, form):
         return copy.deepcopy(cur.get("cuts")) if isinstance(cur.get("cuts"), dict) else {}
 
     def store(d):
-        d = {k: v for k, v in d.items() if v}
+        d = {k: v for k, v in d.items() if v or (k == "on" and v is not None)}  # (an empty list: none of the movie's cuts)
         panel.set(pid, "cuts", d or None)
 
     def put(on, b):  # 2026-12-13: a cut limited to some parts gains or loses this part there

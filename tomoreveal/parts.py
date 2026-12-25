@@ -721,6 +721,8 @@ def new_step(base, camera):
         v = (base or {}).get(k)
         if k == "each" and isinstance(v, dict):
             v = {s: h for s, h in v.items() if h == "hide"}  # (a close-up's glass is its own)
+        if k == "cuts" and isinstance(v, dict):
+            v = {a: b for a, b in v.items() if a != "move"}  # (E-21: the move is over, the cut stays where it is)
         if v not in (None, {}, []):
             p[k] = copy.deepcopy(v)
     return p

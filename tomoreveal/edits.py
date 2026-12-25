@@ -3,6 +3,7 @@ Parts are always found by their id, never by their position in the list."""
 import copy
 
 from .common import UserError
+from .part_copies import came_from, closeup_each, joined  # noqa: F401
 from .parts import span_of
 from .storyboard import build_plan, main_range, merge_settings, migrate_spec, new_id
 
@@ -95,6 +96,16 @@ def locked_changes(old, new):
         elif k[0] != "label" and k not in ids_new:  # deleted (still locked when it went)
             out.append(k)
     return out
+
+
+def locked_share(spec):
+    """What each locked part has of the movie's cuts and groups: {id: (the cuts drawn in it, its speed)}. Their lists of
+    parts are left out: a copy of another part adds its name there (S-3), which changes nothing in a locked part."""
+    from .cuts import cuts_of, on_in
+    from .groups import speed_of
+    on = {p.get("id"): on_in(spec, p) for p in spec.get("shots") or [] if part_locked(p)}
+    return {pid: ([{k: v for k, v in c.items() if k != "only_in"} for c in cuts_of(spec) if c["id"] in ids], speed_of(spec, pid))
+            for pid, ids in on.items()}
 
 
 def put_back(old, new, changes):
@@ -212,7 +223,7 @@ def remove_part(spec, part_id):
 def duplicate_part(spec, part_id):
     i = _index(spec, part_id)
     p = copy.deepcopy(spec["shots"][i]); p["id"] = new_id(); p.pop("lock", None); p.pop("split_from", None)  # the copy can be changed
-    spec["shots"].insert(i + 1, p)
+    spec["shots"].insert(i + 1, p); came_from(spec, spec["shots"][i], [p], "duplicate")
     return spec
 
 
@@ -258,7 +269,7 @@ def split_part(spec, ds, part_id, frame):
     sg = next(sg for sg in plan.segments if sg["part"] == part_id and sg["phase"] == "main")
     m = max(1, round(plan.fps * max(0.1, secs)))  # its own frames: transitions may overlap its start (skip) or end
     j = frame - start + sg.get("skip", 0)
-    from .groups import replaced, speed_of
+    from .groups import speed_of
     speed = speed_of(spec, part_id)
     if abs(speed - 1.0) > 1e-9:  # 2026-12-23: in a faster or slower group the plan's frames are not the part's own
         if m < 2:
@@ -268,8 +279,7 @@ def split_part(spec, ds, part_id, frame):
         from .clips import split_at
         first, second = split_at(p, j / plan.fps)
         second["id"] = new_id(); second["split_from"] = p.get("split_from") or p["id"]
-        replaced(spec, part_id, [part_id, second["id"]])
-        spec["shots"][i:i + 1] = [first, second]
+        came_from(spec, p, [second], "split"); spec["shots"][i:i + 1] = [first, second]
         _split_annotations(spec, part_id, second["id"], plan.frames[frame].get("tp"))
         return spec
     first, second = copy.deepcopy(p), copy.deepcopy(p)
@@ -293,8 +303,7 @@ def split_part(spec, ds, part_id, frame):
         if n1 < least or n2 < least:
             raise UserError("Too close to the end of the part to split it there. Move the playhead a little further in.")
         first["seconds"] = n1 / plan.fps; second["seconds"] = n2 / plan.fps
-    replaced(spec, part_id, [part_id, second["id"]])
-    spec["shots"][i:i + 1] = [first, second]
+    came_from(spec, p, [second], "split"); spec["shots"][i:i + 1] = [first, second]
     _split_annotations(spec, part_id, second["id"], plan.frames[frame].get("tp"))
     return spec
 
@@ -331,7 +340,7 @@ def join_parts(spec, part_id):
             p.pop("span")  # the whole part again
     if not p.get("span") and not any(x.get("split_from") == (p.get("split_from") or p["id"]) for x in spec["shots"] if x is not q):
         p.pop("split_from", None)
-    del spec["shots"][i + 1]
+    del spec["shots"][i + 1]; joined(spec, p["id"], q["id"])
     _join_annotations(spec, p["id"], q["id"], T)
     return spec
 

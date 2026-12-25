@@ -18,6 +18,8 @@ code, and a scientist's movies from real sessions) went through the whole progra
 
 **What older projects notice**
 
+- **Models, by polymer:** copies of one protein have one colour and one row in the legend also when some residues could not
+  be built in a copy (a flagellum's sheath protein had four colours).
 - A movie ends on its end card (a close-up no longer comes back after it). Close-up, card, overview is about 1.3 s shorter.
 - A cut made for one part is on in that part even where its own list lacked it.
 - A close-up that zooms *and* pushes in keeps its zoom.

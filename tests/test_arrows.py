@@ -132,8 +132,9 @@ def test_labels_glide_apart_and_never_jump(studio):
 
 def test_a_label_fades_as_its_tip_goes_out_of_sight(studio):
     """2026-12-25: one pixel said whether the tip was hidden, and on a rough surface the label blinked."""
-    ds = studio.ds; key = ds.key_of(1); mesh = ds.meshes[1]; studio.ren.reset_frame_state(); P = np.asarray(mesh.points); seen = []
-    a = an.new_arrow(P[np.argmax(P[:, 0] - 4 * P[:, 2])], key, None, "edge"); a["behind"] = "hide"; spec, part = orbit_spec(ds, a, seconds=8); real = an._arrow
+    ds = studio.ds; key = ds.key_of(2); studio.ren.reset_frame_state(); seen = []; lo, hi = ds.target_box({"class": key, "component": 1}, pad=False)
+    P = np.asarray(ds.meshes[2].points); P = P[np.all((P >= lo - 1) & (P <= hi + 1), axis=1)]; tip = P[np.argmax(P[:, 0])]  # the side of one vesicle
+    a = an.new_arrow(tip, key, None, "side"); a["behind"] = "hide"; spec, part = orbit_spec(ds, a, seconds=8); real = an._arrow; part["view"] = dict(tilt=75.0, az=0.0, zoom=1.0)
     try:
         an._arrow = lambda d, a_, tip, ang, grown, W, H, px, col, A, *r, **k: (seen.append(A), real(d, a_, tip, ang, grown, W, H, px, col, A, *r, **k))[1]
         got = []

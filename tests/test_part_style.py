@@ -62,6 +62,25 @@ def test_soft_shadows_are_kept_for_the_sets_a_closeup_switches_between(studio):
     assert len(ao._sets) <= lk.BakedShadows.KEEP_SETS
 
 
+def test_soft_shadows_of_a_long_fade_are_worked_out_once(studio, monkeypatch):
+    """2026-12-25: on the way into a model several groups of structures fade at once, more sets than are kept, and each
+    was worked out again in every frame (3 to 5 s a frame on the user's T. denticola session)."""
+    ds = studio.ds; ao = lk.BakedShadows(); ks = sorted(ds.meshes); calls = []; blur = lk.blurred
+    monkeypatch.setattr(lk, "blurred", lambda *a, **k: (calls.append(1), blur(*a, **k))[1])
+    sets = [ks[:i] + ks[j:] for i in range(len(ks)) for j in range(i, len(ks) + 1)]
+    sets = [list(t) for t in dict.fromkeys(tuple(t) for t in sets) if t][:12]; assert len(sets) > ao.KEEP_SETS
+    mesh = ds.meshes[ks[0]]; first = [ao.factor_in(ds, t, "normal", mesh, 0.3) for t in sets]; n = len(calls); assert n == len(sets)
+    again = [ao.factor_in(ds, t, "normal", mesh, 0.3) for _ in range(3) for t in sets]
+    assert len(calls) == n and all(a is b for a, b in zip(again, first * 3)) and len(ao._sets) <= ao.KEEP_SETS
+    for t, f in zip(sets, first):  # (the same numbers as worked out on their own)
+        own = lk.BakedShadows(); own.prepare(ds, t, "normal"); assert np.array_equal(own.factor(mesh, 0.3), f)
+    assert ao.ready(ds, sets, "normal", [mesh], 0.3) and not ao.ready(ds, sets, "normal", [ds.meshes[ks[1]]], 0.3)
+    ao.KEEP_FACTORS = 3
+    for t in sets:
+        ao.factor_in(ds, t, "normal", ds.meshes[ks[1]], 0.3)
+    assert len(ao._recent) == 3 and len(ao._factor) <= 6  # (the sets not used for longest go)
+
+
 def test_presets_come_before_movie_and_membranes_can_be_smoother(window):
     app, win, errs = window
     names = [win.tabs.tabText(i) for i in range(win.tabs.count())]

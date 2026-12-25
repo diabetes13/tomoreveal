@@ -24,6 +24,7 @@ code, and a scientist's movies from real sessions) went through the whole progra
   the picture of the other (the segmentation appeared round a model on the way out of it).
 - **Objects lifted out of the tomogram:** an object that turns by less than a whole turn now turns back on its way down; it
   came down half turned and jumped to how it stood in the next part.
+- **Clay with colour:** the legend shows a structure in colour while a close-up shows it in colour.
 - **Models, by polymer:** copies of one protein have one colour and one row in the legend also when some residues could not
   be built in a copy (a flagellum's sheath protein had four colours).
 - A movie ends on its end card (a close-up no longer comes back after it). Close-up, card, overview is about 1.3 s shorter.

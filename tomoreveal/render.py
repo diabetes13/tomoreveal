@@ -752,7 +752,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         keep = (mode == "keep") if legacy else (ocol == "keep" and oop >= 0.999)
         vis = s.get("vis") or {}  # hidden in this part (3.6): {key: 0..1}
         all_op = float(min(1.0, max(0.0, style.get("structures_opacity", 1.0))))
-        from .look import appearance, look_appearance
+        from .look import appearance, legend_colour
         for kk, act in self.actors.items():  # the structure's own surface again (see below, and a cut in _apply_fx)
             if getattr(act, "_rest", False):
                 act.mapper.SetInputData(self.mesh_of(kk)); act._rest = False; act._shown_mesh = self.mesh_of(kk)
@@ -770,7 +770,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             w = presence(s, ds.classes[kk]["key"])
             if 0.002 < w < 0.999:
                 self._presence[kk] = w
-            self._legend_col[kk] = look_appearance(spec, ds, L35, kk)[0]  # the colour the legend shows: as drawn by the look
+            self._legend_col[kk] = legend_colour(spec, ds, L35, s, kk)  # the colour the legend shows: as drawn by the look
             col, op = appearance(spec, ds, L35, s, kk)
             gk = ds.classes[kk]["key"]; style = (s.get("vgo") or {}).get(gk)
             op *= float((s.get("pop") or {}).get(gk, 1.0))  # see-through in this part only (2026-12-13)

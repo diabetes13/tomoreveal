@@ -33,8 +33,9 @@ def test_finds_things_commands_and_settings(window):
     assert not errs, errs
 
 
-def test_choosing_a_setting_opens_it(window):
+def test_choosing_a_setting_opens_it(window, monkeypatch):
     app, win, errs = window
+    monkeypatch.setattr(gui_search, "FLASH_MS", 60_000)  # (on a busy computer the highlight was over before the look)
     win.show_step(win.STEP_DATA); pump(app)
     h = next(h for h in gui_search.results(win, "colour strength") if h.kind == "Setting")
     h.go(); pump(app)

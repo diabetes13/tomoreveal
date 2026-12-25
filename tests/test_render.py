@@ -93,7 +93,9 @@ def test_structure_list_follows_each_new_segmentation(demo, tmp_path, needs_3d):
 
     def wait(start):
         loop = QtCore.QEventLoop()
-        start(); win.worker.finished.connect(loop.quit); loop.exec()
+        start(); win.worker.finished.connect(loop.quit)
+        if win.worker.isRunning():  # a quick job can have ended already: nothing would end the loop
+            loop.exec()
         for _ in range(40):
             app.processEvents()
         return [r["name"].text() for r in (win._grid_rows or {}).values()]

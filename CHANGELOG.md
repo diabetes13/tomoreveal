@@ -20,6 +20,8 @@ code, and a scientist's movies from real sessions) went through the whole progra
 
 - **Models put together or taken apart:** a model coloured by chain or polymer stopped the movie as soon as two of its
   chains moved at once. Models with hundreds of chains no longer cut every chain out again in each frame.
+- **Dissolves and fades through black or white:** a structure hidden or faint in one of the two parts no longer comes up in
+  the picture of the other (the segmentation appeared round a model on the way out of it).
 - **Models, by polymer:** copies of one protein have one colour and one row in the legend also when some residues could not
   be built in a copy (a flagellum's sheath protein had four colours).
 - A movie ends on its end card (a close-up no longer comes back after it). Close-up, card, overview is about 1.3 s shorter.

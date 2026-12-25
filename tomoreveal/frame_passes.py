@@ -285,6 +285,16 @@ def ramp(target, n):
     return (c[lo + n] - c[lo]) / n
 
 
+def ramp_apart(target, n, frames):
+    """`ramp`, but never across the start of a dissolve or a fade through black or white: those show two whole pictures,
+    and each keeps what it shows (25 Dec 2026: on the way out of a zoomed-in model the hidden segmentation came up
+    round the model, in the picture that was leaving)."""
+    starts = [i for i, f in enumerate(frames) if i and f.get("blend") and not frames[i - 1].get("blend")]
+    if not starts:
+        return ramp(target, n)
+    return np.concatenate([ramp(t, n) for t in np.split(target, starts) if len(t)])
+
+
 def part_opacity(spec, frames, fps, fade):
     """2026-12-13: frames get "pop" = {structure key: 0..1}, the share of a structure's opacity in the movie that it
     has in this frame, when some part sets one (`part["opacity"]`). It changes over `fade` seconds around a part
@@ -302,7 +312,7 @@ def part_opacity(spec, frames, fps, fade):
             o = own.get(f.get("part"), {})
             target[i] = [o.get(k, 1.0) for k in keys]
         prev = target[i]
-    target = ramp(target, max(1, int(round(fade * fps))))
+    target = ramp_apart(target, max(1, int(round(fade * fps))), frames)
     for f, row in zip(frames, target):
         v = {k: round(float(q), 4) for k, q in zip(keys, row) if q < 0.9999}
         if v:

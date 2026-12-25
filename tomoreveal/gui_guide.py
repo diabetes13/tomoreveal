@@ -210,7 +210,7 @@ class EmptyState(QtW.QWidget):
     def __init__(self, on_add, on_demo):
         super().__init__(); self.setObjectName("empty_state"); self._drop = False
         v = QtW.QVBoxLayout(self); v.addStretch(2)
-        box = QtW.QWidget(); box.setMaximumWidth(440); bv = QtW.QVBoxLayout(box); bv.setSpacing(10)
+        box = self.box = QtW.QWidget(); box.setMaximumWidth(440); bv = QtW.QVBoxLayout(box); bv.setSpacing(10)
         shapes = QtW.QLabel(""); shapes.setPixmap(self._shapes()); shapes.setAlignment(QtC.Qt.AlignCenter)
         self.head = QtW.QLabel("Drop your tomogram and segmentation here"); _bold(self.head, 1.6)
         self.head.setWordWrap(True); self.head.setAlignment(QtC.Qt.AlignCenter)
@@ -243,6 +243,12 @@ class EmptyState(QtW.QWidget):
             self.head.setText("Your movie is kept"); self.text.setText("Add data to see it again, or File ▸ New to start over.")
         else:
             self.head.setText(self._normal[0]); self.text.setText(self._normal[1])
+
+    def set_busy(self, flag):
+        """While files are read: step aside for the loading indicator, which is drawn over the middle of the stage.
+        Otherwise its turning shape, text and Cancel sat on top of the headline and Add files, and Add files still
+        opened the file dialog, then did nothing (a second job is refused while one runs)."""
+        self.box.setVisible(not flag)
 
     def set_drop(self, on):
         """Files are dragged over the window: show where they go."""

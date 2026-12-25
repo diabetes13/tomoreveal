@@ -31,6 +31,8 @@ boxes) can be a slice or a few longer after **Open at** half size and back: they
   - **Open at** half size keeps the clip box, slice ranges, cuts and shifted views; it reset them.
   - **A tomogram of another size**: the same one binned scales places, ranges, object sizes and a typed voxel size along;
     with any other size a message says what was reset and what to check.
+  - **A data file you skip** when you open a project stays in the project and comes back with it. **Remove from project**, a
+    new button beside **Skip**, forgets the file.
   - Messages about something lost stay readable while a progress line shows beside them.
   - Saving a picture or taking a photo while a movie is made gives a message instead of an error, and closing the window
     during a fit or a fill ends cleanly.

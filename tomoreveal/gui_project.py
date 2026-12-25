@@ -62,7 +62,7 @@ def log_exception(exc_type, exc, tb):
 
 
 class RelinkDialog(QtW.QDialog):
-    """One list of every data file of a project that is missing or has changed, with Locate / Skip / Use it anyway."""
+    """One list of every data file of a project that is missing or has changed, with Locate / Skip / Remove from project / Use it anyway."""
 
     def __init__(self, parent, problems):
         super().__init__(parent); self.setWindowTitle("Some data files need your help"); self.problems = problems
@@ -78,11 +78,18 @@ class RelinkDialog(QtW.QDialog):
             skip = QtW.QPushButton("Skip"); skip.clicked.connect(lambda _=False, r=r: self.set(r, "skip"))
             grid.addWidget(name, i, 0); grid.addWidget(why, i, 1); grid.addWidget(state, i, 2); grid.addWidget(loc, i, 3)
             grid.addWidget(skip, i, 4)
+            if r["entry"].get("kind") not in pj.EXTRA_KINDS:  # (pictures, models and clips go with the part that uses them)
+                gone = QtW.QPushButton("Remove from project"); gone.clicked.connect(lambda _=False, r=r: self.set(r, "remove"))
+                gone.setToolTip("Forget this file: you are not asked for it again once you save the project. The file itself is not touched.")
+                grid.addWidget(gone, i, 5)
             if r["status"] == "changed":
-                use = QtW.QPushButton("Use it anyway"); use.clicked.connect(lambda _=False, r=r: self.set(r, "use")); grid.addWidget(use, i, 5)
+                use = QtW.QPushButton("Use it anyway"); use.clicked.connect(lambda _=False, r=r: self.set(r, "use")); grid.addWidget(use, i, 6)
             self.set(r, r["choice"])
         lay.addWidget(QtW.QLabel("Skipped files are left out. Their structures and close-ups stay in the project and come back "
                                  "when you locate the file later."))
+        if any(r["entry"].get("kind") not in pj.EXTRA_KINDS for r in problems):
+            lay.addWidget(QtW.QLabel("A file you remove from the project is not asked for again once you save. "
+                                     "The file itself is not touched."))
         bb = QtW.QDialogButtonBox(QtW.QDialogButtonBox.Ok | QtW.QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept); bb.rejected.connect(self.reject); lay.addWidget(bb)
 
@@ -90,7 +97,7 @@ class RelinkDialog(QtW.QDialog):
         r["choice"] = choice
         if path:
             r["located"] = path
-        r["_state"].setText({"skip": "will be skipped", "use": "will be used", "located": f"use {os.path.basename(r.get('located', ''))}"}[choice])
+        r["_state"].setText({"skip": "will be skipped", "remove": "will be removed", "use": "will be used", "located": f"use {os.path.basename(r.get('located', ''))}"}[choice])
 
     def locate(self, r):
         old = r["entry"]["path"]
@@ -107,6 +114,7 @@ class ProjectManager(QtC.QObject):
         self.win, self.path, self.saved_core, self.extra = win, None, None, {}
         self.files = list(files)     # from the command line: loaded once the question about a crash is answered
         self.pending = None          # data, resolved, dirty, autosave (restored from) while a project is being loaded
+        self.skipped = None          # data files of the project that were skipped at opening (pj.skipped_files): saved again (E-09)
         self.new_name = None         # the file name to offer when the project must not be saved over its own file
         self.kept = None             # state, spec, info: the project as last shown, while a job runs or nothing can be shown
         self.closed = False          # after a clean exit nothing is autosaved any more
@@ -179,7 +187,7 @@ class ProjectManager(QtC.QObject):
         """The project as it is now. While a job changes what is loaded, and while nothing is shown: as last shown."""
         w = self.win; k = self.kept if w.busy or w.spec is None else None
         state = k.state if k is not None else pj.source_state(w.st)
-        return pj.make_project(state, w.spec if w.spec is not None else k.spec, self.ui_state(), self.extra)
+        return pj.make_project(pj.with_skipped(state, self.skipped), w.spec if w.spec is not None else k.spec, self.ui_state(), self.extra)
 
     def hold(self):
         """A job is about to change what is loaded: keep the project as it is shown now."""
@@ -248,7 +256,7 @@ class ProjectManager(QtC.QObject):
     def forget(self):
         """No project: what the window shows next is a new one."""
         self.path, self.extra, self.saved_core, self.pending, self.kept = None, {}, None, None, None
-        self.new_name = None; self.refresh()
+        self.new_name = self.skipped = None; self.refresh()
 
     def mark_saved(self):
         if self.pending is not None:
@@ -467,12 +475,17 @@ class ProjectManager(QtC.QObject):
         xray = bool(data.pop(pj.XRAY_NOTE, False))  # PLAN-looks 1: said once the project is shown
         self.path, self.extra = path, {k: v for k, v in data.items() if k not in known}
         self.pending = SimpleNamespace(data=data, resolved=resolved, dirty=dirty, autosave=autosave, xray=xray)
-        self._skipped = [os.path.basename(r["entry"]["path"]) for r in resolved if not r.get("path")]
+        self.skipped = pj.skipped_files(data, resolved); gone = [r for r in resolved if not r.get("path")]
+        self._skipped, self._removed = ([os.path.basename(r["entry"]["path"]) for r in gone if (r.get("choice") == "remove") == yes]
+                                        for yes in (False, True))
         w.run_job(lambda log: pj.load_into(w.st, data, resolved, log), "Opening the project: reading the files ...")
         return True
 
     def after_apply(self, fresh):
         """Called by the window after new data was shown: put the project's settings in place. fresh: a new movie started."""
+        if self.skipped is not None:  # (a skipped file that was added again is an ordinary one from now on)
+            have = {e["path"] for e in pj.source_state(self.win.st)["sources"]}
+            self.skipped["sources"] = [e for e in self.skipped["sources"] if e["path"] not in have]
         if self.pending is None:
             if fresh:
                 self.saved_core = self.current_core()  # nothing to save yet
@@ -496,7 +509,7 @@ class ProjectManager(QtC.QObject):
             w.req = {"frame": int(ui["playhead_frame"])}
         w.timeline.canvas.pending_view = ui.get("timeline") if isinstance(ui.get("timeline"), dict) else None
         w.schedule(0)
-        self.saved_core = None if (p.dirty or p.xray) else self.current_core()  # (X-ray replaced: the file differs)
+        self.saved_core = None if (p.dirty or p.xray or self._removed) else self.current_core()  # (X-ray replaced: the file differs)
         self.refresh()
         if p.autosave and self.autosave_now():
             pj.discard_autosave(p.autosave)
@@ -508,6 +521,8 @@ class ProjectManager(QtC.QObject):
             self.path = self.saved_core = None; self.refresh()
         if self._skipped:
             msg += f" Left out: {', '.join(self._skipped)}."
+        if self._removed:
+            msg += f" Removed from the project: {', '.join(self._removed)}. Save to keep it that way."
         if p.xray:  # not red: nothing failed
             w.say(msg + " X-ray has been removed. This project now uses Soft on black. To change it, open the Look step.",
                   None, ("Open Look", lambda: w.show_step(w.STEP_LOOK)))

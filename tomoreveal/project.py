@@ -363,7 +363,14 @@ def make_project(state, spec, ui=None, extra=None):
 def with_file_facts(data, project_path=None, fingerprints=True):
     """The same project data; each source also has what finds its file again and tells whether it is still the same
     (fingerprints=False: size and time only, for autosaves)."""
-    return dict(data, sources=[file_entry(project_path=project_path, fingerprints=fingerprints, **e) for e in data["sources"]])
+    out = []
+    for e in data["sources"]:
+        skipped = e.get("skipped"); e = {k: v for k, v in e.items() if k != "skipped"}
+        d = file_entry(project_path=project_path, fingerprints=fingerprints, **e)
+        if skipped:  # (what the project knew of the file: a changed one is asked for again, never taken as it is)
+            d.update({k: e[k] for k in ("size", "mtime", "fingerprint") if k in e})
+        out.append(d)
+    return dict(data, sources=out)
 
 
 def saved_state(data, resolved):
@@ -373,6 +380,32 @@ def saved_state(data, resolved):
     state = remap({k: data.get(k) for k in ("sources", "tomogram_source", "tomogram_auto", "segmentation_enabled")}, m)
     state["sources"] = [dict(e, path=m.get(e["path"], e["path"])) for e in state["sources"] if e.get("kind") not in EXTRA_KINDS]
     return state
+
+
+def skipped_files(data, resolved):
+    """What the project file says of the data files that are skipped at opening (E-09): their entries, what was switched on, and the
+    tomogram when it is one of them. Not of files the user removes from the project, nor of pictures, models and clips (those are
+    listed from the settings)."""
+    out = [r["entry"] for r in resolved if not r.get("path") and r.get("choice") != "remove" and r["entry"].get("kind") not in EXTRA_KINDS]
+    return dict(sources=out, segmentation_enabled=data.get("segmentation_enabled") or {}, tomogram_source=data.get("tomogram_source"),
+                tomogram_auto=bool(data.get("tomogram_auto", False))) if out else None
+
+
+def with_skipped(state, skipped):
+    """source_state() with the skipped files as they were in the project file. A file that is loaded by now is listed once."""
+    have = {e["path"] for e in state["sources"]}
+    more = [dict(e, skipped=True) for e in (skipped or {}).get("sources") or [] if e.get("path") not in have]
+    if not more:
+        return state
+
+    def of(key):
+        rest = str(key).split(":", 1)[-1]
+        return any(rest == e["path"] or rest.startswith((e["path"] + "#", e["path"] + ":")) for e in more)
+    out = dict(state, sources=list(state["sources"]) + more,
+               segmentation_enabled={**{k: v for k, v in skipped["segmentation_enabled"].items() if of(k)}, **state["segmentation_enabled"]})
+    if state.get("tomogram_auto") and of(skipped["tomogram_source"]):  # (nobody has chosen another one meanwhile)
+        out.update(tomogram_source=skipped["tomogram_source"], tomogram_auto=skipped["tomogram_auto"])
+    return out
 
 
 def core(data):
@@ -508,7 +541,7 @@ def _load_into(st, data, resolved, log):
     from .object_numbers import convert
     info = st._update(log, make_renderer=False)
     lost = [key.split(":", 1)[-1] for key in convert(st, data, mapping, log)]
-    data[LOST_OBJECTS] = [os.path.basename(p) for p in (r["entry"].get("path") for r in resolved if not r.get("path"))
+    data[LOST_OBJECTS] = [os.path.basename(p) for p in (r["entry"].get("path") for r in resolved if not r.get("path") and r.get("choice") != "remove")
                           if p and any(key.startswith((p + "#", p + ":")) for key in lost)]
     return info
 

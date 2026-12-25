@@ -33,6 +33,8 @@ code, and a scientist's movies from real sessions) went through the whole progra
   frame (4.6 s a frame on a large session, now 0.6 s; the pictures are the same).
 - **After a reveal from the side** (along X, Y or an angle) the slice fades out where it stands; it jumped flat across the
   picture for the fade.
+- **Labels no longer flicker.** An arrow whose tip goes behind something fades out and in gently (one pixel decided it, and
+  on rough or turning structures the label blinked). Labels that meet glide apart instead of jumping.
 - **Models, by polymer:** copies of one protein have one colour and one row in the legend also when some residues could not
   be built in a copy (a flagellum's sheath protein had four colours).
 - A movie ends on its end card (a close-up no longer comes back after it). Close-up, card, overview is about 1.3 s shorter.

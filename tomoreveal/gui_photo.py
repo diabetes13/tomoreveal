@@ -101,7 +101,7 @@ def with_arrows(state, spec):
     ann = dict(state.get("ann") or {})
     for a in items(spec):
         if a.get("visible", True) and shown_at(a, state):
-            ann[a["id"]] = [1.0, 1.0, (ann.get(a["id"]) or [0, 0, None])[2]]
+            v = ann.get(a["id"]) or [0, 0, None]; ann[a["id"]] = [1.0, 1.0, v[2], v[3] if len(v) > 3 else None]
     return dict(state, ann=ann) if ann else state
 
 

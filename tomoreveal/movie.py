@@ -182,7 +182,7 @@ class MovieJob:
         i, s = self.i, self.frames[self.i]
         key = (state_key(s), s.get("part"), s.get("bar_nm"), s.get("bar_a"), s.get("card"), round(float(s.get("card_fade", 1)), 4),
                round(float(s.get("dissolve", 0) or 0), 4)) + ((s["clip_t"],) if s.get("clip_t") is not None else ())  # overlays may differ per part
-        self.ren.clock = i / float(self.fps)  # PLAN-looks 8: paint that flickers is painted afresh on the movie's clock
+        self.ren.in_run = True; self.ren.clock = i / float(self.fps)  # PLAN-looks 8: paint that flickers is painted afresh on the movie's clock
         key += (self._paint_seed(),)
         tr = (self.alpha and not self.keep_bg) or (self.transparent and bool(self.frames_dir))
         nxt = self.frames[i + 1] if (self.blur and i + 1 < len(self.frames)) else None
@@ -219,7 +219,7 @@ class MovieJob:
         not where they were asked for (see ChunkedWriter.close)."""
         from .encode import free_new_name
         asked = next(iter(self.paths.values())); self.writer.close(); self.finished = self.closed = True
-        self.ren.clock = None  # (the poster and the window's next pictures: the texture at the start)
+        self.ren.in_run = False; self.ren.clock = None  # (the poster and the window's next pictures: the texture at the start)
         self.paths = dict(self.writer.paths); notes = list(self.writer.notes); pp = poster_partial(self.out)
         first = next(iter(self.paths.values()))
         if self.layers:  # 3.6: the layer movies and how they go together
@@ -251,6 +251,7 @@ class MovieJob:
     def close(self, keep=False):
         """Stop. Unless the movie is finished, its partial files are deleted; with keep, its complete chunks and the new
         poster stay, as a crash leaves them, so that it can be continued (resume=True). Returns how many frames are kept."""
+        self.ren.in_run = False
         if self.closed:
             return 0
         self.ren.clock = None

@@ -230,7 +230,7 @@ def test_split_keeps_the_arrows_and_text_of_both_halves(st):
         if plan2.frames[i]["part"] == second:
             x.pop("all, no times", None); y.pop("all, no times", None)  # (in every part: it fades in again in the new one)
         assert x.keys() == y.keys(), (i, x, y)
-        assert all(np.allclose([v for v in x[k] if v is not None], [v for v in y[k] if v is not None], atol=0.002) for k in x), (i, x, y)
+        assert all(np.allclose([v for v in x[k][:3] if v is not None], [v for v in y[k][:3] if v is not None], atol=0.002) for k in x), (i, x, y)  # (a 4th: room made for others)
     assert any("grows" in x and x["grows"][1] < 1 for x in after[j:j + 5])  # the growth goes on across the join
     by = {a.get("text") or a["label"]["text"]: a for a in spec["annotations"] if a["show"].get("parts") != [second]}
     assert (by["0-3"]["show"]["start"], by["0-3"]["show"]["end"], by["0-3"]["show"]["parts"]) == (0.0, 3.0, [s["id"]])  # first half only: as it was

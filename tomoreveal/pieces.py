@@ -8,7 +8,7 @@ joined without encoding them again (encode.join).
 
 The key (piece_key) is made of, for every frame of the piece: the frame state with part ids replaced by a digest of that
 part's settings (ids, split_from and the place on the timeline left out: a split or a moved part keeps its keys), the
-part before it in a transition, the arrows and text the frame shows, and the next frame when motion blur is on; and once
+part before it in a transition, the labels shown (a Hold or a step goes on with those of the parts before it), the arrows and text the frame shows, and the next frame when motion blur is on; and once
 per piece, `context`: the movie-wide settings (the spec without its parts and arrows), the output settings, the data's
 fingerprint, the files of models and clips (size and time), and the versions of TomoReveal, its pictures, the surfaces,
 VTK and FFmpeg, and the renderer (graphics card or processor). No in-memory ids.
@@ -61,15 +61,28 @@ def _file_facts(path):
         return [os.path.basename(path or ""), None, None]
 
 
+def part_files(part):
+    """[[name, size, time]] of the files a part draws: a clip's movie, a card's pictures."""
+    from .cards import pictures_of
+    return [_file_facts(f) for f in ([part.get("path")] if part.get("type") == "clip" else pictures_of(part) if part.get("type") == "card" else [])]
+
+
+def files_of_movie(spec):
+    """The same for every file a movie draws, its models' too (for Continue, encode.settings_hash)."""
+    return [_file_facts(m.get("path")) for m in spec.get("models") or [] if isinstance(m, dict)] + \
+        [f for p in spec.get("shots") or [] if isinstance(p, dict) for f in part_files(p)]
+
+
 def part_digests(spec):
-    """{part id: digest of what the part draws}; a clip part also by its file's size and time."""
+    """{part id: digest of what the part draws}; clips and cards with pictures also by their files' size and time."""
     out = {}
     for p in spec.get("shots") or []:
         if not isinstance(p, dict) or not p.get("id"):
             continue
         body = {k: v for k, v in p.items() if k not in BOOKKEEPING}
-        if p.get("type") == "clip":
-            body["_file"] = _file_facts(p.get("path"))
+        files = part_files(p)
+        if files:
+            body["_files"] = files
         out[p["id"]] = _h(body)[:24]
     return out
 
@@ -98,11 +111,7 @@ def versions(ren=None):
         out["vtk"] = vtk.vtkVersion.GetVTKVersion()
     except Exception:  # noqa: BLE001
         out["vtk"] = None
-    try:
-        import imageio_ffmpeg
-        out["ffmpeg"] = imageio_ffmpeg.get_ffmpeg_version()
-    except Exception:  # noqa: BLE001
-        out["ffmpeg"] = None
+    out["ffmpeg"] = encode.ffmpeg_version()
     if ren is not None:  # processor (OSMesa) or graphics card (X / EGL) by the kind of window (VTK crashed when asked
         # for the card's name before the first picture, and the answer would then change after it)
         rw = getattr(getattr(ren, "pl", None), "ren_win", None)
@@ -130,14 +139,24 @@ def piece_key(spec, frames, a, b, ctx, blur=False, digests=None):
     names = digests if digests is not None else part_digests(spec)
     order = [p["id"] for p in spec.get("shots") or [] if p.get("on", True)]
     anns = {x.get("id"): x for x in spec.get("annotations") or [] if isinstance(x, dict)}
-    body = []
+    from .overlays import NAMES, part_choice
+    body, said = [], {}
+
+    def labels(pid):  # (E-04: also the choices a part goes on with, which its own settings do not show)
+        if pid not in said:
+            said[pid] = [part_choice(spec, pid, n) for n in NAMES]
+        return said[pid]
     for i in range(a, b):
         f = frames[i]; pid = f.get("part")
-        before = None
+        before = None; seen = [labels(pid)]
         if f.get("phase") == "transition" and pid in order and order.index(pid) > 0:
-            before = names.get(order[order.index(pid) - 1])
+            before = names.get(order[order.index(pid) - 1]); seen.append(labels(order[order.index(pid) - 1]))
+        for k in ("blend", "dissolve_to"):  # (the frame drawn together with this one)
+            o = (f.get(k) or {}).get("src") if k == "blend" else f.get(k)
+            if isinstance(o, dict):
+                seen.append(labels(o.get("part")))
         shown = sorted((f.get("ann") or {}).keys()) if isinstance(f.get("ann"), dict) else []
-        item = dict(f=_renamed(_plain(f), names), before=before,
+        item = dict(f=_renamed(_plain(f), names), before=before, labels=seen,
                     ann=[_renamed(anns.get(x), names) for x in shown])
         if blur and i + 1 < len(frames):
             item["next"] = _renamed(_plain(frames[i + 1]), names)

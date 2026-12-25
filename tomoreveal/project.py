@@ -9,7 +9,7 @@ import hashlib
 import json
 import os
 
-from . import map_axes
+from . import looks_3_14, map_axes
 from .common import UserError, __version__, norm_path
 from .surface_styles import used as _styles_used
 from .annotations import styles_used as _text_styles_used
@@ -167,7 +167,7 @@ def _file_numbers(spec):
     return bool((spec.get("flip") or spec.get("bin") in (2, 4)) and named(spec))
 
 
-FEATURES["map_axes"] = map_axes.FEATURE
+FEATURES["map_axes"] = map_axes.FEATURE; FEATURES.update(looks_3_14.FEATURES)
 FEATURES[OBJECT_NUMBERS] = ("single objects in a volume shown flipped or smaller", _file_numbers)
 
 

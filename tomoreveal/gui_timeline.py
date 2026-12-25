@@ -491,14 +491,14 @@ class TimelineCanvas(QtW.QWidget):
             x0, x1 = self.x_of(d["main"][0]), self.x_of(d["main"][0] + d["main"][1])
             if x1 < 0 or x0 > self.width():
                 continue
-            h = self.row_h - 8; tw = max(8.0, h * 16 / 9); a, b = C.start_of(part), C.end_of(part)
+            h = self.row_h - 8; tw = max(8.0, h * 16 / 9); a, b = C.start_of(part), C.end_of(part); now = C.stamp(part.get("path"))
             n = int((x1 - x0 - 6) // (tw + 2))
             p.save(); p.setClipRect(QtC.QRectF(x0, ROW_TOP, x1 - x0, self.row_h))
             for i in range(max(0, n)):
                 x = x0 + 3 + i * (tw + 2)
                 if x + tw < 0 or x > self.width():
                     continue
-                t = round(a + (b - a) * (i + 0.5) / n, 1); key = (part.get("path"), t, int(h))
+                t = round(a + (b - a) * (i + 0.5) / n, 1); key = (part.get("path"), now, t, int(h))
                 img = self._thumbs.get(key)
                 if img is None and left > 0:
                     left -= 1

@@ -63,7 +63,8 @@ class ModelMarkers:
 
     def _model_legend(self, spec, rows, keys):
         """2026-12-15: rows of the legend with a model's row replaced by one row per chain (or polymer) when its look
-        asks for it (look["legend_chains"], coloured by chain or polymer); each keeps the row's fade."""
+        asks for it (look["legend_chains"], coloured by chain or polymer); each keeps the row's fade. The colours and the
+        highlighted chains are those drawn now: a part's own win (P-11)."""
         ds = self.ds; out = []
         for row, kk in zip(rows, keys):
             info = (getattr(ds, "model_info", None) or {}).get(kk)
@@ -71,7 +72,10 @@ class ModelMarkers:
             subs = []
             if m is not None and (m.get("look") or {}).get("legend_chains"):
                 try:
-                    subs = M.legend_rows(M.read(m["path"]), m.get("look"))
+                    lk = m.get("look"); own = (getattr(self, "_colours_now", None) or {}).get(ds.classes[kk]["key"])
+                    if own:  # (as models.recolour reads them)
+                        lk = {**lk, "colour": own.get("colour") or ("file" if m.get("kind") == "mesh" else "one"), "chains": own.get("chains") or []}
+                    subs = M.legend_rows(M.read(m["path"]), lk)
                 except Exception:  # noqa: BLE001 (the file went away: the model's own row)
                     subs = []
             out += [(n, c) + tuple(row[2:]) for n, c in subs] if subs else [row]

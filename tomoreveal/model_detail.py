@@ -132,6 +132,20 @@ def _guides(ca, ox):
     return g
 
 
+def _stretches(mf):
+    """(chain, Cα, O, secondary structure) of every unbroken stretch long enough to draw (P-12: no ribbon runs across
+    missing residues); helices and strands are worked out over the whole chain."""
+    from .model_backbone import runs
+    for i, ca in enumerate(mf.ca):
+        if len(ca) < 3:
+            continue
+        ox = mf.backbone[i]["ox"] if i < len(mf.backbone) else np.full_like(ca, np.nan)
+        ss = secondary(mf, i)
+        for a, b in runs(mf, i):
+            if b - a >= 3:
+                yield i, ca[a:b], ox[a:b], ss[a:b]
+
+
 def cartoon(mf):
     """Ribbons of every chain (Å, the model's frame) with point data "chain"."""
     import pyvista as pv
@@ -139,11 +153,7 @@ def cartoon(mf):
     n_res = sum(len(ca) for ca in mf.ca)
     SIDES, SAMPLES = facets(n_res * 8, 16, 12, 10), facets(n_res * 8, 8, 7, 6)  # (rounder, smoother ribbons when small)
     th = np.linspace(0, 2 * np.pi, SIDES, endpoint=False)
-    for i, ca in enumerate(mf.ca):
-        if len(ca) < 3:
-            continue
-        ox = mf.backbone[i]["ox"] if i < len(mf.backbone) else np.full_like(ca, np.nan)
-        ss = secondary(mf, i)
+    for i, ca, ox, ss in _stretches(mf):
         guide = _guides(ca, ox); calm = ca.copy()  # strands: smoothed over their zigzag (as ChimeraX draws them)
         for j in range(1, len(ca) - 1):
             if ss[j] == "E":
@@ -414,7 +424,7 @@ _KEPT = {}; _LOCK = threading.Lock()
 def key_of(m, vox, how):
     import os
     st = os.stat(m["path"]); look = {k: v for k, v in (m.get("look") or {}).items() if k != "close"}
-    return (m["path"], st.st_size, st.st_mtime, how, look.get("colour"), look.get("resolution"), repr(m.get("place")), float(vox),
+    return (m["path"], st.st_size, st.st_mtime, how, look.get("draw"), look.get("contour"), look.get("colour"), look.get("resolution"), repr(m.get("place")), float(vox),
             repr(look.get("chains")), look.get("others"),  # (2026-12-15: highlighted chains)
             repr(sorted((look.get("chain_draw") or {}).items())), repr(look.get("sticks_for")))  # (2026-12-16)
 

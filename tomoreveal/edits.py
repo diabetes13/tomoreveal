@@ -81,17 +81,20 @@ def locked_changes(old, new):
     both = {f"model:{m['id']}#1" for m in old.get("models") or [] if isinstance(m, dict)} & \
         {f"model:{m['id']}#1" for m in new.get("models") or [] if isinstance(m, dict)}
 
-    def plain(k, v):  # (2026-12-16: a new model is hidden in every part, locked ones too; a removed one leaves them)
+    def plain(k, v, spec):  # (2026-12-16: a new model is hidden in every part, locked ones too; a removed one leaves them)
         if k[0] != "part":
             return v
-        for name in ("each", "chains_hidden", "chains_go", "assemble", "chain_look"):
+        if v.get("model_place"):  # (where each model is, not how it is written: W-06, a follower gets its leader's place)
+            from .model_steps import where_in
+            v = {**v, "model_place": where_in(spec, v)}
+        for name in ("each", "chains_hidden", "chains_go", "assemble", "chain_look", "model_place"):
             if isinstance(v.get(name), dict):
                 d = {key: x for key, x in v[name].items() if not str(key).startswith("model:") or key in both}
                 v = {**v, name: d} if d else {a: b for a, b in v.items() if a != name}
         return v
     for k, v in before.items():
         if k in after:
-            if plain(k, after[k]) != plain(k, v):
+            if after[k] != v and plain(k, after[k], new) != plain(k, v, old):
                 out.append(k)
         elif k[0] != "label" and k not in ids_new:  # deleted (still locked when it went)
             out.append(k)

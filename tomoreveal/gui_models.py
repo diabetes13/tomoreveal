@@ -12,6 +12,8 @@ from . import models as M
 from .gui_icons import set_icon
 from .common import UserError
 from .gui_clicks import Mode
+from .gui_model_place import on_change, position_row, rotation_row
+from .model_steps import hand_over
 
 
 def ask_file(win):
@@ -48,7 +50,7 @@ def add(win, path=None):
 def remove(win, mid):
     """The model goes, and with it every mention of it: its zoom-in parts, its hiding and swaps in other parts
     (2026-12-16: a zoom part kept pointing at a removed model and zoomed into nothing)."""
-    key = f"model:{mid}#1"
+    key = f"model:{mid}#1"; hand_over(win.spec, mid)
     win.spec["models"] = [m for m in M.models_of(win.spec) if m["id"] != mid]
     if not win.spec["models"]:
         win.spec.pop("models")
@@ -818,23 +820,6 @@ class ModelsBox(QtW.QWidget):
 
 # ---- the Model rows of a model's settings (Structures step)
 
-def _angles(place):
-    """(X, Y, Z) degrees of a place's rotation (R = Rz Ry Rx)."""
-    R = M.rot_of(place)
-    y = float(np.degrees(np.arcsin(-np.clip(R[2, 0], -1, 1))))
-    if abs(R[2, 0]) < 0.9999:
-        x = float(np.degrees(np.arctan2(R[2, 1], R[2, 2]))); z = float(np.degrees(np.arctan2(R[1, 0], R[0, 0])))
-    else:
-        x = float(np.degrees(np.arctan2(-R[1, 2], R[1, 1]))); z = 0.0
-    return x, y, z
-
-
-def _from_angles(x, y, z):
-    from . import orient
-    R = orient.rotation("z", z) @ orient.rotation("y", y) @ orient.rotation("x", x)
-    return [round(float(v), 6) for v in orient.from_matrix(R)]
-
-
 def model_rows(win, form, key):
     """The Model section of a model's settings: draw as, resolution or contour, colours, place, position, rotation."""
     from .gui_widgets import flow_row
@@ -987,7 +972,7 @@ def model_rows(win, form, key):
         ax.activated.connect(lambda j: restand(axis=ax.itemData(j)))
         spin = QtW.QDoubleSpinBox(); spin.setRange(-180, 180); spin.setDecimals(0); spin.setSingleStep(15); spin.setSuffix(" °"); spin.setPrefix("turn ")
         spin.setValue(float(on.get("spin", 0.0))); spin.setToolTip("Turn the model about the axis it stands on")
-        spin.editingFinished.connect(lambda: restand(spin=float(spin.value())))
+        on_change(spin, lambda v: restand(spin=float(v))); win._model_stand_turn = spin
         along = QtW.QPushButton("Lay along a filament…")
         along.setToolTip("Click a filament (or any long structure): the model's longest direction lies along it there, its "
                          "middle on the filament's middle line. Turn it with Rotation or Turn with the mouse afterwards.")
@@ -999,22 +984,7 @@ def model_rows(win, form, key):
         form.addRow("Place", flow_row(put, fitb, along))
         fit_rows(win, form, mid, place)
         form.addRow("", flow_row(click, ax, spin))
-        c = place.get("centre") or [0.0, 0.0, 0.0]
-        pos = []
-        for i, n in enumerate("xyz"):
-            s = QtW.QDoubleSpinBox(); s.setRange(-100000, 100000); s.setDecimals(1); s.setPrefix(f"{n} "); s.setValue(float(c[i]))
-            s.setToolTip(f"Where the model's middle is, along {n.upper()} (voxels of the volume as shown)"); pos.append(s)
-
-        def moved():
-            mm = M.find(win.spec, mid)
-            if mm is not None:
-                p = M.put_at([s.value() for s in pos], mm.get("place"))
-                if p.get("fit"):
-                    p["fit"] = {**p["fit"], "moved": True}
-                put_place(p)
-        for s in pos:
-            s.editingFinished.connect(moved)
-        form.addRow("Position", flow_row(*pos))
+        pos = position_row(win, form, mid, place, put_place)
         size = QtW.QDoubleSpinBox(); size.setRange(M.SCALE_MIN, M.SCALE_MAX); size.setDecimals(2); size.setSingleStep(0.1)
         size.setSuffix(" × its real size"); size.setValue(M.scale_of(place)); win._model_size = size
         size.setToolTip("How big the model is drawn: 1 = its real size in the tomogram's scale. Also: drag a corner of "
@@ -1031,34 +1001,18 @@ def model_rows(win, form, key):
             if p.get("centre") is None:
                 p["centre"] = [s.value() for s in pos]
             put_place(p)
-        size.editingFinished.connect(resized)
+        on_change(size, lambda _v: resized())
         real = QtW.QPushButton("Real size"); real.setEnabled(abs(M.scale_of(place) - 1.0) > 1e-6)
         real.setToolTip("Back to the model's real size (1 ×)")
         real.clicked.connect(lambda _=False: (size.setValue(1.0), resized()))
         form.addRow("Size", flow_row(size, real))
         clip_row(win, form, mid)
-        ang = _angles(place); rot = []
-        for i, n in enumerate("XYZ"):
-            s = QtW.QDoubleSpinBox(); s.setRange(-180, 180); s.setDecimals(0); s.setSingleStep(15); s.setPrefix(f"{n} "); s.setSuffix(" °")
-            s.setValue(round(ang[i])); s.setToolTip(f"The model's rotation about the volume's {n} axis"); rot.append(s)
-
-        def turned():
-            mm = M.find(win.spec, mid)
-            if mm is not None:
-                p = dict(mm.get("place") or {}); p["rot"] = _from_angles(*[s.value() for s in rot]); p.pop("on", None)
-                if p.get("fit"):
-                    p["fit"] = {**p["fit"], "moved": True}
-                if p.get("centre") is None:
-                    p["centre"] = [s.value() for s in pos]
-                put_place(p)
-        for s in rot:
-            s.editingFinished.connect(turned)
         mouse = QtW.QPushButton("Turn with the mouse"); mouse.setCheckable(True)
         mouse.setChecked(getattr(win, "model_turn", None) == mid)
         mouse.setToolTip("While this is on, a left drag on the picture turns the model itself (not the view), about its "
                          "middle, as in ChimeraX. Right drag and the wheel still move the view. Esc or a second click ends it.")
         mouse.toggled.connect(lambda on: set_mouse_turn(win, mid if on else None)); win._model_turn_btn = mouse
-        form.addRow("Rotation", flow_row(*rot))
+        rotation_row(win, form, mid, place, put_place, pos)
         by = QtW.QDoubleSpinBox(); by.setRange(-180, 180); by.setDecimals(0); by.setSingleStep(15); by.setValue(90.0)
         by.setSuffix(" °"); by.setToolTip("How far one press turns the model about its own long axis")
         own = QtW.QPushButton("Turn about its own axis")
@@ -1073,8 +1027,8 @@ def model_rows(win, form, key):
                 except (M.UserError, OSError) as exc:
                     win.say(f"The model could not be turned: {exc}", "err")
         own.clicked.connect(lambda _=False: own_turn()); win._own_turn_btn = own; win._own_turn_by = by
-        spin = QtW.QPushButton("Spin it in this part")
-        spin.setToolTip("The selected part spins the model once about its own long axis (change the move in the "
+        spin_b = QtW.QPushButton("Spin it in this part")
+        spin_b.setToolTip("The selected part spins the model once about its own long axis (change the move in the "
                         "part's settings: turn, rock, how many turns)")
 
         def own_spin():  # 2026-12-19: the part's object move, about the model's own axis
@@ -1085,8 +1039,8 @@ def model_rows(win, form, key):
                 return
             win.parts_panel.set(pid, "object_move", ob.new_move([(key, None)], kind="spin", axis="own"), rebuild=True)
             win.say("This part now spins the model about its own axis. Its settings say how.", "ok")
-        spin.clicked.connect(lambda _=False: own_spin()); win._own_spin_btn = spin
-        form.addRow("Own axis", flow_row(own, by)); form.addRow("", spin); form.addRow("", mouse)
+        spin_b.clicked.connect(lambda _=False: own_spin()); win._own_spin_btn = spin_b
+        form.addRow("Own axis", flow_row(own, by)); form.addRow("", spin_b); form.addRow("", mouse)
     form.addRow(PartsChecks(win, key))  # 3.13: only some parts of the movie (2026-12-13: a list you can see)
     marker_row(win, form, mid)  # 2026-12-15
     rm = QtW.QPushButton("Remove model"); rm.setToolTip("Remove this model from the project (the file is not touched)")

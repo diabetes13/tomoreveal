@@ -19,6 +19,32 @@ Density maps stored in another axis order are now drawn the right way round: whe
 them once, and they need to be fitted or placed again. A project with such a map needs this version or later. Projects
 that are shown flipped stay as they are; version 3.15.0 still calls a fitted model fitted while the volume is a mirror
 image. Movie pieces kept for reuse are made again once.
+Projects with a look, a background or a structure style that 3.14 does not have, or with a close-up moved sideways with the
+mouse, need this version or later: 3.14 opened them and drew something else without a word. 3.15.0 refuses them too, because
+it does not know these new names. Projects without them still open in 3.14 and 3.15.0.
+
+- **Models, reuse, memory and older versions (2026-12-26)**, the fourth part of the fixes from that review:
+  - **A model drawn as a tube or balls** stays one when you come close; pieces of a molecular surface appeared in it.
+    **Close up ▸ fine surface** gives the surface all over, from the share of the picture you set, whatever the size of the
+    movie. A new **Draw as** counts for the close-up at once.
+  - **Missing residues**: a tube or ribbon stops at a gap and goes on after it; it ran straight across. Modified nucleotides
+    belong to the chain. A piece of fewer than three residues has no ribbon.
+  - **Residues with two positions** in the file are drawn once, in the position with the higher occupancy; they had bonds
+    that do not exist.
+  - **The legend's chains** have the colours of the part on screen, and list the chains that are highlighted there.
+  - **Removing a model that others follow** (Same place as) leaves the others where they are, in locked steps too. The
+    methods text calls them placed, not fitted.
+  - **Position and rotation**: a click in and out of a box changes nothing (it rounded the other numbers, and a fitted model
+    counted as moved by hand). A number you type leaves the others exact. **Turn**, beside **Stand on a surface…**, works.
+  - **A structure without some of its objects** (while they spin, lift, move apart or fade) is cut at an angle like the
+    structure; it came back on the side that was cut away.
+  - **Memory**: a moving cut or slice no longer keeps a surface or a picture for every frame.
+  - **Reuse unchanged parts** and **Continue**: a changed label choice, a replaced picture on a card, or a replaced clip or
+    model file (Continue) is noticed. The movie kept the old pictures.
+  - **Clips**: on Windows the file of a clip can be moved, renamed or replaced a moment after it was shown, and a replaced
+    file shows its new pictures.
+  - A flat sheet's helper program closes its file when it ends, also after an error.
+  - Projects with such models, gaps or cuts look different: they were wrong.
 
 - **Cuts, splitting and copying (2026-12-26)**, the third part of the fixes from that review:
   - **A split part plays exactly as before the split**: a moving cut plays its move once over the two halves (each half

@@ -15,6 +15,7 @@ from .parts import mean_slice
 from .picking import PreviewPicking
 from .camera import pose_camera
 from .picture_looks import PictureLooks
+from .render_objects import ObjectSurfaces
 from .render_styles import MeshStyles
 from .render_markers import ChainMoves, ModelMarkers, ModelMorph, ModelSharpen
 from .shadows import restore_unlit, unlit_to_ambient
@@ -156,7 +157,7 @@ HEAVY_WHILE_MOVING = True  # 2026-12-20 (the user's window lagged with a 13.7 M 
 # light far copy (0.2 s -> 0.05 s per picture on an RTX 4070 with the user's TD session)
 
 
-class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelSharpen, ChainMoves, ModelMorph, FillFaces, AngleSlice):
+class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelSharpen, ChainMoves, ModelMorph, FillFaces, AngleSlice, ObjectSurfaces):
     def __init__(self, ds, headless=False):
         if headless and software_rendering_available():
             os.environ["VTK_DEFAULT_OPENGL_WINDOW"] = "vtkOSOpenGLRenderWindow"
@@ -313,7 +314,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         else:
             how, at = D.close_of(cur.get("look"), settings.get("kind", "atoms"))
         tiles = None; mixed = how == "mix"  # (chains drawn their own way: only from close_at on, as set)
-        if settings.get("kind", "atoms") == "atoms" and how in ("same", "surface", "mix"):  # 2026-12-18: 2 Å where seen
+        plain = (settings.get("look") or {}).get("draw", "surface") == "surface"  # (P-01: a tube or balls stay as they
+        # are, unless "fine surface" is chosen: then a surface with the fine pieces in it, from the share set, close_at)
+        if settings.get("kind", "atoms") == "atoms" and (how == "surface" or (plain and how in ("same", "mix"))):  # 2026-12-18: 2 Å where seen
             tiles = self._fine_tiles(kk, settings, vox, fine=how == "surface")
             if tiles is not None:
                 how = ("tiles",) + tiles
@@ -326,11 +329,13 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             return None
         lo = [b[2].start, b[1].start, b[0].start]; hi = [b[2].stop, b[1].stop, b[0].stop]
         pos, _foc, _up, angle, scale = self._cam_now
-        if form is None and (tiles is None or mixed) and D.share_of_picture(lo, hi, pos, angle, scale) < at:
+        if form is None and (tiles is None or mixed or not plain) and D.share_of_picture(lo, hi, pos, angle, scale) < at:
             return None
         now = cur.get("look") or {}  # (look keys that change no surface are read from the settings now: 2026-12-16)
         base = {k: v for k, v in (settings.get("look") or {}).items() if k not in M.DRAWN_ONLY}
         m = dict(settings, look={**base, **{k: now[k] for k in M.DRAWN_ONLY if k in now}, "close": how})
+        if tiles is not None:
+            m["look"]["draw"] = "surface"
         got = D.ready(m, vox, how)
         if got is not None and tiles is not None:
             self.__dict__.setdefault("_last_fine", {})[kk] = (D.key_of(m, vox, "tiles"), got)
@@ -722,10 +727,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             act.SetVisibility(True); set_opacity(act, op); translucent |= op < 0.999 and act.GetVisibility()
             act.GetProperty().SetColor(*col)
             if op < 0.999 and kk in objects:  # see-through: drawn without its objects in focus (they can't match
-                rest = self._fx_mesh(kk, tuple(sorted(objects[kk])), "rest")  # when drawn over their own glass)
-                cc = cutm.cpu_cuts(self._cuts_now, ds.classes[kk]["key"]) if self._cuts_now and rest is not None else []
-                if cc:  # (10.3: cut like the rest of the structure)
-                    rest = self._cpu_cut((kk, "rest"), rest, cc)
+                rest = self._rest_mesh(kk, objects[kk])  # when drawn over their own glass)
                 if rest is not None:
                     act.mapper.SetInputData(rest); act._rest = True; act._shown_mesh = rest
         for act in self.comp_actors.values():
@@ -959,36 +961,11 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self.path_view = dict(lines=lines, marks=marks)
 
     # ---------- close-up animations (fx) ----------
-    def _fx_mesh(self, k, cid, kind="item"):
-        """Surfaces used by the effects, cached: the item itself, the item with outward-facing polygons (for capped
-        clipping), and the rest of a structure without some of its objects (cid: a tuple of them)."""
-        src = self.mesh_of(k); key = (k, cid, kind, id(src), tuple(sorted(self._soften_now.items())))
-        if key not in self._fx_meshes or self._fx_meshes[key][0] is not src:
-            ds = self.ds
-            cids = [int(c) for c in (cid if isinstance(cid, tuple) else (cid,))] if cid is not None else []
-            if kind == "rest" and self.level_of(k) == FLAT:  # 3.7 1.2: the sheet without them
-                if self._flat_pending(k, cids, "rest"):
-                    return src  # the whole sheet meanwhile (not kept: asked again next frame)
-                m = ds.flat_piece(k, cids, "rest", self._soften_now.get(k))
-            elif kind == "rest":
-                from .volumes import surface
-                lbl, _, _ = ds.components(k); sl = ds.bbox[k]
-                m = surface(ds.kept_mask(k, sl) & ~np.isin(lbl, cids), [x.start for x in sl], ds.param(k, "smoothing"), ds.step,
-                            self._soften_now.get(k, ds.param(k, "soften")), ds.shape)
-            else:
-                if cid is not None and self._flat_pending(k, (int(cid),)):
-                    return ds.comp_mesh(k, int(cid), self._soften_now.get(k), plain=True)  # meanwhile, not kept
-                m = src if cid is None else ds.comp_mesh(k, int(cid), self._soften_now.get(k))
-                if m is not None and kind == "outward":
-                    m = m.compute_normals(flip_normals=True, split_vertices=False)  # our surfaces are wound inwards
-            self._fx_meshes[key] = (src, m)
-        return self._fx_meshes[key][1]
-
     def _clipped(self, k, cid, normal, origin):
         """(body, cap) of an item cut by a plane on the CPU (the six OpenGL clipping planes are all in use); cached by the
         plane's position rounded to 0.5 voxel."""
         n = np.asarray(normal, float); o = np.round(np.asarray(origin, float) * 2) / 2
-        src = self.mesh_of(k)
+        src = self._own_mesh(k, cid)
         meanwhile = cid is not None and self._flat_pending(k, (int(cid),))  # a flat piece not made yet (3.7 1.2)
         key = (k, cid, tuple(np.round(n, 3)), tuple(o), id(src), meanwhile)
         if key in self._cut_cache and self._cut_cache[key][2] is src:
@@ -1043,7 +1020,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                     act.SetVisibility(False)
                 else:  # the greyed structure must not draw this object (nor the others in focus) uncut over the cut
                     cids = tuple(sorted(int(c) for kk, c in items if kk == k and c is not None))
-                    act.SetVisibility(False); rest = self._fx_mesh(k, cids, "rest"); sa = self.actors.get(k)
+                    act.SetVisibility(False); rest = self._rest_mesh(k, cids); sa = self.actors.get(k)
                     if sa is not None and rest is not None:
                         sa.mapper.SetInputData(rest); sa._rest = True; sa._shown_mesh = rest
                 col = np.array(pr.GetColor())
@@ -1476,7 +1453,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 sa._moving = True
                 continue
             cids = tuple(sorted(int(x) for x in comps))
-            rest = self._fx_mesh(k, cids, "rest")  # the structure without them, so they are not seen twice
+            rest = self._rest_mesh(k, cids)  # the structure without them, so they are not seen twice
             if rest is not None:
                 sa.mapper.SetInputData(rest); sa._rest = True; sa._shown_mesh = rest
             for cid in cids:

@@ -39,6 +39,13 @@ def background(bg, size):
     return Image.new("RGBA", size, _rgb(bg.get("color", "#000000")) + (255,))
 
 
+def pictures_of(part):
+    """The picture files this card draws."""
+    bg = part.get("background") or {}
+    return [f for f in [bg.get("image") if bg.get("kind") == "image" else None] +
+            [b.get("path") for b in part.get("blocks") or [] if isinstance(b, dict) and b.get("kind") == "image"] if f]
+
+
 def draw_card(part, size, font_fn):
     """(RGBA PIL image, {"block:i": box in pixels}) of a card part."""
     from PIL import Image, ImageDraw

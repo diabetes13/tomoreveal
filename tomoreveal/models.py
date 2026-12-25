@@ -259,27 +259,26 @@ def _read_atoms(mf):
     s = gemmi.read_structure(mf.path); s.setup_entities(); s.remove_hydrogens(); s.remove_ligands_and_waters()
     if len(s) == 0:
         raise UserError(f"{os.path.basename(mf.path)} has no atoms")
-    model = s[0]; xyz, ch, ca, names, backbone = [], [], [], [], []
+    from . import model_backbone as mb
+    model = s[0]; mb.one_position(model); xyz, ch, ca, names, backbone = [], [], [], [], []
     els, bfs, rns, fracs, seqs, rnum = [], [], [], [], [], []
     for i, chain in enumerate(model):
-        pts, cas, oxs, nums = [], [], [], []
+        pts, cas, oxs, nums, ps = [], [], [], [], []
         nres = max(1, len(chain) - 1)
         for r, res in enumerate(chain):
-            o = None; here = None
+            o = None; here, is_p = mb.point_of(res)  # proteins: Cα; nucleic acids: P
             for at in res:
                 pts.append((at.pos.x, at.pos.y, at.pos.z))
                 els.append(at.element.name.upper()); bfs.append(at.b_iso); rns.append(res.name); fracs.append(r / nres)
                 rnum.append(res.seqid.num)
-                if at.name == "CA" or (at.name == "P" and len(res.name) <= 2):  # proteins: Cα; nucleic acids: P
-                    here = (at.pos.x, at.pos.y, at.pos.z)
-                elif at.name in ("O", "OP1"):  # (2026-12-13: the carbonyl O turns a cartoon's ribbon)
+                if at.name in ("O", "OP1"):  # (2026-12-13: the carbonyl O turns a cartoon's ribbon)
                     o = (at.pos.x, at.pos.y, at.pos.z)
             if here is not None:
-                cas.append(here); oxs.append(o if o is not None else (np.nan,) * 3); nums.append(res.seqid.num)
+                cas.append(here); oxs.append(o if o is not None else (np.nan,) * 3); nums.append(res.seqid.num); ps.append(is_p)
         if pts:
             seqs.append(tuple(res.name for res in chain))
             xyz += pts; ch += [len(names)] * len(pts); ca.append(np.array(cas, float).reshape(-1, 3)); names.append(chain.name)
-            backbone.append(dict(ox=np.array(oxs, float).reshape(-1, 3), num=np.array(nums, int), ss=None))
+            backbone.append(dict(ox=np.array(oxs, float).reshape(-1, 3), num=np.array(nums, int), ss=None, p=np.array(ps, bool)))
     if not xyz:
         raise UserError(f"{os.path.basename(mf.path)} has no atoms (after leaving out water and ligands)")
     mf.atoms = np.array(xyz, float); mf.chain = np.array(ch, np.int32); mf.ca = ca; mf.chains = names
@@ -600,7 +599,8 @@ def drawn(mf, look=None):
         return lighter(mf, FAR_TRIANGLES).copy()  # (a heavy .glb: its full detail only close up, model_detail "full")
     if how == "tube":
         parts = []
-        for i, ca in enumerate(mf.ca):
+        from .model_backbone import runs
+        for i, ca in ((i, mf.ca[i][a:b]) for i in range(len(mf.ca)) for a, b in runs(mf, i)):  # (P-12: not across gaps)
             if len(ca) < 2:
                 continue
             t = pv.Spline(ca, max(4, 3 * len(ca))).tube(radius=2.0, n_sides=10)

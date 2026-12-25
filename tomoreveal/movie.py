@@ -108,7 +108,8 @@ class MovieJob:
             self._start(ren, spec, out, frames_dir, transparent, poster, resume, chunk_frames, plan)
 
     def _start(self, ren, spec, out, frames_dir, transparent, poster, resume, chunk_frames, plan):
-        from . import encode
+        from . import clips, encode
+        clips.keep(self)  # (the readers of its clips stay open until it ends)
         self.ren, self.spec, self.out, self.frames_dir, self.transparent = ren, spec, out, frames_dir, transparent
         ren.reset_frame_state()  # nothing from the preview or other pictures carries into the movie (3.7 1.1, R24)
         for items in missing_paths(spec, ren.ds):  # (the window's plans leave a part out until its path is there)
@@ -219,8 +220,9 @@ class MovieJob:
     def _finish(self):
         """Save the movie, then its poster: self.paths and self.poster are where they went, self.note says why when that is
         not where they were asked for (see ChunkedWriter.close)."""
+        from .clips import leave
         from .encode import free_new_name
-        asked = next(iter(self.paths.values())); self.writer.close(); self.finished = self.closed = True
+        asked = next(iter(self.paths.values())); self.writer.close(); self.finished = self.closed = True; leave(self)
         self.ren.clock = None  # (the poster and the window's next pictures: the texture at the start)
         self.paths = dict(self.writer.paths); notes = list(self.writer.notes); pp = poster_partial(self.out)
         first = next(iter(self.paths.values()))
@@ -253,6 +255,8 @@ class MovieJob:
     def close(self, keep=False):
         """Stop. Unless the movie is finished, its partial files are deleted; with keep, its complete chunks and the new
         poster stay, as a crash leaves them, so that it can be continued (resume=True). Returns how many frames are kept."""
+        from .clips import leave
+        leave(self)
         if self.closed:
             return 0
         self.ren.clock = None

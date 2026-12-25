@@ -22,6 +22,8 @@ code, and a scientist's movies from real sessions) went through the whole progra
   chains moved at once. Models with hundreds of chains no longer cut every chain out again in each frame.
 - **Dissolves and fades through black or white:** a structure hidden or faint in one of the two parts no longer comes up in
   the picture of the other (the segmentation appeared round a model on the way out of it).
+- **Objects lifted out of the tomogram:** an object that turns by less than a whole turn now turns back on its way down; it
+  came down half turned and jumped to how it stood in the next part.
 - **Models, by polymer:** copies of one protein have one colour and one row in the legend also when some residues could not
   be built in a copy (a flagellum's sheath protein had four colours).
 - A movie ends on its end card (a close-up no longer comes back after it). Close-up, card, overview is about 1.3 s shorter.

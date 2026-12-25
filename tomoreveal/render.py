@@ -256,6 +256,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         after other pictures (thumbnails, estimates, Explore)."""
         from .shading import forget
         ds = self.ds
+        self._sight = {}  # (how much of each label's tip was in sight: annotations._calm)
         self._shadow_key, self._shadow_src, self._slice_key, self._slice_src = None, [], None, None
         self._light_key, self._soften_now, self._vig, self.bg, self._card_cache = None, {}, None, None, {}
         for k, act in self.actors.items():

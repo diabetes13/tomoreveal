@@ -114,6 +114,37 @@ def test_labels_kept_apart_and_transparent_export(studio):
     assert img.shape[2] == 4 and img[y, x, 3] == 255 and img[2, 2, 3] == 0
 
 
+def test_labels_glide_apart_and_never_jump(studio):
+    """2026-12-25 (the user: flickers in the labelling): a label jumped by its height in the frame in which it met another."""
+    ds = studio.ds; lo, hi = ds.target_box({"class": ds.key_of(2)}, pad=False); c = (np.asarray(lo) + hi) / 2; anns = []
+    for i, off in enumerate(([-45, 0, 0], [45, 0, 0], [0, 45, 0], [0, -45, 0])):
+        a = an.new_arrow(c + off, None, None, f"a rather long label {i}"); a["tail"] = dict(angle=90.0, length=0.2); anns.append(a)
+    spec, part = orbit_spec(ds, *anns, seconds=6); fs = [f for f in main(spec, ds)][20:-20]; at = []
+    assert any(len(v) > 3 for f in fs for v in f["ann"].values())  # (they do meet)
+    for f in fs[::2]:
+        studio.ren.draw(f, spec, (960, 540)); r = studio.ren.last_rects
+        at.append([r[f"anntail:{a['id']}"]["box"] for a in anns]); tips = [r[f"anntip:{a['id']}"]["box"] for a in anns]
+        for i in range(4):
+            for j in range(i):
+                p, q = at[-1][i], at[-1][j]; assert not (p[0] + 6 < q[2] - 6 and q[0] + 6 < p[2] - 6 and p[1] + 6 < q[3] - 6 and q[1] + 6 < p[3] - 6)
+    y = np.array(at)[:, :, 1]; assert np.abs(np.diff(y, axis=0)).max() < 9.0  # (two frames of a turn; a label is 22 high)
+
+
+def test_a_label_fades_as_its_tip_goes_out_of_sight(studio):
+    """2026-12-25: one pixel said whether the tip was hidden, and on a rough surface the label blinked."""
+    ds = studio.ds; key = ds.key_of(1); mesh = ds.meshes[1]; studio.ren.reset_frame_state(); P = np.asarray(mesh.points); seen = []
+    a = an.new_arrow(P[np.argmax(P[:, 0] - 4 * P[:, 2])], key, None, "edge"); a["behind"] = "hide"; spec, part = orbit_spec(ds, a, seconds=8); real = an._arrow
+    try:
+        an._arrow = lambda d, a_, tip, ang, grown, W, H, px, col, A, *r, **k: (seen.append(A), real(d, a_, tip, ang, grown, W, H, px, col, A, *r, **k))[1]
+        got = []
+        for f in main(spec, ds)[20:-20]:
+            seen.clear(); studio.ren.in_run = True; studio.ren.clock = len(got) / 30.0; studio.ren.draw(f, spec, (960, 540)); got.append(seen[0] if seen else 0)
+    finally:
+        an._arrow = real; studio.ren.in_run = False; studio.ren.clock = None
+    got = np.array(got, float); assert got.max() > 230 and got.min() < 5  # shown on the near side, hidden on the far one
+    assert np.abs(np.diff(got)).max() < 45 and (np.abs(np.diff((got > 128).astype(int))).sum()) <= 6  # no blinking
+
+
 @pytest.fixture
 def window(tmp_path, demo, needs_3d):
     QtCore = pytest.importorskip("PySide6.QtCore")

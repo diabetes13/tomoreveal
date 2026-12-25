@@ -791,7 +791,7 @@ def build_gui(args):
             f = min(base + (f - base) // step * step, last) if not end else last
             if f != p["last"]:
                 t0 = time.monotonic(); self.st.ren.text_ref_h = self.st._psize(p["spec"])[1]
-                self.st.ren.clock = f / float(p["fps"])  # PLAN-looks 8: paint that flickers, as in the movie
+                self.st.ren.in_run = True; self.st.ren.clock = f / float(p["fps"])  # PLAN-looks 8: paint that flickers, as in the movie
                 self.st.ren.blur_cap = PLAY_BLUR  # 3.6: playback shows the background blur at the light level
                 try:
                     from .gui_framestore import adopt, frame_key, shown_state
@@ -808,7 +808,7 @@ def build_gui(args):
                     traceback.print_exc(); self.stop_play(); self.say(f"Playback stopped: {exc}", "err"); return
                 finally:
                     self.st.ren.text_ref_h = None; self.st.ren.blur_cap = None; self.st.ren.shadows_async = False
-                    self.st.ren.clock = None
+                    self.st.ren.in_run = False; self.st.ren.clock = None
                 self._make_part_surfaces()
                 from .gui_fills import make_pending
                 make_pending(self)

@@ -275,7 +275,7 @@ def _read_atoms(mf):
             if here is not None:
                 cas.append(here); oxs.append(o if o is not None else (np.nan,) * 3); nums.append(res.seqid.num)
         if pts:
-            seqs.append(tuple(res.name for res in chain))
+            seqs.append(tuple((res.seqid.num, res.seqid.icode, res.name) for res in chain))
             xyz += pts; ch += [len(names)] * len(pts); ca.append(np.array(cas, float).reshape(-1, 3)); names.append(chain.name)
             backbone.append(dict(ox=np.array(oxs, float).reshape(-1, 3), num=np.array(nums, int), ss=None))
     if not xyz:
@@ -286,8 +286,30 @@ def _read_atoms(mf):
     mf.element = np.array(els if keep else ["C"] * n); mf.bfac = np.array(bfs if keep else [0.0] * n, np.float32)
     mf.resname = np.array(rns if keep else ["UNK"] * n); mf.resfrac = np.array(fracs if keep else [0.0] * n, np.float32)
     mf.resnum = np.array(rnum if keep else [0] * n, np.int32)  # (2026-12-16: side chains and residue labels)
-    kinds = {}  # a polymer = chains with the same sequence (entities)
-    mf.entity = [kinds.setdefault(q, len(kinds)) for q in seqs]
+    mf.entity = same_proteins(seqs)
+
+
+SAME_PROTEIN = 0.95  # chains are the same protein when this share of the residues they both have is the same ...
+SAME_LEAST = 0.5     # ... and they have at least this share of the shorter one in common
+
+
+def same_proteins(seqs):
+    """The number of the polymer of each chain, from its residues [(number, insertion code, name)]. Copies of one
+    protein count as one also when some residues could not be built in a copy (25 Dec 2026: FlaA in the user's flagellum
+    had four colours "by polymer", because its ends differ from place to place)."""
+    kinds, seen, out = [], {}, []
+    for q in seqs:
+        if q not in seen:
+            mine = {(n, i): name for n, i, name in q}; at = None
+            for j, k in enumerate(kinds):
+                both = [r for r in mine if r in k]
+                if len(both) >= max(1.0, SAME_LEAST * min(len(mine), len(k))) and sum(mine[r] == k[r] for r in both) >= SAME_PROTEIN * len(both):
+                    at = j; k.update({r: v for r, v in mine.items() if r not in k}); break
+            if at is None:
+                at = len(kinds); kinds.append(dict(mine))
+            seen[q] = at
+        out.append(seen[q])
+    return out
 
 
 def _file_ss(s, names):

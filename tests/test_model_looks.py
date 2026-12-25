@@ -36,6 +36,15 @@ def test_what_is_read_per_atom(two_kinds):
     assert mf.resfrac.min() == 0.0 and mf.resfrac.max() == 1.0
 
 
+def test_copies_with_missing_residues_are_one_polymer():
+    """2026-12-25: a protein whose ends are not built in every copy had several colours "by polymer" (the user's FlaA)."""
+    names = ["ALA", "GLY", "SER", "LYS", "GLU", "VAL", "LEU"]
+    whole = [(i, " ", names[(i * i) % 7]) for i in range(20, 120)]; other = [(i, " ", names[(i * 3 + 1) % 7]) for i in range(20, 120)]
+    ends, middle = whole[12:], whole[:40] + whole[46:-4]
+    assert M.same_proteins([tuple(whole), tuple(other), tuple(ends), tuple(middle), tuple(other[5:])]) == [0, 1, 0, 0, 1]
+    assert M.same_proteins([tuple(whole[:50]), tuple(whole[50:])]) == [0, 1]  # (nothing in common: not known to be the same)
+
+
 def test_every_colouring(two_kinds):
     mf = M.read(two_kinds); surf = M.drawn(mf, {})
     got = {}

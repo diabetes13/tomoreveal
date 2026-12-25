@@ -18,6 +18,8 @@ code, and a scientist's movies from real sessions) went through the whole progra
 
 **What older projects notice**
 
+- **Models put together or taken apart:** a model coloured by chain or polymer stopped the movie as soon as two of its
+  chains moved at once. Models with hundreds of chains no longer cut every chain out again in each frame.
 - **Models, by polymer:** copies of one protein have one colour and one row in the legend also when some residues could not
   be built in a copy (a flagellum's sheath protein had four colours).
 - A movie ends on its end card (a close-up no longer comes back after it). Close-up, card, overview is about 1.3 s shorter.

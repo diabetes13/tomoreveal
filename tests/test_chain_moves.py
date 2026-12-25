@@ -84,6 +84,26 @@ def test_the_renderer_moves_chains_on_their_own(studio_with_model):
     assert set(np.unique(st.ren.mesh_of(k).point_data["chain"])) == {0, 1}
 
 
+@pytest.mark.parametrize("own", [False, True])
+def test_several_coloured_chains_fly_at_once(studio_with_model, own):
+    """2026-12-25: with a model coloured by chain the second chain in the air stopped the movie ('vtkTypeUInt8Array'
+    object has no attribute 'n_points'): the first one's colours had taken the place of the model it is cut out of."""
+    st, m = studio_with_model; ds = st.ds; m["look"]["colour"] = "chain"
+    st.set_models([m], None); ds = st.ds; key = M.key_of(m); k = ds.id_of(key); st.ensure_renderer()
+    assert "model_rgb" in ds.meshes[k].point_data
+    spec = tr.default_spec(ds); spec["models"] = [m]
+    a = sb.focus_shot({"items": [{"structure": key, "component": None}]}, "M", motion="none", seconds=4.0)
+    a["assemble"] = {key: {"order": ["A", "B"], "kind": "assemble", "gap": 0.1}}
+    if own:
+        a["chain_look"] = {key: {"A": {"colour": "#ff0000"}}}
+    spec["shots"] = [a]
+    f = next(f for f in sb.build_plan(copy.deepcopy(spec), ds).frames if len((f.get("mfx") or {}).get(key, {})) == 2
+             and all(v[1] < 0.6 for v in f["mfx"][key].values()))
+    st.ren.draw(f, spec, (320, 180)); st.ren.draw(f, spec, (320, 180))
+    acts = {c: x for (kk, c), x in st.ren.chain_actors.items() if kk == k and x.GetVisibility()}
+    assert set(acts) == {"A", "B"} and acts["A"]._src is not acts["B"]._src
+
+
 def test_deep_zoom_narrows_the_view_past_4x(studio_with_model):
     st, m = studio_with_model; ds = st.ds; key = M.key_of(m)
     spec = tr.default_spec(ds); spec["models"] = [m]

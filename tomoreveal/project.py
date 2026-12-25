@@ -358,11 +358,18 @@ def source_state(st):
                 segmentation_enabled={s["key"]: bool(s["enabled"]) for s in st.seg_sources})
 
 
-def with_skipped(state, skipped):
+def with_skipped(state, skipped, known=()):
     """source_state with the files that were skipped when the project was opened ([(entry, {source key: was on})]), so that
-    saving does not forget them; not those that are loaded again (a file of the same name)."""
-    have = {os.path.basename(e["path"]) for e in state["sources"] if e.get("kind") not in EXTRA_KINDS}
-    more = [(e, on) for e, on in skipped if os.path.basename(e["path"]) not in have]
+    saving does not forget them; not those that are loaded again (a file of the same name
+    came since; known: the paths that were found then: cell1/labels.mrc does not replace a missing cell2/labels.mrc)."""
+    have = [os.path.basename(e["path"]) for e in state["sources"] if e.get("kind") not in EXTRA_KINDS and e["path"] not in known]
+    more = []
+    for e, on in skipped:
+        n = os.path.basename(e["path"])
+        if n in have:
+            have.remove(n)
+        else:
+            more.append((e, on))
     if not more:
         return state
     enabled = {}

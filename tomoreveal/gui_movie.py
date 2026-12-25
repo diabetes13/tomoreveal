@@ -238,6 +238,8 @@ class MovieEditor(QtC.QObject):
             self.win.snack.drop_undo()  # the Undo was gone after 0.6 s. An older one would undo this change instead)
         if old is not None:
             edits.follow_lengths(old, self.spec)
+            from .auto_labels import follow
+            follow(old, self.spec)  # (untouched automatic labels: a new name, or their part is gone)
         from .gui_models import keep_inside
         kept = keep_inside(self.win)  # 2026-12-16: a model's box stays inside the volume
         if kept:
@@ -616,9 +618,13 @@ class MovieEditor(QtC.QObject):
         set_parts(self.win, key, {part["id"]})  # (one more Undo step: the model in this part only)
         names = [(self.spec["classes"].get(k) or {}).get("name", k) for k in outs]
         first = " The camera zooms in first, then" if order == "first" else ""
-        self.win.say(f"Added a zoom-in to {m.get('name') or 'the model'}:{first} " + (f"{', '.join(names)} fade{'s' if len(names) == 1 else ''} "
+        said = (f"Added a zoom-in to {m.get('name') or 'the model'}:{first} " + (f"{', '.join(names)} fade{'s' if len(names) == 1 else ''} "
                      "out as the model fades in." if names else "no structure lies under the model, so it only fades in.")
-                     + " The other structures fade too; Other structures in the part's settings says how much.", "ok")
+                     + " The other structures fade too; Other structures in the part's settings says how much.")
+        if self.win.busy:  # (the model is placed again now: said when that is done, or it was gone at once)
+            self.win._later_said = said
+        else:
+            self.win.say(said, "ok")
 
     def pick_closeup(self, after=None):
         self.win.clicks.start(clk.NewCloseup(after or self.anchor()))
@@ -798,7 +804,10 @@ class MovieEditor(QtC.QObject):
                 self.spec["shots"] = got["shots"]; first = got["shots"][0]["id"]
                 self.commit(select=first, show=first)
                 name = next(n for k, n, _ in rm.KINDS if k == kind)
-                self.win.say(f"{name}: {len(got['shots'])} parts, ready to change. " + (
+                n = len(got["shots"]); here = {p["id"] for p in got["shots"]}
+                mine = [a for a in self.spec.get("annotations") or [] if isinstance((a.get("show") or {}).get("parts"), list) and not here & set(a["show"]["parts"])]
+                self.win.say(f"{name}: {n} part{'s' if n != 1 else ''}, ready to change. " + (
+                    f"{len(mine)} of your own arrows and texts belong to the parts it replaced and no longer show. " if mine else "") + (
                     f"No close-up of {', '.join(got['left'])} (the smallest). " if got.get("left") else "") + "Undo brings your own parts back.", "ok",
                              [("Play", lambda: self.win.toggle_play()), ("Undo", lambda: self.undo())], stay=True)
 
@@ -1215,6 +1224,7 @@ class PartsPanel(QtW.QWidget):
                         "move or delete it")
         head.setCursor(QtC.Qt.PointingHandCursor)
         tick = Switch(); tick.setToolTip("Switch off to leave this part out of the movie without deleting it")
+        tick.setAccessibleName(f"Use part {[q['id'] for q in self.win.spec['shots']].index(pid) + 1}")
         num = QtW.QLabel(""); num.setFixedWidth(18)
         name = ElidedLabel(""); dur = QtW.QLabel(""); dur.setStyleSheet(DIM)
         head.setContextMenuPolicy(QtC.Qt.CustomContextMenu)  # 3.7: the ⋮ menu is the right-click menu

@@ -87,10 +87,10 @@ def test_the_chains_of_a_model_are_named(studio_with_model):
     st, m = studio_with_model; m["look"].update(colour="chain", chain_names={"A": "Head"}); st.set_models([m], st.ds.vox, log=lambda *a: None)
     st.ensure_renderer(); ds = st.ds; key = M.key_of(m); spec = tr.default_spec(ds); spec["models"] = [m]
     p = sb.focus_shot({"items": [{"structure": key, "component": None}]}, "M", motion="none", seconds=3); spec["shots"] = [p]
-    a = _label(st, spec)[0][p["id"]]; assert {x["label"]["text"] for x in a} == {"Head", "Chain B"}
+    a = _label(st, spec)[0][p["id"]]; assert {x["label"]["text"] for x in a} == {"Head", "chain B"}
     mf = M.read(m["path"]); pts = M.to_grid(mf.atoms, mf, m["place"], ds.vox)
     for x in a:  # each on its own chain
-        i = int(np.argmin(np.linalg.norm(pts - x["anchor"]["xyz"], axis=1))); assert mf.chains[mf.chain[i]] == {"Head": "A", "Chain B": "B"}[x["label"]["text"]]
+        i = int(np.argmin(np.linalg.norm(pts - x["anchor"]["xyz"], axis=1))); assert mf.chains[mf.chain[i]] == {"Head": "A", "chain B": "B"}[x["label"]["text"]]
     m["look"]["colour"] = "one"; st.set_models([m], ds.vox, log=lambda *a: None); st.ensure_renderer()
     a, = _label(st, spec)[0][p["id"]]; assert a["label"]["text"] == m["name"]
 

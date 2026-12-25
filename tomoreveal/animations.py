@@ -101,6 +101,18 @@ def closeup_animation(part, ds, fr, fp, n, fps, k0=0, nz=1, turn=None):
     past = _own_zoom(part) > 1.0 and not part.get("swap")
     axis = ds.main_axis(tgt) if eff["kind"] == "section" and eff.get("direction") == "axis" else None
 
+    def turned(u):
+        return turn(u) if turn is not None else fp(360.0 * u if m == "orbit" else ang * math.sin(2 * math.pi * u) if m == "rock" else 0.0)
+
+    def closest(p):
+        if p.get("free") or p.get("pos") is not None:  # (free rotation; a wiggle: near the top its tilt and az change
+            from .orient import pose_axes              # sides from one frame to the next, and the size jumped)
+            _, nd, ns = fr.fit_dir(lo, hi, *pose_axes(fr, p), 1.02); return dict(dist=nd, scale=ns)
+        return fr.fit(lo, hi, p["tilt"], p["az"], 1.02)  # never so close that the objects leave the frame
+    limit = None  # 25 Dec 2026: one closest distance for every angle of a turn: worked out for each, the camera went in and out
+    if push.get("on") and not past and m != "wiggle" and (turn is not None or m in ("orbit", "rock")):
+        got = [closest(turned(float(u))) for u in np.linspace(0, 1, 49)]; limit = {k: max(float(q[k]) for q in got) for k in ("dist", "scale")}
+
     def fn(u):
         t = u * T; d = {}; fx = {}
         if m == "wiggle" and wig.get("smooth"):  # 3.5: calm start and end, whole cycles, no roll
@@ -115,18 +127,12 @@ def closeup_animation(part, ds, fr, fp, n, fps, k0=0, nz=1, turn=None):
                 daz, dtl = A * math.cos(2 * math.pi * f * t), A * math.sin(2 * math.pi * f * t)
             p = dict(base, az=base["az"] + daz, tilt=min(89.0, max(0.0, base["tilt"] + dtl)))
             fx["wiggle"] = [round(daz, 4), round(dtl, 4)]
-        elif turn is not None:
-            p = turn(u)
         else:
-            p = fp(360.0 * u if m == "orbit" else ang * math.sin(2 * math.pi * u) if m == "rock" else 0.0)
+            p = turned(u)
         if push.get("on"):
             until = min(1.0, max(0.05, float(push.get("until") or 1.0)))  # 2026-12-16: a push-in done early (zoom first)
             z = float(push["start"]) + (float(push["end"]) - float(push["start"])) * smooth01(min(1.0, u / until))
-            if p.get("free") or p.get("pos") is not None:  # (free rotation; a wiggle: near the top its tilt and az change
-                from .orient import pose_axes              # sides from one frame to the next, and the size jumped)
-                _, nd, ns = fr.fit_dir(lo, hi, *pose_axes(fr, p), 1.02); need = dict(dist=nd, scale=ns)
-            else:
-                need = fr.fit(lo, hi, p["tilt"], p["az"], 1.02)  # never so close that the objects leave the frame
+            need = limit or closest(p)
             if past and z >= 1.0:  # closer than the whole object already: a narrower view, or the push would back out to it
                 t = math.tan(math.radians(float(p.get("fov", fr.fov))) / 2) / z
                 p = dict(p, scale=p["scale"] / z, **({"dist": p["dist"] / z} if fr.ortho else {"fov": 2.0 * math.degrees(math.atan(t))}))

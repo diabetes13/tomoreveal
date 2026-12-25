@@ -21,7 +21,7 @@ import numpy as np
 from .common import UserError, __version__, still_running, this_process
 
 CHUNK_FRAMES = 300
-PICTURE_VERSION = 12  # raised when the same settings and data give other pictures (the app's version may stay the same)
+PICTURE_VERSION = 13  # raised when the same settings and data give other pictures (the app's version may stay the same)
 
 # name: (file suffix, extension, pixel format fed to FFmpeg, encoder arguments)
 SIZES = {"larger": 18, "balanced": 20, "smaller": 23}
@@ -157,17 +157,19 @@ def _state_path(out):
 def read_partial(out):
     """The record of an interrupted movie called `out`, or None. Only chunks whose files still exist count."""
     try:
-        st = json.load(open(_state_path(out)))
-    except (OSError, ValueError):
+        with open(_state_path(out), encoding="utf-8") as f:
+            st = json.load(f)
+        paths = output_paths(out, st.get("formats", ["mp4"])); n = int(st.get("chunks_done", 0)); total = int(st.get("total", 0))
+        each = int(st.get("chunk_frames", CHUNK_FRAMES))
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, RecursionError):  # (none, or damaged: no record)
         return None
-    paths = output_paths(out, st.get("formats", ["mp4"]))
     done = 0
-    for i in range(int(st.get("chunks_done", 0))):
+    for i in range(n):
         if all(os.path.isfile(_partial(p, i)) for p in paths.values()):
             done = i + 1
         else:
             break
-    st["chunks_done"] = done; st["frames_done"] = min(int(st.get("total", 0)), done * int(st.get("chunk_frames", CHUNK_FRAMES)))
+    st["chunks_done"] = done; st["frames_done"] = min(total, done * each)
     return st
 
 

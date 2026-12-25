@@ -156,6 +156,7 @@ SWAP_AT = (0.35, 0.8)  # 2026-12-13: where in a close-up the segmentation turns 
 # tomogram's detail, which then sharpens into the model (frames "swq" = {model key: 0..1 sharp}); "ghost": the
 # segmentation stays, see-through (GHOST_HIDE of the way to hidden), around the model.
 SWAP_STYLES = ("crossfade", "sharpen", "ghost")
+LONGEST = 3600.0  # seconds of one part at most (a damaged file asked for a million: all memory was gone)
 GHOST_HIDE = 0.7
 
 
@@ -729,7 +730,7 @@ def build_plan(spec, ds):
         if not part.get("on", True):
             continue
         part = with_morph_target(part)  # (2026-12-16: a close-up's morph frames both models; a copy, never written back)
-        typ = part.get("type"); n = max(1, round(fps * max(0.1, float(part.get("seconds", 5)))))
+        typ = part.get("type"); n = max(1, round(fps * min(LONGEST, max(0.1, float(part.get("seconds", 5))))))
         cur.update(id=part.get("id"), index=si, type=typ, owner=part.get("split_from") or part.get("id"))
         turning_step = typ == "hold" and step_of(part) is not None and moves.step_move(part) is not None
         sp = part.get("span") if isinstance(part.get("span"), dict) and (typ in ("slide", "overview", "focus") or turning_step) else None

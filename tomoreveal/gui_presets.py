@@ -144,6 +144,20 @@ class BackgroundRow(QtW.QWidget):
         lk.set_look(w.spec, background=kind); self.show_kind(kind); w.look35.sync(); w.presets.sync(); w.schedule()
 
 
+def looks_frame(frames, i):
+    """The frame the pictures of the looks are drawn from: the one shown, or, on a title card, a clip or in a fade, the
+    nearest that shows the scene (25 Dec 2026: after a ready-made tour every look was a picture of the title card)."""
+    ok = lambda f: f.get("card") is None and not f.get("blend") and f.get("pose") is not None  # noqa: E731
+    full = lambda f: ok(f) and (f.get("reveal") or f.get("cut") == "all")  # noqa: E731
+    if ok(frames[i]):
+        return i
+    for want in (full, ok):
+        near = [j for j, f in enumerate(frames) if want(f)]
+        if near:
+            return min(near, key=lambda j: abs(j - i))
+    return i
+
+
 class PresetsPanel(QtC.QObject):
     """The gallery of looks (attribute names kept from the Presets tab: `cards`, `save_btn`, `redo`)."""
 
@@ -364,7 +378,7 @@ class PresetsPanel(QtC.QObject):
             apply_preset(sp, p)
         lk.set_look(sp, glow=0.0)  # (light through thin parts, Wax: not seen at this size, and 4 s of work on a large session)
         try:
-            plan, i = w.st.plan_frame(sp, w.here_req())
+            plan, i = w.st.plan_frame(sp, w.here_req()); i = looks_frame(plan.frames, i)
             img = w.st.ren.draw(plan.frames[i], sp, THUMB, aa="fxaa", annotate=False)  # no smoothing setting here: Fast
         except Exception:  # a picture is a nicety: never stop the window for it
             return

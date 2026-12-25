@@ -71,11 +71,12 @@ def export(win, pid):
         data = T.export_data(win.spec, win.st.ds, ids[a:b + 1], look=got["look"],
                              project=os.path.basename(win.project.path) if getattr(win.project, "path", None) else None,
                              data_files=[s["path"] for s in sources(win.st)])
-        T.write(got["path"], data)
+        left = []; T.write(got["path"], data, left)
     except (UserError, OSError) as e:
         win.say(str(e) if isinstance(e, UserError) else f"The parts could not be saved: {e.strerror or e}.", "err"); return None
     n = b - a + 1
-    win.say(f"Exported {n} part{'s' if n != 1 else ''} to {os.path.basename(got['path'])}.", "ok")
+    win.say(f"Exported {n} part{'s' if n != 1 else ''} to {os.path.basename(got['path'])}." + (
+        f" Not copied, because it does not open as a picture: {', '.join(os.path.basename(p) for p in left)}." if left else ""), "warn" if left else "ok")
     return got["path"]
 
 

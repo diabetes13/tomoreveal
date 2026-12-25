@@ -132,7 +132,7 @@ def make_pending(win):
             except F.UserError as exc:
                 out[key] = (None, None if cancelled() else str(exc))
             except MemoryError:
-                out[key] = (None, "The computer ran out of memory. Close other programs, or open the data smaller (Data step).")
+                out[key] = (None, "The computer ran out of memory. Close other programs, or set 'Open at' to half size (Data step).")
             except Exception as exc:  # noqa: BLE001 (this fill is left out; the others go on)
                 traceback.print_exc()
                 out[key] = (None, f"Something unexpected went wrong ({type(exc).__name__}). Delete it and add it again.")
@@ -213,7 +213,7 @@ def add_inside(win):
                                method=got.get("method", "auto"), bridge_nm=float(got.get("bridge_nm", 16.0))))
     w.spec.setdefault("fills", []).extend(made); w.editor.commit(); select_fill(w, made[-1]["id"])
     n = got.get("count")
-    w.say((f"Filled {n}." if n else "Filling ...") + " Each is a soft see-through cloud; its strength, colour and how it shows "
+    w.say((f"Filled {n}." if n else "Filling ...") + " Each is a soft see-through cloud; its opacity, colour and how it shows "
           "are in its settings.", "ok")
 
 
@@ -264,7 +264,7 @@ def add_around(win):
     frm = f["source"]["from"]
     where = (f"from the label \"{(w.spec['classes'].get(frm) or {}).get('name', frm)}\"" if frm
              else "from the space no structure takes")
-    _commit_new(w, f, f"Added the space around the structures {where}, as a soft cloud. Its strength and colour are in "
+    _commit_new(w, f, f"Added the space around the structures {where}, as a soft cloud. Its opacity and colour are in "
                       "its settings.")
 
 
@@ -680,7 +680,7 @@ class FillSettings(QtW.QWidget):
         same.clicked.connect(lambda: self.change(lambda f: f.__setitem__("colour", None), now=True))
         self.form.addRow("Colour", flow_row(col, same))
         op = QtW.QSpinBox(); op.setRange(0, 100); op.setSuffix(" %"); op.setValue(int(round(100 * float(f.get("opacity", 1.0)))))
-        op.setToolTip("How solid the fill is: 100 % hides the paper behind it")
+        op.setToolTip("How solid the fill is: 100 % hides what is behind it")
         op.valueChanged.connect(lambda v: self.change(lambda f: f.__setitem__("opacity", v / 100.0)))
         tex = QtW.QSpinBox(); tex.setRange(0, 100); tex.setSuffix(" %"); tex.setValue(int(round(100 * float(f.get("texture", 0.0) or 0.0))))
         tex.setToolTip("Paint texture: an uneven, painted surface instead of a flat colour")
@@ -707,6 +707,9 @@ class FillSettings(QtW.QWidget):
             how.setCurrentIndex(max(0, how.findData(f.get("method", "auto"))))
             how.activated.connect(lambda i: self.change(lambda f: f.__setitem__("method", how.itemData(i)), now=True))
             self.form.addRow("How to fill", how)
+            ves = QtW.QCheckBox("Leave out the vesicles inside it"); ves.setChecked(bool(f.get("vesicles_out")))
+            ves.setToolTip("The inside of closed things within it, such as the small vesicles of a multivesicular body, stays empty")
+            ves.toggled.connect(lambda on: self.change(lambda f: f.__setitem__("vesicles_out", bool(on)), now=True)); self.form.addRow("", ves)
         if kind in ("inside", "points"):
             gap = QtW.QDoubleSpinBox(); gap.setRange(0, 200); gap.setSuffix(" nm"); gap.setValue(float(f.get("bridge_nm", 16.0)))
             gap.setToolTip("Gaps in a wall up to this size are closed before filling")
@@ -714,7 +717,7 @@ class FillSettings(QtW.QWidget):
             self.form.addRow("Close gaps up to", gap)
         if kind == "points":
             n = len(f["source"].get("points") or []); m = len(f["source"].get("lines") or [])
-            edit = QtW.QPushButton("Add or close with the Fill tool"); edit.setToolTip(FillClick.message)
+            edit = QtW.QPushButton("Click or draw in the picture"); edit.setToolTip(FillClick.message)
             edit.clicked.connect(lambda: (w.clicks.start(FillClick(f["id"]))))
             last = QtW.QPushButton("Remove the last point"); last.setEnabled(n > 1)
             last.setToolTip("Take away the space filled from the last point clicked")
@@ -726,7 +729,7 @@ class FillSettings(QtW.QWidget):
             self.form.addRow(flow_row(edit, last, lines))
             rep = self._report()
             if rep is not None and rep.get("open"):
-                op_ = QtW.QLabel("This space is open, so it ends where the segmentation ends. With the Fill tool, drag a line "
+                op_ = QtW.QLabel("This space is open, so it ends where the segmentation ends. Press the button above, then drag a line "
                                  "to end it somewhere else."); op_.setWordWrap(True); op_.setStyleSheet(DIM); self.form.addRow(op_)
         if kind == "around":
             self.summary = QtW.QLabel(""); self.summary.setWordWrap(True); self.form.addRow(self.summary)

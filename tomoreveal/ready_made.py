@@ -9,7 +9,7 @@ import numpy as np
 
 from . import parts as P
 
-KINDS = (("tour", "A tour of every structure", "Title, slices, the segmentation revealed, a close-up of each structure with its name, and the whole again"),
+KINDS = (("tour", "A tour of the structures", "Title, slices, the segmentation revealed, a close-up of each structure with its name, and the whole again"),
          ("teaser", "A short teaser", "The segmentation revealed, then one slow turn: about 15 seconds"),
          ("loop", "A loop for a slide", "One full, even turn that ends where it began, so it can repeat behind a talk"))
 MOST = 10          # close-ups in a tour at most: the largest structures

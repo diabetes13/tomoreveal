@@ -48,13 +48,13 @@ class Leak(UserError):
     def __init__(self, region=None, outside=False):
         super().__init__("There are no walls round this spot, not even open ones. Click between the walls of a cell or in "
                          "a vesicle, or use Draw a region." if outside else "This space isn't closed: the fill runs out to the edge of the box. Draw a line across the "
-                         "opening, or close bigger gaps.")
+                         "opening, or raise 'Close gaps up to' in its settings.")
         self.region = region; self.outside = outside
 
 
 def new_fill(source, name=None, **kw):
     f = {"id": secrets.token_hex(4), "name": name or "Fill", "on": True, "source": source, "method": "auto",
-         "bridge_nm": 16.0, "surrounded_dirs": 7, "gap": 1, "colour": None, "opacity": CLOUD_DEFAULT, "open": True, "even": True, "blend": "tint",
+         "bridge_nm": 16.0, "surrounded_dirs": 7, "gap": 1, "colour": None, "opacity": CLOUD_DEFAULT, "open": True, "even": True, "vesicles_out": True, "blend": "tint",
          "texture": 0.0, "legend": None, "in_3d": "cloud"}  # (2026-12-21, the user: every fill a soft cloud)
     f.update(kw)
     return f
@@ -81,8 +81,11 @@ def leaves_inside(name):
     """Structures whose inside is not part of the space around: vesicles and organelles, the ER, the Golgi,
     mitochondria, nuclei."""
     import re
+    from . import naming
+    if naming.particle(name):  # ("mitochondrial ribosomes")
+        return False
     words = re.findall(r"[a-z]+", str(name).lower())
-    return vesicle_like(name) or any(w in INSIDE_WORDS or w.startswith(("mitoch", "endopl")) for w in words)
+    return naming.encloses(name) or vesicle_like(name) or any(w in INSIDE_WORDS or w.startswith(("mitoch", "endopl")) for w in words)
 
 
 def new_around(spec, ds, **kw):
@@ -440,6 +443,33 @@ def _no_specks(ds, walls_of):
     return out
 
 
+def flood_slices(walls, occupied, seed, lines=None):
+    """A clicked space that is closed in its own slice, seen from above or not (the gap between two membranes): the
+    region round the click there, followed up and down while it stays closed. None when it is open in its slice."""
+    from scipy import ndimage as nd
+    x, y, z = (int(round(float(v))) for v in seed); nz, H, W = walls.shape; ln = _line_mask((H, W), lines)
+
+    def spaces(k):
+        lab, n = nd.label(~(walls[k] | ln)); ok = np.zeros(n + 1, bool)
+        if n:
+            ok[1:] = True  # (closed all round: any size)
+            ok[np.unique(np.r_[lab[0], lab[-1], lab[:, 0], lab[:, -1]])] = False
+        return lab, ok
+    lab, ok = spaces(z)
+    if not ok[lab[y, x]]:
+        return None
+    out = np.zeros(walls.shape, bool); out[z] = lab == lab[y, x]
+    for step in (1, -1):
+        last, k = out[z], z + step
+        while 0 <= k < nz and last.any():
+            lab, ok = spaces(k); share = np.bincount(lab[last], minlength=len(ok)) / np.maximum(1, np.bincount(lab.ravel(), minlength=len(ok)))
+            keep = np.flatnonzero(ok & (share > 0.5)); now = np.isin(lab, keep) if len(keep) else np.zeros_like(last)
+            if now.sum() < 0.5 * last.sum():  # (it ends, or opens, here)
+                break
+            out[k] = last = now; k += step
+    return out & ~occupied
+
+
 def flood_open(walls, occupied, seed, vox_nm, gap_nm=ENDS_GAP_NM, lines=None, cancelled=None):
     """A clicked space that is not closed: closed by straight lines where the walls end, then followed through the
     slices. Raises Leak when the click is outside the walls altogether."""
@@ -501,6 +531,14 @@ def _one(comp, cid, box, occ, vox_nm, bridge_nm, surr, method, dirs, out):
     return m, how
 
 
+def enclosed_within(m, obj, occ):
+    """The part of the filled inside m that lies inside other closed things in it (the vesicles in a multivesicular body, in
+    a cell): their inside is not the space around them. obj: the object that was filled; occ: every structure."""
+    from scipy import ndimage as nd
+    within = nd.binary_fill_holes(m | obj) & occ & ~obj
+    return nd.binary_fill_holes(within) & m if within.any() else np.zeros_like(m)
+
+
 def with_gap(mask, occupied, gap):
     """The fill shrunk `gap` voxels away from every structure (a surface touching a wall would flicker)."""
     from scipy import ndimage as nd
@@ -515,6 +553,9 @@ def between(a, b, free):
     """The free space between objects a and b as seen from above: rows along their main direction (PCA of both),
     filled between the two objects' centre lines, in the slices where both exist; the edge smoothed (Gaussian 2 px)."""
     from scipy import ndimage as nd
+    ring = _ring(a, b)
+    if ring is not None:
+        return ring & free
     out = np.zeros(a.shape, bool)
     pa, pb = np.argwhere(a.any(0)), np.argwhere(b.any(0))
     if not len(pa) or not len(pb):
@@ -539,6 +580,18 @@ def between(a, b, free):
             s[(rows == r) & (vv > lo_) & (vv < hi_)] = 1.0
         out[z] = nd.gaussian_filter(s, 2.0) > 0.5
     return out & free
+
+
+def _ring(a, b):
+    """One object inside the other (the two membranes of an autophagosome or a nucleus): the space between them, slice by
+    slice; None when neither lies in the other. (25 Dec 2026: rows between their centre lines mean nothing for rings.)"""
+    from scipy import ndimage as nd
+    fa, fb = (np.stack([nd.binary_fill_holes(q) if q.any() else q for q in x]) for x in (a, b))
+    for outer, whole, inner, full in ((a, fa, b, fb), (b, fb, a, fa)):
+        both = inner.any((1, 2)) & outer.any((1, 2)); n = int(inner[both].sum())
+        if n and int((inner & whole & ~outer)[both].sum()) > RING_IN * n and int(whole.sum()) > int(outer.sum()):
+            return whole & ~full
+    return None
 
 
 def _row_means(rows, vv, m):
@@ -630,12 +683,13 @@ def _through(occupied, m2, zr):
 
 
 # ---- settings that need a new computation, and the disk cache
-COMPUTE_KEYS = ("source", "method", "bridge_nm", "surrounded_dirs", "gap", "open", "even")
+COMPUTE_KEYS = ("source", "method", "bridge_nm", "surrounded_dirs", "gap", "open", "even", "vesicles_out")
+RING_IN = 0.8  # of an object lies inside the other one: the space between is a ring
 
 
 def compute_key(f, data_fp):
     h = hashlib.blake2b(CACHE_VERSION, digest_size=16)
-    h.update(json.dumps([data_fp, {k: f.get(k) for k in COMPUTE_KEYS if k not in ("open", "even") or f.get(k)}], sort_keys=True, default=str).encode())
+    h.update(json.dumps([data_fp, {k: f.get(k) for k in COMPUTE_KEYS if k not in ("open", "even", "vesicles_out") or f.get(k)}], sort_keys=True, default=str).encode())
     return h.hexdigest()
 
 
@@ -649,6 +703,8 @@ def key_of(spec, ds, f):
         facts.append(round(_vox_nm(spec, ds), 6))
     if kind in ("inside", "around"):
         facts.append({k: vesicle_like(_name_of(spec, ds, k)) for k in src.get("structures" if kind == "inside" else "leave_out") or []})
+    if kind == "between" or kind == "points" and f.get("open"):
+        facts.append("rings")  # (25 Dec 2026: made in another way since then)
     if kind == "points" and src.get("walls", "membranes") == "membranes":
         facts.append(sorted(ds.classes[k]["key"] for k in _walls_of(spec, ds, "membranes")))
     return compute_key(f, facts)
@@ -885,6 +941,8 @@ def compute(spec, ds, f, cancelled=None):
                 m, how = inside_object(obj, ~occ[box], vox, float(f.get("bridge_nm", 16.0)), surr,
                                        method, int(f.get("surrounded_dirs", 7)), bool(f.get("open")), bool(f.get("even")))
                 if how is not None:
+                    if f.get("vesicles_out"):
+                        m = m & ~enclosed_within(m, obj, occ[box])
                     out[box] |= m; got += int(m.sum())
                     if f.get("even") and _in_part(m, obj):
                         report["partly"] = report.get("partly", 0) + 1
@@ -908,6 +966,9 @@ def compute(spec, ds, f, cancelled=None):
             except Leak:
                 if not f.get("open"):
                     raise
+                near = flood_slices(walls, occ, p, s.get("lines"))
+                if near is not None:
+                    out |= near; continue
                 out |= flood_open(_no_specks(ds, _walls_of(spec, ds, s.get("walls", "membranes"))), occ, p, vox, max(ENDS_GAP_NM, float(f.get("bridge_nm", 16.0))), s.get("lines"), cancelled)
                 ends += 1
         report = {"filled": int(out.sum()), "open": ends}

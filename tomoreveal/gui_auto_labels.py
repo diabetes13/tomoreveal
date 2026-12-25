@@ -57,7 +57,7 @@ def run(win, pids=None):
     if win.spec is None or win.st.ds is None or win.st.ren is None:
         win.say("Load data first: the labels name its structures.", "err"); return None
     if not win.editor.free():
-        win.say("Wait until the movie is made or the files are read, then label it.", "err"); return None
+        win.say("Not while a movie is made or files are read. Try again when that is done.", "err"); return None
     win.stop_play(); win.clicks.end() if win.clicks.mode is not None else None
     shots = [p for p in win.spec["shots"] if pids is None or p["id"] in pids]
     locked = [p for p in shots if edits.part_locked(p)]; shots = [p for p in shots if not edits.part_locked(p)]
@@ -81,17 +81,23 @@ def run(win, pids=None):
     new = [a for labels in got.values() for a in labels]
     have = {a["id"] for pid in got for a in al.of_part(win.spec, pid)}  # those made before and not changed: made anew
     if not new and not have:
-        win.say("No label was added: every structure has one already, or there is no room for more.", "ok"); return 0
+        none = sorted({x for _, xs in left for x in xs})
+        win.say(f"No label was added. Hidden or no free place: {_names(none)}." if none else "No label was added: every structure has one already.", "ok"); return 0
     win.spec["annotations"] = [a for a in win.spec.get("annotations") or [] if not isinstance(a, dict) or a.get("id") not in have] + new
-    commit(win, select=shots[0]["id"] if pids is not None and len(shots) == 1 else None)
+    commit(win, select=next((p["id"] for p in shots if got.get(p["id"])), None))
     n = sum(1 for v in got.values() if v)
+    none = sorted({x for _, xs in left for x in xs})
+    if not new:  # (those made before went, and nothing took their place)
+        win.say("The automatic labels were removed. " + (f"No free place now for: {_names(none)}." if none else "Your own arrows already name these structures."),
+                "ok", ("Undo", lambda: win.editor.undo())); return 0
     text = f"{len(new)} label{'s' if len(new) != 1 else ''} in {n} part{'s' if n != 1 else ''}. Drag any of them to change it."
     if left:
-        text += f" No room for, or not seen: {_names(sorted({x for _, xs in left for x in xs}))}."
+        text += f" In some parts not labelled (hidden, or no free place): {_names(none)}." if n > 1 else f" Not labelled (hidden, or no free place): {_names(none)}."
     if locked:
         text += f" {len(locked)} locked part{'s were' if len(locked) != 1 else ' was'} left as {'they are' if len(locked) != 1 else 'it is'}."
-    if new and pids is not None and len(shots) == 1:
-        _show(win, shots[0]["id"], new)
+    first = next((p["id"] for p in shots if got.get(p["id"])), None)
+    if first is not None:  # (every part: the first one with labels, so they are seen)
+        _show(win, first, got[first])
     win.say(text, "ok", ("Undo", lambda: win.editor.undo()))
     return len(new)
 

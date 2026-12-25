@@ -392,7 +392,7 @@ def build_gui(args):
             from .gui_guide import CoachCard, EmptyState, PickBanner, Snackbar
             self.stage_w = QtW.QWidget(); self.stage_w.setObjectName("stage")
             self.snack = Snackbar(self.stage_w); self.msg_lbl = self.snack.label
-            self.banner = PickBanner(self.stage_w, lambda: self.clicks.end())
+            self.banner = PickBanner(self.stage_w, lambda: self.clicks.escape() or self.clicks.end())
             self.banner.top_y = lambda: self.right.geometry().top() + 8 if hasattr(self, "right") else 52
             self.coach = CoachCard(self.close_card); self.steps.panel.layout().insertWidget(0, self.coach)
             self.coach_closed, self.steps_seen, self.saved_movie_spec = set(), set(), None
@@ -631,7 +631,7 @@ def build_gui(args):
                 w.textChanged.connect(lambda _t: self.preflight.refresh())
             det = Section("Quality details", "quality_details", False, "Size, kinds of file, file size and codec, smooth edges, "
                           "frames per second, motion blur, and arrows and text as separate movies")
-            df = QtW.QFormLayout(det.body); df.setRowWrapPolicy(QtW.QFormLayout.WrapLongRows)
+            self.quality_sec = det; df = QtW.QFormLayout(det.body); df.setRowWrapPolicy(QtW.QFormLayout.WrapLongRows)
             df.addRow("Quality", self.quality_cb)
             self.export = ExportControls(self, df)  # save as, file size and codec, notes (the estimates go above the button)
             mv.addWidget(QtW.QLabel("<b>Estimated file sizes</b>")); mv.addWidget(self.export.est_lbl)
@@ -890,7 +890,7 @@ def build_gui(args):
             if i != self.STEP_MOVIE and getattr(self, "top_edit", None) is not None:  # (2026-12-19)
                 from . import gui_topview
                 gui_topview.leave(self)
-            self.show_done(False); self.stop_play(); self._sync_stage_bars(); self.schedule(0); self.levels.fresh()
+            self.show_done(False); self.stop_play(); self._sync_stage_bars(); self.schedule(0); self.levels.fresh(); self.sync_app_bar()
             if i == self.STEP_MAKE:  # the check list follows what happens (surfaces, paths, files) once a second
                 self.purposes.sync(); self.preflight.refresh(); self.preflight.timer.start()
             else:
@@ -1067,6 +1067,8 @@ def build_gui(args):
             on = self.spec is not None; bar = self.app_bar
             for b, tip in ((bar.make, bar.make_tip), (bar.photo, bar.photo_tip)):
                 b.setEnabled(on); b.setToolTip(tip if on else "Add a tomogram or a segmentation first")
+            if on and self.steps.currentIndex() == self.STEP_MAKE:  # (it leads here; the large button on the right makes the movie)
+                bar.make.setEnabled(False); bar.make.setToolTip("You are there: press Make movie on the right of the picture")
 
         def show_empty(self):
             for i in range(self.STEP_STRUCTURES, self.STEP_MAKE + 1):
@@ -1406,7 +1408,7 @@ def build_gui(args):
                 t.stop()
             self._thr_reset = 0; self._param_pending = {}; self.nav._anim = None
             self.coach_closed, self.steps_seen, self.saved_movie_spec = set(), set(), None  # (3.7: they belong to the project)
-            self.st.reset(); self.info = self.spec = None
+            self.st.reset(); self.info = self.spec = None; self.timeline.canvas.ds = None  # (it kept the old volume in memory)
             self.editor.reset_history(); self.data.refresh(self.st.info()); self.project.forget(); self.show_empty()
             self._models_sent = None; self.models_box.refresh()
 
@@ -1433,12 +1435,11 @@ def build_gui(args):
                     from .parts import tomogram_setting
                     apply_look(self.spec, "soft")
                     set_item(self.spec, "legend", fixed=True, empty_rows="close")  # 3.6: one box size; rows that leave fade (legend_fixed); 3.7: hidden rows close up
-                    set_item(self.spec, "scale_bar", edge=True)  # 24 Dec 2026: readable over dark structures
+                    for item in ("scale_bar", "slice_label", "title"):
+                        set_item(self.spec, item, edge=True)  # 24 Dec 2026: readable over dark structures and a light slice
                     self.spec["view_mode"] = "free"  # free rotation: new projects turn like a ball (the user's answer)
-                    from .look import membrane_name
-                    for key, sc in self.spec["classes"].items():  # OM, IM, S-layer ...: ticked as membranes from the start
-                        if membrane_name(sc.get("name")):  # (kept with it: another name does not change what it is)
-                            sc["membrane"] = True
+                    from .look import mark_membranes  # OM, IM, S-layer ...: ticked as membranes from the start
+                    mark_membranes(self.spec["classes"])  # (kept with it: another name does not change what it is)
                     self.spec["return_to_overview"] = False  # the movie ends on its last part (the user's choice)
                     for part in self.spec.get("shots", []):  # and still overviews (3.5: the user's choice)
                         if part.get("type") == "overview" and part.get("motion") == "rock" and part.get("view") is None:
@@ -1453,7 +1454,10 @@ def build_gui(args):
             else:  # keep the user's settings of every structure that is still there
                 # (2026-12-24: Size: half threw away the clip box, cuts, models, pans and slice numbers it had just scaled)
                 same_grid = grid_kept or prev.get("dims") == info.get("dims")
-                merge_settings(self.spec, info["spec"], same_grid=same_grid)
+                there = set(self.spec.get("classes") or {}); merge_settings(self.spec, info["spec"], same_grid=same_grid)
+                if self.project.pending is None:  # (a segmentation added now: its membranes too)
+                    from .look import mark_membranes
+                    mark_membranes(self.spec["classes"], [k for k in self.spec["classes"] if k not in there])
                 if not same_grid:
                     self._at_size = {}  # (what was kept from other sizes is of the old data)
                 if not same_grid and not note:
@@ -1764,7 +1768,7 @@ def build_gui(args):
             self.sname_le.finished.connect(lambda: self.selected_structure is not None and self.spec is not None and
                                            self._runs_set(self.spec["classes"].get(self.selected_structure), "name_runs",
                                                           self.sname_le.runs()))
-            self.scol_btn = QtW.QPushButton(); self.scol_btn.setFixedSize(30, 22); self.scol_btn.setToolTip("Choose the colour of this structure")
+            self.scol_btn = QtW.QPushButton(); self.scol_btn.setFixedSize(32, 26); self.scol_btn.setToolTip("Choose the colour of this structure"); self.scol_btn.setAccessibleName("Colour of the structure")
             self.scol_btn.clicked.connect(lambda: self.selected_structure is not None and self.pick_color(self.selected_structure))
             row.addWidget(self.sname_le, 1); row.addWidget(self.scol_btn); f.addRow("Name", row)
             self.sclose_btn = QtW.QPushButton("Add close-up")
@@ -1841,7 +1845,8 @@ def build_gui(args):
                 rw = FileRow(k); rw.setToolTip("Click to see the settings of this structure on the right of the picture")
                 h = QtW.QHBoxLayout(rw); h.setContentsMargins(2, 3, 4, 3); h.setSpacing(6)
                 cb = EyeButton(); cb.setChecked(bool(sc["show"])); cb.toggled.connect(lambda val, c=c: eye_toggled(self, c, val))
-                colb = QtW.QPushButton(); colb.setFixedSize(22, 16); self._paint(colb, sc["color"])
+                colb = QtW.QPushButton(); colb.setFixedSize(28, 24); self._paint(colb, sc["color"])
+                cb.setAccessibleName(f"Show {sc['name']}"); colb.setAccessibleName(f"Colour of {sc['name']}")
                 colb.clicked.connect(lambda _=False, k=k: self.pick_color(k))
                 why = ("background" if c["background"] else "hidden in Dragonfly" if c["hidden"] else
                        "no name in the session" if not c["named"] else "")

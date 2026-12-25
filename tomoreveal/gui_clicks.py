@@ -397,6 +397,7 @@ class ClickModes(QtC.QObject):
         w = self.win; bar = getattr(w, "drawbar", None)
         if bar is not None and bar.tool() != "select":  # (3.6) one at a time: a drawing tool or a click mode
             w.pen.cancel(); bar.set_tool("select")
+        self._was = None  # (the picture before a mode that goes to the main view)
         self.mode = mode; mode.message = mode.text(w); mode.selected = w.selected_part
         w.prev.setCursor(QtC.Qt.CrossCursor); w.prev.box_mode = mode.box; w.prev._box = None
         self._sync()
@@ -409,7 +410,7 @@ class ClickModes(QtC.QObject):
             gui_fresh.start(w, mode.fresh, k)
             mode.message = mode.message + " You can turn and zoom this fresh view; no part changes."
         elif mode.main and w.spec:
-            w.req = w._main_req(); w.schedule(0)
+            self._was = (w.req,); w.req = w._main_req(); w.schedule(0)
         if hasattr(w, "banner"):  # 3.7: the PickBanner says what the click is for, until Esc
             w.banner.show_text(mode.message)
         else:
@@ -455,7 +456,10 @@ class ClickModes(QtC.QObject):
         """Esc: end the active mode. False when there was none."""
         if self.mode is None:
             return False
-        self.end(); return True
+        was, self._was = getattr(self, "_was", None), None; self.end()
+        if was is not None:  # (25 Dec 2026: the picture stayed on the main view, beside the settings of the part selected)
+            self.win.req = was[0]; self.win.schedule(0)
+        return True
 
     def click(self, fx, fy):
         """A click in the preview. True when a mode took it."""

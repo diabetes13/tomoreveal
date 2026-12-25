@@ -23,7 +23,7 @@ class Ask(QtW.QDialog):
         self.program = CX.find_program(win.settings.value(PROGRAM, "", type=str))
         v = QtW.QVBoxLayout(self)
         intro = QtW.QLabel("Opens this picture in ChimeraX, seen from the same place. Change and record what you like "
-                           "there with the buttons of its TomoReveal panel; the clip then comes back here.")
+                           "there with the buttons of its TomoReveal panel; TomoReveal then offers to add the clip.")
         intro.setWordWrap(True); intro.setMinimumWidth(420); v.addWidget(intro)
         self.boxes = {}
         for key, text, tip in (("models", "Models", "The models this picture shows, each in its own form and colours"),
@@ -234,7 +234,7 @@ def continue_in(win, pid=None):
             win.settings.remove(PROGRAM)
             win.say(f"ChimeraX could not be started. The files are in {sub}: open {CX.CXC} in ChimeraX.", "err", ("Copy the open command", copy))
         return path
-    win.say(f"Saved {CX.CXC} in {sub}. Open it in ChimeraX: the same view, with buttons to record a clip.", "ok",
+    win.say(f"Saved {CX.CXC} in {sub}. Open it in ChimeraX: the same view, with buttons to record a clip. Keep TomoReveal open: it offers the clip when it is saved.", "ok",
             ("Copy the open command", copy))
     return path
 

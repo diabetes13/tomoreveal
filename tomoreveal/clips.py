@@ -53,7 +53,7 @@ def probe(path):
         meta = next(gen)
         gen.close()
     except Exception as e:  # noqa: BLE001 (FFmpeg's message is the file's)
-        raise UserError(f"{os.path.basename(path)} could not be read as a movie ({type(e).__name__})") from None
+        raise UserError(f"{os.path.basename(path)} could not be read as a movie: it may be damaged, or not a movie") from None
     w, h = (int(v) for v in meta.get("size") or (0, 0))
     fps = float(meta.get("fps") or 0) or 30.0; dur = float(meta.get("duration") or 0)
     if not (w and h and dur > 0):

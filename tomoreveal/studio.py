@@ -361,19 +361,18 @@ class Studio:
         if by is not None:
             says = " × ".join(f"{v:.4g}" for v in sizes) + " Å"
             if self.cubes and self.as_stored is None:
-                self.shape_note = (f"The file says its voxels are {says} (x, y, z). That is usual in a tilt series, where the size in z means "
-                                   "nothing, so they are drawn as cubes. If this is a real volume, switch off Treat the voxels as "
-                                   "cubes (Data step, Size).")
+                self.shape_note = (f"The file says its voxels are {says} (x, y, z). This looks like a tilt series, not a reconstructed tomogram, "
+                                   "so its voxels are drawn as cubes. If it is a tomogram, untick 'Treat the voxels as cubes' (Data step, Size).")
             elif self.cubes:
                 self.shape_note = (f"The file says its voxels are {says} (x, y, z), but they are drawn as cubes. If the file is right, "
-                                   "shapes and lengths are wrong: switch off Treat the voxels as cubes.")
+                                   "untick 'Treat the voxels as cubes' (Data step, Size), or shapes and lengths will be wrong.")
             else:
                 drawn = " and ".join(f"{f:.3g} times in {a}" for a, f in zip("xyz", by[::-1]) if f > 1)
-                self.shape_note = (f"The file says its voxels are {says} (x, y, z), so the volume is drawn out {drawn} to show true shapes "
-                                   "and lengths. If the file is wrong, switch on Treat the voxels as cubes (Data step, Size).")
+                self.shape_note = (f"The file says its voxels are {says} (x, y, z), so the volume is stretched {drawn} to show true shapes. "
+                                   f"If it looks too {'tall' if by[0] > 1 else 'long'}, the file is wrong: tick 'Treat the voxels as cubes' (Data step, Size).")
         elif sizes and max(sizes) > 1.5 * min(sizes):  # (further apart than any real voxel)
             self.shape_note = ("The file says its voxels are " + " × ".join(f"{v:.4g}" for v in sizes) + " Å (x, y, z), which can't be "
-                               "right. They are drawn as cubes: check the voxel size.")
+                               "right. They are drawn as cubes. Type the real voxel size (Data step, Scale).")
 
     @property
     def stretch(self):
@@ -485,13 +484,13 @@ class Studio:
         vox = self.model_vox or self.ds.vox
         for m in self.models:
             if shape is None:
-                notes[m["id"]] = "open a tomogram or a segmentation first: a model is placed on its grid"; continue
+                notes[m["id"]] = "Open a tomogram or a segmentation first: a model is placed on its grid"; continue
             if not vox:
-                notes[m["id"]] = "set the voxel size first (Data step): a model is in Å"; continue
+                notes[m["id"]] = "Set the voxel size first (Data step): a model is in Å"; continue
             try:
                 st = os.stat(m["path"])
             except OSError:
-                notes[m["id"]] = f"the file {m['path']} can't be found"; continue
+                notes[m["id"]] = f"The file {m['path']} can't be found. Put it back, or remove the model and add it again"; continue
             lead = M.leader_of(self.models, m)  # 2026-12-15: in the place of another model (a .glb and its PDB)
             place = (lead or m).get("place") or dict(centre=[(n - 1) / 2 for n in shape[::-1]], rot=[1.0, 0.0, 0.0, 0.0])
             look = m.get("look") or {}
@@ -674,7 +673,7 @@ class Studio:
         return self._update(log, make_renderer)
 
     def reset(self):
-        self._drop_renderer(); self._init_sources()
+        self._drop_renderer(); self._init_sources(); self._plan = None
         return self.info()
 
     def set_threshold(self, k, value):

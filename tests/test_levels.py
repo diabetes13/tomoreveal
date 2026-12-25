@@ -95,7 +95,8 @@ def test_a_cut_brings_its_list_back(normal):
 
 def test_told_once_where_the_other_options_are(normal):
     from PySide6 import QtCore
-    win = normal; QtCore.QSettings().remove("ui/levels_told"); win.levels.tell_once(); assert "Advanced" in win._msg[0]
+    win = normal; QtCore.QSettings().remove("ui/levels_told"); win.say("Read this first."); win.levels.tell_once(); assert "Read this" in win._msg[0]
+    win.say(""); win.levels.tell_once(); assert "Advanced" in win._msg[0]
     win.say(""); win.levels.tell_once(); assert "Advanced" not in win._msg[0]
 
 

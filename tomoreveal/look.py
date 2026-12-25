@@ -495,8 +495,22 @@ def membrane_name(name):
     """Whether a structure's name says it is a membrane: as `is_membrane`, and the usual short names (2026-12-24: OM, IM,
     S-layer and "vesciles" in real sessions)."""
     import re
+    from . import naming  # (25 Dec 2026: lysosomes, autophagosomes, phagophores ...; "membrane protein" is none)
+    if naming.particle(name):
+        return False
     words = re.findall(r"[a-z]+", (name or "").lower())
-    return is_membrane({}, None, name) or "slayer" in "".join(words) or any(w in MEMBRANE_NAMES or w.startswith("vesc") for w in words)
+    return naming.membranous(name) or is_membrane({}, None, name) or "slayer" in "".join(words) or any(w in MEMBRANE_NAMES or w.startswith("vesc") for w in words)
+
+
+def mark_membranes(classes, keys=None):
+    """Ticks the membranes among these structures by name (new ones: is_membrane's own guess, which older projects keep, knows
+    fewer names). A name that guess gets wrong ("membrane protein") is stored as no membrane."""
+    for key in list(classes) if keys is None else keys:
+        c = classes[key]
+        if c.get("membrane") is None:
+            yes = membrane_name(c.get("name"))
+            if yes or is_membrane({}, None, c.get("name")):
+                c["membrane"] = yes
 
 
 def is_membrane(spec, key, name):
@@ -831,12 +845,13 @@ def auto_family(spec, ds, k):
     key = ds.classes[k]["key"]; name = class_spec(spec, ds, k).get("name", ds.classes[k]["name"])
     if str(key).startswith("model:"):
         return "models"
-    if is_membrane(spec, key, name) and not re.search(r"vesic", (name or "").lower()):
+    from . import naming
+    if is_membrane(spec, key, name) and not re.search(r"vesic", (name or "").lower()) and not naming.vesicular(name):
         return "membranes"
     words = re.findall(r"[a-z]+", (name or "").lower())
     if any(w in FILAMENT_WORDS for w in words):
         return "filaments"
-    if any(w in ORGANELLE_WORDS or w.startswith(("vesic", "vesc")) or w.startswith("granul") for w in words):
+    if any(w in ORGANELLE_WORDS or w.startswith(("vesic", "vesc")) or w.startswith("granul") for w in words) or naming.encloses(name):
         return "vesicles and organelles"
     return None
 

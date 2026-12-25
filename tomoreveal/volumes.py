@@ -242,7 +242,12 @@ def sidecar_classes(path):
     for cand in (os.path.splitext(path)[0] + ".json", os.path.join(os.path.dirname(path), "classes.json")):
         if os.path.isfile(cand):
             try:
-                return {int(k): {kk: v[kk] for kk in ("name", "color") if kk in v} for k, v in read_json(cand).items()}
+                d = read_json(cand); out = {}
+                for k, v in d.items() if isinstance(d, dict) else ():  # {"1": "membrane"} is understood too; other entries are skipped
+                    if str(k).strip().isdigit() and isinstance(v, (str, dict)):
+                        v = {"name": v} if isinstance(v, str) else v
+                        out[int(k)] = {kk: str(v[kk]) for kk in ("name", "color") if isinstance(v.get(kk), (str, int, float))}
+                return out
             except Exception as exc:
                 print(f"  note: could not read {cand} ({exc})")
     return {}

@@ -194,6 +194,10 @@ def _soft_changes(spec, frames, by_id):
     "soft" (cuts made since then), and never across a cut, a dissolve or a card."""
     from .transitions import smooth01, transition_of
     soft = {c["id"] for c in cuts_of(spec) if c.get("soft")}
+
+    def owner(g):
+        p = by_id.get(g.get("part")) or {}
+        return p.get("split_from") or g.get("part")
     for i in range(1, len(frames) if soft else 0):
         f, before = frames[i], frames[i - 1]
         if f.get("part") == before.get("part") or f.get("blend") or f.get("card") is not None or before.get("card") is not None \
@@ -205,6 +209,10 @@ def _soft_changes(spec, frames, by_id):
                 break
             run.append(g)
         if f.get("phase") != "transition":
+            for g in frames[i + len(run):]:  # (25 Dec 2026: the pieces of a split part go on with it: a split made it faster)
+                if owner(g) != owner(f) or g.get("phase") != f.get("phase") or set(g["cuts"]) != set(f["cuts"]):
+                    break
+                run.append(g)
             run = run[:min(max(1, len(run) // 2), int(round(CUT_BLEND * float((spec.get("output") or {}).get("fps") or 30))))]
         for n, g in enumerate(run, 1):
             g["cutfrom"] = list(before["cuts"]); g["cutm"] = round(smooth01(n / (len(run) + 1)), 4)

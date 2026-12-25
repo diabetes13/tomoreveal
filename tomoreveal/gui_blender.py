@@ -21,9 +21,10 @@ class Ask(QtW.QDialog):
         super().__init__(win); self.win = win; self.setWindowTitle("Send to Blender"); self.value = None
         self.program = BL.find_program(win.settings.value(PROGRAM, "", type=str)); v = QtW.QVBoxLayout(self)
         intro = QtW.QLabel("Makes a Blender scene of the whole movie: the surfaces with their colours, the slice, the reveal and "
-                           "the camera, moving as they do here. Text, the legend, the scale bar, cards and cuts stay here. "
-                           "In Blender, press N and open the TomoReveal tab to send your work back.")
+                           "the camera, moving as they do here. In the 3D view of Blender, press N and open the TomoReveal "
+                           "tab to send your work back.")
         intro.setWordWrap(True); intro.setMinimumWidth(440); v.addWidget(intro)
+        lost = QtW.QLabel("Not taken along: " + "; ".join(left_out(win)) + "."); lost.setWordWrap(True); lost.setStyleSheet(DIM); v.addWidget(lost); self.lost = lost
         self.slice = QtW.QCheckBox("Tomogram slices"); self.slice.setChecked(has_slice); self.slice.setEnabled(has_slice)
         self.slice.setToolTip("The grey slice, moving through the volume as in the movie"); v.addWidget(self.slice)
         row = QtW.QHBoxLayout(); row.addWidget(QtW.QLabel("Save in")); self.folder = QtW.QLineEdit(start or os.path.expanduser("~"))
@@ -64,6 +65,20 @@ class Ask(QtW.QDialog):
         self.accept()
 
 
+def left_out(win):
+    """What of this movie Blender does not get (blender.left_behind)."""
+    spec = win.spec_for()
+    return BL.left_behind(spec, win.st.plan_frame(spec, win.here_req())[0])
+
+
+BUSY = "Not while a movie is made or files are read. Try again when that is done."
+
+
+def used(win):
+    """Whether this computer has sent a movie to Blender: the two menu entries then stay in view without Advanced."""
+    return win.settings.value("blender/used", False, type=bool)
+
+
 def ask(win, start, has_slice):
     """{folder, slices, program (None: only save)} or None (Cancel). Tests replace this."""
     d = Ask(win, start, has_slice)
@@ -89,10 +104,10 @@ def _start(win):
 def send(win):
     """File ▸ Send to Blender...: ask, write the folder, open it; returns the script's path, or None."""
     import tomoreveal.gui_blender as me
-    if win.spec is None or win.st.ds is None or not win.st.can_show or win.busy:
+    if win.busy or win.gen is not None:
+        win.say(BUSY, "err"); return None
+    if win.spec is None or win.st.ds is None or not win.st.can_show:
         win.say("Load data first: Blender gets the movie's surfaces and camera.", "err"); return None
-    if win.gen is not None:
-        win.say("A movie is being made: send it to Blender when it is finished.", "err"); return None
     got = me.ask(win, _start(win), win.st.ds.tomo is not None)
     if not got or not got.get("folder"):
         return None
@@ -115,15 +130,16 @@ def send(win):
         win.say(f"The Blender files could not be written in {got['folder']}: {exc.strerror or exc}", "err"); return None
     finally:
         d.close(); d.deleteLater()
-    watch(win, folder)
+    watch(win, folder); win.settings.setValue("blender/used", True); win.levels.apply()
     if got.get("program"):
         if me.launch(got["program"], path):
-            win.say("Blender is opening with this movie. Press N there and open the TomoReveal tab to send your work back.", "ok")
+            win.say("Blender is opening with this movie. In its 3D view press N and open the TomoReveal tab to send your work back.", "ok", stay=True)
         else:
             win.settings.remove(PROGRAM)
             win.say(f"Blender could not be started. The files are in {folder}: run {BL.SCRIPT} in Blender's Scripting tab.", "err")
         return path
-    win.say(f"Saved in {folder}. In Blender, open {BL.SCRIPT} in the Scripting tab and press Run.", "ok")
+    win.say(f"Saved in {folder}. In Blender's Scripting tab, open {BL.SCRIPT} and press the Run button (the triangle). "
+            "Keep TomoReveal open: it offers what you send back.", "ok", stay=True)
     return path
 
 
@@ -132,7 +148,9 @@ def send(win):
 def bring_back(win):
     """File ▸ Bring back from Blender...: a movie, one of the numbered pictures, or a file its buttons wrote."""
     import tomoreveal.gui_blender as me
-    if win.spec is None or win.busy or win.gen is not None:
+    if win.busy or win.gen is not None:
+        win.say(BUSY, "err"); return None
+    if win.spec is None:
         win.say("Open a project or load data first.", "err"); return None
     path = me.ask_file(win, getattr(win, "_blender_folder", None) or _start(win))
     return take(win, path) if path else None
@@ -165,7 +183,9 @@ def take(win, path, fps=None):
                 win.spec.setdefault("models", []).append(m)
                 win.spec.setdefault("classes", {})[M.key_of(m)] = dict(show=True, color=colour, opacity=1.0, name=m["name"])
             win.editor.commit(); n = len(made)
-            win.say(f"Added {n} object{'s' if n != 1 else ''} from Blender. They are in the list of models and structures.", "ok")
+            names = {m["name"] for m, _c in made}; whole = [k for k, c in win.spec["classes"].items() if not k.startswith("model:") and c.get("show", True) and c.get("name") in names]
+            win.say(f"Added {n} object{'s' if n != 1 else ''} from Blender. They are in the Models list (Movie step)." + (
+                " The original still stands in the same place." if whole else ""), "ok", ("Hide the original", lambda: hide(win, whole)) if whole else None, stay=bool(whole))
             return [m["id"] for m, _c in made]
         from . import clips as C
         part = C.new_clip(path)
@@ -177,13 +197,23 @@ def take(win, path, fps=None):
     return part["id"]
 
 
+def hide(win, keys):
+    """The structures an object from Blender replaces go out of the movie (their eyes in the Structures step)."""
+    for k in keys:
+        if win.spec is not None and k in win.spec["classes"]:
+            win.spec["classes"][k]["show"] = False
+    win.editor.commit(); win.build_controls(); win.schedule(0)
+
+
 def _named(inbox):
     """(the file or folder the note names, its frames per second)."""
     from .common import read_json
     try:
         d = read_json(inbox); fn = str(d["file"]); fps = float(d.get("fps") or 0) or None
-    except (OSError, ValueError, KeyError, TypeError):
-        raise UserError("The note from Blender could not be read. Send it again.") from None
+        if os.path.basename(fn) == BS.INBOX:  # (it names itself)
+            raise ValueError(fn)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        raise UserError("What Blender sent could not be read. Send it again from Blender.") from None
     path = os.path.join(os.path.dirname(os.path.abspath(inbox)), os.path.basename(fn))
     if not os.path.exists(path):
         raise UserError(f"{os.path.basename(fn)} is missing. Send it from Blender again.")
@@ -218,7 +248,9 @@ def look(win):
     from .common import read_json
     try:
         what = str(read_json(inbox).get("what")); path, fps = _named(inbox)
-    except (OSError, ValueError, AttributeError, UserError):
-        return
+    except (OSError, ValueError, AttributeError, RecursionError):
+        win.say("What Blender sent could not be read. Send it again from Blender.", "err"); return
+    except UserError as exc:
+        win.say(str(exc), "err"); return
     text, button = OFFER.get(what, OFFER["movie"])  # (the file itself is remembered: the next note replaces this one)
-    win.say(text, "ok", (button, lambda: take(win, path, fps) if win.spec is not None else None))
+    win.say(text, "ok", (button, lambda: take(win, path, fps) if win.spec is not None else None), stay=True)  # (the user still looks at Blender)

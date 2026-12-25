@@ -249,7 +249,7 @@ class ViewCube(QtW.QWidget):
             if shade > 0.35:
                 c = self.to2d(g, n); tc = QtG.QColor(text); tc.setAlpha(int(255 * min(1.0, shade * 1.4)))
                 p.setPen(tc); p.drawText(QtC.QRectF(c.x() - 30, c.y() - 8, 60, 16), QtC.Qt.AlignCenter, name)
-        if getattr(self, "axes", None) is None or not self.axes.isVisible():  # (2026-12-13: drawn here only when the
+        if getattr(self, "axes", None) is None or not self.axes.isVisible() and self.room(*AXES_ROOM):  # (2026-12-13: drawn here only when the
             self.paint_axes(p, g)                                          # separate marker is switched off)
         if self._hover is not None and not isinstance(self._hover, str):  # the spot a click goes to
             h = np.asarray(self._hover, float); spot = h / np.max(np.abs(h))

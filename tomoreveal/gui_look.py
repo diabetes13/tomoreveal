@@ -390,7 +390,8 @@ def style_rows(win, form, key):
                                "length, end to end). Segmented volume: its voxels (a hollow vesicle: only its "
                                "wall). Each object gets one colour; the biggest the top colour of the ramp.", 7))
         ch.addWidget(combo(ss.RAMPS, cb.get("ramp", "viridis"), lambda d: put_cb(ramp=d),
-                           "The colours from low to high values; all three read well for colour-blind viewers and in grey", 6))
+                           "The colours from low to high values; all three read well for colour-blind viewers and in grey. To read values off the "
+                           "picture use the look Ceramic, or switch shadows and depth fade off: they change the colours", 6))
         rv = QtW.QCheckBox("reversed"); rv.setChecked(ss.reversed_ramp(cb))
         rv.setToolTip("Run the colours the other way (distance: near is bright unless this is unticked)")
         rv.toggled.connect(lambda v: put_cb(reverse=bool(v))); ch.addWidget(rv)

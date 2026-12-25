@@ -121,6 +121,7 @@ class ProjectManager(QtC.QObject):
         self._auto_told = False      # that autosaving fails has been said
         self.files = list(files)     # from the command line: loaded once the question about a crash is answered
         self.pending = None          # data, resolved, dirty, autosave (restored from) while a project is being loaded
+        self.found_then = ()         # the paths of the files found when it was opened
         self.skipped = []            # (entry, what was on in it) of the files skipped when the project was opened
         self.kept = None             # state, spec, info: the project as last shown, while a job runs or nothing can be shown
         self.closed = False          # after a clean exit nothing is autosaved any more
@@ -204,7 +205,7 @@ class ProjectManager(QtC.QObject):
     def data(self):
         """The project as it is now. While a job changes what is loaded, and while nothing is shown: as last shown."""
         w = self.win; k = self.kept if w.busy or w.spec is None else None
-        state = pj.with_skipped(k.state if k is not None else pj.source_state(w.st), self.skipped)
+        state = pj.with_skipped(k.state if k is not None else pj.source_state(w.st), self.skipped, self.found_then)
         return pj.make_project(state, w.spec if w.spec is not None else k.spec, self.ui_state(), self.extra)
 
     def hold(self):
@@ -573,6 +574,7 @@ class ProjectManager(QtC.QObject):
         on = data.get("segmentation_enabled") or {}  # 2026-12-24: files skipped now stay in the project, to be found later
         self.skipped = [(r["entry"], {q: v for q, v in on.items() if r["entry"]["path"] in q}) for r in resolved
                         if not r.get("path") and r["entry"].get("kind") not in pj.EXTRA_KINDS]
+        self.found_then = {r["path"] for r in resolved if r.get("path")}
         self._skipped = [os.path.basename(r["entry"]["path"]) for r in resolved if not r.get("path")]
         w.run_job(lambda log: pj.load_into(w.st, data, resolved, log), "Opening the project: reading the files ...")
         return True

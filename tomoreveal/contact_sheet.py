@@ -27,6 +27,7 @@ def draw(ren, spec, plan, ds, width=3000, step=None):
     """The sheet as an RGB array `width` pixels wide. step(i, n) is called before each picture (it may raise to stop)."""
     from PIL import Image, ImageDraw
     from .gui_photo import with_arrows
+    from .overlays import one_line
     from .parts import part_name
     from .render import get_font
     rows = frames_of(plan, spec); n = len(rows); spec = copy.deepcopy(spec)
@@ -44,7 +45,7 @@ def draw(ren, spec, plan, ds, width=3000, step=None):
         img = ren.draw(with_arrows(plan.frames[f], spec), spec, (w, h), aa="ssaa" if w <= 2000 else "fxaa")
         x = gap + (i % cols) * (w + gap); y = gap + (i // cols) * (h + label + gap)
         page.paste(Image.fromarray(np.ascontiguousarray(img[..., :3])), (x, y)); d.rectangle((x, y, x + w - 1, y + h - 1), outline="#c8ccd2")
-        head = f"{i + 1}  " + str((p.get("caption") or "").strip() or part_name(p, spec, ds))
+        head = f"{i + 1}  " + one_line((p.get("caption") or "").strip() or part_name(p, spec, ds))
         while len(head) > 4 and d.textlength(head, font=font) > w:
             head = head[:-2].rstrip("…") + "…"
         d.text((x, y + h + int(px * 0.35)), head, fill="#15181c", font=font)

@@ -124,6 +124,17 @@ def left_behind(spec, plan):
         if there:
             out.append(words)
     add(any(f.get("card") for f in fr), "cards and video clips")
+    add(any(f.get("blend") for f in fr) or any(float(f.get("card_fade", 1.0)) < 1.0 for f in fr), "dissolves and fades between parts (they become cuts)")
+    from .surface_styles import MESH_KINDS, colour_of
+    styles = [c.get("style") or {} for c in (spec.get("classes") or {}).values() if isinstance(c, dict) and c.get("show", True)]
+    looks = [p.get("look") or {} for p in spec.get("shots") or []]
+    styles += [v for lk in looks for v in (lk.get("styles") or {}).values() if isinstance(v, dict)]
+    add(any(colour_of(q) is not None for q in styles) or any((m.get("look") or {}).get("colour", "one") != "one" for m in M.models_of(spec))
+        or any(lk.get("model_colours") for lk in looks), "colours by height, size, distance or chain (one colour for each structure or model there)")
+    add(any(q.get("kind") in MESH_KINDS for q in styles), "mesh and line styles")
+    add(any(f.get("crop") for f in fr), "the crop of a slice")
+    fx = [f.get("fx") or {} for f in fr]; add(any(k in x for x in fx for k in ("cut", "fade", "pulse", "glow")), "a close-up's effects (growing in, pulse, glow)")
+    add(any(lk.get("soften") for lk in looks), "smoother or flat surfaces of single parts")
     add((spec.get("overlays") or {}) or spec.get("annotations"), "text, arrows, the legend and the scale bar")
     add(spec.get("cuts"), "cuts (boxes, planes, wedges)")
     add(spec.get("fills"), "fills")
@@ -299,7 +310,7 @@ def write(folder, spec, ds, plan, ren=None, name="movie", with_slice=True, step=
         if code.count(line + " ") != 1:
             raise RuntimeError("blender_script.py has no FOLDER line")
         with open(os.path.join(tmp, SCRIPT), "w", encoding="utf-8") as f:
-            f.write(code.replace(line, "FOLDER = " + json.dumps(os.path.abspath(folder)), 1))
+            f.write(code.replace(line, "FOLDER = " + repr(os.path.abspath(folder)), 1))
         lost = left_behind(spec, plan)
         with open(os.path.join(tmp, "READ_ME.txt"), "w", encoding="utf-8") as f:
             f.write(f"{name}: made by TomoReveal {__version__} for Blender.\n\nIn Blender, open the Scripting tab, open {SCRIPT} and press Run. "
@@ -329,7 +340,7 @@ def read_back(path):
     """What a .json written by the script's buttons holds: dict(what="camera" / "objects", ...)."""
     try:
         d = read_json(path)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         raise UserError(f"{os.path.basename(path)} could not be read. Send it from Blender again.") from None
     if not isinstance(d, dict) or d.get("what") not in ("camera", "objects"):
         raise UserError(f"{os.path.basename(path)} was not sent by TomoReveal's buttons in Blender.")
@@ -341,9 +352,10 @@ def _ratio(d, shape):
     try:
         r = np.array(shape, float) / np.array(d["shape"], float)
     except (KeyError, TypeError, ValueError, ZeroDivisionError):
-        raise UserError("The file does not say which tomogram it was made for.") from None
+        raise UserError("This file was not made by TomoReveal's buttons in Blender. Send your work from the TomoReveal tab there.") from None
     if r.shape != (3,) or not np.isfinite(r).all() or r.min() <= 0 or r.max() / r.min() > 1.1:
-        raise UserError("This was made in Blender for another tomogram: its size does not fit this one.")
+        raise UserError("This was made in Blender for another tomogram: its size does not fit this one. Open the project you "
+                        "sent to Blender, then add it again.")
     near = [v for v in (0.25, 0.5, 1.0, 2.0, 4.0) if abs(float(np.median(r)) / v - 1.0) < 0.1]
     return near[0] if near else float(np.median(r))
 
@@ -355,9 +367,9 @@ def _places(P, r):
 
 def camera_part(d, shape):
     """A camera path part that flies exactly as the camera in Blender did."""
-    r = _ratio(d, shape); rows = d.get("frames"); fps = float(d.get("fps") or 0)
+    r = _ratio(d, shape); rows = d.get("frames")
     try:
-        unit = float(d["unit"]); mid = np.array(d["centre"], float); track = []
+        fps = float(d.get("fps") or 0); unit = float(d["unit"]); mid = np.array(d["centre"], float); track = []
         for f in rows:
             m = np.array(f["matrix"], float).reshape(3, 4); R = m[:, :3] / np.linalg.norm(m[:, :3], axis=0)
             pos = _places(m[:, 3] / unit + mid, r); mids = _places(mid, r)
@@ -370,6 +382,8 @@ def camera_part(d, shape):
         ok = False
     if not ok:
         raise UserError("The camera from Blender could not be read. Send it again (at least two frames).")
+    if len(track) / fps > sb.LONGEST:
+        raise UserError(f"The camera from Blender lasts more than {sb.LONGEST / 3600:.0f} hour. Check the frame rate in Blender and send it again.")
     return sb.new_part("path", source=dict(kind="track", items=[]), track=track, seconds=round(len(track) / fps, 4), caption="")
 
 
@@ -415,10 +429,14 @@ def models_of_back(d, folder, shape, vox=None):
     """[(model settings, colour "#rrggbb")] of the objects sent: each a mesh model at the place it had in Blender. vox: the
     shown voxel size (Å), to keep them inside the volume as every model is (else each Undo would only undo that)."""
     r = _ratio(d, shape); out = []
+    if not isinstance(d.get("objects") or [], list):
+        raise UserError("The objects from Blender could not be read. Send them again.")
     for o in d.get("objects") or []:
         try:
             fn = os.path.basename(str(o["file"])); path = os.path.join(folder, fn); at = [float(v) for v in _places(o["middle"], r)]
             col = [min(1.0, max(0.0, float(v))) for v in o.get("colour") or (0.7, 0.7, 0.7)][:3]
+            if len(at) != 3 or len(col) != 3 or not np.isfinite([*at, *col]).all():
+                raise ValueError("three numbers each")
         except (KeyError, TypeError, ValueError):
             raise UserError("The objects from Blender could not be read. Send them again.") from None
         if not os.path.isfile(path):

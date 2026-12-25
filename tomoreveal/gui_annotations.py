@@ -803,7 +803,7 @@ class AnnotationPanel(QtC.QObject):
         self.only_part.setToolTip("List only the arrows and text of the part selected on the timeline")
         self.only_part.toggled.connect(lambda _: self.rebuild()); v.addWidget(self.only_part)
         self.rows = QtW.QVBoxLayout(); self.rows.setSpacing(2); v.addLayout(self.rows)
-        self.note = QtW.QLabel("None yet. Add one, or draw one with the Draw tools over the picture."); self.note.setStyleSheet(DIM)
+        self.note = QtW.QLabel(""); self.note.setStyleSheet(DIM)
         self.note.setWordWrap(True); v.addWidget(self.note)
         # the settings of the selected one (in the inspector)
         self.det_box = QtW.QWidget(); self.det_lay = QtW.QVBoxLayout(self.det_box); self.det_lay.setContentsMargins(0, 0, 0, 0)
@@ -811,6 +811,12 @@ class AnnotationPanel(QtC.QObject):
             insp.addWidget(self.det_box)
         self.details = None; self.det_id = None; self._det_snap = None
         self._shown = None; self._row_w = {}
+
+    def sync_note(self):
+        """The line of an empty list: how to add the first one, or where the others are."""
+        w = self.win; n = len(an.items(w.spec)) if w.spec is not None else 0
+        self.note.setText(f"None in the selected part; {n} in other parts." if n else "None yet. Add one, or use Label automatically."
+                          + (" The Draw tools are over the picture." if w.levels.on else ""))
 
     @staticmethod
     def _snap(a):
@@ -844,7 +850,7 @@ class AnnotationPanel(QtC.QObject):
             clear_layout(self.rows); self._shown = {}; self._row_w = {}; self._spec_id = id(w.spec)
             for a in want:
                 r = self._row(a); self.rows.addWidget(r); self._row_w[a["id"]] = r; self._shown[a["id"]] = True
-        self.note.setVisible(not want)
+        self.note.setVisible(not want); self.sync_note()
         aid = self.selected()
         if aid is not None and an.find(w.spec, aid) is None:  # deleted, or gone with an undo
             w.select_label(None); return

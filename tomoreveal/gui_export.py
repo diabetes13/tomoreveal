@@ -27,7 +27,7 @@ PRORES_NOTE = "The two ProRes .mov files ignore the file size and codec choices.
 LAYER_CHOICES = (("in the movie", "in"), ("as separate transparent movies", "separate"))
 LAYERS_NOTE = ("Separate: the movie has the 3D picture only; arrows and text, and the legend, scale bar and captions, each "
                "go into a transparent .mov of their own (ProRes 4444, same length), listed in a _layers.json next to them. "
-               "Lay them over the movie in a video editor, or with File > Merge layer movies. The scale bar drawn on the "
+               "Lay them over the movie in a video editor, or with File ▸ Merge layer movies... (Advanced). The scale bar drawn on the "
                "slice stays in the 3D movie.")
 
 # what the estimate says before its first result (it starts 2 s after the Make movie step opens, never while a movie is made)

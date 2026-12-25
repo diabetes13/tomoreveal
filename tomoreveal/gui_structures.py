@@ -240,7 +240,9 @@ def clear_colours(win):
     for i, k in enumerate(keys):
         win.spec["classes"].setdefault(k, {})["color"] = CLEAR_COLOURS[i % len(CLEAR_COLOURS)]
     win.editor.commit()
-    win.say(f"{len(keys)} structures have new colours that are easy to tell apart, also for colour-blind readers.", "ok", ("Undo", lambda: win.editor.undo()))
+    n, good = len(keys), 9  # (measured: from the tenth on some are close to others, most of all for colour-blind readers)
+    win.say(f"{n} structure{'s have new colours that are' if n != 1 else ' has a new colour that is'} easy to tell apart, also for colour-blind readers." if n <= good else
+            f"{n} structures have new colours. The first {good} are easy to tell apart, also for colour-blind readers; for the others use labels, or hide some.", "ok", ("Undo", lambda: win.editor.undo()))
 
 
 def menu_for(win, k):

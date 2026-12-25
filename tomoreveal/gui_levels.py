@@ -14,7 +14,8 @@ from shiboken6 import isValid
 KEY = "ui/advanced"
 
 # ---- the parts of a movie: words beside the row -> has it been changed? (p: the part, new: a new part of its kind)
-_ov = lambda p, new: any(v not in (None, "default") for k, v in (p.get("overlays") or {}).items() if k != "scale_bar")  # noqa: E731
+# (a scale bar shown in a close-up is the program's own doing: zoom-ins and ready-made tours)
+_ov = lambda p, new: any(v not in (None, "default") for k, v in (p.get("overlays") or {}).items() if not (k == "scale_bar" and v == "show" and p.get("type") == "focus"))  # noqa: E731
 
 
 def _differs(*keys):
@@ -80,6 +81,10 @@ def new_like(p):
         return q
     except ValueError:
         return {}
+
+
+def _unturned(q):
+    return not isinstance(q, (list, tuple)) or len(q) != 4 or abs(abs(float(q[0])) - 1.0) < 1e-6
 
 
 def part_changed(p, label):
@@ -195,7 +200,14 @@ class Levels(QtC.QObject):
     def mark_action(self, a):
         """A menu entry is advanced (not one with a shortcut: a hidden entry's shortcut does not work)."""
         if a.shortcut().isEmpty():
-            self.actions.append(a); a.setVisible(self.on)
+            self.actions.append(a); a.setVisible(self._in_view(a))
+
+    def _in_view(self, a):
+        """Advanced is on, or it is one of the Blender entries and this computer uses Blender (its offer can be missed)."""
+        if self.on or "Blender" not in a.text():
+            return self.on
+        from .gui_blender import used
+        return used(self.win)
 
     # ---- the pages
     def pages_made(self, details):
@@ -231,7 +243,9 @@ class Levels(QtC.QObject):
         self.mark(oc.pages["legend"], page, ("Order",), used=lambda _l: _legend_changed(w), follow=False)
         self.what = "scale_bar"; self.mark(oc.pages["scale_bar"], page, ("Lies",), used=item("scale_bar", "mode", "screen"), follow=False)
         self.mark(oc.pages["scale_bar"], page, widgets=(oc.bar_label,), used=item("scale_bar", "label", True))
-        self.mark(oc.pages["scale_bar"], page, widgets=(oc.bar_edge,), used=None)
+        self.mark(oc.pages["scale_bar"], page, widgets=(oc.bar_edge,), used=lambda _l: ((w.spec or {}).get("overlays") or {}).get("scale_bar", {}).get("edge") is False)
+        for n, box in oc.edges.items():
+            self.what = n; self.mark(oc.pages[n], page, widgets=(box,), used=lambda _l, n=n: ((w.spec or {}).get("overlays") or {}).get(n, {}).get("edge") is False)
         self.what = "caption"; self.mark(oc.pages["caption"], page, widgets=(oc.cap_fade,), used=lambda _l: float(_item(w, "caption").get("fade") or 0) > 0)
         self.what = None; page = "make"; out = lambda k, usual: (lambda _l=None: w.spec is not None and (w.spec["output"].get(k) or usual) != usual)  # noqa: E731
         form = w.quality_cb.parentWidget().layout()
@@ -248,6 +262,8 @@ class Levels(QtC.QObject):
 
     def _draw_note(self, b):
         """The Labels step: the Draw tools over the picture are advanced."""
+        if hasattr(self.win, "ann_panel"):
+            self.win.ann_panel.sync_note()
         b.setText("Show fewer options" if self.on else "Draw tools and more (Advanced)")
         b.setToolTip("Curved and freehand arrows, lines, ellipses and rectangles drawn on the picture, and the boxes of the layout")
 
@@ -295,6 +311,7 @@ class Levels(QtC.QObject):
                 m = next((q for q in M.models_of(w.spec) if M.key_of(q) == key), {}); look = m.get("look") or {}
                 return {"Side chains": any(look.get(x) for x in ("sticks_for", "chains", "legend_chains")),  # (with what the other chains do)
                         "Close up": look.get("close", "same") not in (None, "same"),
+                        "Rotation": not _unturned((m.get("place") or {}).get("rot")), "Position": not _unturned((m.get("place") or {}).get("rot")),
                         "Same place as": bool(m.get("follow"))}.get(lab, False)
             self.mark(forms["struct_model"], "structure", MODEL, used=used)
         box = groups["struct_look"]; ticks = {b.text(): b for b in box.findChildren(QtW.QCheckBox)}
@@ -333,9 +350,14 @@ class Levels(QtC.QObject):
     def tell_once(self):
         """The first time data are open: where the rest of the options are."""
         s = QtC.QSettings()
+        w = self.win
         if not self.on and not s.value("ui/levels_told", False, type=bool):
+            if w.spec is None:
+                return
+            if not w.snack.isHidden() or w.clicks.mode is not None or w.busy or w.gen is not None:  # (something else is being read)
+                QtC.QTimer.singleShot(5000, self, self.tell_once); return
             s.setValue("ui/levels_told", True)
-            self.win.say("The window now shows the options most movies need. All the others are under Advanced, top right.", "ok",
+            self.win.say("You see the options most movies need. All the others are under Advanced, top right.", "ok",
                          ("Show them", lambda: self.set_on(True)))
 
     # ---- showing
@@ -349,7 +371,7 @@ class Levels(QtC.QObject):
             return
         self.on = on; self.kept.clear(); QtC.QSettings().setValue(KEY, on); self.apply(); self.changed.emit(on)
         if say:
-            self.win.say("Every option is shown now. Advanced, top right, hides the rest again." if on else
+            self.win.say("Every option is shown now. Click Advanced, top right, to see fewer again." if on else
                          "The options most movies need are shown. Those you changed stay in view.", "ok")
 
     def apply(self, page=None):
@@ -360,7 +382,7 @@ class Levels(QtC.QObject):
                 e.apply(self.on)
         if page is None:
             for a in self.actions:
-                a.setVisible(self.on)
+                a.setVisible(self._in_view(a))
         for k in list(self.notes) if page is None else [page]:
             self.sync_note(k)
 
@@ -382,7 +404,7 @@ class Levels(QtC.QObject):
     def note(self, page):
         """The line under a page: how many options are hidden; a click shows them all."""
         b = QtW.QToolButton(); b.setAutoRaise(True); b.setObjectName("levels_note"); b.setCursor(QtC.Qt.PointingHandCursor)
-        b.clicked.connect(lambda: self.set_on(not self.on)); self.notes[page] = b; self.sync_note(page)
+        b.clicked.connect(lambda: (self.set_on(not self.on), page == "make" and self.on and self.win.quality_sec.set_open(True))); self.notes[page] = b; self.sync_note(page)
         return b
 
     def hidden(self, page):
@@ -394,6 +416,8 @@ class Levels(QtC.QObject):
         b = self.notes.get(page)
         if b is None or not isValid(b):
             return
+        if page == "left_labels":  # (the Draw tools are over the picture, not on this page)
+            self._draw_note(b); b.setVisible(True); return
         n = self.hidden(page); what = self.shown(page); have = any(e.page == page and e.what == what and e.alive() and e.wanted for e in self.entries)
         more = LEFT.get(page) or f"{n} more option{'s' if n != 1 else ''}"
         b.setText(f"{more} (Advanced)" if not self.on else "Show fewer options")

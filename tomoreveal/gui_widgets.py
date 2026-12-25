@@ -220,8 +220,9 @@ class Worker(QtC.QThread):
         super().__init__(); self.fn = fn; self.error = None
 
     def run(self):
+        fn, self.fn = self.fn, None  # (a finished job let go of nothing: the old volume stayed in memory after File > New)
         try:
-            self.done.emit(self.fn(self.log.emit))
+            got = fn(self.log.emit); del fn; self.done.emit(got)
         except UserError as exc:
             self.error = exc; self.failed.emit(str(exc))
         except Exception as exc:

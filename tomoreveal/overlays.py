@@ -17,11 +17,12 @@ DEFAULTS = {
     "legend": dict(show=True, x=None, y=None, anchor="top-right", size=1.0, box=True, box_opacity=0.47, columns=1, title="",
                    text_color="auto", fixed=False, empty_rows="keep"),  # fixed (3.6, new projects): every row laid out, rows that leave fade
     # empty_rows (3.7 1.3, R16): "close" (new projects): the rows of hidden structures give up their place smoothly
-    "slice_label": dict(show=True, x=None, y=None, anchor="top-left", size=1.0, format="slice {k}/{n}", show_depth=False),
+    "slice_label": dict(show=True, x=None, y=None, anchor="top-left", size=1.0, format="slice {k}/{n}", show_depth=False,
+                        edge=False),  # 25 Dec 2026 (new window projects: True; the title too): white words over a light slice
     "scale_bar": dict(show=False, x=0.97, y=0.95, anchor="bottom-right", size=1.0, length_nm="auto", thickness=1.0, color="auto",
                       edge=False,  # 24 Dec 2026 (new window projects: True): a thin edge, dark round light and light round dark
                       label=True, mode="screen"),
-    "title": dict(show=True, x=None, y=None, anchor="bottom-left", size=1.0),
+    "title": dict(show=True, x=None, y=None, anchor="bottom-left", size=1.0, edge=False),
     "caption": dict(show=True, x=None, y=None, anchor="bottom-center", size=1.4, box="dark", color="auto", bold=False, fade=0.0,
                     fill="#3a6ea5"),  # fill: colour of a "coloured box" (3.6)
     # 3.6: three arrows showing the tomogram's X, Y and Z as the camera sees them; in the preview only unless in_movie
@@ -445,10 +446,11 @@ class Painter:
             f = self.font(px); l, t, r, b = self.d.textbbox((0, 0), text or " ", font=f)
         x0, y0 = place(item, r, b, self.W, self.H, default_fn(px))
         if shown and text:
+            e = max(1, round(px * 0.09)) if item.get("edge") else 0; ec = (0, 0, 0, 255) if sum(self.fg[:3]) > 380 else (255, 255, 255, 255)
             if blk is not None:
-                blk.draw(self.layer, x0, y0, self.fg)
+                blk.draw(self.layer, x0, y0, self.fg, **(dict(stroke=e, stroke_fill=ec) if e else {}))
             else:
-                self.d.text((x0, y0), text, fill=self.fg, font=f)
+                self.d.text((x0, y0), text, fill=self.fg, font=f, **(dict(stroke_width=e, stroke_fill=ec) if e else {}))
         self._record(name, x0, y0, r, b, shown and bool(text))
 
     def _block(self, item, text, runs, px):

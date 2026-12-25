@@ -223,6 +223,9 @@ def sync(win):
         offer, win._offer_zoom = getattr(win, "_offer_zoom", None), None
         if offer:  # (after the job's own message)
             QtC.QTimer.singleShot(0, win, lambda: offer_zoom(win, *offer))
+        said, win._later_said = getattr(win, "_later_said", None), None
+        if said:
+            QtC.QTimer.singleShot(0, win, lambda: win.say(said, "ok"))
         notes = [f"{(M.find(win.spec, mid) or {}).get('name', 'a model')}: {why}" for mid, why in win.st.model_notes.items()]
         mirrored, win._mirrored = getattr(win, "_mirrored", None), None  # (25 Dec 2026: after a flip; this job ends later)
         return " ".join(t for t in ("Model not shown: " + "; ".join(notes) + "." if notes else "", mirrored) if t)
@@ -238,7 +241,7 @@ def _called_off(win, new):
     goes again; a moved or changed one is as it was; else (Undo, a new voxel size) it is placed at the next change."""
     import copy
     spec = win.spec; had = {m["id"]: m for m in win.st.models}; now = {m["id"]: m for m in M.models_of(spec)}
-    win._model_place = win._offer_zoom = None
+    win._model_place = win._offer_zoom = win._later_said = None
     if new in now and new not in had:
         key = f"model:{new}#1"; spec["models"] = [m for m in M.models_of(spec) if m["id"] != new]
         if not spec["models"]:

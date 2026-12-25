@@ -110,9 +110,11 @@ QWidget#rail QToolButton { border: 0px; border-radius: 16px; padding: 4px 2px; c
 QWidget#rail QToolButton:hover { background: %(surface-container-hover)s; }
 QWidget#rail QToolButton:checked { background: %(secondary-container)s; color: %(on-surface)s; font-weight: 600; }
 QWidget#rail QToolButton:disabled { color: %(disabled-content)s; }
-QLineEdit { background: %(surface)s; border: 1px solid %(outline-variant)s; border-radius: 4px; padding: 3px 6px;
+QLineEdit, QTextEdit#words { background: %(surface)s; border: 1px solid %(field-edge)s; border-radius: 4px; padding: 3px 6px;
             selection-background-color: %(primary)s; selection-color: %(on-primary)s; }
 QLineEdit:focus { border: 2px solid %(primary)s; padding: 2px 5px; }
+QTextEdit#words { padding: 1px 3px; }
+QTextEdit#words:focus { border: 2px solid %(primary)s; padding: 0px 2px; }
 QLineEdit:disabled { color: %(disabled-content)s; background: %(surface-container-low)s; }
 QComboBox, QAbstractSpinBox { background: %(surface)s; color: %(on-surface)s; border: 1px solid %(field-edge)s; border-radius: 4px;
                               min-height: 20px; selection-background-color: %(primary)s; selection-color: %(on-primary)s; }

@@ -131,6 +131,10 @@ class OverlayControls(QtC.QObject):
         self.depth_cb = QtW.QCheckBox("Also show the depth in nm")
         self.depth_cb.setToolTip("Under the slice number, how deep the slice is in nm (needs the voxel size)")
         self.depth_cb.toggled.connect(lambda val: self.set("slice_label", show_depth=val)); self.pages["slice_label"].addRow("", self.depth_cb)
+        self.edges = {}
+        for n, what in (("slice_label", "the slice number"), ("title", "the title")):  # 25 Dec 2026
+            box = QtW.QCheckBox("Thin edge"); box.setToolTip(f"A thin edge round {what}, dark round light words and light round dark ones, so it can be read over the slice")
+            box.toggled.connect(lambda val, n=n: self.set(n, edge=val)); self.pages[n].addRow("", box); self.edges[n] = box
         # scale bar
         f = self.pages["scale_bar"]
         self.bar_auto = QtW.QCheckBox("Automatic length"); self.bar_auto.toggled.connect(self._bar_length)
@@ -382,6 +386,8 @@ class OverlayControls(QtC.QObject):
         self.bar_mode.setCurrentIndex(1 if b.get("mode") == "slice" else 0)
         _quiet(self.bar_label, lambda: self.bar_label.setChecked(bool(b.get("label", True))))
         _quiet(self.bar_edge, lambda: self.bar_edge.setChecked(bool(b.get("edge"))))
+        for n, box in self.edges.items():
+            _quiet(box, lambda n=n, box=box: box.setChecked(bool(items[n].get("edge"))))
         c = items["caption"]
         self.cap_box.setCurrentIndex(max(0, self.cap_box.findData(c.get("box", "dark"))))
         self.cap_col.setCurrentIndex(max(0, self.cap_col.findData(c.get("color", "auto"))))
@@ -401,7 +407,7 @@ class OverlayControls(QtC.QObject):
         self.bar_note.setVisible(not vox)  # (3.5: the explanation is the tooltip of the choice)
         self.bar_mode.setToolTip("Lying on the slice, the bar is exact in every view. Flat on the picture, it is exact "
                                  + ("everywhere (orthographic view)." if ortho else "at the centre of view; things nearer or "
-                                    "further away look bigger or smaller. Switch on Orthographic view for an exact bar everywhere."))
+                                    "further away look bigger or smaller."))
 
 
 class OverlayToolbar(QtW.QWidget):
@@ -983,9 +989,10 @@ class VoxelRow(QtW.QWidget):
             txt += f" Shown at {'half' if b == 2 else 'a quarter of the'} size: {val * b:g} nm per voxel on screen."
         odd = z <= min(x, y) and (z < self.THIN_NM or z > self.THICK_NM)
         if odd:
-            txt += " Tomograms are usually 100 to 800 nm thick: check the voxel size and the binning."
+            txt += (" That is thin for a tomogram: right for a crop or a very thin sample, else check the voxel size and the binning." if z < self.THIN_NM
+                    else " Tomograms are usually 100 to 800 nm thick: check the voxel size and the binning.")
         self.size_note.setText(txt); self.size_note.setVisible(True)
-        self.size_note.setStyleSheet(f"color:{message_color('err')}" if odd else DIM)
+        self.size_note.setStyleSheet(f"color:{message_color('err')}" if z > self.THICK_NM and odd else DIM)
 
     def set_binned(self, n):
         f = self.file_nm()

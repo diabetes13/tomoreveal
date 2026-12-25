@@ -707,7 +707,7 @@ The button at the top right switches between a light and a dark window. **View �
 | Video clip | `.mp4` `.mov` `.m4v` `.avi` `.mkv` `.webm` `.mpg` | Movie step ▸ **+ Add part ▸ Video clip…**: a part of the movie that plays the file. |
 | Model | `.pdb` `.cif` `.mmcif` (atomic models), `.map` `.mrc` `.ccp4` `.map.gz` (density maps), `.glb` `.obj` `.stl` `.ply` `.vtk` (meshes) | Movie step ▸ **+ Add model…**. Coordinates in Å; placed on the tomogram's grid with its voxel size. |
 
-The tomogram and the segmentation must show the same volume, and so must several segmentations that are switched on together. A segmentation at a different binning of the same volume is resampled. For Dragonfly sessions, see [The tomogram and the segmentations](#the-tomogram-and-the-segmentations).
+The tomogram and the segmentation must show the same volume, and so must several segmentations that are switched on together. Score files (easymode, Ais) at a different binning of the same volume are resampled; a label file must have the tomogram's own size, else it is listed in grey. For Dragonfly sessions, see [The tomogram and the segmentations](#the-tomogram-and-the-segmentations).
 
 These files are not supported: Dragonfly `.ORSObject` files, Amira `.am`, IMOD `.mod`, and particle coordinate files such as `.star` (models are placed one at a time).
 

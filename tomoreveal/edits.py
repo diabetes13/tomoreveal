@@ -299,6 +299,7 @@ def follow_lengths(old, spec):
 def _duplicate_annotations(spec, pid, new):
     """The arrows and text of a duplicated part: those shown only in it are copied for its copy; those shown in several parts
     show in the copy too (locked ones are left as they are: the copy gets one of its own)."""
+    from .auto_labels import renew, was_untouched
     out = []
     for a in spec.get("annotations") or []:
         out.append(a); parts = _parts_of(a) if isinstance(a, dict) else []
@@ -308,6 +309,8 @@ def _duplicate_annotations(spec, pid, new):
             a["show"]["parts"] = parts[:parts.index(pid) + 1] + [new] + parts[parts.index(pid) + 1:]
             continue
         b = copy.deepcopy(a); b["id"] = new_id(); b.pop("lock", None); b["show"]["parts"] = [new]
+        if was_untouched(a):  # (the copy is as automatic as the label: 25 Dec 2026)
+            renew(b)
         out.append(b)
     if spec.get("annotations"):
         spec["annotations"] = out
@@ -453,6 +456,7 @@ def join_parts(spec, part_id):
 def _join_annotations(spec, pid, qid, T):
     """The arrows and text of the second piece go back into the first, their times later by T; a copy made by the split
     (the same item in both) is dropped."""
+    from .auto_labels import renew, was_untouched
     out = []
     for a in spec.get("annotations") or []:
         sh = a.get("show") or {}; parts = sh.get("parts", "all")
@@ -463,11 +467,15 @@ def _join_annotations(spec, pid, qid, T):
                 for key in ("start", "end"):
                     if b["show"].get(key) is not None:
                         b["show"][key] = round(float(b["show"][key]) + T, 4)
+                if was_untouched(a):
+                    renew(b)
                 twin = [x for x in out if pid in ((x.get("show") or {}).get("parts") or []) and _same_but_show(x, b)]
                 if twin:  # the copy of an item that went on across the join
                     for t in twin:
                         if t["show"].get("end") is not None and b["show"].get("end") is None:
-                            t["show"]["end"] = None
+                            auto = was_untouched(t); t["show"]["end"] = None
+                            if auto:
+                                renew(t)
                     continue
                 out.append(b); continue
             a = copy.deepcopy(a); a["show"]["parts"] = parts
@@ -476,7 +484,7 @@ def _join_annotations(spec, pid, qid, T):
 
 
 def _same_but_show(a, b):
-    strip = lambda x: {k: v for k, v in x.items() if k not in ("id", "show")}
+    strip = lambda x: {k: v for k, v in x.items() if k not in ("id", "show", "auto")}
     return strip(a) == strip(b)
 
 
@@ -500,6 +508,7 @@ def _split_annotations(spec, pid, new, T):
     so that a fade or growth simply goes on. Items in all parts keep "all" when they have no times; with times, their
     list of parts is written out (the times now belong to these parts)."""
     from . import annotations as an
+    from .auto_labels import renew, was_untouched
     if T is None:
         return
     ids = [p.get("id") for p in spec["shots"] if p.get("id") != new]
@@ -508,7 +517,7 @@ def _split_annotations(spec, pid, new, T):
         out.append(a)
         if id(a) not in its or not an.shown_in(a, pid):
             continue
-        sh = a.setdefault("show", {}); s0, s1 = an.show_times(a)
+        auto = was_untouched(a); sh = a.setdefault("show", {}); s0, s1 = an.show_times(a)
         if sh.get("parts", "all") == "all":
             if sh.get("start") is None and sh.get("end") is None:
                 continue
@@ -517,6 +526,8 @@ def _split_annotations(spec, pid, new, T):
             continue
         b = copy.deepcopy(a); b["id"] = new_id()
         b["show"].update(parts=[new], start=s0 - T, end=None if s1 is None else s1 - T)
+        if auto:
+            renew(b)
         if s0 >= T:  # only in the second half
             sh["parts"] = [q for q in sh["parts"] if q != pid]
             if not sh["parts"]:

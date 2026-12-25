@@ -360,7 +360,7 @@ def write(folder, spec, ds, frame, cam, size, structures, name="movie", clip=Non
         part = part.copy(); part.points = _apply(S, part.points).astype(np.float32)
         path = os.path.join(folder, fn + ".stl"); part.save(path, binary=True)
         if not os.path.exists(path) or os.path.getsize(path) < 84 + 50 * part.n_cells:  # (VTK only prints it: a full disk)
-            raise OSError(errno.EIO, f"the surface of {short_name(sname, 60)} could not be written (is the disk full?)")
+            raise OSError(errno.EIO, f"The surface of {short_name(sname, 60)} could not be written. Free some disk space or choose another folder.")
         n += 1
         lines += [f"open {_quote(path)}", f"rename #{n} {_label(sname)}", f"color #{n} {_colour(colour, '#888888')}"]
         if opacity < 0.999:

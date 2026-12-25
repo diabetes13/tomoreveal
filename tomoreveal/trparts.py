@@ -85,16 +85,20 @@ def export_data(spec, ds, ids, look=False, project=None, data_files=()):
     return out
 
 
-def write(path, data):
-    """Writes the file, with the card pictures copied into name_files/ beside it."""
+def write(path, data, left=None):
+    """Writes the file, with the card pictures copied into name_files/ beside it. Only what
+    opens as a picture is copied: a project from someone else may name any file of this computer; the others are added to the list left."""
+    from .cards import is_picture
     from .project import card_pictures, write_atomic
     data = copy.deepcopy(data)
     pics = card_pictures({"shots": data["parts"]})
-    if pics:
+    if any(is_picture(p) for p in pics if os.path.isfile(p)):
         folder = os.path.splitext(path)[0] + "_files"; os.makedirs(folder, exist_ok=True)
         rel = {}
         for i, pic in enumerate(pics):
-            if os.path.isfile(pic):
+            if os.path.isfile(pic) and not is_picture(pic):
+                left.append(pic) if left is not None else None
+            elif os.path.isfile(pic):
                 name = f"{i + 1:02d}_{os.path.basename(pic)}"; shutil.copy2(pic, os.path.join(folder, name))
                 rel[pic] = os.path.join(os.path.basename(folder), name)
         _card_paths(data["parts"], rel)

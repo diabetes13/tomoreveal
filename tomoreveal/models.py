@@ -330,10 +330,26 @@ def _file_ss(s, names):
     return out
 
 
+def _unpacked(path):
+    """Bytes of the volume in a compressed .mrc, from its header; None when that can't be read."""
+    import gzip
+    try:
+        with gzip.open(path, "rb") as f:
+            h = f.read(1024)
+        n = np.frombuffer(h[:16], "<i4"); n = n if 0 <= n[3] <= 200 else np.frombuffer(h[:16], ">i4")
+        each = {0: 1, 1: 2, 2: 4, 3: 4, 4: 8, 6: 2, 12: 2, 101: 1}.get(int(n[3]), 4)
+        return int(n[0]) * int(n[1]) * int(n[2]) * each if (n[:3] > 0).all() else None
+    except (OSError, EOFError, ValueError, IndexError):
+        return None
+
+
 def _read_map(mf):
     import mrcfile
     from .volumes import mrc_order, mrc_sizes, mrc_voxels
-    size = os.path.getsize(mf.path); check_room(os.path.basename(mf.path), size, free=free_memory()); half = size > BIG_MAP and not mf.path.lower().endswith(".gz")
+    size = os.path.getsize(mf.path)
+    if mf.path.lower().endswith(".gz"):  # (25 Dec 2026: 39 MB can unpack to 9 GB)
+        size = _unpacked(mf.path) or size
+    check_room(os.path.basename(mf.path), size, free=free_memory()); half = size > BIG_MAP and not mf.path.lower().endswith(".gz")
     with mrcfile.open(mf.path, permissive=True) as f:  # (mrcfile opens .gz files too)
         a = mrc_voxels(f)  # (z, y, x) in any axis order: read as stored, a map could come out as its mirror image
         if a is None or a.ndim != 3:

@@ -281,7 +281,7 @@ def tell(folder, d, what, **more):
 def send_camera(context):
     scene = context.scene; folder, d = scene_facts(scene); cam = scene.camera
     if cam is None or cam.type != "CAMERA":
-        raise RuntimeError("This scene has no camera.")
+        raise RuntimeError("This scene has no camera. Add one (Add > Camera) and send it again.")
     now = scene.frame_current; r = scene.render; rows = []
     try:
         for f in range(scene.frame_start, scene.frame_end + 1):
@@ -368,7 +368,7 @@ def render_movie(context):
         handlers.append(fn)
     _WAITING[scene.name] = (folder, d, what, path)
     bpy.ops.render.render("INVOKE_DEFAULT", animation=True, scene=scene.name)
-    return "Drawing the movie. TomoReveal is told when it is finished."
+    return "Drawing the movie. TomoReveal offers the movie when it is finished."
 
 
 BUTTONS = (("render", "Render the movie and send it", "Draw every frame, then offer the movie to TomoReveal", render_movie),

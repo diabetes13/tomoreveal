@@ -217,7 +217,7 @@ def export(win, pid=None):
 
     def saved():  # (a clip is not the movie: Make movie is not done, 2026-12-24)
         win.saved_movie_spec = made; win.sync_guide(); win.done_title.setText("Your clip is saved")
-        win.say(f"Clip saved: {os.path.basename(path)}. Add it to another movie with + Add part ▸ Video clip…", "ok")
+        win.say(f"Clip saved: {os.path.basename(path)}. To use it in another movie, open that one and choose + Add part ▸ Video clip… (Advanced).", "ok")
 
     def steps():
         yield from movie_steps(win, spec, path)

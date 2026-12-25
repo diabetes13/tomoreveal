@@ -36,6 +36,27 @@ the same colour. Kept movie pieces are made again once.
 - **Advanced options** stay when a choice makes the rows again; a changed Motion or Points go stays in view.
 - **Undo beside a message** stays as long as the message. **Search** finds the Advanced commands and opens a part's options.
 
+**The smaller points of that review.** *What older projects notice:* a close-up that spins with **Push in** only comes closer
+now (it went in and out). Fills **between** two objects are worked out again: when one lies in the other, the gap round it
+is filled. Everything else keeps its settings; the new choices below are for new structures and fills.
+
+- **Names:** lysosomes, autophagosomes, phagophores, multivesicular bodies and other organelles, also in the plural, are known as
+  membranes; "membrane protein" and "membrane-bound ribosomes" are not. A names file may be as short as `{"1": "phagophore"}`.
+- **Fills:** the gap of a double membrane fills with a click in it, or with *Between* its two membranes. *Leave out the vesicles
+  inside it* keeps the inside of the vesicles in a multivesicular body empty.
+- **Labels:** up to 8 structures are named, and the message says which are not. Automatic labels stay automatic in a duplicated
+  or split part, take a structure's new name, and go with their part. The check list names a part without labels.
+- **Looks** are never pictured on a title card. The check list says when two structures have nearly the same colour, and *Give all
+  clear colours* says that only the first 9 are easy to tell apart. New projects: a thin edge round the slice number and title.
+- **Blender:** the dialog lists what this movie leaves behind; the offer to add what comes back stays; the menu entries stay in
+  view once Blender was used; an object that comes back offers to hide the original; damaged files are refused in words.
+- **File ▸ New** and Open let go of the old volume before the next is read.
+- **Files from others:** Export parts copies only pictures; a compressed map is measured unpacked before it is read; a far too large
+  card picture, a damaged record of a stopped movie and a part of many hours no longer stop the program.
+- **Window:** Enter in Preferences clears nothing; text fields have an edge in the dark window; Esc after + Add model brings the picture
+  back; the upper Make movie button rests in the last step; larger eyes and colour squares, with names for screen readers.
+- **Splitting** a part leaves the dissolve of its cut as it was. Many messages say more plainly what to do.
+
 ### The review of 24 December 2026
 
 Eleven reviewers (movie logic, drawing, the window's code, files, design, wording, first use, promises, speed, redundant

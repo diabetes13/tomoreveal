@@ -14,7 +14,7 @@ import numpy as np
 from . import annotations as an
 from . import parts as P
 
-MOST = 5             # structures named at once in a part that shows the whole
+MOST = 8             # structures named at once in a part that shows the whole (5 left some bare with room to spare: 25 Dec 2026)
 MOST_CLOSEUP = 8     # ... in a close-up, or the proteins of a model
 SIZE = 1.2           # of the words
 WIDE = 960           # pixels: the width of the picture the places are looked for in
@@ -39,6 +39,40 @@ def _digest(a):
 def untouched(a):
     """True for a label made here that nobody has changed since."""
     return isinstance(a, dict) and isinstance(a.get("auto"), str) and a["auto"] == _digest(a) and not a.get("lock")
+
+
+def was_untouched(a):
+    """Whether a is untouched but for a lock: asked before the program itself changes it (split, copied, renamed)."""
+    return isinstance(a, dict) and untouched({k: v for k, v in a.items() if k != "lock"})
+
+
+def renew(a):
+    """The program changed an untouched label: it still counts as one nobody has changed."""
+    a["auto"] = _digest(a)
+
+
+def follow(old, spec):
+    """After an edit: untouched labels take a structure's new name, and those of parts that are gone go too. Labels in
+    locked parts stay as they are."""
+    from .edits import ann_locked
+    was, now = old.get("classes") or {}, spec.get("classes") or {}
+    new = {k: (str(was[k].get("name")), str(c["name"])) for k, c in now.items()
+           if isinstance(c, dict) and isinstance(was.get(k), dict) and c.get("name") and was[k].get("name") and was[k]["name"] != c["name"]}
+    here = {p.get("id") for p in spec.get("shots") or []}; before = {p.get("id") for p in old.get("shots") or []}
+    if not new and not before - here:
+        return
+    out = []
+    for a in spec.get("annotations") or []:
+        if untouched(a) and not ann_locked(spec, a):
+            parts = (a.get("show") or {}).get("parts")
+            if isinstance(parts, list) and parts and not here & set(parts):
+                continue
+            names = new.get((a.get("anchor") or {}).get("structure"))
+            if names and (a.get("label") or {}).get("text") == names[0]:
+                a["label"]["text"] = names[1]; renew(a)
+        out.append(a)
+    if len(out) != len(spec.get("annotations") or []):
+        spec["annotations"] = out
 
 
 def of_part(spec, pid):
@@ -87,9 +121,9 @@ class Seen:
         scene = ren.scene_depth(); scene = None if scene is None else scene.copy()
         skip = () if only is None else [k for k in ren.actors if k not in only]
         img, z, ids = ren._id_pass(size, skip)
-        a = np.asarray(img)[..., :3].astype(np.int16); self.ids = np.full(a.shape[:2], -1, int)
+        a = np.asarray(img)[..., :3].astype(np.int32); q = a[..., 0] * 65536 + a[..., 1] * 256 + a[..., 2]; self.ids = np.full(q.shape, -1, int)
         for c, k in ids.items():
-            self.ids[np.abs(a - np.array(c, np.int16)).max(-1) <= 6] = k
+            self.ids[q == int(c[0]) * 65536 + int(c[1]) * 256 + int(c[2])] = k  # (drawn without smoothing: exact)
         self.z = np.asarray(z, float)
         self.busy = self.ids >= 0
         if only is None and scene is not None and scene.shape == self.z.shape:  # under the slice: not seen
@@ -219,21 +253,20 @@ def _proteins(ren, spec, kk, seen, mask):
         return []
     if how == "chain" and len(mf.chains) > MOST_CLOSEUP or how == "polymer" and len(set(mf.entity)) > MOST_CLOSEUP:
         return []
-    from scipy.spatial import cKDTree
     yy, xx = np.nonzero(mask); X = seen.points(xx, yy); Mm = ren.model_matrix(kk)
     if Mm is not None:
         X = (np.c_[X, np.ones(len(X))] @ np.linalg.inv(np.asarray(Mm, float)).T)[:, :3]
-    if getattr(mf, "_tree_all", None) is None:
-        mf._tree_all = cKDTree(mf.atoms)
-    _, at = mf._tree_all.query(M.from_grid(X, mf, info[0].get("place") or {}, info[1]))
+    at = M.atom_of(mf, M.from_grid(X, mf, info[0].get("place") or {}, info[1])); chosen, _o = M.highlight_of(look, mf)
     chain = np.asarray(mf.chain)[at]; group = chain if how == "chain" else np.asarray(mf.entity, int)[chain]; given = M.chain_names(look, mf); out = []
     for g in np.unique(group):
-        mine = [i for i in range(len(mf.chains)) if (i if how == "chain" else mf.entity[i]) == g]
+        mine = [i for i in range(len(mf.chains)) if (i if how == "chain" else mf.entity[i]) == g and (chosen is None or i in chosen)]
+        if not mine:  # (a chain drawn grey, or left out: it has no row in the legend either)
+            continue
         name = next((given[mf.chains[i]] for i in mine if given.get(mf.chains[i])), None)
         if name is None:
             if how == "polymer" and len(mine) > 1:
                 continue  # (nothing to call it: "chains A, B, C ..." is no name)
-            name = f"Chain {mf.chains[mine[0]]}"
+            name = f"chain {mf.chains[mine[0]]}"  # (as in the legend)
         q = np.zeros_like(mask); q[yy[group == g], xx[group == g]] = True; out.append((str(name), q))
     return out
 
@@ -254,7 +287,7 @@ def label_part(ren, spec, plan, part, most=None):
     """(the new labels of a part, the names that found no room or are not seen). The labels are not yet in the spec."""
     ds = ren.ds; pid = part["id"]; fs = moments(plan, pid); w, h = (spec.get("output") or {}).get("size", (1920, 1080))
     size = (WIDE, int(round(WIDE * h / w / 2)) * 2) if w >= h else (int(round(WIDE * w / h / 2)) * 2, WIDE)
-    todo = [t for t in names(spec, ds, part) if t[1] not in _own_arrows(spec, pid)]
+    own = _own_arrows(spec, pid); todo = [t for t in names(spec, ds, part) if t[1] not in own]
     if not fs or not todo:
         return [], []
     fr = ren._framer(spec, size); aspect = size[0] / size[1]; closeup = part.get("type") == "focus"; swap = _swap(part)
@@ -316,7 +349,7 @@ def label_part(ren, spec, plan, part, most=None):
             begin = t0 + 0.2 + min(0.3, 0.3 * (t1 - t0) / max(1, limit)) * (len(placed) - 1)  # (one after another)
             lab["show"].update(start=round(begin, 2), end=round(t1 - 0.15, 2) if turning and n < len(wins) - 1 else None, fade=0.4, appear="grow")
             lab["auto"] = _digest(lab); out.append(lab)
-    asked = {(key, name) for _, key, name in todo[:most]}; found = {key for key, _ in named}
+    asked = {(key, name) for _, key, name in todo}; found = {key for key, _ in named}
     return out, [name for key, name in sorted(asked) if key not in found]
 
 

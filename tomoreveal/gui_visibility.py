@@ -16,7 +16,7 @@ class EyeButton(QtW.QToolButton):
     """Checked = shown. Draws an open or a closed eye, and a small dot when this part differs from the whole movie."""
 
     def __init__(self):
-        super().__init__(); self.setCheckable(True); self.setAutoRaise(True); self.setFixedSize(26, 22)
+        super().__init__(); self.setCheckable(True); self.setAutoRaise(True); self.setFixedSize(32, 26)
         self.dot = False
 
     def set_state(self, shown, dot=False, enabled=True, tip=""):
@@ -225,6 +225,7 @@ class PartEyes(QtW.QWidget):
         for r, c in enumerate(structs):
             k = c["key"]; eye = EyeButton(); eye.toggled.connect(lambda on, k=k: self._toggled(k, on))
             eye.setToolTip("Shown in the selected part; click to hide it in this part only")
+            eye.setAccessibleName(f"Show {(self.win.spec['classes'].get(k) or {}).get('name', c.get('name', ''))} in the selected part")
             eye.setContextMenuPolicy(QtC.Qt.CustomContextMenu)
             eye.customContextMenuRequested.connect(lambda pos, k=k, eye=eye: self._menu(k, eye.mapToGlobal(pos)))
             sw = QtW.QLabel(""); sw.setFixedSize(12, 12); name = ElidedLabel("")

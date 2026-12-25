@@ -976,12 +976,15 @@ class BakedShadows:
         self.lock = threading.RLock()  # 3.7 4.5b: the window works them out in a worker thread
         self.key = None; self.fields = None; self.occ = None
         self._factor = Kept()  # (surface) x (darkest, set key) -> brightness of each point
+        self._recent = []      # the set keys whose brightness is kept, the latest last
         self._coarse = {}  # structure -> its occupancy at half resolution (the slow part), kept while its surface stays
         self._sets = []    # the last few sets of shown structures with their blurred fields (close-ups hide and show some)
         self._edt = {}     # PLAN-looks 9.5: structure -> (occupancy key, (origin, distance inside in voxels))
         self._thick = Kept()  # (surface) x occupancy key -> thickness behind each point
 
-    KEEP_SETS = 4  # 3.7 1.4: a fade blends two sets (with and without what goes), so one more is kept
+    KEEP_SETS = 4      # 3.7 1.4: a fade blends two sets (with and without what goes), so one more is kept
+    KEEP_FACTORS = 24  # 25 Dec 2026: the brightness of the points is kept for more sets (it is small, a set's fields are
+    #                    up to 1 GB): a zoom into a model fades seven sets in and out, and each was worked out in every frame
 
     @staticmethod
     def _occ_key(ds, k):
@@ -1040,19 +1043,15 @@ class BakedShadows:
         # nothing: mirrored, a structure that runs out of it was nearly black along the edge, 2026-12-24)
         self.occ = occ; self.key = key; self.reach = s
         self._sets.append((key, (self.fields, occ, s))); del self._sets[:-self.KEEP_SETS]
-        kept = {k0 for k0, _ in self._sets}  # vertex shadows of sets no longer kept are dropped
-        self._factor.drop(lambda extra: extra[1] in kept)
 
     def ready(self, ds, sets, reach, meshes, darkest, glow=()):
-        """True when the fields of every set and the vertex shadows of every mesh are worked out (3.7 4.5b). Never
+        """True when the vertex shadows of every mesh are worked out for every set (3.7 4.5b). Never
         waits: while a worker holds the lock, they are not ready."""
         if not self.lock.acquire(blocking=False):
             return False
         try:
             for ks in sets:
                 key = self._set_key(ds, ks, reach)
-                if key != self.key and not any(k0 == key for k0, _ in self._sets):
-                    return False
                 for m in meshes:
                     if self._factor.get((m,), (round(darkest, 3), key)) is None:
                         return False
@@ -1135,8 +1134,28 @@ class BakedShadows:
         with self.lock:
             return self._factor_of(mesh, darkest)
 
+    def factor_in(self, ds, ks, reach, mesh, darkest):
+        """`factor` of a mesh among the structures ks. Their fields are only worked out when it is not known yet."""
+        with self.lock:
+            key = self._set_key(ds, ks, reach); hit = self._factor.get((mesh,), (round(darkest, 3), key))
+            if hit is not None:
+                self._keep(key); return hit
+            self._prepare(ds, ks, reach)
+            return self._factor_of(mesh, darkest)
+
+    def _keep(self, key):
+        """A set in use: its brightness is kept, and that of the set not used for longest goes."""
+        if self._recent and self._recent[-1] == key:
+            return
+        if key in self._recent:
+            self._recent.remove(key)
+        self._recent.append(key)
+        if len(self._recent) > self.KEEP_FACTORS:
+            del self._recent[:-self.KEEP_FACTORS]; kept = set(self._recent)
+            self._factor.drop(lambda extra: extra[1] in kept)
+
     def _factor_of(self, mesh, darkest):
-        extra = (round(darkest, 3), self.key); hit = self._factor.get((mesh,), extra)
+        extra = (round(darkest, 3), self.key); hit = self._factor.get((mesh,), extra); self._keep(self.key)
         if hit is not None:
             return hit
         from scipy import ndimage

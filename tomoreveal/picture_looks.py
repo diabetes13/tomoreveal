@@ -90,10 +90,10 @@ class PictureLooks:
             sets.append(sorted(set(sets[-1]) | set(groups[w])))
         weights = sorted(groups, reverse=True)
         dark = SHADOW_DARKEST[L35["shadow"]]
+        todo = sets if weights else [shown]  # hidden structures cast no shadows
         if getattr(self, "shadows_async", False):  # 3.7 4.5b: the window works them out in a worker; none meanwhile
             need = [mesh for kk, act, mesh in acts if act.GetVisibility() and mesh is not None and
                     getattr(act, "_shown_mesh", mesh) is mesh and not class_spec(spec, self.ds, kk).get("no_shadow")]
-            todo = sets if weights else [shown]
             thin = [(mesh, kk) for kk, act, mesh in acts if glow > 0 and act.GetVisibility() and mesh is not None and
                     mesh.n_points and getattr(act, "_shown_mesh", mesh) is mesh and not getattr(act, "_moving", False)]
             if not self._ao.ready(self.ds, todo, L35["reach"], need, dark, thin):
@@ -103,23 +103,26 @@ class PictureLooks:
                         act.mapper.ScalarVisibilityOff()
                 return
 
+        shaded = lambda kk, act, mesh: act.GetVisibility() and mesh is not None and mesh.n_points > 0 and \
+            getattr(act, "_shown_mesh", mesh) is mesh and not getattr(act, "_moving", False) and \
+            not class_spec(spec, self.ds, kk).get("no_shadow")  # noqa: E731 (this structure without soft shadows
+        # (Structures step); PLAN-3.7 Phase 11: nor while it turns, shrinks or sinks: the shadows assume still surfaces;
+        # nor a surface a cut took away entirely, 2026-12-13)
+        one = lambda ks, mesh: self._ao.factor_in(self.ds, ks, L35["reach"], mesh, dark)  # noqa: E731
+        for ks in todo[1:]:  # (set by set, so that each set's fields are worked out once: 25 Dec 2026)
+            for kk, act, mesh in acts:
+                if shaded(kk, act, mesh):
+                    one(ks, mesh)
+
         def factor(mesh):
-            self._ao.prepare(self.ds, sets[0], L35["reach"])  # hidden structures cast no shadows
-            f = self._ao.factor(mesh, dark)
-            for w, ks in zip(weights, sets[1:]):
-                self._ao.prepare(self.ds, ks, L35["reach"])
-                f = (1.0 - w) * f + w * self._ao.factor(mesh, dark)
+            f = one(todo[0], mesh)
+            for w, ks in zip(weights, todo[1:]):
+                f = (1.0 - w) * f + w * one(ks, mesh)
             return f
-        if not weights:
-            self._ao.prepare(self.ds, shown, L35["reach"])
         for kk, act, mesh in acts:
-            if not act.GetVisibility() or mesh is None or mesh.n_points == 0 or getattr(act, "_shown_mesh", mesh) is not mesh or \
-                    getattr(act, "_moving", False) or \
-                    class_spec(spec, self.ds, kk).get("no_shadow"):  # this structure without soft shadows (Structures step;
-                # PLAN-3.7 Phase 11: nor while it turns, shrinks or sinks: the shadows assume still surfaces; nor a
-                # surface a cut took away entirely, 2026-12-13)
+            if not shaded(kk, act, mesh):
                 act.mapper.ScalarVisibilityOff(); continue
-            f = factor(mesh) if weights else self._ao.factor(mesh, dark)
+            f = factor(mesh)
             f = stepped_shadow(f, dark, L35.get("shadow_steps", 0))  # PLAN-looks 3: shadows in flat steps (0: smooth)
             f = self._painted_factor(f, mesh, dark, L35)  # PLAN-looks 8: cooler shadows, paint texture
             col = np.array(act.GetProperty().GetColor(), np.float32)

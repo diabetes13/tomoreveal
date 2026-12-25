@@ -110,3 +110,16 @@ def test_the_inspector_offers_colours_and_what_stays_in_colour(window):
 
 
 from test_tidy_panels import window  # noqa: E402,F401 (fixture)
+
+
+def test_the_legend_shows_the_colour_of_what_is_in_focus(studio):
+    """2026-12-25: a close-up brought a structure into colour, and its row in the legend stayed grey."""
+    ds = studio.ds; spec = tr.default_spec(ds); lk.apply_look(spec, "clay"); lk.set_look(spec, in_colour=["focus"])
+    k = next(k for k, c in ds.classes.items() if not c["background"]); key = ds.classes[k]["key"]; L35 = lk.style35(spec)
+    p = sb.focus_shot({"items": [{"structure": key, "component": 1}]}, "x", motion="none", seconds=2); spec["shots"] = [p]
+    f = max(sb.build_plan(spec, ds).frames, key=lambda x: x["e"]); clay = lk.look_appearance(spec, ds, L35, k)[0]; own = lk.look_appearance(spec, ds, L35, k, unclay=True)[0]
+    assert f["e"] == 1.0 and max(abs(a - b) for a, b in zip(clay, own)) > 0.1
+    assert lk.legend_colour(spec, ds, L35, f, k) == own and lk.legend_colour(spec, ds, L35, dict(f, e=0.0), k) == clay
+    other = next(q for q, c in ds.classes.items() if q != k and not c["background"])
+    assert lk.legend_colour(spec, ds, L35, f, other) == lk.look_appearance(spec, ds, L35, other)[0]
+    studio.ren.draw(f, spec, (320, 180)); assert studio.ren._legend_col[k] == own

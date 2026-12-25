@@ -620,6 +620,18 @@ def appearance(spec, ds, L35, s, k, component=None):
     return col, op * closeup_factor(dict(s, target={"items": [{"structure": kk, "component": c} for kk, c in items]}), key, component)
 
 
+def legend_colour(spec, ds, L35, s, k):
+    """The colour a structure's row in the legend shows: as the look draws it, and in Clay, with "what is in focus" in
+    colour, in its own colour while a close-up is about it or about some of its objects (25 Dec 2026: grey till then)."""
+    from .parts import target_items
+    col = look_appearance(spec, ds, L35, k)[0]; e = float(s.get("e") or 0.0); key = ds.classes[k]["key"]
+    if e > 0 and L35.get("palette") == "clay" and "focus" in (L35.get("in_colour") or []) and not in_colour(L35, key, spec, ds) \
+            and any(ds.id_of(kk) == k for kk, _ in target_items(s.get("target"))):
+        own = look_appearance(spec, ds, L35, k, unclay=True)[0]
+        col = tuple(a + (b - a) * e for a, b in zip(col, own))
+    return col
+
+
 JELLY_OPACITY = 0.7
 
 

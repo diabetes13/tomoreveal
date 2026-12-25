@@ -27,6 +27,8 @@ code, and a scientist's movies from real sessions) went through the whole progra
 - **Clay with colour:** the legend shows a structure in colour while a close-up shows it in colour.
 - **Zooming into a model is quicker:** while many structures fade at once, their soft shadows were worked out again in every
   frame (4.6 s a frame on a large session, now 0.6 s; the pictures are the same).
+- **After a reveal from the side** (along X, Y or an angle) the slice fades out where it stands; it jumped flat across the
+  picture for the fade.
 - **Models, by polymer:** copies of one protein have one colour and one row in the legend also when some residues could not
   be built in a copy (a flagellum's sheath protein had four colours).
 - A movie ends on its end card (a close-up no longer comes back after it). Close-up, card, overview is about 1.3 s shorter.

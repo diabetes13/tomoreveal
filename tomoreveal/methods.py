@@ -118,7 +118,7 @@ def _surface_words(spec, ds):
     """'with 15 smoothing steps and softening level 0' (+ exceptions per structure) and the flat-sheet clause."""
     from collections import Counter
     from .volumes import FLAT
-    shown = _shown_structures(spec, ds)
+    shown = [q for q in _shown_structures(spec, ds) if ds.classes[q[0]].get("kind") != "model"]  # (those have their own)
     if not shown:
         return None, None
     sm = {k: ds.param(k, "smoothing") for k, _, _ in shown}
@@ -145,10 +145,10 @@ def _surface_words(spec, ds):
         for k, name in flats:
             m = ds.meshes.get(k); fd = getattr(m, "field_data", None)
             t = float(fd["thickness"][0]) if fd is not None and "thickness" in fd else None
-            th.append(_num(t * vox / 10.0) if (t is not None and vox) else BLANK)
+            th.append(BLANK if t is None else _num(t * vox / 10.0 if vox else t))
         names = " and ".join(n for _, n in flats)
         nm = th[0] if len(set(th)) == 1 else ", ".join(th)
-        flat = f"{names} {'was' if len(flats) == 1 else 'were'} drawn as flat sheets {nm} nm thick"
+        flat = f"{names} {'was' if len(flats) == 1 else 'were'} drawn as flat sheets {nm} {'nm' if vox or BLANK in th else 'voxels'} thick"
     return main, flat
 
 
@@ -182,7 +182,7 @@ def paragraph(spec, ds, srcs=None):
         s.append(f"Surfaces were made from {files} by marching cubes, {main}" + (f"; {flat}." if flat else "."))
     s += _colour_words(spec, ds)  # PLAN-3.7 12
     s += _model_words(spec, ds)  # PLAN-3.7 14
-    s += _clip_words(spec)  # PLAN-3.7 15
+    s += _clip_words(spec, ds)  # PLAN-3.7 15
     s += _motion_words(spec)  # 2026-12-16
     s += _look_words(spec, ds)  # PLAN-looks 12
     s += _fill_words(spec, ds)  # PLAN-looks 10.7
@@ -216,12 +216,29 @@ def _motion_words(spec):
     return out
 
 
-def _clip_words(spec):
+def _clip_times(spec, ds):
+    """{clip part id: (start, end) in seconds} in the finished movie, with pauses and flights ({} when it can't be planned)."""
+    import copy
+    from .storyboard import build_plan
+    try:
+        plan = build_plan(copy.deepcopy(spec), ds)
+    except Exception:  # noqa: BLE001 (then the times come from the parts' lengths)
+        return {}
+    out = {}
+    for i, f in enumerate(plan.frames):
+        if f.get("clip_t") is not None and f.get("card") is not None:
+            out.setdefault(f["card"], [i, i])[1] = i + 1
+    return {k: (a / plan.fps, b / plan.fps) for k, (a, b) in out.items()}
+
+
+def _clip_words(spec, ds=None):
     """PLAN-3.7 15: one sentence per clip part: where it is in the movie and which file (and project) it came from."""
     from .clips import read_note
     from .storyboard import build_timeline  # noqa: F401 (the times come from the parts' lengths)
     from .groups import with_speeds
     out, t = [], 0.0
+    clips = any(isinstance(p, dict) and p.get("type") == "clip" and p.get("on", True) for p in spec.get("shots") or [])
+    times = _clip_times(spec, ds) if clips and ds is not None else {}
     for p in with_speeds(spec).get("shots") or []:  # (groups played faster or slower)
         if not isinstance(p, dict) or not p.get("on", True):
             continue
@@ -229,14 +246,52 @@ def _clip_words(spec):
         if p.get("type") == "clip":
             name = os.path.basename(p.get("path") or "") or BLANK; note = read_note(p.get("path") or "") or {}
             src = f", made with TomoReveal {note['app']} from the project {note['project']}" if note.get("app") and note.get("project") else ""
-            out.append(f"About seconds {t:.0f}–{t + secs:.0f} of the movie are a clip from {name}{src}.")
+            a, b = times.get(p.get("id"), (t, t + secs))
+            out.append(f"About seconds {a:.0f}–{b:.0f} of the movie are a clip from {name}{src}.")
         t += secs
+    return out
+
+
+FORMS = {"surface": "a finer molecular surface", "cartoon": "a cartoon (ribbons)", "sticks": "atoms as sticks", "balls": "atoms as balls"}
+
+
+def _form_words(spec, m, parts):
+    """The other forms an atomic model takes: close up, and in some parts (", and as ... in some parts"), or ""."""
+    from . import models as M
+    from .frame_passes import model_forms_of
+    from .model_detail import close_of
+    draw = (m.get("look") or {}).get("draw") or "surface"; close = close_of(m.get("look"), m.get("kind"))[0]
+    own = list(dict.fromkeys(model_forms_of(p).get(M.key_of(m)) for p in parts))
+    out = [f"as {FORMS[close]} where it is seen close up"] if close in FORMS and close != draw else []
+    named = [FORMS[f] for f in own if f in FORMS and f != draw]
+    if named:
+        out.append(f"as {' or '.join(named)} in some parts")
+    return ", and " + " and ".join(out) if out else ""
+
+
+def _size_words(spec, ds, m, parts):
+    """"not to scale", with how much, for a model enlarged in the movie, in some parts or by the one it follows; or ""."""
+    from . import models as M
+    from .model_steps import movie_place, places_of
+    key = M.key_of(m); lead = M.leader_of(M.models_of(spec), m) or m
+    sc = M.scale_of(movie_place(spec, key, ds.shape) or {}); out = ""
+    if abs(sc - 1.0) > 1e-6:  # 2026-12-16: resized on its box
+        out = f", and shown at {sc:.3g} times its real size (not to scale)"
+    own = sorted({round(M.scale_of(q), 4) for p in parts if (p.get("each") or {}).get(key) != "hide"
+                  for q in [places_of(p).get(M.key_of(lead))] if q is not None and abs(M.scale_of(q) - sc) > 1e-6})
+    if own:
+        out += f", and shown at {' or '.join(f'{v:.3g}' for v in own)} times its real size in some parts"
+        out += "" if own == [1.0] else " (not to scale)"
     return out
 
 
 def _model_words(spec, ds):
     """PLAN-3.7 14: one sentence per model shown: its file, how it was drawn, how it was placed."""
     from . import models as M
+    from .model_flips import fitted
+    parts = [p for p in spec.get("shots") or [] if isinstance(p, dict) and p.get("on", True)]
+    def named(key, other=None):
+        return ((spec.get("classes") or {}).get(key) or {}).get("name") or other or str(key).split("#")[-1]
     shown = {c["key"] for c in (getattr(ds, "classes", None) or {}).values() if c.get("kind") == "model"}
     out = []
     for m in M.models_of(spec):
@@ -247,7 +302,7 @@ def _model_words(spec, ds):
             how = {"tube": "a tube through the backbone (Cα atoms)", "balls": "atoms as balls"}.get(
                 lk.get("draw"), f"a molecular surface at {float(lk.get('resolution') or M.RESOLUTION):g} Å resolution "
                                 "(the sum of a Gaussian for each atom)")
-            what = f"The atomic model {name} was drawn as {how}"
+            what = f"The atomic model {name} was drawn as {how}" + _form_words(spec, m, parts)
         elif m.get("kind") == "map":
             c = lk.get("contour")
             what = f"The density map {name} was drawn as a surface at contour level {('%.4g' % c) if c is not None else 'the 96th percentile of its values'}"
@@ -256,14 +311,12 @@ def _model_words(spec, ds):
         on = (m.get("place") or {}).get("on")
         where = ""
         if isinstance(on, dict) and on.get("structure"):
-            sname = ((spec.get("classes") or {}).get(on["structure"]) or {}).get("name") or on["structure"].split("#")[-1]
-            where = f", placed by hand standing on the surface of {sname}"
-        elif m.get("place"):
-            where = ", placed by hand"
-        sc = M.scale_of(m.get("place"))
-        if abs(sc - 1.0) > 1e-6:  # 2026-12-16: resized on its box
-            where += f", and shown at {sc:.3g} times its real size (not to scale)"
-        out.append(what + where + ".")
+            where = f", placed by hand standing on the surface of {named(on['structure'])}"
+        elif m.get("place"):  # (no mark of a fit: how it was placed is not known; a mirror image: the fit no longer holds)
+            fit = fitted(m["place"])
+            where = ", placed" if not fit else (f", fitted into {named(fit.get('structure'), fit.get('name'))}"
+                                                + (", then moved by hand" if fit.get("moved") else ""))
+        out.append(what + where + _size_words(spec, ds, m, parts) + ".")
     return out
 
 
@@ -293,7 +346,7 @@ def _look_words(spec, ds):
 
 
 FILL_HOW = {"closed": "closed shapes filled in 3D", "slices": "filled holes in each slice",
-            "bridge": "gaps up to {nm} nm bridged", "surrounded": "space mostly surrounded by the structure filled"}
+            "bridge": "gaps up to {nm} bridged", "surrounded": "space mostly surrounded by the structure filled"}
 
 
 def _fill_words(spec, ds):
@@ -336,7 +389,8 @@ def _fill_words(spec, ds):
     if not n:
         rest = [f for f in fl if f not in inside]
         return out + ([f"Empty space was {_fill_shown(rest)} for illustration by hand" + end] if other else [])
-    how = "; ".join(FILL_HOW[m].format(nm=_num(used[m])) for m in F.METHODS if m in used)
+    gap = (lambda v: f"{_num(v)} nm") if _voxel(spec, ds) else (lambda v: f"{_num(v / F._vox_nm(spec, ds))} voxels")
+    how = "; ".join(FILL_HOW[m].format(nm=gap(used[m])) for m in F.METHODS if m in used)
     s = (f"The inside of {n} object{'s' if n != 1 else ''} of {' and '.join(parents)} was {_fill_shown(inside)} for "
          f"illustration ({how})")
     return out + [s + (", and other empty space was filled by hand" if other else "") + end]

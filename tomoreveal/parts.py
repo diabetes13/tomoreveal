@@ -247,9 +247,6 @@ def flip_spec(spec, shape, axes):
             sc["c"], sc["pos"] = pt(sc["c"]), pt(sc["pos"])
             if sc.get("up") is not None:
                 sc["up"] = offset(sc["up"])
-        if isinstance(p.get("model_place"), dict):  # 2026-12-17 Steps stage 2: a model's place in this part
-            from .models import flip_place
-            p["model_place"] = {k: flip_place(v, axes, shape) if isinstance(v, dict) else v for k, v in p["model_place"].items()}
         cam = p.get("camera")  # beside a path: still beside the same thing (z does not change which side is left)
         if isinstance(cam, dict) and cam.get("side") in ("left", "right") and ("x" in axes) != ("y" in axes):
             cam["side"] = "right" if cam["side"] == "left" else "left"
@@ -275,10 +272,8 @@ def flip_spec(spec, shape, axes):
     flip_cuts(spec, shape, axes)  # PLAN-3.7 10.1
     from .fills import rescale as move_fills  # PLAN-looks 10.1: points, lines, polygons, slice ranges
     move_fills(spec, pt, lambda d: d, lambda v, a: (n[a] - 1 - int(v)) if a in axes else int(v))
-    from .models import flip_place
-    for mo in spec.get("models") or []:  # PLAN-3.7 14: the place mirrored, the model turned (never mirrored)
-        if isinstance(mo, dict) and mo.get("place"):
-            mo["place"] = flip_place(mo["place"], axes, shape)
+    from .model_flips import flip_models
+    flip_models(spec, axes, shape)  # PLAN-3.7 14: the place mirrored, the model turned (never mirrored)
     c = spec.get("clip")
     if isinstance(c, dict):
         for a in axes:

@@ -346,8 +346,8 @@ def box_faces(cut, grid):
 
 def on_gpu(cut):
     """A cut drawn by tightening the clip box planes: a box keeping its inside, or a plane along X, Y or Z (not one
-    limited to a box of its own, "within", 10.3)."""
-    if cut.get("within"):
+    limited to a box of its own, "within", 10.3, or one that slice_place.frame_cuts gives to the processor)."""
+    if cut.get("within") or cut.get("by_processor"):
         return False
     if cut["shape"] == "box":
         return cut.get("keep", "inside") == "inside" and box_turn(cut) is None

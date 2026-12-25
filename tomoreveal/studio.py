@@ -16,7 +16,7 @@ import traceback
 import numpy as np
 
 from .common import UserError, VIEWS, __version__, norm_path
-from . import methods
+from . import map_axes, methods
 from .dragonfly import OrsSession, guess_roi
 from .matching import apply_match, match_volume
 from .movie import render_movie
@@ -28,7 +28,7 @@ from .volumes import (Dataset, bin_volume, binned_shape, clean_labels, guess_kin
 # what _init_sources creates: the whole state of the loaded sources, which a failed change puts back
 _SOURCE_STATE = ("ds", "sessions", "tomo_files", "seg_sources", "hidden", "tomo_source", "_tomo_auto", "_tomo_loaded",
                  "_seg_loaded", "_matches", "_stale", "match_note", "bin", "_tomo_native", "models", "model_vox", "_model_src",
-                 "model_notes")
+                 "model_notes", "load_notes")
 
 
 def _atomic(method):
@@ -147,6 +147,9 @@ class Studio:
             self._drop(other + p)
         if kind == "tomogram":
             self.tomo_files[p] = dict(arr=a, vox=vox, version=new_version())
+            order = map_axes.order_in(p) if not p.lower().endswith((".tif", ".tiff")) else None
+            if order and map_axes.tomogram_note(p, order):
+                self.load_notes.append(map_axes.tomogram_note(p, order)); log("note: " + self.load_notes[-1])
             return
         src = dict(key=f"{kind}:{p}", kind=kind, path=p, group=os.path.basename(p), enabled=True, native=tuple(a.shape), vox=vox, raw=a)
         if kind == "labels":
@@ -544,6 +547,7 @@ class Studio:
             raise
 
     def _init_sources(self):
+        self.load_notes = []  # said once by the window, after the load
         self.ds = Dataset(self.smooth, self.step)
         self.sessions = {}; self.tomo_files = {}; self.seg_sources = []; self.hidden = {}
         self.tomo_source = None; self._tomo_auto = True; self._tomo_loaded = None; self._seg_loaded = None
@@ -577,6 +581,11 @@ class Studio:
     def _set_tomogram(self, arr, vox, name):
         self._tomo_native = tuple(arr.shape)
         self.ds.set_tomogram(self._flipped(arr, True), vox, name)
+
+    def take_load_notes(self):
+        """What there is to say about the files read since the last time (each once)."""
+        out = list(self.load_notes); self.load_notes.clear()
+        return out
 
     def file_shape(self):
         """(nz, ny, nx) of the data in their file, also when they are shown smaller."""

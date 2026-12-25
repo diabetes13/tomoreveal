@@ -283,11 +283,8 @@ def _visible_here(a, s, spec, ds, xyz, anc=None):
     if k is None or not c.get("show", True) or float(c.get("opacity", 1.0)) <= 0 or float(spec.get("style", {}).get("structures_opacity", 1.0)) <= 0:
         return 0.0
     cut = s.get("cut") or ("above" if s.get("reveal") else "none")
-    if s.get("ax") in ("x", "y"):  # PLAN-3.7 10.2: revealed along X or Y
-        z, kk = (x if s["ax"] == "x" else y), float(s["ak"])
-    else:
-        kk = float(s["k"])
-    if not s.get("reveal") or (cut == "above" and z < kk + 0.5):
+    from .slice_place import beyond
+    if not s.get("reveal") or (cut == "above" and beyond(s, ds.shape, xyz) < 0.5):
         return 0.0  # not yet revealed: the cutting plane has not passed it
     return closeup_factor(s, key, (anc or {}).get("component"))
 

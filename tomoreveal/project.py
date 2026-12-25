@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 
+from . import map_axes
 from .common import UserError, __version__, norm_path
 from .surface_styles import used as _styles_used
 from .annotations import styles_used as _text_styles_used
@@ -166,6 +167,7 @@ def _file_numbers(spec):
     return bool((spec.get("flip") or spec.get("bin") in (2, 4)) and named(spec))
 
 
+FEATURES["map_axes"] = map_axes.FEATURE
 FEATURES[OBJECT_NUMBERS] = ("single objects in a volume shown flipped or smaller", _file_numbers)
 
 
@@ -500,6 +502,7 @@ def remap(obj, mapping):
 
 
 LOST_OBJECTS = "_lost_objects"
+TURNED_MAPS = "_turned_maps"  # (never saved)
 
 
 def load_into(st, data, resolved, log=print):
@@ -571,6 +574,9 @@ def project_spec(data, resolved):
     for mo in sp.get("models") or []:  # PLAN-3.7 14: model files found somewhere else
         if isinstance(mo, dict) and mo.get("path") in m:
             mo["path"] = m[mo["path"]]
+    turned = map_axes.check(sp)  # P-03: maps drawn mirrored or turned before; the window and the command say so
+    if turned:
+        data[TURNED_MAPS] = turned
     return sp
 
 

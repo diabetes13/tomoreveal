@@ -13,14 +13,16 @@ resolution; maps: the map at its contour; meshes: minus the distance to the mesh
 
 A place: {"centre": [x, y, z] voxels of the grid as shown, "rot": quaternion [w, x, y, z] (model axes -> grid axes),
 "on": {"structure", "point", "axis"} when it stands on a surface}. A flip mirrors the place and the orientation but
-never the model itself (the rotation stays a rotation: M R M), so a protein keeps its hand.
+never the model itself, so a protein keeps its hand (model_flips).
 """
 import os
 import uuid
 
 import numpy as np
 
+from . import map_axes
 from .common import UserError
+from .model_flips import bin_place, flip_place, rescale_place  # noqa: F401 (their place is here for the rest of the app)
 
 ATOM_EXTS = (".pdb", ".ent", ".cif", ".mmcif")
 MAP_EXTS = (".map", ".mrc", ".ccp4", ".map.gz", ".mrc.gz", ".ccp4.gz")
@@ -85,9 +87,10 @@ def new_model(path, name=None):
     if k is None:
         raise UserError(f"{os.path.basename(path)} is not a model file TomoReveal can open (PDB, mmCIF, a map or a mesh)")
     colour = "file" if str(path).lower().endswith(GLTF_EXTS) else "one"
+    axes = map_axes.order_in(path) if k == "map" else None  # (P-03: a map without this note is from an older project)
     return dict(id=new_id(), name=name or os.path.splitext(os.path.basename(str(path)).replace(".gz", ""))[0], path=os.path.abspath(path),
                 kind=k, look=dict(draw="surface", resolution=NEW_RESOLUTION, colour=colour, contour=None), place=None,
-                marker="box")
+                marker="box", **({"axes": axes} if axes else {}))
 
 
 def marker_of(m):
@@ -308,21 +311,7 @@ def _file_ss(s, names):
 
 
 def _read_map(mf):
-    import mrcfile
-    size = os.path.getsize(mf.path); half = size > BIG_MAP and not mf.path.lower().endswith(".gz")
-    with mrcfile.open(mf.path, permissive=True) as f:  # (mrcfile opens .gz files too)
-        a = f.data
-        if a is None or a.ndim != 3:
-            raise UserError(f"{os.path.basename(mf.path)} is not a 3D map")
-        vs = f.voxel_size; st = np.array([float(vs.x), float(vs.y), float(vs.z)])
-        if not np.all(st > 0):
-            st = np.ones(3)
-        h = f.header; o = np.array([float(h.origin.x), float(h.origin.y), float(h.origin.z)])
-        if not np.any(o):  # older maps: the start index times the voxel size
-            o = np.array([float(h.nxstart), float(h.nystart), float(h.nzstart)]) * st
-        if half:
-            a = a[::2, ::2, ::2]; st = st * 2; mf.note = "read at half size (a large map)"
-        mf.map = (np.asarray(a, np.float32), o, st)
+    mf.map, mf.note = map_axes.read_map(mf.path, os.path.getsize(mf.path) > BIG_MAP and not mf.path.lower().endswith(".gz"))
 
 
 GLTF_TYPES = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
@@ -1166,47 +1155,6 @@ def normal_at(mesh, point, r=3.0):
         near = d <= d.min() + 1e-6
     v = -n[near].mean(0)
     return v / (np.linalg.norm(v) or 1.0)
-
-
-def flip_place(place, axes, shape):
-    """A flip of the shown grid (axes in "x", "y", "z"; shape z, y, x): the place mirrored, the model turned (M R M)."""
-    if not place or not axes:
-        return place
-    from . import orient
-    out = dict(place); out.pop("fit", None)  # (2026-12-14: the fit's other choices are in the old grid)
-    dims = {"x": 0, "y": 1, "z": 2}; size = {"x": shape[2], "y": shape[1], "z": shape[0]}
-    M = np.eye(3)
-    for a in axes:
-        M[dims[a], dims[a]] = -1.0
-    def mirror(p):
-        p = list(map(float, p))
-        for a in axes:
-            p[dims[a]] = size[a] - 1 - p[dims[a]]
-        return [round(v, 3) for v in p]
-    if out.get("centre") is not None:
-        out["centre"] = mirror(out["centre"])
-    if out.get("rot") is not None:
-        out["rot"] = [round(float(v), 6) for v in orient.from_matrix(M @ orient.matrix(out["rot"]) @ M)]
-    if isinstance(out.get("on"), dict) and out["on"].get("point") is not None:
-        out["on"] = dict(out["on"], point=mirror(out["on"]["point"]))
-    return out
-
-
-def bin_place(place, r):
-    """Open smaller: positions times r (r = old bin / new bin)."""
-    return rescale_place(place, lambda p: [float(v) * r for v in p])
-
-
-def rescale_place(place, to_point):
-    """A model's place with its points moved (parts.rescale_spec)."""
-    if not place:
-        return place
-    out = dict(place); out.pop("fit", None)  # (2026-12-14: the fit's other choices are in the old grid)
-    if out.get("centre") is not None:
-        out["centre"] = [round(float(v), 3) for v in to_point(out["centre"])]
-    if isinstance(out.get("on"), dict) and out["on"].get("point") is not None:
-        out["on"] = dict(out["on"], point=[round(float(v), 3) for v in to_point(out["on"]["point"])])
-    return out
 
 
 # ---- 2026-12-16: ChimeraX-like close looks: each chain drawn its own way, side chains, residues

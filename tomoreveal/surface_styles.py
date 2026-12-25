@@ -301,7 +301,8 @@ def values(ds, k, mesh, cb, nm, other_mesh=None):
 
 
 def _curvature(mesh):
-    """Mean curvature of a smoothed copy, averaged over the neighbouring points (the voxel steps are bumpy)."""
+    """Mean curvature of a smoothed copy, averaged over the neighbouring points (the voxel steps are bumpy), each point
+    counted by the area around it: small triangles gather where the curvature is high (balls read 13 to 18 % too high)."""
     import scipy.sparse as sp
     sm = mesh.smooth_taubin(n_iter=30, pass_band=0.05) if mesh.n_points > 20 else mesh
     c = np.nan_to_num(np.asarray(sm.curvature("mean"), np.float64))
@@ -310,9 +311,11 @@ def _curvature(mesh):
         r = np.concatenate([tri[:, 0], tri[:, 1], tri[:, 2], tri[:, 1], tri[:, 2], tri[:, 0]])
         cc = np.concatenate([tri[:, 1], tri[:, 2], tri[:, 0], tri[:, 0], tri[:, 1], tri[:, 2]])
         A = sp.csr_matrix((np.ones(len(r)), (r, cc)), shape=(n, n)); A.data[:] = 1.0
-        deg = np.asarray(A.sum(1)).ravel() + 1.0
+        p = np.asarray(mesh.points, np.float64); area = np.linalg.norm(np.cross(p[tri[:, 1]] - p[tri[:, 0]], p[tri[:, 2]] - p[tri[:, 0]]), axis=1)
+        w = sum(np.bincount(tri[:, j], area, n) for j in range(3)) + 1e-9 * (area.mean() + 1e-12)
+        total = A @ w + w
         for _ in range(8):
-            c = (A @ c + c) / deg
+            c = (A @ (c * w) + c * w) / total
     # our surfaces are wound inwards: VTK's sign says a ball curves the other way; turn it so a ball is positive
     return -c
 

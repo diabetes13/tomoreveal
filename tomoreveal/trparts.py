@@ -296,6 +296,9 @@ def imported(spec, data, mapping, positions="scale", take_look=False, after=None
     if piece["cuts"]:
         spec.setdefault("cuts", []).extend(piece["cuts"])
     new_models = [m for m in piece["models"] if (m.get("path"), m.get("id")) not in have_model]
+    for m in new_models:  # (P-06: whether these are the data a model was fitted in is not known)
+        for name in ("fit", "mirror"):
+            (m.get("place") or {}).pop(name, None)
     if new_models:
         spec.setdefault("models", []).extend(new_models)
     if take_look and data.get("look"):

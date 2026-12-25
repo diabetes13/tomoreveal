@@ -235,9 +235,9 @@ class PictureLooks:
         a, b = unproject(-1.0), unproject(1.0)
         at = getattr(self, "_slice_at", (2, None))
         i = at[0] if at[1] is not None else 2  # PLAN-3.7 10.2: a section along X or Y lies across that axis
-        z = float(self.img.origin[2]) if i == 2 else at[1]; dz = b[..., i] - a[..., i]
+        n, z = at[1] if i == "any" else (np.eye(3)[i], float(self.img.origin[2]) if i == 2 else at[1])  # (any: at an angle)
         with np.errstate(divide="ignore", invalid="ignore"):  # (looking along the slice: no t; those pixels are left out below)
-            t = (z - a[..., i]) / dz
+            t = (z - a @ n) / ((b - a) @ n)
             P = a + (b - a) * t[..., None]
         nz, ny, nx = self.shape
         if i == 2:

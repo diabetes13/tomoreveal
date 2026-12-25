@@ -61,9 +61,9 @@ def test_a_size_mismatch_gets_a_note_and_end_for_end(pdb, demo):
     assert q["centre"] == p["centre"]
 
 
-def test_a_flip_or_new_grid_drops_the_other_fits():
+def test_a_flip_or_new_grid_drops_the_other_fits_but_keeps_the_mark():
     place = {"centre": [1, 2, 3], "rot": [1, 0, 0, 0], "fit": {"fits": [{"centre": [1, 2, 3]}]}}
-    assert "fit" not in M.flip_place(place, ["x"], (10, 10, 10)) and "fit" not in M.bin_place(place, 0.5)
+    assert M.flip_place(place, ["x"], (10, 10, 10))["fit"]["fits"] == [] and M.bin_place(place, 0.5)["fit"]["fits"] == []
     assert M.put_at([4, 5, 6], place)["fit"] == place["fit"]  # (moving it by hand keeps the choices)
 
 

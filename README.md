@@ -234,8 +234,8 @@ In the close-up that zooms in to a model, **How** (under **Turns into**) chooses
 - It is drawn from its own surface, made at its own resolution in Å and scaled with the tomogram's voxel size, so its detail is kept even when the tomogram has 10–20 Å voxels.
 - **Shown in** (in its Model settings) chooses the parts of the movie it is in: untick a part to leave it out there (the same as its eye in that part).
 - Its settings (Structures step, select it ▸ **Model**): **Draw as** a molecular surface at a resolution (8 Å by default; 15–20 Å looks like a tomogram's density), a backbone tube or atoms as balls (atomic models); **Contour** (maps); **Colours**: one colour or by chain; **Place by a click…** with the axis that points up and a turn about it; **Position** (voxels) and **Rotation** (degrees) typed.
-- **Flip** and **Open at** (Data step) move the model with the tomogram. A flip mirrors where it is, never the model itself, so a protein keeps its hand.
-- The project keeps the model's path, not its data; a moved file is found again like the data files. The methods file names the model file and how it was drawn and placed.
+- **Flip** and **Open at** (Data step) move the model with the tomogram. A flip mirrors where it is, never the model itself, so a protein keeps its hand; it stays in its object, standing or lying as before. While the volume is a mirror image (one or three axes flipped), a fitted model counts as placed: fit it again, or flip back.
+- The project keeps the model's path, not its data; a moved file is found again like the data files. The methods file names the model file, how it was drawn, and whether it was fitted, placed or shown not to scale. A density map is read in X, Y, Z order whatever the axis order in its header.
 
 ![A made-up two-chain model standing on the membrane, coloured by chain, in a close-up; its Model settings on the right (demo data)](docs/images/37-models.png)
 - Reading PDB and mmCIF files needs the package gemmi. It is in `environment.yml`; after updating TomoReveal, run `conda env update -n tomoreveal -f environment.yml` once (or the installer script again).

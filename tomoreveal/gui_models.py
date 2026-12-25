@@ -7,7 +7,7 @@ import os
 import numpy as np
 from PySide6 import QtCore as QtC, QtWidgets as QtW
 
-from . import edits
+from . import edits, model_flips
 from . import models as M
 from .gui_icons import set_icon
 from .common import UserError
@@ -722,10 +722,9 @@ def fit_rows(win, form, mid, place):
     fits = fit.get("fits") or []; ch = int(fit.get("chosen", 0) or 0)
     txt = f"Fitted into {fit.get('name') or 'the object'}" + (f": {score_words(fits[ch], fit.get('near'))}."
                                                              if ch < len(fits) else ".")
-    if fit.get("note"):
-        txt += " " + fit["note"]
-    if fit.get("moved"):
-        txt += " Moved by hand since."
+    txt += (f" {fit['note']}" if fit.get("note") else "") + (" Moved by hand since." if fit.get("moved") else "")
+    if place.get("mirror"):  # (P-16: the volume was flipped since)
+        txt = model_flips.mirrored_note((M.find(win.spec, mid) or {}).get("name") or "the model")
     info = QtW.QLabel(txt); info.setWordWrap(True); info.setStyleSheet("color: palette(placeholder-text)")
     form.addRow("", info)
 

@@ -5,7 +5,7 @@ import os
 
 from PySide6 import QtWidgets as QtW
 
-from . import trparts as T
+from . import map_axes, trparts as T
 from .common import UserError
 
 
@@ -141,8 +141,11 @@ def import_file(win, path=None):
     from . import storyboard as sb
     after = sb.part_at_frame(win.editor.plan, win.timeline.frame) if win.editor.plan is not None else None
     new, ids = T.imported(win.spec, data, got["mapping"], got["positions"], got["look"], after, win.st.ds.shape)
+    turned = map_axes.check(new)  # P-03: maps from an older file, drawn mirrored or turned there
     win.spec.clear(); win.spec.update(new)  # (widgets keep the same settings object)
     win.editor.commit(select=ids[0] if ids else None)
     n = len(ids)
     win.say(f"Imported {n} part{'s' if n != 1 else ''} from {os.path.basename(path)}.", "ok")
+    if turned:
+        win.working.add(map_axes.turned_note(turned))
     return ids

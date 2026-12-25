@@ -14,6 +14,31 @@ A project that is shown flipped or smaller and names single objects (a close-up 
 version or later too: older versions refuse it, because they would show other objects. Such a project of an older version
 is converted when you open it, and shows the same objects as before. Ranges in slices (the clip box, slice ranges, cut
 boxes) can be a slice or a few longer after **Open at** half size and back: they are never cut shorter any more.
+Some pictures change because they were wrong; the list is under "Numbers and scientific statements are right" below.
+Density maps stored in another axis order are now drawn the right way round: when you open such a project, a message names
+them once, and they need to be fitted or placed again. A project with such a map needs this version or later. Projects
+that are shown flipped stay as they are; version 3.15.0 still calls a fitted model fitted while the volume is a mirror
+image. Movie pieces kept for reuse are made again once.
+
+- **Numbers and scientific statements are right (2026-12-26)**, the second part of the fixes from that review:
+  - **Slides at an angle**: box and straight cuts and the clip box no longer move the plane that reveals the structures, and
+    nothing below the clip box is drawn. Cuts that cut the slice cut the tilted slice too. Arrows appear when the plane
+    has passed them. **Slice thickness** averages along the plane's direction (it did nothing there). Depth effects use
+    the real plane, and a scale bar "on the slice" is left out, as for slides along X and Y.
+  - **A cut stays where it is** when a model stands somewhere else in a step: the cut moved with the model.
+  - **Objects moved apart keep their colours**: sizes and other measurements stay with their object, every object has its
+    mesh lines, and dots and outlines move along.
+  - **A cut changes no measurement**: colours by distance or curvature are measured on the whole surfaces.
+  - **Curvature** of round objects read 13 to 18 % too high; it is within 5 % now. Colours by curvature shift a little.
+  - **Density maps in another axis order** (the header says which) were drawn mirrored or turned; they are put in X, Y, Z
+    order. A tomogram stored in another order is shown as it is, with a warning.
+  - **Continue in ChimeraX…** uses the voxel size you typed, asks for one when there is none, and puts a model that was
+    never placed where TomoReveal draws it.
+  - **Flipping the volume** keeps a model in its object, standing or lying as before, and flipping back is exact. While the
+    volume is a mirror image, a model that was fitted counts as placed, and a message says to fit it again.
+  - **The methods text** says when a model was fitted (and moved by hand afterwards), when it is not to scale in some parts
+    or through the model it follows, and which other forms it takes; it no longer lists models among the surfaces made from
+    the segmentation, gives no nanometres without a voxel size, and gives clip times with pauses and flights.
 
 - **No work is lost (2026-12-25)**, the first part of the fixes from the review of 2026-12-23:
   - **Objects keep their number.** A close-up, camera path, move, arrow or fill of one object stays with that object through

@@ -11,7 +11,7 @@ import numpy as np
 
 from .common import UserError, VIEWS
 from .demo import make_demo
-from . import edits
+from . import edits, model_flips
 from .movie import poster_path
 from .grid_change import follow
 from .paths import missing_paths, work_out
@@ -1091,9 +1091,9 @@ def build_gui(args):
 
         def _flip_settings(self, shape, toggled, axes):
             """After a flip: the settings' points move along. (An object keeps its number: object_numbers.)"""
-            flip_spec(self.spec, shape, toggled); self.spec.pop("flip", None)
-            if axes:
-                self.spec["flip"] = list(axes)
+            flip_spec(self.spec, shape, toggled); self.spec.pop("flip", None); self.spec.update({"flip": list(axes)} if axes else {})
+            for text in model_flips.mirrored_notes(self.spec, toggled):
+                self.working.add(text)
 
         def bin_volume(self, b):
             """Open smaller (Data step, 3.6): show everything at full, half or quarter size. The settings' points, slice
@@ -1235,8 +1235,8 @@ def build_gui(args):
             self.build_controls()
             if not keep_message and (note or not same):
                 self.say(note or "Your movie is ready to play.", "ok", None if note else ("Play", self.start_play))
-            if size_note:
-                self.working.add(size_note)
+            for text in filter(None, [size_note, *self.st.take_load_notes()]):
+                self.working.add(text)
             self._file_shape = self.st.file_shape()
             if same and prev.get("dims") == info.get("dims") and prev.get("flip") == info.get("flip"):
                 self.editor.history.merge(info["spec"]); self.editor.refresh_buttons()

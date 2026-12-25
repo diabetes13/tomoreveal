@@ -504,10 +504,97 @@ def _read_gltf(mf):
     mf.chains = [str(j + 1) for j in range(len(pieces))]; mf.drawings = drawings
 
 
+PLY_TYPES = {"char": "i1", "int8": "i1", "uchar": "u1", "uint8": "u1", "short": "i2", "int16": "i2", "ushort": "u2", "uint16": "u2",
+             "int": "i4", "int32": "i4", "uint": "u4", "uint32": "u4", "float": "f4", "float32": "f4", "double": "f8", "float64": "f8"}
+
+
+def _check_ply(path):
+    """A binary .ply is as long as its header says and names only corners it has: VTK's reader does not look, and a file cut
+    off half-way closed the whole program (25 Dec 2026)."""
+    bad = UserError(f"{os.path.basename(path)} is damaged or was not copied to the end. Copy or save it again.")
+    with open(path, "rb") as f:
+        lines, order, elements = [], None, []
+        while not lines or lines[-1] != "end_header":
+            line = f.readline(4096)
+            if not line or len(lines) > 10_000 or (not lines and line.strip() != b"ply"):
+                raise bad
+            lines.append(line.decode("ascii", "replace").strip())
+        at = f.tell()
+    try:
+        for w in (x.split() for x in lines):
+            if w[:1] == ["format"]:
+                order = {"binary_little_endian": "<", "binary_big_endian": ">"}.get(w[1])
+            elif w[:1] == ["element"]:
+                elements.append((w[1], int(w[2]), []))
+            elif w[:1] == ["property"]:
+                elements[-1][2].append((w[-1], *[PLY_TYPES[t] for t in (w[2:4] if w[1] == "list" else w[1:2])]))
+    except (KeyError, IndexError, ValueError):
+        raise bad from None
+    if order is None:
+        return  # (text: VTK's reader says so itself)
+    size = os.path.getsize(path); data = np.memmap(path, np.uint8, "r") if size else None
+    points = next((n for name, n, _p in elements if name == "vertex"), 0)
+    for name, n, props in elements:
+        if n < 0:
+            raise bad
+        if all(len(p) == 2 for p in props):
+            at += n * sum(np.dtype(p[1]).itemsize for p in props)
+            if at > size:
+                raise bad
+        elif n:
+            at = _check_ply_lists(data, at, n, props, order, points if name == "face" else None)
+            if at is None:
+                raise bad
+
+
+def _check_ply_lists(data, at, n, props, order, points):
+    """The end of n records with lists that begin at `at`, or None when they are not all there or name a corner >= points."""
+    def record(at):  # the fields of the record there: [(offset, type, how many, is a corner list)], its end; None: cut off
+        out = []; o = at
+        for p in props:
+            t = np.dtype(order + p[-1]); many = 1
+            if len(p) == 3:
+                c = np.dtype(order + p[1])
+                if o + c.itemsize > len(data):
+                    return None, o
+                many = int(data[o:o + c.itemsize].view(c)[0]); out.append((o - at, c, 1, False)); o += c.itemsize
+            if many < 0 or o + many * t.itemsize > len(data):
+                return None, o
+            out.append((o - at, t, many, len(p) == 3 and p[0] in ("vertex_indices", "vertex_index"))); o += many * t.itemsize
+        return out, o
+
+    def fits(v):
+        return points is None or not v.size or (int(v.min()) >= 0 and int(v.max()) < points)
+    first, end = record(at)
+    if first is None:
+        return None
+    step = end - at
+    if at + n * step <= len(data):  # (nearly always: every face has as many corners)
+        rows = np.ndarray((n,), np.dtype({"names": [str(i) for i in range(len(first))], "formats": [(t, (m,)) for _o, t, m, _c in first],
+                                          "offsets": [o for o, *_ in first], "itemsize": step}), data, at)
+        same = all((rows[str(i)] == rows[str(i)][0]).all() for i, p in enumerate(first) if i + 1 < len(first) and _is_count(props, i))
+        if same:
+            return at + n * step if all(fits(rows[str(i)]) for i, p in enumerate(first) if p[3]) else None
+    for _ in range(n):
+        rec, end = record(at)
+        if rec is None or not all(fits(data[at + o:at + o + m * t.itemsize].view(t)) for o, t, m, c in rec if c):
+            return None
+        at = end
+    return at
+
+
+def _is_count(props, i):
+    """Whether field i of a record (_check_ply_lists) is the length of a list."""
+    kinds = [k for p in props for k in ((True, False) if len(p) == 3 else (False,))]
+    return kinds[i]
+
+
 def _read_mesh(mf):
     import pyvista as pv
     if mf.path.lower().endswith(GLTF_EXTS):
         _read_gltf(mf); return
+    if mf.path.lower().endswith(".ply"):
+        _check_ply(mf.path)
     m = pv.read(mf.path)
     if not isinstance(m, pv.PolyData):
         m = m.extract_surface()

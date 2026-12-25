@@ -248,6 +248,54 @@ def _own_section_cut(spec, p):
     return c
 
 
+def _clock(part, was):
+    """The function from a moment of a part's clock (pause, main, pause) when it was `was` seconds long to now."""
+    pb, now = float(part.get("pause_before") or 0), float(part.get("seconds") or 0)
+
+    def at(t):
+        return t if t <= pb else pb + (t - pb) * now / was if t <= pb + was else t + now - was
+    return at
+
+
+def stretch_times(spec, was, only=None):
+    """Arrows and text keep their moment of the motion when parts get another length. was: {part id: seconds before};
+    only: these items (default: all). An item in several parts follows when they all changed alike; else it stays."""
+    from . import annotations as an
+    from .auto_labels import _digest, untouched
+    parts = {p["id"]: p for p in spec.get("shots") or [] if isinstance(p, dict) and p.get("id")}
+    share = {i: float(parts[i].get("seconds") or 0) / s for i, s in was.items() if i in parts and s > 0}
+    for a in an.items(spec):
+        sh = a.get("show") or {}
+        if (only is not None and a["id"] not in only) or (sh.get("start") is None and sh.get("end") is None):
+            continue
+        every = sh.get("parts", "all") == "all"; ids = list(share) if every else [i for i in sh["parts"] if i in parts]
+        if not ids or any(i not in share for i in ids) or max(share[i] for i in ids) > 1.02 * min(share[i] for i in ids) \
+                or abs(share[ids[0]] - 1.0) < 1e-9:
+            continue
+        at = _clock(parts[ids[0]], was[ids[0]]); mine = untouched(a)
+        for k in ("start", "end"):
+            if sh.get(k) is not None:
+                sh[k] = round(at(float(sh[k])), 3)
+        if mine:
+            a["auto"] = _digest(a)
+
+
+def follow_lengths(old, spec):
+    """After a change of the settings (old: those before): the automatic labels nobody has touched follow a part that was
+    made longer or shorter. Those whose times were changed with it (Movie length, Split) are left."""
+    from .auto_labels import untouched
+    def parts(s):
+        return {p.get("id"): p for p in s.get("shots") or [] if isinstance(p, dict)}
+    a, b = parts(old), parts(spec)
+    if list(a) != list(b):
+        return
+    was = {i: float(a[i].get("seconds") or 0) for i in b if a[i].get("span") == b[i].get("span")
+           and float(a[i].get("seconds") or 0) != float(b[i].get("seconds") or 0)}
+    if was:
+        before = {x.get("id"): x.get("show") for x in old.get("annotations") or [] if isinstance(x, dict)}
+        stretch_times(spec, was, {x["id"] for x in spec.get("annotations") or [] if untouched(x) and before.get(x["id"]) == x.get("show")})
+
+
 def _duplicate_annotations(spec, pid, new):
     """The arrows and text of a duplicated part: those shown only in it are copied for its copy; those shown in several parts
     show in the copy too (locked ones are left as they are: the copy gets one of its own)."""

@@ -331,7 +331,7 @@ def build_gui(args):
             if not self.editor.free() or not L.scalable(self.spec):
                 self.say("No part can change its length: they are locked, split, cards or video clips.", "err")
                 self.sync_length(); return
-            got = L.fit_length(self.spec, lambda sp: build_plan(sp, self.st.ds), want)
+            got = L.fit_length(self.spec, lambda sp: build_plan(dict(sp, annotations=[]), self.st.ds), want)
             self.editor.commit()
             self.say(f"The movie is now {got:.1f} s long." + ("" if abs(got - want) < 0.15 else
                      " The parts can't get shorter than half a second." if got > want else ""), "ok", ("Undo", lambda: self.editor.undo()))
@@ -1226,8 +1226,9 @@ def build_gui(args):
                     s["flip"] = list(axes)
             self._grid_kept = True; lost = [self._refind(fix, "flip") for fix in fixes][0]
             if len(toggled) % 2 and self.spec.get("models"):  # 25 Dec 2026: a fitted model was left out of its density without a word
-                lost = " ".join(t for t in (lost, "The volume is now a mirror image of what it was. Models keep their hand, so they no "
-                                                  "longer fit: check them, and place them again.") if t)
+                self._mirrored = ("The volume is now a mirror image of what it was. Models keep their hand, so they no longer fit: "
+                                  "check them, and place them again.")  # (said again after the models are placed: gui_models.sync)
+                lost = " ".join(t for t in (lost, self._mirrored) if t)
             return lost
 
         def _object_points(self, move, ds=None, spec=None, seen=None):
@@ -1270,6 +1271,33 @@ def build_gui(args):
             what = "full size" if b == 1 else f"1/{b} size"
             self.run_job(lambda log: self.st.set_bin(b, log=log, make_renderer=False), f"Making the volume {what} and building 3D surfaces ...",
                          lambda: self._bin_settings(r, binned_shape(native, b), b, states, fixes, kept))
+
+        def reshape_volume(self, as_cubes):
+            """Treat the voxels as cubes, or draw them out to their true shape (Data step): the volume gets another height,
+            and every place in the settings and the Undo steps moves along (25 Dec 2026: arrows and camera points stayed
+            behind, cuts and the clip box were thrown away)."""
+            if self.busy or self.gen is not None or not self.spec or not self.info:
+                self.data.refresh(self.st.info()); return
+            self.editor.record_pending(); self._at_size = {}; old = self.st.ds.shape; seen = {}
+            states = [self.spec, *self.editor.history.states]
+            fixes = [self._object_points(lambda p: p, spec=s, seen=seen) for s in states]  # (moved once the new size is known)
+            self.run_job(lambda log: self.st.set_as_stored(as_cubes, log=log, make_renderer=False), "Changing the shape of the voxels ...",
+                         lambda: self._reshape_settings(old, states, fixes))
+
+        def _reshape_settings(self, old, states, fixes):
+            from .parts import rescale_spec
+            ds = self.st.ds; f = {a: n / o for a, n, o in zip("zyx", ds.shape, old)}
+
+            def pt(p):  # (the middle of a voxel stays the middle: volumes.to_equal)
+                return [(float(v) + 0.5) * f[a] - 0.5 for v, a in zip(p, "xyz")]
+            for s in states:
+                rescale_spec(s, pt, lambda d: float(d) * f["x"], lambda v, a: (int(v) + 0.5) * f[a] - 0.5, ds.shape)
+                if ds.stretch:
+                    s["equal_voxels"] = list(ds.stretch)
+                else:
+                    s.pop("equal_voxels", None)
+            self._grid_kept = True
+            return [self._refind([(ref, field, pt(xyz)) for ref, field, xyz in fix], "change") for fix in fixes][0]
 
         def _bin_settings(self, r, shape, b, states, fixes, kept):
             """After Open smaller has worked (N-26: before, the settings were scaled first and stayed scaled when it failed):
@@ -1325,6 +1353,8 @@ def build_gui(args):
                 traceback.print_exc(); self.set_busy(False); self.say(f"Could not start the 3D renderer: {exc}", "err"); return
             self.set_busy(False); kept, self._grid_kept = getattr(self, "_grid_kept", False), False
             self.apply_info(info, grid_kept=kept)
+            if not self.busy:
+                self._mirrored = None  # (no model was placed again)
             if problem:
                 self.say(problem, "err")
 

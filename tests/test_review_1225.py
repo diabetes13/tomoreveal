@@ -134,3 +134,108 @@ def test_10_one_angstrom_is_never_called_known(studio, own_vox):
     ds = studio.ds; spec = tr.default_spec(ds); own_vox(1.0); assert ov.voxel_in_doubt(spec, ds)
     spec["data"] = {"voxel_size_nm": 0.1}; assert not ov.voxel_in_doubt(spec, ds)  # (typed: the user knows)
     own_vox(None); spec.pop("data"); assert ov.voxel_in_doubt(spec, ds)
+
+
+# ---- labels, lengths, the loop
+def _all_labels(studio, spec):
+    from tomoreveal import auto_labels as al
+    got, _ = al.label(studio.ren, spec, sb.build_plan(spec, studio.ds), [p["id"] for p in spec["shots"]])
+    spec["annotations"] = [a for v in got.values() for a in v]; return al
+
+
+def _shown(spec, ds):
+    """{label id: (first, last) share of its part at which it shows}"""
+    plan = sb.build_plan(spec, ds); out = {}
+    for p in spec["shots"]:
+        fs = [f for f in plan.frames if f["part"] == p["id"] and f["phase"] == "main"]
+        for i, f in enumerate(fs):
+            for k in f.get("ann") or {}:
+                a, _b = out.get(k, (i / len(fs), 0)); out[k] = (a, i / len(fs))
+    return out
+
+
+def test_11_labels_and_arrows_keep_their_moment_when_the_movie_gets_another_length(studio):
+    from tomoreveal import annotations as an, lengths
+    ds = studio.ds; spec = tr.default_spec(ds); p = sb.new_part("overview", motion="spin", angle=360, seconds=12); spec["shots"] = [p]
+    al = _all_labels(studio, spec); mine = an.new_arrow([20, 20, 20], None, None, "mine", parts=[p["id"]]); mine["show"].update(start=6.0, end=9.0)
+    spec["annotations"].append(mine); n = len(spec["annotations"]); before = _shown(spec, ds); assert len(before) == n >= 6
+    for secs in (4.0, 30.0):
+        lengths.fit_length(spec, lambda s: sb.build_plan(s, ds), secs); now = _shown(spec, ds); assert set(now) == set(before)
+        assert all(abs(now[k][0] - before[k][0]) < 0.06 for k in now), secs
+        assert len(al.of_part(spec, p["id"])) == n - 1  # (still automatic: labelling again renews them)
+    assert mine["show"]["start"] / p["seconds"] == pytest.approx(0.5, abs=0.01)
+
+
+def test_11_a_part_made_longer_takes_only_untouched_automatic_labels_along(studio):
+    from tomoreveal import annotations as an, edits
+    ds = studio.ds; spec = tr.default_spec(ds); p = sb.new_part("overview", motion="spin", angle=360, seconds=10); spec["shots"] = [p]
+    al = _all_labels(studio, spec); mine = an.new_arrow([20, 20, 20], None, None, "mine", parts=[p["id"]]); mine["show"].update(start=5.0)
+    spec["annotations"].append(mine); old = copy.deepcopy(spec); p["seconds"] = 5.0; edits.follow_lengths(old, spec)
+    for a, b in zip(old["annotations"], spec["annotations"]):
+        assert b["show"]["start"] == pytest.approx(a["show"]["start"] * (1.0 if b is mine else 0.5), abs=2e-3)
+    assert len(al.of_part(spec, None)) == len(spec["annotations"]) - 1
+    again = copy.deepcopy(spec); edits.follow_lengths(old, spec); assert spec == again  # (never twice)
+
+
+def test_13_the_loop_begins_and_ends_with_the_same_picture(studio):
+    from tomoreveal import ready_made as rm
+    ds = studio.ds; spec = tr.default_spec(ds); spec["shots"] = rm.make("loop", spec, ds); spec["return_to_overview"] = False
+    f = sb.build_plan(spec, ds).frames; assert f[0]["slice"] == f[-1]["slice"] == 0.0
+    a, b = (np.asarray(studio.ren.draw(x, spec, (320, 180)), int) for x in (f[0], f[-1])); assert np.abs(a - b).mean() < 0.5
+
+
+def test_16_a_label_costs_only_the_frames_near_it(studio, monkeypatch):
+    from tomoreveal import annotations as an
+    ds = studio.ds; spec = tr.default_spec(ds); spec["shots"] = [sb.new_part("overview", motion="spin", angle=360, seconds=4) for _ in range(5)]
+    a = an.new_arrow([128, 160, 24], None, None, "x", parts=[spec["shots"][2]["id"]]); a["show"].update(start=1.0, end=2.0); spec["annotations"] = [a]
+    calls = [0]; old = an.project; monkeypatch.setattr(an, "project", lambda *q: (calls.__setitem__(0, calls[0] + 1), old(*q))[1])
+    plan = sb.build_plan(spec, ds); shown = [i for i, f in enumerate(plan.frames) if f.get("ann")]
+    assert len(plan.frames) > 600 and 25 <= len(shown) <= 32 and calls[0] <= len(shown) + 30
+
+
+def test_16_a_tip_that_leaves_the_picture_still_fades_as_before(studio, monkeypatch):
+    """The same opacities as with the tip worked out in every frame"""
+    from tomoreveal import annotations as an
+    ds = studio.ds; spec = tr.default_spec(ds); p = sb.new_part("overview", motion="spin", angle=360, seconds=5); q = sb.new_part("overview", motion="none", seconds=2)
+    p["view"] = {"tilt": 60.0, "az": 0.0, "zoom": 2.6}; spec["shots"] = [q, p]
+    spec["annotations"] = [an.new_arrow([5 + 60 * i, 20 + 50 * i, 24], None, None, f"x{i}", parts="all" if i % 2 else [p["id"]]) for i in range(5)]
+    new = [f.get("ann") for f in sb.build_plan(spec, ds).frames]; one = an._plan_one
+
+    def everywhere(a, frames, d, fr, fps, aspect, by=None):
+        """how it was: `on` from every frame"""
+        tips = [an.project(fr, f["pose"], a["anchor"]["xyz"], aspect) for f in frames]; got = one(a, frames, d, fr, fps, aspect, by)
+        on = np.array([t[2] and -0.02 <= t[0] <= 1.02 and -0.02 <= t[1] <= 1.02 for t in tips]); w = np.clip(an.frames_from_off(on) / 12, 0, 1) if not on.all() else np.ones(len(on))
+        for f, v in zip(frames, w):
+            e = (f.get("ann") or {}).get(a["id"]); assert v > 0.002 or e is None, "drawn although it is out of the picture"
+            assert e is None or e[0] <= round(float(v), 3) + 1e-3
+        return got
+    monkeypatch.setattr(an, "_plan_one", everywhere); assert [f.get("ann") for f in sb.build_plan(spec, ds).frames] == new
+    assert any(v and any(0.01 < e[0] < 0.99 for e in v.values()) for v in new)
+
+
+# ---- cuts and split parts
+def test_14_cut_surfaces_stay_smooth(studio):
+    ds, ren = studio.ds, studio.ren; k = max(ds.meshes, key=lambda q: ds.meshes[q].n_cells); mesh = ds.meshes[k]
+    assert mesh.GetPointData().GetNormals() is not None
+    from tomoreveal import cuts as cm
+    cut = cm.new_cut("wedge", ds.shape)
+    out = ren._cpu_cut(k, mesh, [cut]); assert 0 < out.n_cells < mesh.n_cells and out.GetPointData().GetNormals() is not None
+    kv = next(q for q, c_ in ds.classes.items() if c_["name"] == "vesicles"); rest = ren._without_objects(ds.meshes[kv], kv, [1])
+    assert rest is not None and rest.n_cells and rest.GetPointData().GetNormals() is not None
+
+
+@pytest.mark.parametrize("kind", ("spin", "gentle", "rock", "tilted", "slide", "wall", "focus"))
+def test_15_the_rest_of_a_split_part_begins_where_it_is(studio, kind):
+    from tomoreveal import camera, edits
+    ds = studio.ds; spec = tr.default_spec(ds); first = sb.new_part("overview", motion="none", seconds=2)
+    p = {"spin": lambda: sb.new_part("overview", motion="spin", angle=360, seconds=6), "gentle": lambda: sb.new_part("overview", motion="spin", angle=360, seconds=6, ease_start="gentle", ease_end="gentle"),
+         "rock": lambda: sb.new_part("overview", motion="rock", angle=40, seconds=6), "tilted": lambda: sb.new_part("overview", motion="spin", angle=360, seconds=6, spin_axis="x"),
+         "slide": lambda: sb.new_part("slide_up", seconds=6), "wall": lambda: sb.new_part("slide_up", seconds=6, slice_axis="x"),
+         "focus": lambda: sb.focus_shot({"items": [{"structure": ds.key_of(2), "component": 1}]}, "x", motion="orbit", seconds=6)}[kind]()
+    spec["shots"] = [first, p]; fr = [i for i, f in enumerate(sb.build_plan(spec, ds).frames) if f["part"] == p["id"] and f["phase"] == "main"]
+    edits.split_part(spec, ds, p["id"], fr[len(fr) // 3]); q = spec["shots"][-1]; edits.remove_part(spec, p["id"]); q["transition"] = 1.0; q["transition_in"] = {"kind": "flight"}
+    F = studio.ren._framer(spec, (960, 540)); fs = sb.build_plan(spec, ds).frames; P = np.array([camera.pose_camera(F, f["pose"])[0] for f in fs])
+    step = np.linalg.norm(np.diff(P, axis=0), axis=1); at = next(i for i, f in enumerate(fs) if f["part"] == q["id"] and f["phase"] == "main")
+    assert step[at - 1] <= 1.6 * max(1.0, step[at:at + 5].max()), f"a jump of {step[at - 1]:.0f} voxels at the join"
+    if kind in ("slide",):
+        assert abs(fs[at]["k"] - fs[at - 1]["k"]) <= 1 and fs[at]["k"] > 5

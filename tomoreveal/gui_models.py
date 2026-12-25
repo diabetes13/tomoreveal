@@ -224,7 +224,8 @@ def sync(win):
         if offer:  # (after the job's own message)
             QtC.QTimer.singleShot(0, win, lambda: offer_zoom(win, *offer))
         notes = [f"{(M.find(win.spec, mid) or {}).get('name', 'a model')}: {why}" for mid, why in win.st.model_notes.items()]
-        return "Model not shown: " + "; ".join(notes) if notes else ""
+        mirrored, win._mirrored = getattr(win, "_mirrored", None), None  # (25 Dec 2026: after a flip; this job ends later)
+        return " ".join(t for t in ("Model not shown: " + "; ".join(notes) + "." if notes else "", mirrored) if t)
     win.run_job(lambda log: st.set_models(models, vox, log=log, make_renderer=False), "Placing the model ...", then,
                 back=lambda: _called_off(win, pending))
 

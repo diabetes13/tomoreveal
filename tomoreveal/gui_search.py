@@ -9,6 +9,7 @@ import re
 from PySide6 import QtCore as QtC
 from PySide6 import QtGui as QtG
 from PySide6 import QtWidgets as QtW
+from shiboken6 import isValid
 
 MAX = 40
 INTERACTIVE = (QtW.QAbstractButton, QtW.QComboBox, QtW.QAbstractSpinBox, QtW.QAbstractSlider, QtW.QLineEdit)
@@ -112,6 +113,9 @@ def _commands(win):
             if a.menu() is not None:
                 walk(a.menu(), path + [name]); continue
             if not a.isVisible():
+                if any(a is x for x in win.levels.actions):  # 25 Dec 2026: "blender" found nothing while Advanced was off
+                    out.append(Hit("Command", name, " ▸ ".join([*path, "Advanced"]), lambda a=a: (win.levels.set_on(True), a.trigger()),
+                                   _clean(a.toolTip())))
                 continue
             out.append(Hit("Command", name, " ▸ ".join(path), lambda a=a: a.trigger(), _clean(a.toolTip())))
     for a in win.menuBar().actions():
@@ -173,7 +177,7 @@ def _settings(win):
             seen.add(key)
             off = not w.isEnabled()  # (greyed out now: listed after the ones that can be changed, and said so)
             out.append(Hit("Setting", title, where + (" (greyed out now)" if off else ""),
-                           lambda w=w, opener=opener: show_widget(win, w, opener), _clean(w.toolTip()), off=off))
+                           lambda w=w, opener=opener, page=page: show_widget(win, w, opener, page), _clean(w.toolTip()), off=off))
     return out
 
 
@@ -194,10 +198,15 @@ def results(win, text):
 
 
 # ---- going there
-def show_widget(win, w, opener):
+def show_widget(win, w, opener, page=None):
     """Open the place of a setting, unfold its groups, scroll to it, give it the focus and highlight it for a moment."""
     from .gui_fold import Fold, Section
-    opener(); win.levels.reveal(w)
+    was = (type(w), _label_of(w)); opener()
+    if page is not None and not (isValid(w) and page.isAncestorOf(w)):  # (25 Dec 2026: opening a part makes its rows again)
+        w = next((x for x in page.findChildren(was[0]) if _label_of(x) == was[1]), None)
+        if w is None:
+            return
+    win.levels.reveal(w)
     p = w.parentWidget()
     while p is not None:
         if isinstance(p, Section) and not p.is_open():
@@ -278,7 +287,7 @@ class SearchBox(QtW.QLineEdit):
         super().keyPressEvent(e)
 
     def focusOutEvent(self, e):
-        QtC.QTimer.singleShot(200, lambda: (None if self.list.underMouse() else self.list.hide()))
+        QtC.QTimer.singleShot(200, self, lambda: (None if self.list.underMouse() else self.list.hide()))
         super().focusOutEvent(e)
 
     def open(self):

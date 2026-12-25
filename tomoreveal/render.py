@@ -172,6 +172,13 @@ HEAVY_WHILE_MOVING = True  # 2026-12-20 (the user's window lagged with a 13.7 M 
 # light far copy (0.2 s -> 0.05 s per picture on an RTX 4070 with the user's TD session)
 
 
+def _smooth(mesh):
+    """The mesh with its array "Normals" in use: copied by name alone, VTK drew the surface in flat facets (25 Dec 2026)."""
+    if "Normals" in mesh.point_data:
+        mesh.point_data.active_normals_name = "Normals"
+    return mesh
+
+
 class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelSharpen, ChainMoves, ModelMorph, FillFaces):
     def __init__(self, ds, headless=False):
         if headless and software_rendering_available():
@@ -1108,7 +1115,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 drop = np.zeros(len(pts), bool); drop[use[theirs]] = True; keep = ~drop[tri[:, 0]]; new = np.cumsum(~drop) - 1
                 f = new[tri[keep]]; out = self.pv.PolyData(pts[~drop], np.column_stack([np.full(len(f), 3), f]).ravel()) if len(f) else self.pv.PolyData()
                 if len(f) and "Normals" in mesh.point_data:
-                    out.point_data["Normals"] = np.asarray(mesh.point_data["Normals"])[~drop]
+                    out.point_data["Normals"] = np.asarray(mesh.point_data["Normals"])[~drop]; _smooth(out)
         self._rest_kept.put((mesh,), (k, tuple(cids)), (out,))
         return out
 
@@ -1912,7 +1919,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             m = pv.PolyData(np.asarray(mesh.points)[used], np.column_stack([np.full(len(t), 3), new[t]]).ravel())
             for name in mesh.point_data.keys():
                 m.point_data[name] = np.asarray(mesh.point_data[name])[used]
-            return m
+            return _smooth(m)
         if not through.any():
             return part(whole) if whole.any() else pv.PolyData()
         cut = clip(part(through))
@@ -1926,7 +1933,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         for name in a.point_data.keys():
             if name in cut.point_data:
                 out.point_data[name] = np.concatenate([np.asarray(a.point_data[name]), np.asarray(cut.point_data[name])])
-        return out
+        return _smooth(out)
 
     def _cpu_cut(self, k, mesh, cc):
         """Structure k's surface with the processor cuts cc applied (no caps yet: 10.4); kept per surface and cut."""

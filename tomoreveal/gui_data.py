@@ -151,9 +151,8 @@ class DataPanel(QtW.QWidget):
         self.cubes_cb = QtW.QCheckBox("Treat the voxels as cubes")  # 24 Dec 2026
         self.cubes_cb.setToolTip("For a file that gives a wrong voxel size in one direction: its voxels are drawn the same size in "
                                  "every direction. Switched off, the volume is drawn out to the shape the file describes. Your "
-                                 "files are not changed; places set before (clip box, cuts, slice numbers) start again.")
-        self.cubes_cb.clicked.connect(lambda on: self.run(lambda log: self.st.set_as_stored(on, log=log, make_renderer=False),
-                                                          "Changing the shape of the voxels ..."))
+                                 "files are not changed; arrows, cuts, slice numbers and camera points move along.")
+        self.cubes_cb.clicked.connect(self.cubes_changed)
         sv.addWidget(self.cubes_cb); self.shape_lbl = dim(""); sv.addWidget(self.shape_lbl)
         self.big_note = dim(""); sv.addWidget(self.big_note); self.big_note.setVisible(False)
 
@@ -206,6 +205,13 @@ class DataPanel(QtW.QWidget):
             w.bin_volume(int(b))
         else:
             self.run(lambda log: self.st.set_bin(int(b), log=log, make_renderer=False), "Changing the size ...")
+
+    def cubes_changed(self, on):
+        w = self.window()
+        if hasattr(w, "reshape_volume"):
+            w.reshape_volume(bool(on))
+        else:
+            self.run(lambda log: self.st.set_as_stored(on, log=log, make_renderer=False), "Changing the shape of the voxels ...")
 
     def flip_changed(self):
         axes = tuple(a for a, cb in self.flip_cb.items() if cb.isChecked())

@@ -47,11 +47,11 @@ PART = {
     "Vignette": _differs("vignette"),
     "Blur the background": lambda p, new: isinstance(p.get("vignette"), dict) and bool((p["vignette"].get("blur") or {}).get("on")),
     "Axis": lambda p, new: _moves(p).get("axis", "z") != "z", "Centre": lambda p, new: p.get("centre") not in (None, "shown", "middle"),
-    "Motion": lambda p, new: False,
+    "Motion": _differs("steady_zoom", "ease_start"),
     "Move an object": lambda p, new: bool(p.get("object_move")), "Structures leave by": lambda p, new: bool(p.get("go")),
     "Morph": lambda p, new: bool(p.get("morph")), "Chains go": lambda p, new: bool(p.get("chains_go")),
     "Steadiness": lambda p, new: float(p.get("steadiness", 50) or 0) != 50.0, "Ends": _differs("pause_before", "pause_after"),
-    "Points go": lambda p, new: False,
+    "Points go": _differs("place_on", "top_height"),
 }
 TRANSITION = {"Leave / arrive": _transition("ease_out_prev", "ease_in_next"), "Overlap": _transition("overlap_prev", "overlap_next"),
               "Flight path": _transition("path")}
@@ -74,7 +74,10 @@ def new_like(p):
     from . import parts as P
     t = p.get("type"); kind = {"slide": "reveal" if p.get("structures") == "above" else "slide_up" if p.get("structures") == "none" else "slide"}.get(t, t)
     try:
-        return P.window_part_defaults(P.new_part(kind), True)
+        q = P.window_part_defaults(P.new_part(kind), True)
+        if t in ("overview", "focus") and P._keeps_going(p):  # (a new spin or rock keeps one speed: parts.new_part)
+            q.update({k: "sudden" for k in ("ease_start", "ease_end") if k in q})
+        return q
     except ValueError:
         return {}
 
@@ -95,6 +98,15 @@ def _legend_changed(win):
                          or abs(float(lg.get("box_opacity", 0.47)) - 0.47) > 1e-6 or bool(own.get("order")) or bool(own.get("left_out")))
 
 
+def _put_away(w):
+    """Whether a row's widget (or everything in its layout) was hidden on purpose. (25 Dec 2026: the form was asked, but Qt
+    shows a row added to a page in view a little later: Axis, Centre and Motion were taken for hidden and stayed away.)"""
+    if isinstance(w, QtW.QWidget):
+        return w.isHidden() and w.testAttribute(QtC.Qt.WA_WState_ExplicitShowHide)
+    ws = [w.itemAt(i).widget() for i in range(w.count())]; ws = [x for x in ws if x is not None]
+    return bool(ws) and all(_put_away(x) for x in ws)
+
+
 class _Entry:
     """One row of a form, or one widget, that is advanced."""
 
@@ -102,7 +114,7 @@ class _Entry:
         self.page, self.widget, self.form, self.used, self.count, self.label = page, widget, form, used, count, label
         self.wanted = True; self.hidden = False; self.levels = None; self.what = None; self.key = (page, label or id(widget))
         if form is not None:
-            r = self._row(); self.wanted = form.isRowVisible(r) if r >= 0 else True
+            self.wanted = not _put_away(widget)
 
     def alive(self):
         """Still on its page (a row taken off waits to be deleted: shown then, it would open as a window of its own)."""

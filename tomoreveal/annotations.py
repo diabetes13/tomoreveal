@@ -179,19 +179,26 @@ def plan_annotations(spec, ds, frames, segments, fr, fps, aspect):
         return
     from .frame_passes import taken_back
     for frs, stayed in [(frames, None)] + taken_back(frames):  # (the frames a dissolve blends away: on their own)
-        tips = {a["id"]: _plan_one(a, frs, ds, fr, fps, aspect) for a in anns}
+        by = {}
+        for j, f in enumerate(frs):
+            by.setdefault(f.get("part"), []).append(j)
+        tips = {a["id"]: _plan_one(a, frs, ds, fr, fps, aspect, by) for a in anns}
         _keep_apart(anns, frs, tips, spec, fps, aspect, stayed)
 
 
-def _plan_one(a, frames, ds, fr, fps, aspect):
-    """One annotation in a run of frames that follow each other."""
+def _plan_one(a, frames, ds, fr, fps, aspect, by=None):
+    """One annotation in a run of frames that follow each other. by: {part id: its frames' numbers}. Its tip is worked out
+    only where it can show, and as far around that as its fade reaches (25 Dec 2026: in every frame of the movie, and with a
+    label on every structure the window stood still for seconds after each change)."""
     sh = a.get("show") or {}; fade = max(0.0, float(sh.get("fade", 0.4) or 0)); how = sh.get("appear", "fade")
     alpha = np.zeros(len(frames)); grown = np.ones(len(frames)); angle = [None] * len(frames)
     s0, s1 = show_times(a)
-    for j, f in enumerate(frames):
+    parts = (a.get("show") or {}).get("parts", "all"); near = np.zeros(len(frames), bool)
+    for j in range(len(frames)) if by is None or not isinstance(parts, list) else sorted(j for p in set(parts) for j in by.get(p, ())):
+        f = frames[j]
         if not shown_at(a, f):
             continue
-        t = f["tp"]
+        t = f["tp"]; near[j] = True
         ain = 1.0 if how == "pop" or fade <= 0 else _ramp((t - s0) / fade)
         if how in ("grow", "draw"):
             grown[j] = _ramp((t - s0) / (GROW if how == "grow" else max(0.05, float(sh.get("draw", DRAW_ON) or DRAW_ON))))
@@ -201,9 +208,11 @@ def _plan_one(a, frames, ds, fr, fps, aspect):
     anchor = anchor_xyz(a); tips = None
     if anchor is not None:  # fade out (over the fade time) while the point is outside the picture
         ad = (a.get("pin") or {}) if a["kind"] == "text" else a.get("anchor")
-        tips = [project(fr, f["pose"], _moved(ds, f, ad, anchor), aspect) for f in frames]
-        on = np.array([p[2] and -0.02 <= p[0] <= 1.02 and -0.02 <= p[1] <= 1.02 for p in tips], bool)
-        nf = max(1, int(round(fade * fps)))
+        nf = max(1, int(round(fade * fps))); at = np.flatnonzero(near); near[:] = False
+        for i in np.split(at, np.flatnonzero(np.diff(at) > 1) + 1) if len(at) else ():
+            near[max(0, i[0] - nf):i[-1] + nf + 1] = True
+        tips = [project(fr, f["pose"], _moved(ds, f, ad, anchor), aspect) if q else None for f, q in zip(frames, near)]
+        on = np.array([p is None or (p[2] and -0.02 <= p[0] <= 1.02 and -0.02 <= p[1] <= 1.02) for p in tips], bool)
         if not on.all():
             alpha *= np.clip(frames_from_off(on) / nf, 0, 1)
         if a["kind"] == "arrow" and a.get("keep_outside") and a["anchor"].get("structure") is not None:

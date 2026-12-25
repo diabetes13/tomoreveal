@@ -535,6 +535,16 @@ def build_plan(spec, ds):
             st[key] = lastf[key]
         pose[0] = lastf["pose"]
 
+    def own_u(j, n):
+        """The original's u of a part's frame j: a later piece of a split part that does not go right on from the one before
+        (that one deleted or moved) begins at its own first frame (25 Dec 2026: the flight into it went to the original's
+        start, and the picture jumped)."""
+        sp = split["span"]
+        if sp is None or split["on"] or int(sp.get("from", 0)) <= 0:
+            return j / (n - 1) if n > 1 else 1.0
+        i0, i1 = int(sp["from"]), int(sp["to"])
+        return (i0 + j * (i1 - i0) / max(1, split["own"] - 1)) / max(1, n - 1)
+
     def emit_main(n, fn, label, skip=0, part=None):
         """A part's own motion: slowed down at its end when asked (3.5), and starting `skip` frames in when the
         transition into it overlapped its start."""
@@ -694,13 +704,13 @@ def build_plan(spec, ds):
         slide_w = with_end_ease(slide, part)
         vw = part.get("view") or None
         skip = go_to(ov(0.0, vw), st["k"], t, slice_to=(target_of(part) if back else None), tr=tr,
-                     nxt=None if pb else (lambda j, f=slide_w, n=n: f(j / (n - 1) if n > 1 else 1.0)), nn=n, A=A)
+                     nxt=None if pb else (lambda j, f=slide_w, n=n: f(own_u(j, n))), nn=n, A=A)
         if back:
             start_fade(part, fade=0)
         st["caption"] = part.get("caption", "")
         label = _mark_label(part)
         if pb:
-            emit(pb, lambda u: slide(0.0), "pause", label); label = None
+            emit(pb, lambda u: slide_w(own_u(0, n)), "pause", label); label = None
         emit_main(n, slide, label, skip, part)
         pa = _pause_frames(fps, part.get("pause_after"))
         if pa:
@@ -751,13 +761,13 @@ def build_plan(spec, ds):
             A = overlap(tr, t); start_fade(part)
             slide = (lambda u, a=a, b=b: dict(k=a + int(round(u * (b - a)))))
             pb = _pause_frames(fps, part.get("pause_before"))
-            slide_w = with_end_ease(slide, part)
+            slide_w = with_end_ease(slide, part); k0 = slide_w(own_u(0, n))["k"]
             vw = part.get("view") or None  # a view of its own (3.5): for example one slice from the top, zoomed in
             reg = slice_region(part); box = None
             if reg is not None:  # PLAN-3.7 10.5: a close-up of a region of the slice (framed at the slice it starts on)
                 box = (np.array([reg[0][0], reg[0][1], a], float), np.array([reg[1][0], reg[1][1], a], float))
-            skip = go_to(ov(0.0, vw, box=box), a, t, slice_to=(target_of(part) if back else None), tr=tr,
-                         nxt=None if pb else (lambda j, f=slide_w, n=n: f(j / (n - 1) if n > 1 else 1.0)), nn=n, A=A)
+            skip = go_to(ov(0.0, vw, box=box), k0, t, slice_to=(target_of(part) if back else None), tr=tr,
+                         nxt=None if pb else (lambda j, f=slide_w, n=n: f(own_u(j, n))), nn=n, A=A)
             if back:
                 start_fade(part, fade=0)  # the flight back from the close-up already faded the tomogram
             if show == "none":
@@ -766,7 +776,7 @@ def build_plan(spec, ds):
                 st.update(reveal=True, cut=None)
             elif show == "all":
                 st.update(reveal=True, cut="all")
-            st["k"] = a; st["caption"] = part.get("caption", "")
+            st["k"] = k0; st["caption"] = part.get("caption", "")
             label = _mark_label(part)
             if pb:
                 emit(pb, lambda u: {}, "pause", label); label = None
@@ -823,12 +833,13 @@ def build_plan(spec, ds):
             main = with_start_ease(main, part)  # 3.6: a rock or spin starts gently
             ep = part if m in ("spin", "turn") else None  # "slow down at the end" suits a spin, not a rock (it already ends at rest)
             main_w = with_end_ease(main, ep)
+            first = main_w(own_u(0, n))["pose"] if own_u(0, n) > 0 and n > 1 else start_pose
             if auto_t:  # 3.6: a larger turn gets a longer flight (it was always 0.5 s)
-                t = auto_flight_seconds(pose[0], start_pose)
+                t = auto_flight_seconds(pose[0], first)
             A = overlap(tr, t); start_fade(part)  # (once the flight's length is known)
             need_structures()
-            skip = go_to(start_pose, k1, t, slice_to=ramp["s1"] if back else None, tr=tr,
-                         nxt=lambda j, f=main_w, n=n: f(j / (n - 1) if n > 1 else 1.0), nn=n, A=A)
+            skip = go_to(first, k1, t, slice_to=ramp["s1"] if back else None, tr=tr,
+                         nxt=lambda j, f=main_w, n=n: f(own_u(j, n)), nn=n, A=A)
             if back:
                 start_fade(part, fade=0)  # the flight back from the close-up already faded the tomogram
             st["caption"] = part.get("caption", "")
@@ -924,11 +935,13 @@ def build_plan(spec, ds):
                 anim = (lambda u, fp=fp, m=m, ang=ang: dict(pose=fp(360.0 * u if m == "orbit" else ang * math.sin(2 * math.pi * u) if m == "rock" else 0.0)))
             ep = part if (mv["kind"] in ("spin", "turn") if new else m == "orbit") else None  # wiggle and rock have their own calm ends
             anim_w = with_end_ease(anim, ep)
-            nxt = (lambda j, f=anim_w, n=n: f(j / (n - 1) if n > 1 else 1.0))
+            nxt = (lambda j, f=anim_w, n=n: f(own_u(j, n)))
             m2 = min(round(fps * tr["overlap_next"]), nt, n - 1) if tr["kind"] == "flight" else 0
             p0, p1, e0, old, oldmode, s0 = pose[0], fp() if tpose is None else tpose(0.0), st["e"], st["target"], st["others"], st["slice"]
             if anim is not None and (fx_settings(part)["push"] or {}).get("on"):
                 p1 = anim(0.0)["pose"]  # (2026-12-16, the user: the flight went all the way in, then the push-in jumped out)
+            if anim is not None and n > 1 and own_u(0, n) > 0:
+                p1 = anim_w(own_u(0, n)).get("pose", p1)
             s1 = ramp["s1"]  # the fly-in is this part's tomogram fade
             mode, cap = closeup_others(part), part.get("caption", "")
             ra = owner() if rown[0] is None else rown[0]

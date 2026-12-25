@@ -1,6 +1,6 @@
 """The length of the whole movie (2026-12-24, no Qt): `fit_length` makes the parts longer or shorter together until the
 movie has the length asked for. Flights between parts, pauses, video clips, cards and locked parts keep their own length."""
-from .edits import part_locked, piece_of
+from .edits import part_locked, piece_of, stretch_times
 
 LEAST = 0.5  # seconds: the shortest a part gets this way
 KEEP = ("card", "clip")
@@ -35,4 +35,5 @@ def fit_length(spec, build, target):
             best = (abs(got - target), f, got)
     for p in parts:
         p["seconds"] = round(max(min(LEAST, first[p["id"]]), first[p["id"]] * best[1]), 3)
+    stretch_times(spec, first)  # 25 Dec 2026: arrows and text kept their old seconds: of 9 labels, 6 never came in a shorter movie
     return best[2]

@@ -118,6 +118,6 @@ def make(kind, spec, ds, title=""):
         P.window_part_defaults(p, tomo)
         if kind == "tour" and p["type"] in ("focus", "overview"):
             p["overlays"] = {**(p.get("overlays") or {}), "scale_bar": "show"}  # (a scientist looks for it)
-        if kind == "loop" and tomo and not seg:
-            p["tomogram"] = P.tomogram_setting("shown")
+        if kind == "loop" and tomo:  # (no fade: 25 Dec 2026: the slice faded out at the start, so it flashed at every repeat)
+            p["tomogram"] = P.tomogram_setting("hidden" if seg else "shown", fade=0.0)
     return out

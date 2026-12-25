@@ -7,7 +7,7 @@ import numpy as np
 from .animations import closeup_animation, fx_settings, steady_framing
 from .frame_passes import (  # noqa: F401 (used from here)
     LOOK_BLEND, OUTLINE_ONLY, OVERVIEW, PART_LOOK, caption_fades, depth_ranges, dress_taken_back, part_look, part_looks,
-    part_opacity, ramp)
+    part_opacity, ramp_apart)
 from .chain_moves import chain_frames
 from .morph import morph_frames
 from . import moves, orient
@@ -289,7 +289,7 @@ def part_visibility(spec, frames, fps):
                     target[i, outs] = np.maximum(target[i, outs], most)
                     for j, k in zip(ins, w["in"]):
                         target[i, j] = 1.0 if k in own[h["id"]] else 0.0
-    target = ramp(target, max(1, int(round(HIDE_FADE * fps))))  # a linear ramp of n frames centred on each change
+    target = ramp_apart(target, max(1, int(round(HIDE_FADE * fps))), frames)  # a linear ramp of n frames centred on each change
     for i, f in enumerate(frames):
         v = {k: round(float(q * q * (3 - 2 * q)), 4) for k, q in zip(keys, target[i]) if q > 1e-6}
         if v:

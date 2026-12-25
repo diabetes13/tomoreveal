@@ -334,7 +334,7 @@ def repin(win, a, say=True):
             win.say("Nothing under the tip to pin it to: it now stays where it is on the picture. Drag it onto a structure "
                     "or the slice to pin it again.", "err")
         return False
-    a["anchor"] = anc; a["place"] = "3d"
+    a["anchor"] = anc; a["place"] = "3d"; a.pop("auto", None)  # (a tip moved by hand: the user's own label now)
     if a["kind"] == "arrow":
         a.pop("tip2d", None)
     return True
@@ -797,6 +797,8 @@ class AnnotationPanel(QtC.QObject):
         self.add_text = QtW.QPushButton("+ Add text"); self.add_text.setToolTip("A text box; drag it in the preview to place it")
         self.add_text.clicked.connect(lambda: add_text_at(win, None))
         h.addWidget(self.add_arrow); h.addWidget(self.add_text); h.addStretch(1)
+        from .gui_auto_labels import button  # 25 Dec 2026: labels that place themselves
+        self.auto_btn = button(win); h2 = QtW.QHBoxLayout(); h2.addWidget(self.auto_btn); h2.addStretch(1); v.addLayout(h2)
         self.only_part = QtW.QCheckBox("Only those of the selected part"); self.only_part.setChecked(True)
         self.only_part.setToolTip("List only the arrows and text of the part selected on the timeline")
         self.only_part.toggled.connect(lambda _: self.rebuild()); v.addWidget(self.only_part)

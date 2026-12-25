@@ -18,6 +18,10 @@ code, and a scientist's movies from real sessions) went through the whole progra
 
 **What older projects notice**
 
+- **Labels ▸ Label automatically:** an arrow with its name to every structure a part, or the whole movie, shows. The tips
+  point at where each structure is seen, the words stand where the picture is empty; while the view turns, the labels
+  change with it, and the proteins or chains of a model get their names. They are ordinary arrows: those you change stay
+  when you press it again, the others are made anew. One Undo step.
 - **Models put together or taken apart:** a model coloured by chain or polymer stopped the movie as soon as two of its
   chains moved at once. Models with hundreds of chains no longer cut every chain out again in each frame.
 - **Dissolves and fades through black or white:** a structure hidden or faint in one of the two parts no longer comes up in

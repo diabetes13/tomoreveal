@@ -88,8 +88,9 @@ def free_closed_windows():
 def no_nvidia_smi():
     """3.7: the window asks nvidia-smi why an NVIDIA card does not draw (a driver updated without a restart). Never in
     the tests, whatever this computer has: its message would replace others. Tests of it set diagnose.NVIDIA_SMI."""
-    from tomoreveal import diagnose
+    from tomoreveal import diagnose, gpu_choice
     diagnose.NVIDIA_SMI = []
+    gpu_choice.ADAPTER_NAMES = []  # no graphics card to offer either (tests of it set their own)
 
 
 @pytest.fixture(scope="session", autouse=True)

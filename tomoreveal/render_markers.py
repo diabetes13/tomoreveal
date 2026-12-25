@@ -215,7 +215,7 @@ class ChainMoves:
         except (M.UserError, OSError, KeyError, TypeError):
             return None
         out = M.only_chains(src, mf, [cid])
-        if len(cache) > 64:
+        if len(cache) > max(64, 3 * len(mf.chains or ())):  # (a filament has hundreds: all are needed in every frame)
             cache.clear()
         cache[key] = (src, out, np.asarray(out.points, float).mean(0) if out is not None and out.n_points else None)
         return out
@@ -230,7 +230,7 @@ class ChainMoves:
         out = mesh.copy()
         base = np.asarray(mesh.point_data["model_rgb"], np.float32)
         out.point_data["mix_rgb"] = np.clip((1 - mix) * base + mix * np.asarray(rgb, np.float32) * 255, 0, 255).astype(np.uint8)
-        if len(cache) > 120:
+        if len(cache) > max(120, 2 * len(getattr(self, "chain_actors", ()))):
             cache.clear()
         cache[key] = (mesh, out)
         return out
@@ -282,8 +282,8 @@ class ChainMoves:
                     a.mapper.ScalarVisibilityOff(); a.GetProperty().SetColor(*rgb)
                 elif "model_rgb" in mesh.point_data:  # PLAN-looks 2.1: through the composer (uint8 as they are)
                     from .shading import vertex_colours
-                    src = mesh.GetPointData().GetArray("model_rgb")
-                    vertex_colours(a, mesh, None, None, lambda m=mesh: np.asarray(m.point_data["model_rgb"]), cb_src=src)
+                    rgb = mesh.GetPointData().GetArray("model_rgb")  # (never `src`: the next chain is cut out of that)
+                    vertex_colours(a, mesh, None, None, lambda m=mesh: np.asarray(m.point_data["model_rgb"]), cb_src=rgb)
                 else:
                     a.mapper.ScalarVisibilityOff(); a.GetProperty().SetColor(*act.GetProperty().GetColor())
                 M4, op = placement(how, q, centre, cc, size)

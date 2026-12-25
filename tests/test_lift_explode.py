@@ -18,6 +18,17 @@ def _main(plan, pid):
     return [f for f in plan.frames if f.get("part") == pid and f["phase"] == "main"]
 
 
+@pytest.mark.parametrize("angle", [None, 90.0, 180.0, 360.0, 720.0])
+def test_a_lifted_object_lands_as_it_stood(studio, angle):
+    """2026-12-25: it came down half turned (180 degrees, the setting it starts with) and jumped back in the next part."""
+    ds = studio.ds; spec = tr.default_spec(ds); a = sb.new_part("overview", motion="none", seconds=3); b = sb.new_part("overview", motion="none", seconds=1)
+    a["object_move"] = dict(ob.new_move([(_key(ds, "vesicles"), 1)], kind="lift"), angle=angle)
+    spec["shots"] = [a, b]; R = [np.array(f["om"]["R"]) for f in sb.build_plan(spec, ds).frames if f["part"] == a["id"] and f["phase"] == "main"]
+    assert np.allclose(R[-1], np.eye(3), atol=0.02)
+    turned = max(np.abs(r - np.eye(3)).max() for r in R); assert turned > 0.9  # (it does turn while it is up)
+    assert max(np.abs(q - r).max() for q, r in zip(R[1:], R)) < 0.3 * max(1.0, (angle or 0) / 360)  # never at once
+
+
 def test_lift_and_explode_frames(studio):
     ds = studio.ds; spec = tr.default_spec(ds)
     a = sb.new_part("overview", motion="none", seconds=3.0); b = sb.new_part("hold", seconds=1.0); spec["shots"] = [a, b]

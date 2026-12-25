@@ -76,7 +76,9 @@ def lift_explode(om, u):
     if om["back"]:
         out *= 1.0 - smooth01(min(1.0, max(0.0, (u - (1.0 - go)) / go)))
         turn = smooth01(min(1.0, max(0.0, (u - go) / max(1e-9, 1.0 - 2 * go))))
-    else:
+        if abs((float(om["angle"]) + 180.0) % 360.0 - 180.0) > 0.5:  # not whole turns: it turns back on its way down
+            turn *= 1.0 - smooth01(min(1.0, max(0.0, (u - (1.0 - go)) / go)))  # (25 Dec 2026: it landed turned, then
+    else:                                                                      # jumped to how it stood)
         turn = smooth01(min(1.0, max(0.0, (u - go) / max(1e-9, 1.0 - go))))
     return out, turn
 

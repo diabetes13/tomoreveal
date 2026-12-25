@@ -11,6 +11,31 @@ that. Movie pieces kept for reuse are made again once: balls, sticks and ribbons
 before. Projects that use steps, part groups, a model's own place or form per part, or turns about a model's own axis
 need this version or later.
 
+### The review of 25 December 2026
+
+Twelve reviewers looked at the newest parts; the twenty points that mattered most are fixed.
+
+**What older projects notice:** *Colour by size* measures each object along its own long axis (a filament along X read half
+its length, and another size when it lay across a corner). A structure coloured by a measurement has a piece of its colour
+ramp in the legend, and its colour key goes when the structure is hidden. In looks that replace grey, no two structures get
+the same colour. Kept movie pieces are made again once.
+
+- **Methods text:** only structures and models that show in the movie are described; a flip (a mirror image, or a turn),
+  objects and models moved for the movie, and the glow of a part's look are said; a voxel size nobody set stays a blank
+  at half size too; long models are given the resolution they are drawn at.
+- **Flip** says when models no longer fit the mirrored volume.
+- **A file that says 1 Å per voxel** is doubted in the check list and the Data step, not called known.
+- **Objects from Blender** have their true size, also when the voxel size was set or corrected after sending.
+- **Movie length** takes arrows, text and labels along; automatic labels also follow a part made longer or shorter.
+- **Treat the voxels as cubes** moves everything along (arrows, cuts, clip box, slice numbers, camera points), and Undo goes on.
+- **A loop for a slide** no longer flashes the slice at every repeat.
+- **Cut structures** are smooth again, and so are structures with an object moved out.
+- **The rest of a split part** whose first piece is gone begins where it is: the camera flew to the old start and jumped.
+- **Many labels** no longer hold up the window after every change.
+- **A damaged .ply model** is refused in words; it closed the program.
+- **Advanced options** stay when a choice makes the rows again; a changed Motion or Points go stays in view.
+- **Undo beside a message** stays as long as the message. **Search** finds the Advanced commands and opens a part's options.
+
 ### The review of 24 December 2026
 
 Eleven reviewers (movie logic, drawing, the window's code, files, design, wording, first use, promises, speed, redundant

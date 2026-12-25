@@ -57,7 +57,7 @@ def test_sizes_and_distances_are_in_nm(st):
     ds = st.ds; spec = tr.default_spec(ds); nm = ss.nm_per_voxel(spec, ds); assert nm == pytest.approx(NM)
     bar = ds.id_of(ds.classes[2]["key"]); mesh = ds.meshes[bar]; cb = dict(ss.COLOUR_DEFAULTS, by="size")
     v, lo, hi = ss.values(ds, bar, mesh, cb, nm)
-    assert lo == hi == pytest.approx((10 + 4) / 2 * NM) and np.allclose(v, lo)
+    assert lo == hi == pytest.approx(10 * NM) and np.allclose(v, lo)  # (its own length: 25 Dec 2026)
     v, lo, hi = ss.values(ds, bar, mesh, dict(cb, size="volume"), nm); assert lo == pytest.approx(160 * NM ** 3)
     box = ds.id_of(ds.classes[3]["key"])  # hollow: the volume of its wall, and the words say so
     v, lo, hi = ss.values(ds, box, ds.meshes[box], dict(cb, size="volume"), nm); assert lo == pytest.approx((10 * 12 * 12 - 6 * 8 * 8) * NM ** 3)
@@ -75,7 +75,7 @@ def test_the_colour_key_runs_from_low_to_high_with_the_names_in_use(st, monkeypa
     spec["classes"][wall]["name"] = "outer membrane"
     spec["classes"][bar]["style"] = {"colour_by": {"by": "distance", "to": wall, "within": 30}}
     st.ren.draw(frame(spec, ds), spec, (320, 180))
-    (title, lo, hi, _colour), = got[-1]
+    (title, lo, hi, _colour, there), = got[-1]; assert there == 1.0
     assert (lo, hi) == (0.0, 30.0) and title == "bar: distance to outer membrane (nm)"
 
 

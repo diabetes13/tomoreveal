@@ -15,13 +15,17 @@ from test_models import write_pdb
 from test_tidy_panels import window  # noqa: F401 (fixture)
 
 
-def job(app, win, start):
+def job(app, win, start, most=60.0):
+    """Do something that runs in the worker, and wait for its end (25 Dec 2026: it waited for the worker's "finished", for
+    ever when the work was done before it began to listen)."""
+    import time
     from PySide6 import QtCore
-    loop = QtCore.QEventLoop(); start(); win.worker.finished.connect(loop.quit); loop.exec()
-    for _ in range(200):
-        app.processEvents(QtCore.QEventLoop.AllEvents, 20)
-        if not win.busy:
-            break
+    start(); end = time.monotonic() + most
+    while win.busy and time.monotonic() < end:
+        app.processEvents(QtCore.QEventLoop.AllEvents, 20); time.sleep(0.005)
+    assert not win.busy, "the work did not end"
+    for _ in range(5):
+        app.processEvents()
 
 
 def places(spec):

@@ -220,9 +220,9 @@ def test_a_flip_closes_the_renderer_on_the_window_thread_and_nothing_draws_meanw
     real_close, real_draw = Renderer.close, Renderer.draw
     monkeypatch.setattr(Renderer, "close", lambda self: closed.append(threading.current_thread() is threading.main_thread()) or real_close(self))
     monkeypatch.setattr(Renderer, "draw", lambda self, *a, **k: draws.append(win.busy) or real_draw(self, *a, **k))
-    for axes in (("x",), ()):
+    for change in (lambda: win.flip_volume(("x",)), lambda: win.flip_volume(()), lambda: win.bin_volume(2)):  # (W-07: half size too)
         queue_thumbnails(win); start_estimate(win, 3)
-        loop = QtCore.QEventLoop(); win.flip_volume(axes); win.worker.finished.connect(loop.quit)
+        loop = QtCore.QEventLoop(); change(); win.worker.finished.connect(loop.quit)
         if win.worker.isRunning():
             loop.exec()
         pump(app, 40)

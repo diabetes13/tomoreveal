@@ -10,6 +10,30 @@ part before it made for the labels (legend, scale bar and so on). Give the Hold 
 that. Movie pieces kept for reuse are made again once: balls, sticks and ribbons are rounder. Everything else draws as
 before. Projects that use steps, part groups, a model's own place or form per part, or turns about a model's own axis
 need this version or later.
+A project that is shown flipped or smaller and names single objects (a close-up of one object, for example) needs this
+version or later too: older versions refuse it, because they would show other objects. Such a project of an older version
+is converted when you open it, and shows the same objects as before. Ranges in slices (the clip box, slice ranges, cut
+boxes) can be a slice or a few longer after **Open at** half size and back: they are never cut shorter any more.
+
+- **No work is lost (2026-12-25)**, the first part of the fixes from the review of 2026-12-23:
+  - **Objects keep their number.** A close-up, camera path, move, arrow or fill of one object stays with that object through
+    flips, half and quarter size, and files switched off and on. Chosen objects in a fill stay chosen. An object that is
+    too small at half size is named in a message and is back at full size; a part with several objects goes on with the
+    others.
+  - **A new threshold** (easymode and Ais structures) keeps the objects too: a close-up of one object no longer goes back to
+    the whole structure. The value takes effect when the slider rests, as one Undo step, and going back to the old value
+    gives the old objects. A message names what is gone or has become one object. While a locked part or arrow names an
+    object of the structure, the threshold can't be changed.
+  - **Fills, fits and zoom-in meshes** are made one after the other in the background. A second fill or fit waits for the first
+    instead of being dropped; a result never lands in another project or in data that were flipped meanwhile, and a message
+    says when one was not added. **Cancel** stops only the fills that are being made; stopped fills say so, and can be made
+    later.
+  - **Open at** half size keeps the clip box, slice ranges, cuts and shifted views; it reset them.
+  - **A tomogram of another size**: the same one binned scales places, ranges, object sizes and a typed voxel size along;
+    with any other size a message says what was reset and what to check.
+  - Messages about something lost stay readable while a progress line shows beside them.
+  - Saving a picture or taking a photo while a movie is made gives a message instead of an error, and closing the window
+    during a fit or a fill ends cleanly.
 
 - **Fixes from the review (2026-12-23)**, all in what is new since 3.15.0 unless said otherwise:
   - Groups: **Split** cuts at the playhead in a faster or slower group, both pieces stay in the group and the join no

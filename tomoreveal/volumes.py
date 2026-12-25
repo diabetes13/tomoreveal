@@ -256,6 +256,7 @@ class Dataset:
         self.tomo_name = self.seg_name = ""; self.tomo_version = None
         self.flip = ()  # axes of the volume shown flipped (3.5): a subset of "x", "y", "z"
         self.classes, self.bbox, self.meshes, self.scores, self._comp, self._lev = {}, {}, {}, {}, {}, {}
+        self._files = {}       # structure id -> (its source's array as in the file, "Open smaller"), when shown flipped or smaller
         self._labels = {}      # structure id -> (label array of its source, label value)
         self._models = {}      # PLAN-3.7 14: structure id -> (cropped mask z, y, x; offset z, y, x; drawn mesh) of a model
         self.model_info = {}   # 2026-12-13: structure id -> (the model's settings, Å per voxel) for its close-up detail
@@ -371,7 +372,7 @@ class Dataset:
              dict(kind="scores", key, title, arr, scale, thr, name, color) for one easymode / Ais score volume.
         A label source may carry "_stats" = label_stats(arr); it is computed and stored there when missing. "version" names
         the voxels in arr (new_version()); together with the flip it is the "data" of each structure."""
-        structs, bbox, scores, labels, models, info = {}, {}, {}, {}, {}, {}
+        structs, bbox, scores, labels, models, info, files = {}, {}, {}, {}, {}, {}, {}
         k = 0
         for src in sources:
             if src.get("version") is None:
@@ -388,7 +389,7 @@ class Dataset:
                 info[k] = (src.get("settings"), src.get("vox"))  # 2026-12-13: for its close-up detail (model_detail)
                 continue
             if src["kind"] == "scores":
-                k += 1; scores[k] = dict(src)  # its own: the source's arr may be replaced while a worker reads this one
+                k += 1; files[k] = src.get("in_file"); scores[k] = dict(src)  # its own: the source's arr may be replaced while a worker reads this one
                 voxels, bbox[k] = self._score_box(src, src["thr"])
                 structs[k] = dict(key=f"{src['key']}#1", name=src["name"], color=src.get("color") or PALETTE[(k - 1) % len(PALETTE)],
                                   kind="score", threshold=float(src["thr"]), background=False, hidden=False, named=True,
@@ -410,10 +411,10 @@ class Dataset:
                 c["background"] = bool((not keep_background) and (c["name"].lower() in ("background", "bg") or counts[v] > 0.5 * lab.size))
                 c["hidden"] = c.get("visible") is False and not c["background"]  # switched off in Dragonfly
                 c["named"] = c.get("named", True)
-                structs[k] = c; bbox[k] = boxes[v - 1]; labels[k] = (lab, v)
+                structs[k] = c; bbox[k] = boxes[v - 1]; labels[k] = (lab, v); files[k] = src.get("in_file")
         with self._mesh_lock:
             self.classes, self.bbox, self.scores, self._labels, self._models = structs, bbox, scores, labels, models
-            self.model_info = info
+            self.model_info = info; self._files = files
             self._shape = tuple(shape) if shape is not None else (tuple(sources[0]["arr"].shape) if sources else None)
             self.seg_name = ", ".join(s.get("title", "") for s in sources); self._seg_vox = vox; self.vox = self._tomo_vox or vox
             self._comp, self.path_cache, self.meshes = {}, {}, {}
@@ -622,7 +623,13 @@ class Dataset:
         ds = self.frozen()
         if k not in ds._comp:
             from scipy import ndimage
-            lbl, _ = ndimage.label(ds.mask(k, ds.bbox[k]), structure=np.ones((3, 3, 3), bool))
+            if ds._files.get(k) is None:
+                lbl, _ = ndimage.label(ds.mask(k, ds.bbox[k]), structure=np.ones((3, 3, 3), bool))
+            else:  # (plan S-4: numbered as in the file)
+                from .object_numbers import shown_labels
+                arr, b = ds._files[k]; sc = ds.scores.get(k)
+                inside = (lambda z0, z1: arr[z0:z1] >= sc["thr"] * sc["scale"]) if sc else (lambda z0, z1: arr[z0:z1] == ds._labels[k][1])
+                lbl = shown_labels(inside, arr.shape, ds.bbox[k], b, ds.flip)
             ds._comp[k] = (lbl, ndimage.find_objects(lbl), np.bincount(lbl.ravel()))
         return ds._comp[k]
 

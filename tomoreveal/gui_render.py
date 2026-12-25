@@ -16,7 +16,7 @@ def movie_steps(win, spec, path, resume=False):
     one. close() cancels. What is missing is read from the data, because the timers put themselves off while win.gen is set."""
     todo = win.thresholds_wanted(spec)
     if todo:
-        win.thr_timer.stop(); win.set_thresholds(todo); win.thresholds_set()
+        win.set_thresholds(todo)
     yield from _surfaces(win, spec)
     yield from _part_flats(win, spec)
     yield from _paths(win, spec)

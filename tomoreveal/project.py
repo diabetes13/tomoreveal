@@ -158,6 +158,17 @@ FEATURES["free_views"] = ("views turned freely (with a roll)", _free_views)  # f
 # the nearest upright view
 
 
+OBJECT_NUMBERS = "object_numbers"
+
+
+def _file_numbers(spec):
+    from .object_numbers import named
+    return bool((spec.get("flip") or spec.get("bin") in (2, 4)) and named(spec))
+
+
+FEATURES[OBJECT_NUMBERS] = ("single objects in a volume shown flipped or smaller", _file_numbers)
+
+
 def requires_of(spec):
     """The features of FEATURES this spec uses, sorted (empty: any version from 3.6.2 plays it as it should)."""
     if not isinstance(spec, dict):
@@ -455,6 +466,9 @@ def remap(obj, mapping):
     return fix(obj)
 
 
+LOST_OBJECTS = "_lost_objects"
+
+
 def load_into(st, data, resolved, log=print):
     """Load the found sources of a project into an empty Studio and switch on what was switched on.
     resolved: resolve_sources() after the user's choices; entries with path None are skipped. Returns st.info().
@@ -491,7 +505,12 @@ def _load_into(st, data, resolved, log):
     t = remap(data.get("tomogram_source"), mapping)
     if not data.get("tomogram_auto", False) and t in [c["key"] for c in st._tomogram_choices()]:
         st.tomo_source = t; st._tomo_auto = False
-    return st._update(log, make_renderer=False)
+    from .object_numbers import convert
+    info = st._update(log, make_renderer=False)
+    lost = [key.split(":", 1)[-1] for key in convert(st, data, mapping, log)]
+    data[LOST_OBJECTS] = [os.path.basename(p) for p in (r["entry"].get("path") for r in resolved if not r.get("path"))
+                          if p and any(key.startswith((p + "#", p + ":")) for key in lost)]
+    return info
 
 
 def project_spec(data, resolved):

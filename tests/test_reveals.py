@@ -56,7 +56,7 @@ def test_a_flip_and_half_size_keep_the_same_section():
     assert (f["from"], f["to"]) == (215, 55)
     assert np.array_equal(np.flip(tomo, 2)[:, :, f["from"]], before)  # the same section of the specimen
     flip_spec(spec, GRID, ["z", "y"]); assert (spec["shots"][0]["from"], spec["shots"][0]["to"]) == (215, 55)  # (not along X)
-    bin_spec(spec, 0.5, (24, 160, 128)); assert (spec["shots"][0]["from"], spec["shots"][0]["to"]) == (108, 28)
+    bin_spec(spec, 0.5, (24, 160, 128)); assert (spec["shots"][0]["from"], spec["shots"][0]["to"]) == (107, 27)
     y = {"shots": [sb.new_part("slide", slice_axis="y", **{"from": 319, "to": 2})]}
     bin_spec(y, 0.5, (24, 160, 128)); assert (y["shots"][0]["from"], y["shots"][0]["to"]) == (159, 1)
     z = {"shots": [sb.new_part("slide", **{"from": 47, "to": 2})]}
@@ -109,7 +109,7 @@ def test_a_start_set_by_hand_follows_flips_and_sizes():
     flip_spec(spec, GRID, ["x"])
     assert spec["cuts"][0]["box"]["x"] == [155, 245] and p["cuts"]["move"][c["id"]]["from"]["box"]["x"] == [235, 255]
     bin_spec(spec, 0.5, (24, 160, 128))
-    assert p["cuts"]["move"][c["id"]]["from"]["box"]["x"] == [118, 127]
+    assert p["cuts"]["move"][c["id"]]["from"]["box"]["x"] == [117, 127]
     cm.reset_positions(spec)
     assert p["cuts"]["move"][c["id"]] == {"kind": "grow"}  # (another grid: worked out again)
 

@@ -539,14 +539,14 @@ def bin_cuts(spec, r, grid=None):
     rescale_cuts(spec, lambda p: [float(v) * r for v in p], lambda d: float(d) * r, lambda v, a: v * r, grid)
 
 
-def rescale_cuts(spec, to_point, to_length, to_index, grid=None):
+def rescale_cuts(spec, to_point, to_length, to_index, grid=None, to_range=None):
     """Cuts moved with the rest of the settings (parts.rescale_spec)."""
     top = None if grid is None else {"x": grid[2] - 1, "y": grid[1] - 1, "z": grid[0] - 1}
     for c, _own in _with_starts(spec):
         for b in (c.get("box") or {}, c.get("within") or {}):
             for a in "xyz":
                 if b.get(a):
-                    b[a] = [int(round(to_index(v, a))) for v in b[a]]
+                    b[a] = [int(round(to_index(v, a))) for v in b[a]] if to_range is None else to_range(b[a][0], b[a][1], a)
                     if top:
                         b[a] = [max(0, min(top[a], v)) for v in b[a]]
         pl = c.get("plane")

@@ -81,9 +81,8 @@ def test_add_click_fit_choose_and_undo_in_the_window(window, pdb, monkeypatch):
         for _ in range(400):
             if win.worker is not None and win.worker.isRunning():
                 loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit); loop.exec()
-            t = getattr(win, "_fit_thread", None)
-            if t is not None:
-                t.join(); pump(app, 5); continue
+            if win.background.busy("fit"):
+                win.background.wait("fit"); pump(app, 5); continue
             break
         pump(app, 30)
     win.show_step(win.STEP_MOVIE); pump(app)

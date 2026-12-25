@@ -630,7 +630,7 @@ class PlaceNew(FitModel):
             hit = None
         if hit is None or ds.pick_component(hit[0], hit[1]) is None:
             win.say("Shift-click on a structure: the object the model belongs to.", "err"); return True
-        fit_model(win, self.mid, ds.classes[hit[0]]["key"], hit[1], then=lambda: later_offer(win, self.mid, ""))
+        fit_model(win, self.mid, ds.classes[hit[0]]["key"], hit[1], done=lambda: later_offer(win, self.mid, ""))
         return False
 
 
@@ -653,34 +653,42 @@ def offer_zoom(win, mid, first):
     win.say(text.strip(), "ok", ("Zoom into it", lambda: win.editor.zoom_to_model(mid, win.editor.anchor())) if not shown else None)
 
 
-def fit_model(win, mid, structure, point, then=None):
-    """Fit model mid into the object of `structure` at `point` (grid voxels), in a thread; then one Undo step."""
+def fit_model(win, mid, structure, point, done=None):
+    """Fit model mid into the object of `structure` at `point` (grid voxels), in a thread; then one Undo step. A second
+    fit waits for the first."""
     from . import fitting as F
-    m = M.find(win.spec, mid); ds = win.st.ds; k = ds.id_of(structure) if ds is not None else None
-    if m is None or k is None:
+    if M.find(win.spec, mid) is None or win.st.ds is None or win.st.ds.id_of(structure) is None:
         return
-    if getattr(win, "_fit_thread", None) is not None:
-        win.say("A fit is already being worked out.", "err"); return
-    cid = ds.pick_component(k, point)
-    if cid is None:
-        win.say("No object there any more: click the object again (Fit into an object…).", "err"); return
-    try:
-        mf = M.read(m["path"]); mask, off = F.object_mask(ds, k, cid)
-    except UserError as exc:
-        win.say(str(exc), "err"); return
-    vox, look, name = voxel(win), m.get("look"), _structure_name(win, k)
-    win.say(f"Fitting {m.get('name') or 'the structure'} into the {name} object you clicked ...")
-    got = {}
-    done = _Done(win)
+    name = _structure_name(win, win.st.ds.id_of(structure)); held = {}
 
-    def finished():
-        win._fit_thread = None
-        if "error" in got:
-            win.say(got["error"], "err"); return
+    def gone(ds):
+        """No object of the structure at the point (any more)."""
+        k = ds.id_of(structure)
+        return k is None or ds.pick_component(k, point) is None
+
+    def prepare():
+        m, ds = M.find(win.spec, mid), win.st.ds.frozen()
+        if m is None:
+            return None
+        if gone(ds):
+            win.say("No object there any more: click the object again (Fit into an object…).", "err"); return None
+        k = ds.id_of(structure)
+        try:
+            mf = M.read(m["path"]); mask, off = F.object_mask(ds, k, ds.pick_component(k, point))
+        except UserError as exc:
+            win.say(str(exc), "err"); return None
+        vox, look = voxel(win), m.get("look"); held["path"] = m["path"]
+        return lambda cancelled: F.fit_into(mf, look, mask, off, vox, point=point)
+
+    def then(res):
+        if isinstance(res, Exception):
+            win.say(str(res) if isinstance(res, UserError) else f"The structure could not be fitted: {res}", "err"); return
         mm = M.find(win.spec, mid)
-        if mm is None or not got["res"]["fits"]:
+        if mm is None or mm["path"] != held["path"] or not res["fits"]:
             return
-        res = got["res"]; best = res["fits"][0]
+        if gone(win.st.ds):
+            win.say(f"The fit was not added: the {name} object is not there any more.", "err"); return
+        best = res["fits"][0]
         mm["place"] = dict(centre=best["centre"], rot=best["rot"],
                            fit=dict(structure=structure, point=[round(float(v), 3) for v in point], name=name,
                                     fits=res["fits"], chosen=0, note=res["note"], lengths=res["lengths"],
@@ -688,21 +696,10 @@ def fit_model(win, mid, structure, point, then=None):
         win.editor.commit()
         win.say(f"Fitted into {name}: {score_words(best, res.get('near'))}." + (f" {res['note']}" if res["note"] else "")
                 + " Its settings have the other good fits, End for end, and moving it by hand.", "ok")
-        if then is not None:
-            then()
-    done.finished.connect(finished)
-
-    def run():
-        try:
-            got["res"] = F.fit_into(mf, look, mask, off, vox, point=point)
-        except UserError as exc:
-            got["error"] = str(exc)
-        except Exception as exc:  # noqa: BLE001
-            got["error"] = f"The structure could not be fitted: {exc}"
-        finally:
-            done.finished.emit()
-    import threading
-    win._fit_thread = threading.Thread(target=run, daemon=True); win._fit_thread.start()
+        if done is not None:
+            done()
+    win.background.ask("fit", prepare, then, said="The fit", stops=False, names=(structure,),
+                       line=f"Fitting {M.find(win.spec, mid).get('name') or 'the structure'} into the {name} object you clicked ...")
 
 
 def score_of(f, near):
@@ -1378,31 +1375,51 @@ def show_everywhere(win, key):
 
 # ---- 2026-12-13: close-up meshes made in a thread, and turning a model with the mouse
 
-class _Done(QtC.QObject):
-    finished = QtC.Signal()
-
-
 def make_details(win):
-    """Make the close-up meshes the last picture asked for (ren.model_pending) in a thread, then draw again."""
-    ren = win.st.ren
-    if ren is None or not getattr(ren, "model_pending", None) or getattr(win, "_detail_thread", None) is not None:
+    """Make the close-up meshes the last picture asked for (ren.model_pending) in a thread, then draw again. One that can't
+    be made is remembered with its reason (ren.model_failed): it is said once, and tried again only when its file or its
+    settings have changed."""
+    ren, bg = win.st.ren, win.background
+    if ren is None or not getattr(ren, "model_pending", None) or bg.busy("detail"):
         return
-    jobs = list(ren.model_pending.values()); ren.model_pending = {}
     from . import model_detail as D
-    done = _Done(win); done.finished.connect(lambda: (setattr(win, "_detail_thread", None), win.schedule(0)))
-    win.say("Making the model's close-up view ...")
+    jobs = []
 
-    def run():
-        try:
+    def prepare():
+        r = win.st.ren; jobs.extend(getattr(r, "model_pending", None) and r.model_pending.values() or [])
+        if not jobs:
+            return None
+        r.model_pending = {}
+
+        def work(cancelled):
+            failed = []
             for m, vox, how in jobs:
+                if cancelled():
+                    break
+                key = D.asked_key(m, vox, how)
                 try:
                     D.detail(m, vox, how)
-                except Exception as exc:  # noqa: BLE001 (the far view stays; the reason goes to the log)
+                except Exception as exc:  # noqa: BLE001 (the far view stays; the reason also goes to the log)
                     print(f"  note: the close-up of {m.get('name')} could not be made: {type(exc).__name__}: {exc}", flush=True)
-        finally:
-            done.finished.emit()
-    import threading
-    win._detail_thread = threading.Thread(target=run, daemon=True); win._detail_thread.start()
+                    failed.append((key, m, _why(exc)))
+            return failed
+        return work
+
+    def then(failed):
+        r = win.st.ren
+        for key, m, why in failed if isinstance(failed, list) and r is not None else ():
+            said = {(p, w) for p, w in r.model_failed.values()}; r.model_failed[key] = (m["path"], why)
+            if (m["path"], why) not in said:
+                win.say(f"The close-up view of {m.get('name') or 'the model'} could not be made: {why}. Its usual view is shown.", "err")
+        win.schedule(0)
+    bg.ask("detail", prepare, then, line="Making the model's close-up view ...", stops=False)
+
+
+def _why(exc):
+    """A failure in a few words, without a full stop."""
+    if isinstance(exc, FileNotFoundError):
+        return "its file is not there"
+    return (str(exc) or type(exc).__name__).rstrip(".")
 
 
 def set_mouse_turn(win, mid):

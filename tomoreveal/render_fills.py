@@ -37,6 +37,8 @@ class FillFaces:
         hit = cache.get(key)
         if hit is not None and hit[0] is self.ds.classes:
             return hit[1]
+        if key in self.__dict__.setdefault("fills_stopped", set()) and getattr(self, "surface_async", False):
+            return None  # (Cancel was pressed: the preview does not ask again by itself; a movie makes it)
         if getattr(self, "fills_async", False) or getattr(self, "surface_async", False):
             pend = self.fills_pending = getattr(self, "fills_pending", {})
             pend[key] = f
@@ -49,7 +51,11 @@ class FillFaces:
         return m
 
     def put_fill(self, key, mask, why=None):
-        """Keep a fill's mask (None: it can't be made; why: the reason in words, shown in the fill's settings)."""
+        """Keep a fill's mask (None: it can't be made; why: the reason in words, shown in the fill's settings). One that
+        was cancelled is not kept as one that can't be made."""
+        stop = self.__dict__.setdefault("fills_stopped", set()); stop.discard(key)
+        if why == F.NOT_MADE:
+            stop.add(key); getattr(self, "fills_pending", {}).pop(key, None); return
         notes = self.__dict__.setdefault("fill_notes", {})
         if why:
             notes[key] = why
@@ -62,6 +68,10 @@ class FillFaces:
             cache.pop(next(iter(cache)))
         cache[key] = (self.ds.classes, mask)
         getattr(self, "fills_pending", {}).pop(key, None)
+
+    def restart_fills(self):
+        """The fills that were cancelled may be made again."""
+        self.__dict__.setdefault("fills_stopped", set()).clear()
 
     def _fill_cuts(self, spec, f):
         """The cuts of the frame being drawn that take away from fill f too (see fills.cut_by)."""

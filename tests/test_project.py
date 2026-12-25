@@ -405,7 +405,7 @@ def busy_with_playback(app, win):
 
 def busy_with_a_threshold(app, win):
     key = next(c["key"] for c in win.info["structures"] if c["kind"] == "score")
-    win._thr_changed(key, 0.95); assert win.thr_timer.isActive()
+    win.threshold.moved(key, 0.95); assert win.thr_timer.isActive()
 
 
 def busy_with_a_glide(app, win):
@@ -471,7 +471,7 @@ def test_a_threshold_never_reaches_another_structure(work):
     def threshold(p):
         return win.st._source("scores:" + win.st._norm(p))["thr"]
     before = threshold(b)
-    win._thr_changed("scores:" + win.st._norm(a) + "#1", 0.95)
+    win.threshold.moved("scores:" + win.st._norm(a) + "#1", 0.95)
     wait(app, win, lambda: win.data.remove("scores:" + win.st._norm(a))); pause(app, 600)
     assert threshold(b) == before and not win.thr_timer.isActive()
 
@@ -689,7 +689,7 @@ def test_undo_outlives_a_change_of_data(work, tmp_path):
     assert win.st.ren.actors[k].GetVisibility() and len(h.states) == n + 2
     wait(app, win, lambda: win.flip_volume(("z",)))  # older steps hold object numbers that mean other objects now
     assert len(h.states) == 1 and not h.can_undo
-    win.set_view(zoom=2.0); pause(app, 800); assert h.can_undo
+    win.set_view(zoom=2.0); assert until(app, lambda: h.can_undo)  # (the first picture after a flip can take longer than the history timer)
     a, vox = load_volume(d["tomogram"]); other = str(tmp_path / "other.mrc"); write_mrc(other, a[:40, :100, :90], vox)
     wait(app, win, lambda: win.load(paths=[other]))  # another grid
     assert win.info["dims"] == [90, 100, 40] and not h.can_undo
@@ -806,7 +806,7 @@ class Score:
         self.win, self.source = win, "scores:" + win.st._norm(p); self.key = self.source + "#1"
 
     def set(self, v):
-        self.win._thr_changed(self.key, v)
+        self.win.threshold.moved(self.key, v)
 
     @property
     def wanted(self):
@@ -843,12 +843,12 @@ def test_undo_of_a_threshold_brings_the_objects_back(scored):
         return next(s for s in win.spec["shots"] if s["id"] == pid)["target"]
     was = json.loads(json.dumps(target())); box = win.st.ds.target_box({"class": sc.key, "component": 2}); assert sc.now == 0.5
     for wait_ms in (1300, 50):  # also an undo before the surface has followed
-        sc.set(0.95); assert sc.wanted == 0.95 and target() == {"class": sc.key}
+        sc.set(0.95); assert sc.wanted == 0.5 and target() == was  # (the slider has not come to rest)
         pause(app, wait_ms)
         win.editor.undo(); pause(app, 600)
         assert sc.now == 0.5 and target() == was
         assert np.array_equal(win.st.ds.target_box({"class": sc.key, "component": 2}), box)
-        win.editor.redo(); assert sc.now == 0.95 and target() == {"class": sc.key}
+        win.editor.redo(); assert sc.now == 0.95 and target() == {"class": sc.key, "component": 1}  # (the same object: the first is gone)
         win.editor.undo(); assert sc.now == 0.5
     win.editor.reset_history(); sc.set(0.8)  # the very first change: its undo step comes 1.25 to 1.45 s later (N-22)
     assert until(app, lambda: win.editor.history.can_undo) and sc.now == 0.8
@@ -914,7 +914,7 @@ def test_a_threshold_waits_while_a_movie_is_made(scored):
     try:
         sc.set(0.95); pause(app, 900); assert win.st.ds.classes[k]["threshold"] == 0.5
         win.editor.undo(); pause(app, 600)  # 3.7: no Undo of any kind while a movie is made
-        assert sc.wanted == 0.95 and win.st.ds.classes[k]["threshold"] == 0.5
+        assert sc.wanted == 0.5 and win.st.ds.classes[k]["threshold"] == 0.5
         sc.set(0.8); pause(app, 600)
     finally:
         win.gen = None

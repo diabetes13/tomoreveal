@@ -419,6 +419,14 @@ def key_of(m, vox, how):
             repr(sorted((look.get("chain_draw") or {}).items())), repr(look.get("sticks_for")))  # (2026-12-16)
 
 
+def asked_key(m, vox, how):
+    """key_of, also when the file is not there."""
+    try:
+        return key_of(m, vox, how)
+    except OSError:
+        return "no file", m["path"]
+
+
 def ready(m, vox, how):
     """The placed close-up mesh when it has been made, else None."""
     try:

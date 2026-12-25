@@ -178,6 +178,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self._markers, self._path_actors, self.preview_part, self._path3d, self.path_view = [], [], None, None, None
         self._slice_grey, self._shadow_key = None, None
         self.surface_async, self.surfaces_pending, self._soften_now = False, set(), {}  # smoother membranes per part (3.5)
+        self.model_failed = {}  # asked_key -> (path, reason) of a close-up mesh the window could not make
         self.model_pending, self._cam_now = {}, None  # 2026-12-13: models' close-up meshes the window makes in a thread
         self.model_live = {}  # 2026-12-13: structure id -> 4x4 matrix of a model being turned with the mouse
         self.shadows_async, self.shadows_wanted = False, None  # 3.7 4.5b: soft shadows worked out by the window's worker
@@ -331,7 +332,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         if got is not None and tiles is not None:
             self.__dict__.setdefault("_last_fine", {})[kk] = (D.key_of(m, vox, "tiles"), got)
         if got is None and self.surface_async:
-            self.model_pending[(kk, "tiles" if tiles else how)] = (m, vox, how)
+            if D.asked_key(m, vox, how) not in self.model_failed:
+                self.model_pending[(kk, "tiles" if tiles else how)] = (m, vox, how)
             if tiles is not None:  # (meanwhile the pieces made for the picture before, if it is the same model)
                 last = (getattr(self, "_last_fine", None) or {}).get(kk)
                 try:

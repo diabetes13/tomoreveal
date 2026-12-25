@@ -29,7 +29,7 @@ def test_open_cuts_face_the_camera_and_stay_in_their_box():
     # flips, half size, another grid
     spec = {"cuts": [q], "shots": []}; flip_spec(spec, GRID, ["x"])
     assert spec["cuts"][0]["within"]["x"] == [114, 156]
-    bin_spec(spec, 0.5, (24, 160, 128)); assert spec["cuts"][0]["within"]["y"] == [74, 96]
+    bin_spec(spec, 0.5, (24, 160, 128)); assert spec["cuts"][0]["within"]["y"] == [74, 95]
     cm.reset_positions(spec); assert "within" not in spec["cuts"][0]
 
 

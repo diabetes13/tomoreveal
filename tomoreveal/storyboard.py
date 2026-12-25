@@ -377,6 +377,8 @@ def build_plan(spec, ds):
     from .groups import speeds_of, with_speeds
     speeds = speeds_of(spec)
     spec = with_speeds(spec)  # 2026-12-18: groups of parts played faster or slower (a scaled copy; spec itself unchanged)
+    from .object_numbers import only_there, why_not_there
+    spec = only_there(spec, ds)
     out = spec.get("output", {}); fps = int(out.get("fps", 30)); w, h = out.get("size", [1920, 1080])
     style, v = spec.get("style", {}), spec.get("view", {})
     shape = ds.shape; nz, ny, nx = shape
@@ -824,7 +826,7 @@ def build_plan(spec, ds):
             try:
                 blo, bhi = focus_box(part, ds)
             except (KeyError, IndexError, TypeError, ValueError):
-                problems[part.get("id")] = "structure not loaded" if target_items(tgt) else "choose what to show: objects, or draw a frame"
+                problems[part.get("id")] = why_not_there(ds, target_items(tgt)) or "choose what to show: objects, or draw a frame"
                 continue
             if target_items(tgt) and not any(class_spec(spec, ds, ds.id_of(key)).get("show", True) for key, _ in target_items(tgt)):  # every object is off
                 gone = set(spec.get("removed") or [])

@@ -12,8 +12,8 @@ import numpy as np
 from .common import UserError, VIEWS
 from .demo import make_demo
 from . import edits
-from .edits import whole_structure
 from .movie import poster_path
+from .grid_change import follow
 from .paths import missing_paths, work_out
 from .render import software_rendering_available
 from .storyboard import clip_box, flip_spec, focus_shot, merge_settings, shot_tomogram
@@ -80,6 +80,9 @@ def build_gui(args):
     from .gui_export import ExportControls
     from .gui_render import movie_steps, start_surfaces, surfaces_wanted
     from .encode import output_paths
+    from .gui_background import Background
+    from .gui_progress import ProgressLine
+    from .gui_threshold import ThresholdSlider
     from .gui_widgets import Preview, RangeSlider, TipFilter, Worker, fmt_time, to_qimage, while_alive
     QUALITY = [("Draft 960 x 540 (fast)", (960, 540)), ("HD 1920 x 1080", (1920, 1080)), ("4K 3840 x 2160 (slow)", (3840, 2160)),
                ("Square 1080 x 1080", (1080, 1080)), ("Portrait 1080 x 1920", (1080, 1920))]
@@ -94,7 +97,9 @@ def build_gui(args):
             self.selected_part = None  # id of the part selected on the timeline
             self._path_worker = None
             self.busy = False; self.gen = self.job = None; self.worker = None; self._drag0 = None
-            self._thr_reset = 0; self.vox_lbl = {}; self.last_movie = None
+            self._scaled = False  # Open smaller has scaled the settings with the data (E-03)
+            self.background = Background(self)  # fills, fits and close-up meshes, made in threads
+            self._file_shape = None; self.vox_lbl = {}; self.last_movie = None
             self.selected_structure = None  # 3.7: the structure whose settings the inspector shows (its ⚙ in the Structures step)
             self.sel_structs = set()  # PLAN-3.7 5.3: the structures selected in the Structures step (Ctrl- and Shift-click: several)
             self.selected_cut = None  # PLAN-3.7 10.1: the cut whose settings are shown
@@ -113,7 +118,7 @@ def build_gui(args):
             from .gui_framestore import FrameStore
             self.frame_store = FrameStore(self.preview_prefs()[2])  # 3.7 4.4: frames already drawn
             self.thr_timer = QtC.QTimer(self); self.thr_timer.setSingleShot(True); self.thr_timer.setInterval(400)
-            self.thr_timer.timeout.connect(self._thr_settled)
+            self.threshold = ThresholdSlider(self); self.thr_timer.timeout.connect(self.threshold.settle)
             self.param_timer = QtC.QTimer(self); self.param_timer.setSingleShot(True); self.param_timer.setInterval(500)
             self.param_timer.timeout.connect(self.apply_params)
             self.render_timer = QtC.QTimer(self); self.render_timer.setInterval(0); self.render_timer.timeout.connect(self._render_step)
@@ -320,7 +325,7 @@ def build_gui(args):
             # the PickBanner at its top; both are opaque children of the stage and never move the picture
             from .gui_guide import CoachCard, EmptyState, PickBanner, Snackbar
             self.stage_w = QtW.QWidget(); self.stage_w.setObjectName("stage")
-            self.snack = Snackbar(self.stage_w); self.msg_lbl = self.snack.label
+            self.snack = Snackbar(self.stage_w); self.msg_lbl = self.snack.label; self.working = ProgressLine(self)
             self.banner = PickBanner(self.stage_w, lambda: self.clicks.end())
             self.banner.top_y = lambda: self.right.geometry().top() + 8 if hasattr(self, "right") else 52
             self.coach = CoachCard(self.close_card); self.steps.panel.layout().insertWidget(0, self.coach)
@@ -642,6 +647,9 @@ def build_gui(args):
         def say(self, text, kind=None, action=None):
             """A message at the bottom of the stage (3.7: the Snackbar; one place, no status bar). kind None, "ok" or
             "err"; action: (label, function) for one natural next thing, such as Play."""
+            self.show_message(*self.working.said(text, kind, action))
+
+        def show_message(self, text, kind=None, action=None):
             self._msg = (text, kind); self._style_message()
             self.snack.show_message(text or "", kind, action)
 
@@ -1004,9 +1012,9 @@ def build_gui(args):
             self.loading.start(msg, self.cancel_job) if flag else self.loading.stop()
             if flag:
                 self.stop_play(); self.clicks.end(); self.export.stop()  # it starts again after a change
-                QtW.QApplication.setOverrideCursor(QtC.Qt.BusyCursor); self.say(msg)
+                QtW.QApplication.setOverrideCursor(QtC.Qt.BusyCursor); self.working.show("job", msg)  # (beside a problem on show)
             else:
-                QtW.QApplication.restoreOverrideCursor(); self.presets.resume()
+                QtW.QApplication.restoreOverrideCursor(); self.presets.resume(); self.working.end("job")
 
         def mouse_down(self):
             """A drag in the preview (moving around, or an overlay item, an arrow or a path point)."""
@@ -1040,6 +1048,7 @@ def build_gui(args):
             if self.busy or self.gen is not None:
                 return
             self.editor.record_pending(); self.project.hold(); self._job_cancel = False; self.set_busy(True, msg)
+            self.background.loading = True  # until the settings have changed with the data (settled)
             st = self.st
 
             def job(log):  # 3.7 3.2.2: Cancel stops at the next step and puts everything back as it was
@@ -1051,7 +1060,7 @@ def build_gui(args):
                 with st._rollback():
                     return fn(checked)
             self.worker = Worker(job); self._then = then
-            self.worker.log.connect(while_alive(self, lambda m: (self.say(m), self.data.log(m), self.loading.label.setText(m))))
+            self.worker.log.connect(while_alive(self, lambda m: (self.working.show("job", m), self.data.log(m), self.loading.label.setText(m))))
             self.worker.done.connect(self._loaded); self.worker.failed.connect(self._load_failed)
             self.worker.start()
 
@@ -1068,28 +1077,6 @@ def build_gui(args):
         def remove_source(self, key):
             self.data.remove(key)
 
-        def _object_refs(self):
-            """Every place the settings name one object of a structure: dicts holding a structure key and a component."""
-            out = []
-            for p in self.spec.get("shots", []):
-                tgt = p.get("target") or {}
-                if tgt.get("class") is not None and tgt.get("component") is not None:
-                    out.append((tgt, "class"))
-                for it in tgt.get("items") or []:
-                    if it.get("component") is not None:
-                        out.append((it, "structure"))
-                for it in (p.get("source") or {}).get("items") or []:
-                    if it.get("component") is not None:
-                        out.append((it, "structure"))
-                for it in (p.get("object_move") or {}).get("items") or [] if isinstance(p.get("object_move"), dict) else []:
-                    if isinstance(it, dict) and it.get("component") is not None:  # PLAN-3.7 Phase 11
-                        out.append((it, "structure"))
-            for a in self.spec.get("annotations") or []:
-                for anc in [a.get("anchor"), a.get("pin")] + list(a.get("more") or []):
-                    if isinstance(anc, dict) and anc.get("structure") is not None and anc.get("component") is not None:
-                        out.append((anc, "structure"))
-            return out
-
         def flip_volume(self, axes):
             """Show the volume flipped (Data step, 3.5). The settings change when the data have."""
             axes = tuple(a for a in "xyz" if a in axes)
@@ -1098,44 +1085,19 @@ def build_gui(args):
             toggled = set(self.st.flip) ^ set(axes)
             if not toggled:
                 return
-            before = self.st.ds.frozen()
+            shape = tuple(self.st.ds.shape)
             self.run_job(lambda log: self.st.set_flip(axes, log=log, make_renderer=False),
-                         "Flipping the volume and building 3D surfaces ...", lambda: self._flip_settings(before, toggled, axes))
+                         "Flipping the volume and building 3D surfaces ...", lambda: self._flip_settings(shape, toggled, axes))
 
-        def _flip_settings(self, before, toggled, axes):
-            """After a flip: the settings' points move along, and the objects in focus are found again by one of their
-            voxels, as their numbers change. before: the dataset before the flip. Returns a message if some are lost."""
-            n = dict(zip("zyx", before.shape))
-
-            def moved(p):
-                for a in toggled:
-                    p[a] = n[a] - 1 - p[a]
-                return p
-            fix = self._object_points(moved, before)
-            flip_spec(self.spec, before.shape, toggled); self.spec.pop("flip", None)
+        def _flip_settings(self, shape, toggled, axes):
+            """After a flip: the settings' points move along. (An object keeps its number: object_numbers.)"""
+            flip_spec(self.spec, shape, toggled); self.spec.pop("flip", None)
             if axes:
                 self.spec["flip"] = list(axes)
-            return self._refind(fix, "flip")
-
-        def _object_points(self, move, ds=None):
-            """(ref, field, new xyz) of every object in focus: one of its voxels, moved by move({"x","y","z"}). ds: the
-            dataset the objects are in (a frozen() one from before a change); the current one when left out."""
-            ds = ds or self.st.ds; fix = []
-            for ref, field in self._object_refs():
-                k, cid = ds.id_of(ref.get(field)), ref.get("component")
-                try:
-                    sl = ds._comp_slices(k, int(cid)); lbl, objs, _ = ds.components(k)
-                    vox = np.argwhere(lbl[objs[int(cid) - 1]] == int(cid))
-                    z, y, x = vox[len(vox) // 2] + np.array([s.start for s in sl])
-                except (KeyError, IndexError, TypeError, ValueError):
-                    continue  # it was not there before either
-                p = move({"x": float(x), "y": float(y), "z": float(z)})
-                fix.append((ref, field, (p["x"], p["y"], p["z"])))
-            return fix
 
         def bin_volume(self, b):
             """Open smaller (Data step, 3.6): show everything at full, half or quarter size. The settings' points, slice
-            numbers and object sizes are scaled along; the objects in focus are found again by one of their voxels."""
+            numbers and object sizes are scaled along."""
             b = int(b)
             if self.busy or self.gen is not None or not self.spec or not self.info:
                 self.data.refresh(self.st.info()); return
@@ -1143,39 +1105,30 @@ def build_gui(args):
             if b == old:
                 return
             from .volumes import binned_shape
-            r = old / b; ds = self.st.ds
+            r = old / b; ds = self.st.ds; was = tuple(ds.shape)
             native = self.st._tomo_native or tuple(int(n) * old for n in ds.shape)
-            fix = self._object_points(lambda p: {a: v * r for a, v in p.items()})  # read only: nothing changes before the job
             what = "full size" if b == 1 else f"1/{b} size"
             self.run_job(lambda log: self.st.set_bin(b, log=log, make_renderer=False), f"Making the volume {what} and building 3D surfaces ...",
-                         lambda: self._bin_settings(r, binned_shape(native, b), b, fix))
+                         lambda: self._bin_settings(r, binned_shape(native, b), was, b))
 
-        def _bin_settings(self, r, shape, b, fix):
+        def _bin_settings(self, r, shape, was, b):
             """After Open smaller has worked (N-26: before, the settings were scaled first and stayed scaled when it failed):
-            points, slice numbers and object sizes scaled by r, and the objects in focus found again by a voxel of each."""
+            points, slice numbers and object sizes scaled by r."""
             from .storyboard import bin_spec
-            bin_spec(self.spec, r, shape)
+            bin_spec(self.spec, r, shape, was); self._scaled = True  # (apply_info keeps them)
             if b > 1:
                 self.spec["bin"] = b
             else:
                 self.spec.pop("bin", None)
-            return self._refind(fix, "change")
 
-        def _refind(self, fix, what):
-            """Find each object in focus again by a voxel of it (ref, field, xyz) in the current data; a message if some are lost."""
-            ds = self.st.ds; lost = 0
-            for ref, field, xyz in fix:
-                k = ds.id_of(ref.get(field)); cid = None
-                try:
-                    cid = ds.pick_component(k, xyz, r=2) if k is not None else None
-                except (KeyError, IndexError, TypeError, ValueError):
-                    cid = None
-                if cid:
-                    ref["component"] = int(cid)
-                else:
-                    lost += 1
-            return f"{lost} object{'s' if lost != 1 else ''} in focus could not be found again after the {what}; " \
-                   "choose them again in their close-up." if lost else ""
+        def _objects_gone(self):
+            """A message when objects that the settings name are not there at this size; once for the same objects."""
+            from .object_numbers import in_words, missing, names_in
+            gone = missing(self.spec, self.st.ds) if self.spec and self.st.ds is not None else []
+            said, self._gone_said = getattr(self, "_gone_said", []), gone
+            if gone and gone != said:
+                self.working.add("Too small to be shown at this size: an object in "
+                                 f"{in_words(self.spec, names_in(self.spec, gone))}. It is back at full size.")
 
         def _loaded(self, info):
             then, self._then = self._then, None
@@ -1187,9 +1140,14 @@ def build_gui(args):
                 self.st.ensure_renderer()
             except Exception as exc:
                 traceback.print_exc(); self.set_busy(False); self.say(f"Could not start the 3D renderer: {exc}", "err"); return
-            self.set_busy(False); self.apply_info(info)
+            self.set_busy(False); self.threshold.home = {}; self.apply_info(info)
             if problem:
                 self.say(problem, "err")
+            self._objects_gone(); self.settled()
+
+        def settled(self):
+            """A load has ended, and the settings and the undo history fit the data again: work that waited goes on."""
+            self.background.loading = False; self.background.go_on(after_load=True)
 
         def cancel_job(self):
             """Cancel reading files or changing the size (3.7 3.2.2): the job stops at its next step and puts back what it
@@ -1204,7 +1162,7 @@ def build_gui(args):
                 self.apply_info(self.st.info(), keep_message=True)
             except Exception:
                 traceback.print_exc()
-            self.say(msg, None if cancelled else "err")
+            self.say(msg, None if cancelled else "err"); self.settled()
 
         def start_over(self):
             """Unload everything: a new, empty project (File > New)."""
@@ -1225,21 +1183,21 @@ def build_gui(args):
             self.nav.forget()
             for t in (self.thr_timer, self.param_timer, self.prev_timer, self.editor.hist_timer, self.nav.anim):
                 t.stop()
-            self._thr_reset = 0; self._param_pending = {}; self.nav._anim = None
+            self.threshold.forget(); self._param_pending = {}; self.nav._anim = None
             self.coach_closed, self.steps_seen, self.saved_movie_spec = set(), set(), None  # (3.7: they belong to the project)
             self.st.reset(); self.info = self.spec = None
             self.editor.reset_history(); self.data.refresh(self.st.info()); self.project.forget(); self.show_empty()
             self._models_sent = None; self.models_box.refresh()
 
         def apply_info(self, info, keep_message=False):
-            prev = self.info
+            prev = self.info; scaled, self._scaled = self._scaled, False
             self.info = info; self.data.refresh(info)
             self.st.ds.path_async = True  # the window plans without waiting for paths (it may be a new dataset)
             if not info.get("can_show"):
                 if not keep_message:
                     self.say(info.get("message", ""))
                 self.thr_timer.stop(); self.spec = None; self.project.nothing_shown(); self.show_empty(); return
-            kept, note = self.project.take_kept(info)
+            kept, note = self.project.take_kept(info); size_note = ""
             if kept is not None:
                 self.spec, prev = kept.spec, kept.info
             same = bool(prev and prev.get("can_show") and self.spec)
@@ -1260,8 +1218,11 @@ def build_gui(args):
                         for part in self.spec.get("shots", [])[2:]:
                             if part.get("type") in ("slide", "overview", "focus", "hold", "path"):
                                 part["tomogram"] = tomogram_setting("hidden")
-            else:  # keep the user's settings of every structure that is still there
-                merge_settings(self.spec, info["spec"], same_grid=prev.get("dims") == info.get("dims"))
+            elif scaled or prev.get("dims") == info.get("dims"):  # keep the user's settings of every structure that is still there
+                merge_settings(self.spec, info["spec"], same_grid=True)
+            else:
+                size_note = follow(self.spec, info["spec"], (self._file_shape, self.st.file_shape()), (prev["dims"][::-1], info["dims"][::-1]))
+                self.param_timer.start()  # (surfaces for scaled object sizes)
             if not same or not self.name_le.text().strip():
                 self.name_le.setText(re.sub(r"\.[^.]+$", "", info.get("tomo_name") or "tomogram")[:60] + "_reveal")
             for i in range(self.STEP_STRUCTURES, self.STEP_MAKE + 1):
@@ -1274,8 +1235,9 @@ def build_gui(args):
             self.build_controls()
             if not keep_message and (note or not same):
                 self.say(note or "Your movie is ready to play.", "ok", None if note else ("Play", self.start_play))
-            elif not keep_message:  # (2026-12-17: adding a model or a flip said "ready to play" again: only the job's progress line goes)
-                self.say("")
+            if size_note:
+                self.working.add(size_note)
+            self._file_shape = self.st.file_shape()
             if same and prev.get("dims") == info.get("dims") and prev.get("flip") == info.get("flip"):
                 self.editor.history.merge(info["spec"]); self.editor.refresh_buttons()
             else:  # older steps belong to another movie, another grid, or name objects whose numbers have changed
@@ -1304,8 +1266,8 @@ def build_gui(args):
             f.addRow("Opacity", slider(0, 100, 100 * float(sc.get("opacity", 1.0)), lambda x: f"{x} %",
                                        lambda x, k=k: self._class_set(k, "opacity", x / 100)))
             if c["kind"] == "score":
-                f.addRow("Threshold", slider(1, 19, (sc.get("threshold") or c["threshold"] or 0.5) * 20, lambda x: f"{x / 20:.2f}",
-                                             lambda x, k=k: self._thr_changed(k, x / 20)))
+                f.addRow("Threshold", slider(1, 19, self.threshold.value(k, sc.get("threshold") or c["threshold"] or 0.5) * 20, lambda x: f"{x / 20:.2f}",
+                                             lambda x, k=k: self.threshold.moved(k, x / 20)))
             if c["kind"] == "model":  # PLAN-3.7 14: how it is drawn and where it is, instead of the surface settings
                 from .gui_models import model_rows
                 model_rows(self, section("Model", "struct_model"), k)
@@ -1890,25 +1852,6 @@ def build_gui(args):
                 self.say(f"Could not write the demo data: {exc}", "err"); return
             self.load(paths=[p["tomogram"], p["labels"]])
 
-        def _thr_changed(self, key, v):
-            """The threshold slider: the settings change at once, the data when the slider rests (thr_timer). Object numbers
-            change with the threshold: close-ups of single objects show the whole structure again."""
-            self.spec["classes"][key]["threshold"] = v; self._thr_reset += whole_structure(self.spec, key)
-            self.thr_timer.start(); self.schedule()
-
-        def _thr_settled(self):
-            if self._sync_thresholds():
-                self.thresholds_set()
-            elif not self.thr_timer.isActive():  # not put off
-                self._thr_reset = 0
-
-        def thresholds_set(self):
-            """After the threshold slider: say what changed and show the new numbers."""
-            n, self._thr_reset = self._thr_reset, 0
-            self.say("Threshold updated." + (f" {n} close-up{'s' if n > 1 else ''} of one object now show{'' if n > 1 else 's'} "
-                                             "the whole structure, because the objects changed." if n else ""), "ok")
-            self.build_controls(); self.schedule(0)
-
         def thresholds_wanted(self, spec):
             """(structure key, threshold) of the score structures whose threshold in the settings is not the data's."""
             from .prepare import thresholds_wanted  # (PLAN-3.7 17.1: shared with tomoreveal render)
@@ -2267,7 +2210,7 @@ def build_gui(args):
                 return failed, made
 
             def done(res):
-                failed, made = res; self._clear_surface_note()
+                failed, made = res; self._clear_surface_note(); self.working.end("flat")
                 for item, _ in failed:
                     ren.surfaces_failed.add(item)
                 if failed:
@@ -2278,11 +2221,11 @@ def build_gui(args):
             self.prev.set_note("Making the flat sheets for this part ..." if flats else "Making smoother membranes for this part ..."
                                if todo else "Cutting the objects out of the flat sheet ..." if pieces else "")
             if flats:
-                self.say("Making the flat sheets for this part. You can keep working.", None, ("Cancel", self.cancel_flat))
+                self.working.show("flat", "Making the flat sheets for this part. You can keep working.", self.cancel_flat)
             self._surf_worker = Worker(work)
             self._surf_worker.log.connect(while_alive(self, self.prev.set_note))
             self._surf_worker.done.connect(while_alive(self, done))
-            self._surf_worker.failed.connect(while_alive(self, lambda msg: (self._clear_surface_note(), self.say(msg, "err"))))
+            self._surf_worker.failed.connect(while_alive(self, lambda msg: (self._clear_surface_note(), self.working.end("flat"), self.say(msg, "err"))))
             self._surf_worker.start()
 
         def _warm_shadows(self, ren):
@@ -2315,8 +2258,9 @@ def build_gui(args):
                 for items in todo:
                     log("working out the camera path ..."); work_out(ds, items, cb)
                 return True
-            self._path_worker = Worker(work); self._path_worker.log.connect(self.say)
-            self._path_worker.done.connect(while_alive(self, lambda _r: (self.say(""), self.parts_panel.sync(force=True), self.schedule(0))))
+            self._path_worker = Worker(work); self._path_worker.log.connect(while_alive(self, lambda t: self.working.show("path", t)))
+            self._path_worker.done.connect(while_alive(self, lambda _r: (self.working.end("path"), self.parts_panel.sync(force=True), self.schedule(0))))
+            self._path_worker.failed.connect(while_alive(self, lambda msg: (self.working.end("path"), self.say(msg, "err"))))
             self._path_worker.start()
 
         def select_part(self, pid):
@@ -2663,7 +2607,7 @@ def build_gui(args):
                 self.progress.setValue(0); self.clicks.end()
             else:
                 self.export.sync()  # the size and codec of ProRes files can't be chosen
-                self.presets.resume()
+                self.presets.resume(); self.background.go_on()
 
         def _render_step(self):
             try:
@@ -2749,6 +2693,7 @@ def build_gui(args):
             for wk in (self._surf_worker, self._path_worker, self._shadow_worker, self._shade_worker):
                 if wk is not None and wk.isRunning():
                     wk.let_go(); self.hide(); wk.wait()
+            self.background.close()
             self.project.clean_exit(); self.st._drop_renderer(); e.accept()
 
     app = QtW.QApplication.instance() or QtW.QApplication(sys.argv[:1])

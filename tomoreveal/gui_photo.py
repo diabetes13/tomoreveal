@@ -187,6 +187,8 @@ class Photo:
         w = self.win
         if self.on:
             return
+        if gui_still.not_now(w):
+            self._sync_act(); return
         if w.spec is None or w.st.ren is None or not w.st.can_show:
             w.say("Load data first: photo mode takes pictures of the preview.", "err"); self._sync_act(); return
         if w.gen is not None:
@@ -262,6 +264,8 @@ class Photo:
         """Save the picture shown now. Returns its path, or None (the reason is shown)."""
         from .common import UserError
         w = self.win
+        if self.on and gui_still.not_now(w):
+            return None
         if not self.on or w.spec is None or w.st.ren is None:
             return None
         s = settings(w); ext = s["fmt"] if s["fmt"] in [v for _, v in gui_still.FORMATS] else "png"

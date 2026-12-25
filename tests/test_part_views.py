@@ -258,16 +258,21 @@ def test_a_failed_flip_changes_nothing(window, monkeypatch):
     assert (r["lo"][0], r["hi"][0]) == (nx - 1 - 20, nx - 1 - 10) and not errs, errs
 
 
-def test_history_after_a_flip_starts_with_the_new_object_numbers(window):
+def test_history_after_a_flip_starts_again_with_the_same_object(window):
     from test_structure_settings import run_for, wait_for
     app, win, errs = window; pid = one_particle(win); run_for(app, 1.0)
-    changed = 0
+    # (plan fix3, S-4: the number is the one in the file, so it stays; the object has moved)
+    first = win.parts_panel.part(pid)["target"]["component"]; n = win.st.ds.shape[2]
+
+    def middle_x():
+        lo, hi = win.st.ds.target_box(win.parts_panel.part(pid)["target"], pad=False); return (lo[0] + hi[0]) / 2
+    x = middle_x()
     for axes in (("z",), ("y", "z"), ("x",)):
-        was = win.parts_panel.part(pid)["target"]["component"]
         wait_for(win, lambda: win.flip_volume(axes)); run_for(app, 1.2)
-        changed += win.parts_panel.part(pid)["target"]["component"] != was
+        assert win.parts_panel.part(pid)["target"]["component"] == first
+        assert abs(middle_x() - (n - 1 - x if "x" in axes else x)) < 1.5
         assert not win.editor.history.can_undo and len(win.editor.history.states) == 1
-    assert changed and not errs, errs
+    assert not errs, errs
 
 
 def test_the_flip_stays_with_the_movie(window, demo):

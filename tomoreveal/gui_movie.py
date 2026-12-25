@@ -11,6 +11,7 @@ from .gui_icons import set_icon
 from .gui_data import clear_layout
 from .gui_fold import Fold, fold_rows
 from .gui_theme import DIM, part_colour
+from .object_numbers import size_words
 from .transitions import ease_curve, transition_of
 
 TYPE_NAMES = {"slide": "slides", "overview": "overviews", "focus": "close-ups", "hold": "holds", "card": "cards", "path": "camera paths",
@@ -204,7 +205,7 @@ class MovieEditor(QtC.QObject):
 
     def reset_history(self):
         """Another movie, or older steps that no longer fit the data: start a new history."""
-        self.history.clear(); self.record()
+        self.history.clear(); self.win.background.new_project(); self.record()
 
     def record(self):
         """Store the settings as one undo step (any change: structures, view, clip, look, parts)."""
@@ -781,7 +782,8 @@ class MovieEditor(QtC.QObject):
             self._settle(); self._restore(self.history.redo())
 
     def record_pending(self):
-        """A change still waiting for the history timer is one undo step of its own."""
+        """A change still waiting for the history timer is one undo step of its own; so is a threshold slider that does not rest yet."""
+        self.win.threshold.settle()
         if self.hist_timer.isActive():
             self.hist_timer.stop(); self.record()
 
@@ -2206,11 +2208,7 @@ class PartsPanel(QtW.QWidget):
             elif comp is None:
                 text = f"{self._name(key)} (whole structure)"
             else:
-                try:
-                    n = int(ds.components(k)[2][int(comp)])
-                except (IndexError, KeyError, TypeError):
-                    n = 0
-                text = f"one object of {self._name(key)}, {n:,} voxels"
+                text = f"one object of {self._name(key)}, {size_words(ds, key, comp)}"
             lab = QtW.QLabel(text); row.addWidget(lab, 1)
             rm = QtW.QToolButton(); set_icon(rm, "close", 16); rm.setAccessibleName("Remove"); rm.setAutoRaise(True); rm.setToolTip("Take this out of the close-up")
             rm.clicked.connect(lambda _=False, i=i: self.set_items(pid, [it for j, it in enumerate(sb.target_items(self.part(pid)["target"])) if j != i]))
@@ -2258,11 +2256,7 @@ class PartsPanel(QtW.QWidget):
         tgt = p.get("target") or {}; k = ds.id_of(tgt.get("class")) if tgt.get("class") is not None else None
         obj = QtW.QComboBox(); obj.addItem("whole structure", "whole")
         if tgt.get("component") is not None and k is not None:
-            try:
-                n = int(ds.components(k)[2][int(tgt["component"])])
-            except (IndexError, KeyError, TypeError):
-                n = 0
-            obj.addItem(f"one object (picked in the preview), {n:,} voxels", "one")
+            obj.addItem(f"one object (picked in the preview), {size_words(ds, tgt['class'], tgt['component'])}", "one")
             obj.setCurrentIndex(1)
         obj.addItem("pick an object in the preview...", "pick"); obj.setEnabled(k is not None)
 

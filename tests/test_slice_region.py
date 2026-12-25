@@ -36,7 +36,7 @@ def test_the_region_follows_flips_sizes_and_another_grid():
     p = region_part(); spec = {"shots": [p]}
     flip_spec(spec, GRID, ["x"]); assert p["slice_region"] == {"x": [175, 215], "y": [100, 160]}
     flip_spec(spec, GRID, ["y", "z"]); assert p["slice_region"]["y"] == [159, 219] and p["from"] == 37
-    bin_spec(spec, 0.5, (24, 160, 128)); assert p["slice_region"] == {"x": [88, 108], "y": [80, 110]}
+    bin_spec(spec, 0.5, (24, 160, 128)); assert p["slice_region"] == {"x": [87, 107], "y": [79, 109]}  # (whole voxels that hold it)
     spec.update(classes={}, clip=None, z_range=None)
     merge_settings(spec, {"classes": {}}, same_grid=False)
     assert "slice_region" not in spec["shots"][0]
@@ -74,7 +74,7 @@ def test_a_crop_is_only_in_its_part_and_moves_with_the_grid(demo):
     assert all(("crop" in f) == (f.get("part") == p["id"]) for f in plan.frames)
     assert all("crop" not in f for f in plan0.frames) and "slice_crop" in pj.requires_of(spec)
     sp = {"shots": [copy.deepcopy(p)]}; flip_spec(sp, GRID, ["x"]); bin_spec(sp, 0.5, (24, 160, 128))
-    assert sp["shots"][0]["slice_crop"]["x"] == [98, 118] and sp["shots"][0]["slice_crop"]["y"] == [15, 45]
+    assert sp["shots"][0]["slice_crop"]["x"] == [97, 117] and sp["shots"][0]["slice_crop"]["y"] == [15, 45]
 
 
 def test_a_crop_is_drawn(studio):

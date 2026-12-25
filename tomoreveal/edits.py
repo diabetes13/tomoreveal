@@ -4,7 +4,7 @@ import copy
 
 from .common import UserError
 from .parts import span_of
-from .storyboard import build_plan, main_range, make_target, merge_settings, migrate_spec, new_id, target_items
+from .storyboard import build_plan, main_range, merge_settings, migrate_spec, new_id
 
 
 def _index(spec, part_id):
@@ -409,21 +409,6 @@ def _split_annotations(spec, pid, new, T):
                 b["id"] = a["id"]; out[-1] = b; continue
         out.append(b)
     spec["annotations"] = out
-
-
-def whole_structure(spec, key):
-    """Close-ups of single objects of this structure show all of it (its object numbers are about to change). Returns how
-    many there were."""
-    n = 0
-    for p in spec["shots"]:
-        tgt = p.get("target") or {}
-        if p["type"] == "focus" and tgt.get("class") == key and tgt.get("component") is not None:
-            p["target"] = {"class": key}; n += 1
-        elif p["type"] == "focus" and "items" in tgt:
-            items = target_items(tgt)
-            if any(k == key and c is not None for k, c in items):
-                p["target"] = make_target(list(dict.fromkeys((k, None if k == key else c) for k, c in items))); n += 1
-    return n
 
 
 class History:

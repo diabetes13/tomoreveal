@@ -2,9 +2,8 @@
 the inspector (page "fill"), "Fill the inside of..." with its count, "Show how each was filled", and the Fill tool:
 clicks and closing lines on a fresh scene seen from above. The model and the computations are fills.py; drawing is
 render_fills.py. Every change is one Undo step (MovieEditor.commit). Fills are never made on the main thread: missing
-masks are made in a thread (`make_pending`) and the picture is drawn again."""
+masks are made in a thread (`make_pending`, through gui_background) and the picture is drawn again."""
 import json
-import threading
 import traceback
 
 import numpy as np
@@ -14,6 +13,7 @@ from . import fills as F
 from .gui_clicks import Mode
 from .gui_theme import DIM
 from .gui_widgets import flow_row
+from .object_numbers import named, names_in
 
 HOW = (("auto", "Automatic"), ("closed", "Closed shapes (in 3D)"), ("slices", "Holes in each slice"),
        ("bridge", "Small gaps bridged"), ("surrounded", "Mostly surrounded"))
@@ -66,42 +66,21 @@ def clear_layout(lay):
             clear_layout(sub); sub.deleteLater()
 
 
-class _Job(QtC.QObject):
-    done = QtC.Signal(object)
+def frozen(win):
+    """The data as they are now, for work in the thread (a flip replaces them meanwhile)."""
+    return win.st.ds.frozen()
 
 
-def run(win, work, then, msg=None):
-    """work(cancelled) in a thread; then(result or exception) here afterwards. One at a time: False when busy."""
-    if getattr(win, "_fill_thread", None) is not None:
-        return False
-    job = _Job(win); cancel = {"on": False}
-    win._fill_cancel = cancel
-
-    def finished(res):
-        win._fill_thread = None; win._fill_cancel = None
-        if msg and win.msg_lbl.text() == msg:  # the work message goes with the work ("then" may say more)
-            win.say("")
-        then(res)
-    job.done.connect(finished)
-    if msg:
-        win.say(msg, None, ("Cancel", lambda: cancel.__setitem__("on", True)))
-
-    def go():
-        try:
-            res = work(lambda: cancel["on"])
-        except Exception as exc:  # noqa: BLE001 (the reason is shown by `then`)
-            res = exc
-        job.done.emit(res)
-    win._fill_thread = threading.Thread(target=go, daemon=True); win._fill_thread.start()
-    return True
+def keep_facts(win, ds):
+    """What the work found out about the voxels (what is occupied) is kept for the next fill, while the data are the same."""
+    now = win.st.ds
+    if now is not None and now.classes is ds.classes and getattr(ds, "_fill_occ", None) is not None:
+        now._fill_occ = ds._fill_occ
 
 
 def wait(win):
-    """Tests: wait for the fill thread and deliver its result."""
-    t = getattr(win, "_fill_thread", None)
-    if t is not None:
-        t.join()
-    QtW.QApplication.processEvents()
+    """Tests: wait for the fills being made and deliver them."""
+    win.background.wait("fill")
 
 
 def _sentence(text):
@@ -109,53 +88,102 @@ def _sentence(text):
 
 
 def make_pending(win):
-    """Make the masks the last picture asked for (ren.fills_pending), then draw again."""
-    ren = win.st.ren
-    if ren is None or not getattr(ren, "fills_pending", None) or getattr(win, "_fill_thread", None) is not None:
+    """Make the masks the last picture asked for (ren.fills_pending), then draw again. One such job waits at most: it takes
+    what is wanted when it starts."""
+    ren, bg = win.st.ren, win.background; now = bg.now.get("fill")
+    if ren is None or not set(getattr(ren, "fills_pending", None) or {}) - set(getattr(now, "keys", None) or ()) \
+            or any(j.keys is not None for j in bg.waiting.get("fill", ())):
         return
-    jobs = dict(ren.fills_pending); spec = json.loads(json.dumps(win.spec)); ds = win.st.ds
+    jobs = {}; held = {}
 
-    def work(cancelled):
-        out = {}  # key -> (mask or None, why not)
-        for key, f in jobs.items():
-            try:
-                m, rep = F.compute(spec, ds, f, cancelled)
-                out[key] = (m, _sentence(rep["skipped"]) if rep.get("skipped") == F.OBJECT_GONE else None)
-            except F.UserError as exc:
-                out[key] = (None, None if cancelled() else str(exc))
-            except MemoryError:
-                out[key] = (None, "The computer ran out of memory. Close other programs, or open the data smaller (Data step).")
-            except Exception as exc:  # noqa: BLE001 (this fill is left out; the others go on)
-                traceback.print_exc()
-                out[key] = (None, f"Something unexpected went wrong ({type(exc).__name__}). Delete it and add it again.")
-        return out
+    def prepare():
+        r = win.st.ren; jobs.update(getattr(r, "fills_pending", None) or {})
+        if r is None or not jobs:
+            return None
+        job.keys = tuple(jobs); spec = json.loads(json.dumps(win.spec)); ds = held["ds"] = frozen(win)
+        bg.mark(job, sorted({q for q, _n in named({"fills": list(jobs.values())})}))
+
+        def work(cancelled):
+            out = {}  # key -> (mask or None, why not)
+            for key, f in jobs.items():
+                try:
+                    if cancelled():
+                        out[key] = (None, F.NOT_MADE); continue
+                    m, rep = F.compute(spec, ds, f, cancelled)
+                    out[key] = (m, _sentence(rep["skipped"]) if rep.get("skipped") in (F.OBJECT_GONE, F.NONE_THERE) else None)
+                except F.UserError as exc:
+                    out[key] = (None, F.NOT_MADE if cancelled() else str(exc))
+                except MemoryError:
+                    out[key] = (None, "The computer ran out of memory. Close other programs, or open the data smaller (Data step).")
+                except Exception as exc:  # noqa: BLE001 (this fill is left out; the others go on)
+                    traceback.print_exc()
+                    out[key] = (None, f"Something unexpected went wrong ({type(exc).__name__}). Delete it and add it again.")
+            return out
+        return work
+
+    def dropped():  # (what is still wanted is asked for again by the next picture)
+        for key in jobs:
+            (getattr(win.st.ren, "fills_pending", None) or {}).pop(key, None)
 
     def then(res):
         r = win.st.ren
-        if isinstance(res, Exception) or r is None or win.st.ds is not ds:
-            if r is not None:
-                r.fills_pending = {}
-            return
-        lost = []
+        if isinstance(res, Exception) or r is None:
+            return dropped()
+        keep_facts(win, held["ds"]); lost, stopped = [], []
         for key, (m, why) in res.items():  # (one that can't be made is kept as None: not asked for again and again)
             r.put_fill(key, m, why)
             if why:
-                lost.append((jobs[key], why))
+                (stopped if why == F.NOT_MADE else lost).append((jobs[key], why))
+        told = names_in(win.spec or {}, getattr(win, "_gone_said", []))  # (the message about this size has named them already)
+        lost = [(f, why) for f, why in lost if ("fill", f.get("id")) not in told]
         if lost:
             f, why = lost[0]; more = len(lost) - 1
             win.say(f"\"{f.get('name') or 'Fill'}\" isn't drawn. {why}"
                     + (f" {more} other fill{'s are' if more > 1 else ' is'} left out too (see their settings)." if more else ""), "err")
-            if any(g["id"] == win.selected_fill for g, _w in lost):
-                win.fill_settings.fill(win.selected_fill, force=True)
-        win.schedule(0)
-    run(win, work, then, "Making the fills ..." if len(jobs) > 0 else None)
+        elif stopped:
+            n = len(stopped)
+            win.say((f"\"{stopped[0][0].get('name') or 'Fill'}\" is" if n == 1 else f"{n} fills are")
+                    + " not made, so the preview leaves " + ("it" if n == 1 else "them") + " out. A movie still makes "
+                    + ("it." if n == 1 else "them."), None, ("Make them", lambda: make_stopped(win)))
+        if any(g["id"] == win.selected_fill for g, _w in lost + stopped):
+            win.fill_settings.fill(win.selected_fill, force=True)
+        win.fills_panel.sync(); win.schedule(0)
+    from .gui_background import Job
+    job = Job("fill", prepare, then, line="Making the fills ...", dropped=dropped); job.keys = ()
+    bg.put(job)
 
 
-def compute_now(win, f, then, msg):
-    """Compute fill f (a copy of the settings) in the thread; then(mask, report) or then(None, exception)."""
-    spec = json.loads(json.dumps(win.spec)); ds = win.st.ds
-    run(win, lambda cancelled: F.compute(spec, ds, f, cancelled),
-        lambda res: then(None, res) if isinstance(res, Exception) else then(*res), msg)
+def stopped(win, f):
+    """Whether Cancel stopped this fill, so it is not made."""
+    r = win.st.ren
+    return bool(r is not None and win.st.ds is not None and getattr(r, "fills_stopped", None)
+                and F.key_of(win.spec, win.st.ds, f) in r.fills_stopped)
+
+
+def make_stopped(win):
+    """Make the fills that Cancel stopped."""
+    if win.st.ren is not None:
+        win.st.ren.restart_fills(); win.fills_panel.sync(); win.schedule(0)
+        if win.selected_fill is not None:
+            win.fill_settings.fill(win.selected_fill, force=True)
+
+
+def compute_now(win, build, then, line, names=()):
+    """Compute the fill that build() gives when its turn comes (settings; None: no longer needed), in the thread. Then
+    then(f, mask, report), or then(f, None, exception)."""
+    held = {}
+
+    def prepare():
+        f = held["f"] = build()
+        if f is None:
+            return None
+        spec = json.loads(json.dumps(win.spec)); ds = held["ds"] = frozen(win)
+        return lambda cancelled: F.compute(spec, ds, f, cancelled)
+
+    def done(res):
+        keep_facts(win, held["ds"])
+        then(held["f"], None, res) if isinstance(res, Exception) else then(held["f"], *res)
+    return win.background.ask("fill", prepare, done, said="The fill", line=line, names=names)
 
 
 # ---- adding
@@ -222,7 +250,7 @@ class InsideDialog(QtW.QDialog):
     """Tick structures, choose how to fill, see how many objects can be filled; Fill n objects / Cancel."""
 
     def __init__(self, win, choices, start):
-        super().__init__(win); self.win = win; self.result_value = None; self._sig = None; self._counts = {}
+        super().__init__(win); self.win = win; self.result_value = None; self._job = None
         self.setWindowTitle("Fill the inside of ...")
         v = QtW.QVBoxLayout(self)
         intro = QtW.QLabel("Fills are an illustration: a soft see-through colour in the space inside each object, "
@@ -263,23 +291,26 @@ class InsideDialog(QtW.QDialog):
         c = self.chosen()
         if not c["keys"]:
             return
-        if getattr(self.win, "_fill_thread", None) is not None:
-            self.timer.start(); return
-        spec = json.loads(json.dumps(self.win.spec)); ds = self.win.st.ds; sig = json.dumps(c, sort_keys=True)
+        self._stop(); sig = json.dumps(c, sort_keys=True); held = {}
         fs = [F.new_fill({"kind": "inside", "structures": [k], "objects": "all"}, method=c["method"], bridge_nm=c["bridge_nm"])
               for k in c["keys"]]
 
-        def work(cancelled):
-            rep = {}
-            for f in fs:
-                _, r = F.compute(spec, ds, f, cancelled)
-                for m in list(F.METHODS) + ["none"]:
-                    rep[m] = rep.get(m, 0) + int(r.get(m, 0))
-            return rep
+        def prepare():
+            spec = json.loads(json.dumps(self.win.spec)); ds = held["ds"] = frozen(self.win)
+
+            def work(cancelled):
+                rep = {}
+                for f in fs:
+                    _, r = F.compute(spec, ds, f, cancelled)
+                    for m in list(F.METHODS) + ["none"]:
+                        rep[m] = rep.get(m, 0) + int(r.get(m, 0))
+                return rep
+            return work
 
         def then(res):
-            if sig != json.dumps(self.chosen(), sort_keys=True):
-                return  # (changed meanwhile: counted again)
+            keep_facts(self.win, held["ds"])
+            if job.cancelled or sig != json.dumps(self.chosen(), sort_keys=True):
+                return  # (closed, or changed meanwhile: counted again)
             if isinstance(res, Exception):
                 self.summary.setText(str(res)); return
             n = sum(res.get(m, 0) for m in F.METHODS); none = res.get("none", 0)
@@ -287,7 +318,16 @@ class InsideDialog(QtW.QDialog):
                                  + ("" if not n else "  " + ", ".join(f"{F.METHOD_WORDS[m]}: {res[m]}" for m in F.METHODS if res.get(m))))
             self.ok.setText(f"Fill {n} object{'s' if n != 1 else ''}"); self.ok.setEnabled(n > 0)
             self._count_n = n
-        run(self.win, work, then)
+        job = self._job = self.win.background.ask("fill", prepare, then)
+
+    def _stop(self):
+        """Nobody needs the count any more: the fill itself does not wait for it."""
+        if self._job is not None:
+            self._job.cancel()
+
+    def done(self, r):
+        """Closed, with Fill or Cancel."""
+        self.timer.stop(); self._stop(); super().done(r)
 
     def accept(self):
         self.result_value = dict(self.chosen(), count=(f"{self._count_n} objects" if getattr(self, "_count_n", None) else None))
@@ -313,34 +353,43 @@ def _ground(win, fx, fy):
 
 def show_leak(win, region, fill):
     """The "look here" mark where a clicked fill ran out, and one Snackbar with "Close gaps up to 30 nm"."""
-    win._fill_leak = region; win.prev.update()
+    win._fill_leak = region; win.prev.update(); project = win.background.project
 
     def wider():
+        if win.background.project != project:  # (another project, or the data have been flipped)
+            return
         win._fill_leak = None
         f = dict(fill, bridge_nm=max(float(fill.get("bridge_nm", 16.0)), LEAK_GAP_NM))
-        _flood_and_keep(win, f, new=fill["id"] not in {x["id"] for x in F.fills_of(win.spec)})
+        mode = win.clicks.mode
+        if isinstance(mode, FillClick):  # (Shift-click goes on with this fill)
+            mode.fid = f["id"]; mode.asked[f["id"]] = f
+        _flood_and_keep(win, f, new=fill_of(win, f["id"]) is None)
     win.say(F.Leak().args[0], "err", ("Close gaps up to 30 nm", wider))
 
 
-def _flood_and_keep(win, f, new):
-    """Compute clicked fill f; keep it (new, or replacing the one with its id) when it closes; else the leak mark."""
-    def then(mask, rep):
-        if isinstance(rep, F.Leak):
-            show_leak(win, rep.region, f); return
+def _flood_and_keep(win, f, new, build=None, failed=None):
+    """Compute clicked fill f; keep it (new, or replacing the one with its id) when it closes; else the leak mark. build():
+    f as it is when its turn comes (None: f itself); it may turn out to be a new one, or None. failed(): it was not kept."""
+    def ready():
+        g = build() if build is not None else f
+        return None if g is None or not (new or fill_of(win, g["id"]) is not None) else g
+
+    def then(f, mask, rep):
         if isinstance(rep, Exception):
+            if failed is not None:
+                failed()
+            if isinstance(rep, F.Leak):
+                return show_leak(win, rep.region, f)
             win.say(str(rep) if isinstance(rep, F.UserError) else f"The fill could not be made: {rep}", "err"); return
-        win._fill_leak = None
-        if new:
-            _commit_new(win, f, "Filled. Shift-click to add more space to this fill; drag across an opening to close it.")
-        else:
-            old = fill_of(win, f["id"])
-            if old is not None:
-                old.clear(); old.update(f)
+        win._fill_leak = None; old = fill_of(win, f["id"])
+        if old is not None:  # (only what a click changes: its name or colour may have been changed meanwhile)
+            old["source"] = f["source"]; old["bridge_nm"] = f.get("bridge_nm", 16.0)
             win.editor.commit(); win.fill_settings.fill(f["id"], force=True); win.say("Fill changed.", "ok")
-        mode = win.clicks.mode
-        if isinstance(mode, FillClick):
-            mode.fid = f["id"]
-    compute_now(win, f, then, "Filling ...")
+        elif new:
+            _commit_new(win, f, "Filled. Shift-click to add more space to this fill; drag across an opening to close it.")
+        if isinstance(win.clicks.mode, FillClick):
+            win.clicks.mode.asked.pop(f["id"], None)
+    compute_now(win, ready, then, "Filling ...")
 
 
 class FillClick(Mode):
@@ -352,23 +401,41 @@ class FillClick(Mode):
 
     def __init__(self, fid=None):
         self.fid = fid; self.lines = []
+        self.asked = {}  # id -> the fill as clicked so far, while its first click is still being worked out
+
+    def _add(self, win, change):
+        """Change the fill of the last click, also when it is not there yet. False: there is none."""
+        fid = self.fid; old = fill_of(win, fid)
+        if fid not in self.asked and (old is None or old["source"].get("kind") != "points"):
+            return False
+
+        def build():
+            now = fill_of(win, fid)
+            if now is None:
+                return None
+            f = json.loads(json.dumps(now)); change(f["source"]); return f
+        _flood_and_keep(win, old or self.asked[fid], new=False, build=build)
+        return True
 
     def click(self, win, fx, fy):
         q = _ground(win, fx, fy)
         if q is None:
             win.say("Click inside the tomogram.", "err"); return True
         win._fill_leak = None
-        shift = bool(QtW.QApplication.keyboardModifiers() & QtC.Qt.ShiftModifier)
-        old = fill_of(win, self.fid) if shift else None
-        if old is not None and old["source"].get("kind") == "points":
-            f = json.loads(json.dumps(old)); f["source"]["points"].append(q)
-            _flood_and_keep(win, f, new=False)
-        else:
+        if QtW.QApplication.keyboardModifiers() & QtC.Qt.ShiftModifier and self._add(win, lambda s: s["points"].append(q)):
+            return True
+        f = F.new_fill({"kind": "points", "points": [q], "walls": "membranes", "lines": list(self.lines)}, name="")
+        self.lines = []; before, self.fid = self.fid, f["id"]; self.asked[f["id"]] = f
+
+        def build():
             n = sum(1 for x in F.fills_of(win.spec) if x["source"].get("kind") == "points") + 1
-            f = F.new_fill({"kind": "points", "points": [q], "walls": "membranes", "lines": list(self.lines)},
-                           name=f"Fill {n} (clicked)")
-            self.lines = []
-            _flood_and_keep(win, f, new=True)
+            f["name"] = f"Fill {n} (clicked)"; return f
+
+        def failed():
+            self.asked.pop(f["id"], None)
+            if self.fid == f["id"]:
+                self.fid = before
+        _flood_and_keep(win, f, new=True, build=build, failed=failed)
         return True
 
     def lined(self, win, line, stroke):
@@ -376,11 +443,7 @@ class FillClick(Mode):
         if a is None or b is None:
             win.say("Draw the line inside the tomogram.", "err"); return True
         seg = [[a[0], a[1]], [b[0], b[1]]]
-        old = fill_of(win, self.fid)
-        if old is not None and old["source"].get("kind") == "points":
-            f = json.loads(json.dumps(old)); f["source"].setdefault("lines", []).append(seg)
-            _flood_and_keep(win, f, new=False)
-        else:  # (before the first click: kept for the next fill)
+        if not self._add(win, lambda s: s.setdefault("lines", []).append(seg)):  # (before the first click: kept for the next fill)
             self.lines.append(seg); win.prev.update()
             win.say("Closing line drawn. Now click in the space it closes.", "ok")
         return True
@@ -436,13 +499,13 @@ class FillBetween(Mode):
         f = F.new_fill({"kind": "between", "a": a, "b": b}, name=f"Between {na} and {p['name']}")
         win.clicks.end()
 
-        def then(mask, rep):
+        def then(f, mask, rep):
             if isinstance(rep, Exception):
                 win.say(str(rep), "err"); return
             if mask is None or not mask.any():
                 win.say("There is no space between those two objects seen from above.", "err"); return
             _commit_new(win, f, "Filled the space between the two objects.")
-        compute_now(win, f, then, "Filling ...")
+        compute_now(win, lambda: f, then, "Filling ...", names={q for q, _n in named({"fills": [f]})})
         return False
 
 
@@ -517,7 +580,7 @@ class FillsPanel(QtW.QWidget):
 
     def sync(self):
         w = self.win; fs = F.fills_of(w.spec or {})
-        sig = json.dumps([[f["id"], f.get("name"), F.colour_of(w.spec, f), bool(f.get("on", True)), F.usable(w.spec, f)]
+        sig = json.dumps([[f["id"], f.get("name"), F.colour_of(w.spec, f), bool(f.get("on", True)), F.usable(w.spec, f), stopped(w, f)]
                           for f in fs], default=str)
         if sig != self._sig:
             self._sig = sig; clear_layout(self.lay); self.rows = {}
@@ -529,7 +592,8 @@ class FillsPanel(QtW.QWidget):
                 sw = QtW.QPushButton(); sw.setFixedSize(16, 16); sw.setToolTip("The fill's colour: click to change it")
                 w._paint(sw, F.colour_of(w.spec, f)); sw.clicked.connect(lambda _=False, fid=f["id"]: self.pick_colour(fid))
                 h.addWidget(sw)
-                nm = QtW.QPushButton((f.get("name") or "Fill") + ("" if F.usable(w.spec, f) else "  (its structure was removed)"))
+                nm = QtW.QPushButton((f.get("name") or "Fill") + ("  (its structure was removed)" if not F.usable(w.spec, f) else
+                                                                       "  (not made)" if stopped(w, f) else ""))
                 nm.setFlat(True); nm.setCheckable(True); nm.setStyleSheet("text-align: left; padding: 3px 6px;")
                 nm.setToolTip("Click to see this fill's settings on the right of the picture")
                 nm.clicked.connect(lambda _=False, fid=f["id"]: select_fill(self.win, fid)); h.addWidget(nm, 1)
@@ -674,7 +738,11 @@ class FillSettings(QtW.QWidget):
             gone.setWordWrap(True); gone.setStyleSheet(DIM); self.form.addRow(gone)
         elif w.st.ren is not None and w.st.ds is not None:
             why = getattr(w.st.ren, "fill_notes", {}).get(F.key_of(w.spec, w.st.ds, f))
-            if why:
+            if stopped(w, f):
+                note = QtW.QLabel("Not made: it was cancelled. A movie still makes it."); note.setWordWrap(True); note.setStyleSheet(DIM)
+                go = QtW.QPushButton("Make them"); go.setToolTip("Make the fills that were cancelled, and show them in the preview")
+                go.clicked.connect(lambda: make_stopped(w)); self.form.addRow(note); self.form.addRow("", go)
+            elif why:
                 note = QtW.QLabel("Not drawn. " + why); note.setWordWrap(True); note.setStyleSheet(DIM); self.form.addRow(note)
         rm = QtW.QPushButton("Delete this fill"); rm.setToolTip("Delete the fill (Edit ▸ Undo brings it back)")
         rm.clicked.connect(self.delete); self.form.addRow("", rm)

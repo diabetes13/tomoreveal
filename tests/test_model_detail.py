@@ -123,7 +123,7 @@ def test_the_window_makes_the_close_up_in_a_thread(window, pdb):
     pump(app, 30); win.frame_store.limit_mb(0)
     win.prev_timer.stop(); win.do_preview(); pump(app)
     k = win.st.ds.id_of(M.key_of(m)); t0 = time.time()
-    while (getattr(win, "_detail_thread", None) is not None or win.prev_timer.isActive()) and time.time() - t0 < 30:
+    while (win.background.busy("detail") or win.prev_timer.isActive()) and time.time() - t0 < 30:
         pump(app, 5); time.sleep(0.02)
     win.prev_timer.stop(); win.do_preview(); pump(app)
     shown = win.st.ren.mesh_of(k)

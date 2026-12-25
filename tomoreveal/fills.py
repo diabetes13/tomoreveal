@@ -36,8 +36,10 @@ WALL_NEAR = 3            # voxels: slices count where walls are this close to th
 WALL_SHARE = 0.5         # ... along this share of its edge
 TOWARDS_WHITE = 0.55     # the default colour: the parent's, this far towards white
 NO_PARENT = "#e0b060"    # without a parent: a warm sand that shows on dark and light (a pale grey vanished)
-CACHE_VERSION = b"bg-fills-1"
+CACHE_VERSION = b"bg-fills-2"
+NOT_MADE = "Not made: cancelled."  # (a reason: the user pressed Cancel while the fills were made)
 OBJECT_GONE = "one of the two objects it lies between is no longer there"
+NONE_THERE = "none of its objects is there now"
 
 
 class Leak(UserError):
@@ -460,9 +462,9 @@ def save_cached(key, mask, report):
         pass  # (a full disk: computed again next time)
 
 
-def rescale(spec, to_point, to_length, to_index):
+def rescale(spec, to_point, to_length, to_index, to_range=None):
     """Positions of every fill moved (parts.rescale_spec and flips): points, lines, polygons and slice ranges (kept in
-    order). Objects switched off by hand are switched on again: the objects are numbered afresh on the new grid."""
+    order). The objects chosen by hand stay: an object keeps its number (object_numbers)."""
     for f in fills_of(spec):
         s = f["source"]
         if s.get("points"):
@@ -472,9 +474,7 @@ def rescale(spec, to_point, to_length, to_index):
         if isinstance(s.get("polygon"), list):
             s["polygon"] = [_xy(to_point, q) for q in s["polygon"]]
         if isinstance(s.get("z"), list) and len(s["z"]) == 2:
-            s["z"] = sorted(to_index(v, "z") for v in s["z"])
-        if isinstance(s.get("objects"), list):
-            s["objects"] = "all"
+            s["z"] = sorted(to_range(s["z"][0], s["z"][1], "z") if to_range is not None else [to_index(v, "z") for v in s["z"]])
 
 
 def _xy(to_point, q):
@@ -551,6 +551,13 @@ def objects_gone(ds, f):
     return s.get("kind") == "between" and _between_ends(ds, s) is None
 
 
+def none_there(ds, f):
+    """A fill of chosen objects of which none is there now (too small at this size): empty, and it says so."""
+    from .object_numbers import there
+    s = f.get("source") or {}; nums, keys = s.get("objects"), s.get("structures") or []
+    return s.get("kind") == "inside" and isinstance(nums, list) and bool(nums) and not there(ds, [(k, n) for k in keys for n in nums])
+
+
 def _between_ends(ds, s):
     """[(structure id, object number)] of the two objects of a "between" fill, or None when one is no longer there (its
     file is switched off, or "Open smaller" or a new threshold left fewer objects)."""
@@ -577,6 +584,8 @@ def compute(spec, ds, f, cancelled=None):
     ends = _between_ends(ds, f["source"]) if f["source"].get("kind") == "between" else None
     if objects_gone(ds, f):
         return None, {"skipped": OBJECT_GONE}
+    if none_there(ds, f):
+        return None, {"skipped": NONE_THERE}
     key = key_of(spec, ds, f)
     hit = load_cached(key, ds.shape)
     if hit is not None:

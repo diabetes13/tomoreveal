@@ -5,6 +5,7 @@ from scipy import ndimage
 
 from tomoreveal import flat_membrane as fm
 from tomoreveal.volumes import FLAT, surface
+from waiting import wait_for_job
 
 
 def curved_sheet(thick=3, noise=1.0, holes=True, seed=0, shape=(40, 120, 120)):
@@ -98,7 +99,7 @@ def test_choose_a_flat_sheet_in_the_window(tmp_path, demo, needs_3d):
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     errs = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errs.append(v)
     try:
-        loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+        win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
         for _ in range(30):
             app.processEvents()
         c = next(c for c in win.info["structures"] if c["name"] == "membrane"); key = c["key"]

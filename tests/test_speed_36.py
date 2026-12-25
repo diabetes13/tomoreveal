@@ -6,6 +6,7 @@ import numpy as np
 
 import tomoreveal as tr
 from tomoreveal import surface_cache
+from waiting import wait_for_job
 
 
 def test_surfaces_come_from_disk_the_second_time(demo):
@@ -167,7 +168,7 @@ def test_open_smaller_in_the_window_and_in_the_project(window):
     p = sb.new_part("focus", target={"class": key, "component": 1}); win.editor.insert(p, "start"); pump(app)
     before = np.array([s.start + s.stop for s in ds._comp_slices(ds.id_of(key), 1)], float) / 2
     from PySide6 import QtCore
-    loop = QtCore.QEventLoop(); win.bin_volume(2); win.worker.finished.connect(loop.quit); loop.exec(); pump(app)
+    win.bin_volume(2); wait_for_job(win.worker); pump(app)
     assert win.st.bin == 2 and win.spec["bin"] == 2
     ds = win.st.ds; q = win.parts_panel.part(p["id"]); cid = q["target"].get("component")
     after = np.array([s.start + s.stop for s in ds._comp_slices(ds.id_of(key), int(cid))], float) / 2
@@ -239,10 +240,10 @@ def test_open_smaller_in_the_window_that_fails_keeps_the_settings(window, monkey
     def broken(*a, **k):
         raise RuntimeError("test: out of memory")
     monkeypatch.setattr(Dataset, "set_segmentation", broken)
-    loop = QtCore.QEventLoop(); win.bin_volume(2); win.worker.finished.connect(loop.quit); loop.exec(); pump(app)
+    win.bin_volume(2); wait_for_job(win.worker); pump(app)
     assert win.st.bin == 1 and json.dumps(win.spec, sort_keys=True) == before and dict(win.st.ds.params) == params
     assert "out of memory" in win.msg_lbl.text()
     monkeypatch.undo()
-    loop = QtCore.QEventLoop(); win.bin_volume(2); win.worker.finished.connect(loop.quit); loop.exec(); pump(app)
+    win.bin_volume(2); wait_for_job(win.worker); pump(app)
     assert win.st.bin == 2 and win.spec["bin"] == 2 and win.parts_panel.part(p["id"])["target"].get("component")
     assert not errs

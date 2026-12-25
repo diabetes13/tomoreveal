@@ -65,6 +65,17 @@ def private_settings(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _clean_settings(private_settings):
+    """Each test starts with the window's first settings (26 Dec 2026: sections one file had folded were folded in the next,
+    whose tests then failed, or not, by the order of the files)."""
+    yield
+    if "PySide6.QtCore" in __import__("sys").modules:
+        from PySide6 import QtCore
+        s = QtCore.QSettings(QtCore.QSettings.IniFormat, QtCore.QSettings.UserScope, "TomoReveal", "TomoReveal")
+        s.clear(); s.setValue("ui/advanced", True); s.sync()
+
+
+@pytest.fixture(autouse=True)
 def free_closed_windows():
     """Delete the windows a test closed. Qt only hides a closed window: each one kept its menus, docks and timers
     (about 70 top-level widgets), and a theme change or a pumped event loop in a later test went through all of them.

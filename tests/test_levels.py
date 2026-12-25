@@ -7,6 +7,7 @@ from tomoreveal import annotations as an
 from tomoreveal import look as lk
 from tomoreveal import storyboard as sb
 from test_tidy_panels import window  # noqa: F401 (fixture)
+from waiting import wait_for_job
 
 
 def pump(win, n=10):
@@ -107,7 +108,7 @@ def test_a_models_chains_bring_the_choices_for_the_others(normal, tmp_path):
     from tomoreveal import models as M
     win = normal; path = str(tmp_path / "m.pdb"); write_pdb(path); gm.add(win, path)
     if win.worker is not None and win.worker.isRunning():
-        loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit); loop.exec()
+        wait_for_job(win.worker)
     pump(win, 30); m = M.models_of(win.spec)[0]; key = M.key_of(m); win.show_step(win.STEP_STRUCTURES); win.select_structure(key); pump(win)
     assert win.levels.hidden("structure") >= 8 and win._others_cb.isHidden() or not win._others_cb.isVisibleTo(win)
     m["look"]["chains"] = ["A"]; win.levels.apply(); pump(win); assert win._others_cb.isVisibleTo(win.inspector)

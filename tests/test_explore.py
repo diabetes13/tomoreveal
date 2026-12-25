@@ -10,6 +10,7 @@ import tomoreveal as tr
 from tomoreveal.common import hex2rgb
 from tomoreveal.explore import grey_slice, readout, slice_image
 from tomoreveal.volumes import Dataset
+from waiting import wait_for_job
 
 
 @pytest.fixture(scope="module")
@@ -69,7 +70,7 @@ def window(tmp_path, demo, needs_3d):
     from tomoreveal.gui import build_gui
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     errors = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errors.append(v)
-    loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
     for _ in range(40):
         app.processEvents()
     assert win.st.ren is not None, "the 3D renderer did not start after loading"
@@ -118,7 +119,7 @@ def test_overlay_follows_a_threshold_change(tmp_path, demo, needs_3d):
     blob = np.exp(-(((z - 24) / 12.0) ** 2 + ((y - 160) / 60.0) ** 2 + ((x - 128) / 50.0) ** 2)).astype("float32")
     feat = str(tmp_path / "demo_tomogram__blob.mrc"); write_mrc(feat, blob, vox)
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
-    loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], feat]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[demo["tomogram"], feat]); wait_for_job(win.worker)
     for _ in range(40):
         app.processEvents()
     ex = win.explore; ex.go(24)

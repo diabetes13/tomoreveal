@@ -5,6 +5,7 @@ import pytest
 
 QtCore = pytest.importorskip("PySide6.QtCore")
 from PySide6 import QtGui, QtWidgets  # noqa: E402
+from waiting import wait_for_job
 
 
 @pytest.fixture
@@ -13,7 +14,7 @@ def window(tmp_path, demo):
     # a temporary settings file (conftest makes IniFormat the default), so the user's own settings are never touched
     QtCore.QSettings.setPath(QtCore.QSettings.IniFormat, QtCore.QSettings.UserScope, str(tmp_path / "settings"))
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
-    loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
     for _ in range(40):
         app.processEvents()
     yield app, win

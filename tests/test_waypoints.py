@@ -10,6 +10,7 @@ import pytest
 import tomoreveal as tr
 from tomoreveal import storyboard as sb
 from tomoreveal import paths
+from waiting import wait_for_job
 
 FOC = [128.0, 160.0, 24.0]
 
@@ -114,7 +115,7 @@ def window(tmp_path, demo, needs_3d):
     from tomoreveal.gui import build_gui
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True)); win.resize(1400, 900)
     errs = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errs.append(v)
-    loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
     for _ in range(30):
         app.processEvents()
     yield app, win, errs

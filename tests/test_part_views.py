@@ -12,6 +12,7 @@ from tomoreveal.volumes import SOFTEN_SIGMA, _keep_thin, surface
 from test_part_effects import two_parts
 from test_structure_settings import surfaces_made
 from test_tidy_panels import pump, window  # noqa: F401 (fixture)
+from waiting import wait_for_job
 
 
 def test_smoothing_keeps_thin_parts_and_small_objects():
@@ -163,17 +164,13 @@ def test_locked_parts_keep_their_view_and_the_window_finds_flipped_objects(windo
     f = sb.new_part("focus", target={"class": key, "component": 1}); win.editor.insert(f, "start"); pump(app)
     lo, hi = ds.target_box({"class": key, "component": 1}, pad=False); nz, ny, nx = ds.shape
     from PySide6 import QtCore
-    loop = QtCore.QEventLoop(); win.flip_volume(("x",)); win.worker.finished.connect(loop.quit)
-    if win.worker.isRunning():
-        loop.exec()
+    win.flip_volume(("x",)); wait_for_job(win.worker)
     pump(app, 40)
     g = win.parts_panel.part(f["id"]); ds = win.st.ds
     lo2, hi2 = ds.target_box({"class": key, "component": g["target"]["component"]}, pad=False)
     assert np.allclose(lo2[0], nx - 1 - hi[0], atol=1) and np.allclose(lo2[1:], lo[1:], atol=1)
     assert win.spec["flip"] == ["x"] and win.data.flip_cb["x"].isChecked()
-    loop = QtCore.QEventLoop(); win.flip_volume(()); win.worker.finished.connect(loop.quit)
-    if win.worker.isRunning():
-        loop.exec()
+    win.flip_volume(()); wait_for_job(win.worker)
     pump(app, 40)
     assert "flip" not in win.spec and not errs, errs
 

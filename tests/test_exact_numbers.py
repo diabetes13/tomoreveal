@@ -10,6 +10,7 @@ import tomoreveal as tr
 from tomoreveal import chimerax as cx, models as M, orient, overlays as ov, pieces as P, surface_styles as ss
 from tomoreveal import storyboard as sb
 from tomoreveal.volumes import write_mrc
+from waiting import wait_for_job
 
 NM = 1.348
 
@@ -92,7 +93,7 @@ def test_the_slices_view_gives_the_typed_depth(files, needs_3d, tmp_path):
     from tomoreveal.explore import readout
     from tomoreveal.gui import build_gui
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
-    loop = QtCore.QEventLoop(); win.load(paths=list(files)); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=list(files)); wait_for_job(win.worker)
     for _ in range(20):
         app.processEvents()
     win.explore.k = 10

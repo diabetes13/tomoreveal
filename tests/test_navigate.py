@@ -10,6 +10,7 @@ QtCore = pytest.importorskip("PySide6.QtCore")
 from PySide6 import QtTest  # noqa: E402
 
 from tomoreveal import gui_navigate  # noqa: E402
+from waiting import wait_for_job
 
 
 @pytest.fixture
@@ -18,7 +19,7 @@ def window(tmp_path, demo, needs_3d):
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     win.resize(1400, 900); win.show()
     errors = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errors.append(v)
-    loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
     pump(app); show_main(app, win)
     yield app, win, errors
     sys.excepthook = old; win.close()

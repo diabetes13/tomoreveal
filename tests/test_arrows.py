@@ -9,6 +9,7 @@ import pytest
 import tomoreveal as tr
 from tomoreveal import annotations as an
 from tomoreveal import storyboard as sb
+from waiting import wait_for_job, until
 
 
 def vesicle_centre(ds):
@@ -152,7 +153,7 @@ def window(tmp_path, demo, needs_3d):
     from tomoreveal.gui import build_gui
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True)); win.resize(1400, 900)
     errs = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errs.append(v)
-    loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
     for _ in range(30):
         app.processEvents()
     win.req = win._main_req(); win.prev_timer.stop(); win.do_preview()
@@ -359,11 +360,7 @@ def test_typing_in_the_list_of_arrows_is_not_interrupted(window):
     s = sb.new_part("slide", seconds=20); win.spec["shots"] = [s]
     a = an.new_arrow([128.0, 160.0, 20.0], parts=[s["id"]]); win.spec["annotations"] = [a]; win.editor.commit(select=s["id"])
     win.show_step(win.STEP_LABELS); win.show(); win.activateWindow(); win.windowHandle().requestActivate()
-    for _ in range(200):
-        app.processEvents()
-        if win.isActiveWindow():
-            break
-    else:
+    if not until(app, win.isActiveWindow, 5):
         pytest.skip("the window could not be made active here")
     win.prev_timer.stop(); win.do_preview(); app.processEvents()
     win.select_label(("ann", a["id"])); app.processEvents()  # 3.7: the list on the left, its settings on the right
@@ -397,11 +394,7 @@ def test_esc_in_the_label_editor_cancels(window):
     a = an.new_arrow([128.0, 160.0, 20.0]); a["label"]["text"] = "old"; win.spec["annotations"] = [a]; win.editor.commit()
     win.prev_timer.stop(); win.do_preview(); app.processEvents()
     win.show(); win.activateWindow(); win.windowHandle().requestActivate()
-    for _ in range(200):
-        app.processEvents()
-        if win.isActiveWindow():
-            break
-    else:
+    if not until(app, win.isActiveWindow, 5):
         pytest.skip("the window could not be made active here")
     win.clicks.start(clk.NewArrow()); n = len(win.editor.history.states); view = dict(win.spec["view"])
     ga.edit_label(win, a["id"]); le = win.label_editor; app.processEvents()

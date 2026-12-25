@@ -16,6 +16,7 @@ from test_model_box_and_colour_parts import _wait
 from test_model_box_drag_and_zoom import _model_window
 from test_models import pdb, studio_with_model, write_pdb  # noqa: F401 (fixtures)
 from test_tidy_panels import pump, window  # noqa: F401 (fixture)
+from waiting import wait_for_job
 
 JUNK = [None, 3, "x", [], {}, -1, 1e9, True, ["A", 5, None], {"q": 1}]
 
@@ -253,9 +254,7 @@ def test_the_window_scrubs_plays_flips_bins_saves_and_reopens(window, pdb, monke
         app.processEvents()
     win.toggle_play() if getattr(win, "playing", False) else None; pump(app)
     for how in (lambda: win.flip_volume(("x",)), lambda: win.bin_volume(2)):
-        loop = QtCore.QEventLoop(); how(); win.worker.finished.connect(loop.quit)
-        if win.worker.isRunning():
-            loop.exec()
+        how(); wait_for_job(win.worker)
         _wait(app, win); pump(app, 10)
         assert {n: win.parts_panel.part(p).get(n) for p in (p1, p2) for n in ("morph", "assemble", "chains_hidden")} == want
         plan = _all_frames(app, win, 12)

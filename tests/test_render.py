@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 import tomoreveal as tr
+from waiting import wait_for_job
 
 
 def _overview(st, spec):
@@ -62,8 +63,7 @@ def test_window_opens_and_loads_demo(demo, needs_3d):
     import argparse
     from tomoreveal.gui import build_gui
     app, win = build_gui(argparse.Namespace(files=[], outdir=os.path.dirname(demo["tomogram"]), headless=True))
-    loop = QtCore.QEventLoop()
-    win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
     for _ in range(40):
         app.processEvents()
     assert win.st.can_show and win.st.ren is not None, "the demo did not load and draw"
@@ -92,10 +92,7 @@ def test_structure_list_follows_each_new_segmentation(demo, tmp_path, needs_3d):
     __import__("sys").excepthook = lambda t, v, tb: errors.append(v)
 
     def wait(start):
-        loop = QtCore.QEventLoop()
-        start(); win.worker.finished.connect(loop.quit)
-        if win.worker.isRunning():  # a quick job can have ended already: nothing would end the loop
-            loop.exec()
+        start(); wait_for_job(win.worker)
         for _ in range(40):
             app.processEvents()
         return [r["name"].text() for r in (win._grid_rows or {}).values()]

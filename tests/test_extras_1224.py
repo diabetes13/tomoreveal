@@ -10,6 +10,7 @@ from tomoreveal import contact_sheet as cs, ready_made as rm, storyboard as sb
 
 QtCore = pytest.importorskip("PySide6.QtCore")
 from test_navigate import pump, window  # noqa: E402,F401 (fixture)
+from waiting import wait_for_job, until
 
 
 @pytest.mark.parametrize("kind", [k for k, _, _ in rm.KINDS])
@@ -45,9 +46,7 @@ def test_in_the_window(window, tmp_path, monkeypatch):
     import tomoreveal.gui_still as gs
     from PIL import Image
     app, win, errors = window; before = json.dumps(win.spec["shots"])
-    loop = QtCore.QEventLoop(); win.ready_acts["tour"].trigger(); win.worker.finished.connect(loop.quit)
-    if win.worker.isRunning():
-        loop.exec()
+    win.ready_acts["tour"].trigger(); wait_for_job(win.worker)
     pump(app, 40)
     assert win.spec["shots"][0]["type"] == "card" and len(win.spec["shots"]) >= 7 and win.spec["return_to_overview"] is False
     monkeypatch.setattr(gs, "ask_sheet", lambda w: str(tmp_path / "sheet.png")); win.prev_timer.stop(); win.do_preview()
@@ -107,9 +106,7 @@ def test_opening_a_project_while_an_empty_part_is_on_screen(window, tmp_path):
     ids = [p["id"] for p in win.spec["shots"]]; assert win.project.save_to(str(path))
     win.spec["shots"].insert(0, sb.new_part("slide_up", tomogram=dict(mode="hidden", opacity=0.4, fade=0.0))); win.editor.commit(); win.prev_timer.stop(); win.do_preview(); pump(app)
     assert win.preflight.state()["parts"] == "warn" or any(r[0] == "parts" and "shows nothing" in r[2] for r in win.preflight.checks())
-    loop = QtCore.QEventLoop(); win.project.open(str(path), ask=False); win.worker.finished.connect(loop.quit)
-    if win.worker.isRunning():
-        loop.exec()
+    win.project.open(str(path), ask=False); wait_for_job(win.worker)
     pump(app, 40)
     assert [p["id"] for p in win.spec["shots"]] == ids and win.project.path == str(path) and win.project.pending is None and not errors
     assert [p["id"] for p in pj.read_project(str(path))["spec"]["shots"]] == ids
@@ -122,10 +119,7 @@ def test_specks_go_from_every_structure_at_once(window, monkeypatch):
     assert gs.speck_size(ds, keys) >= 30
     monkeypatch.setattr(gs, "ask_specks", lambda w, start, note: seen.append((start, note)) or int(n[len(n) // 2]))
     next(a for a in gs.menu_for(win, keys[0]).actions() if a.text() == "Remove specks everywhere...").trigger()
-    for _ in range(200):
-        pump(app, 5)
-        if win._surf_worker is None or not win._surf_worker.isRunning():
-            break
+    assert until(app, lambda: int(win.st.ds.param(k, "min_object_voxels")) == int(n[len(n) // 2]))  # (the surfaces are made again first)
     pump(app, 30); assert seen and all(win.spec["classes"][x]["min_object_voxels"] == int(n[len(n) // 2]) for x in keys)
     assert int(win.st.ds.param(k, "min_object_voxels")) == int(n[len(n) // 2])
     win.editor.undo(); pump(app); assert json.dumps(win.spec["classes"]) == before and not errors

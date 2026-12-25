@@ -8,6 +8,7 @@ import pytest
 import tomoreveal as tr
 from tomoreveal import render
 from tomoreveal.common import UserError
+from waiting import wait_for_job
 
 
 def short_spec(studio):
@@ -153,7 +154,7 @@ def test_replace_question_covers_an_existing_poster(tmp_path, demo, needs_3d, mo
     from tomoreveal.gui import build_gui
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     try:
-        loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+        win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
         for _ in range(30):
             app.processEvents()
         open(str(tmp_path / "movie_poster.png"), "wb").write(b"old poster")  # only the poster is there
@@ -198,7 +199,7 @@ def window(tmp_path, demo, needs_3d, monkeypatch):
     data = {k: shutil.copy(demo[k], str(tmp_path / os.path.basename(demo[k]))) for k in ("tomogram", "labels")}
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path / "movies"), headless=True))
     errs = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errs.append(v)
-    loop = QtCore.QEventLoop(); win.load(paths=[data["tomogram"], data["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[data["tomogram"], data["labels"]]); wait_for_job(win.worker)
     run_for(app, 0.3)
     assert win.st.ren is not None, "the 3D renderer did not start after loading"
     make_short(win); win.name_le.setText("m")
@@ -281,7 +282,7 @@ def test_make_movie_at_once_has_the_new_threshold(window, monkeypatch, tmp_path)
     z, y, x = np.mgrid[0:win.st.ds.shape[0], 0:win.st.ds.shape[1], 0:win.st.ds.shape[2]]
     ball = np.sqrt((z - 20.0) ** 2 + (y - 60.0) ** 2 + (x - 60.0) ** 2)
     p = str(tmp_path / "demo__ball.mrc"); write_mrc(p, np.clip(1 - ball / 15, 0, 1).astype(np.float32), 10.0)
-    loop = QtCore.QEventLoop(); win.load(paths=[p], features=[p]); win.worker.finished.connect(loop.quit); loop.exec(); run_for(app, 0.3)
+    win.load(paths=[p], features=[p]); wait_for_job(win.worker); run_for(app, 0.3)
     make_short(win); ds = win.st.ds; k = next(iter(ds.scores)); key = ds.key_of(k)
     got = drawn_with(win, monkeypatch, lambda: ds.classes[k]["threshold"])
     win._thr_changed(key, 0.8)

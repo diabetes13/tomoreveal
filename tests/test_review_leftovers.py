@@ -10,12 +10,11 @@ from tomoreveal import fills as F, look as lk, project as pj, section as sec, st
 
 QtCore = pytest.importorskip("PySide6.QtCore")
 from test_navigate import pump, window  # noqa: E402,F401 (fixture)
+from waiting import wait_for_job
 
 
 def _wait(app, win, act):
-    loop = QtCore.QEventLoop(); act(); win.worker.finished.connect(loop.quit)
-    if win.worker.isRunning():
-        loop.exec()
+    act(); wait_for_job(win.worker)
     pump(app, 40)
 
 

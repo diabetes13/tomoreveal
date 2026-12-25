@@ -11,6 +11,7 @@ import pytest
 import tomoreveal as tr
 from tomoreveal import look as lk
 from tomoreveal import storyboard as sb
+from waiting import wait_for_job
 
 SIZE = (320, 180)
 
@@ -79,7 +80,7 @@ def win(tmp_path, demo, needs_3d, monkeypatch):
     from tomoreveal.gui import build_gui
     app, w = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     errs = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errs.append(v)
-    loop = QtCore.QEventLoop(); w.load(paths=[demo["tomogram"], demo["labels"]]); w.worker.finished.connect(loop.quit); loop.exec()
+    w.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(w.worker)
     for _ in range(30):
         app.processEvents()
     w.prev_timer.stop(); w.frame_store.limit_mb(0)  # these tests count what is drawn (kept frames: test_frame_store_37)

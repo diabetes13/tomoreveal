@@ -10,6 +10,7 @@ QtCore = pytest.importorskip("PySide6.QtCore")
 
 from tomoreveal import flat_process as fp  # noqa: E402
 from tomoreveal.volumes import FLAT, SURFACES  # noqa: E402
+from waiting import wait_for_job
 
 
 @pytest.fixture
@@ -23,15 +24,15 @@ def app_win(tmp_path, needs_3d, monkeypatch):
 
 
 def load(app, w, paths):
-    loop = QtCore.QEventLoop(); w.load(paths=paths); w.worker.finished.connect(loop.quit); loop.exec()
+    w.load(paths=paths); wait_for_job(w.worker)
     for _ in range(30):
         app.processEvents()
 
 
 def test_cancel_loading_changes_nothing(app_win, demo):
     app, w, errs = app_win
-    loop = QtCore.QEventLoop(); w.load(paths=[demo["tomogram"], demo["labels"]]); w.worker.finished.connect(loop.quit)
-    w.cancel_job(); loop.exec()
+    w.load(paths=[demo["tomogram"], demo["labels"]])
+    w.cancel_job(); wait_for_job(w.worker)
     for _ in range(30):
         app.processEvents()
     assert "Cancelled" in w.msg_lbl.text() and not w.busy

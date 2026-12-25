@@ -12,6 +12,7 @@ from tomoreveal import storyboard as sb
 from tomoreveal.common import hex2rgb
 
 from test_tidy_panels import pump, window  # noqa: F401 (fixture)
+from waiting import wait_for_job
 
 SIZE = (480, 270)
 
@@ -386,7 +387,7 @@ def test_the_window_says_once_that_voxels_hold_no_number(window, demo, tmp_path)
     from PySide6 import QtCore
     from tomoreveal.volumes import load_volume, write_mrc
     app, win, errs = window; t = np.array(load_volume(demo["tomogram"])[0]); t[:, :20] = np.nan; write_mrc(str(tmp_path / "gaps.mrc"), t, 10.0)
-    loop = QtCore.QEventLoop(); win.load(paths=[str(tmp_path / "gaps.mrc")]); win.worker.finished.connect(loop.quit); loop.exec(); pump(app)
+    win.load(paths=[str(tmp_path / "gaps.mrc")]); wait_for_job(win.worker); pump(app)
     assert "gaps.mrc hold no number" in win.msg_lbl.text(), win.msg_lbl.text()
     win.say(""); win.apply_info(win.st.info()); assert "hold no number" not in win.msg_lbl.text() and not errs, errs
 

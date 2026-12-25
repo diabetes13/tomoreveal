@@ -9,6 +9,7 @@ from PySide6 import QtWidgets  # noqa: E402
 
 from tomoreveal import storyboard as sb  # noqa: E402
 from tomoreveal.volumes import load_volume, write_mrc  # noqa: E402
+from waiting import wait_for_job
 
 
 def pump(app, n=30):
@@ -20,7 +21,7 @@ def open_window(tmp_path, paths):
     from tomoreveal.gui import build_gui
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     win.resize(1400, 900)
-    loop = QtCore.QEventLoop(); win.load(paths=paths); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=paths); wait_for_job(win.worker)
     pump(app)
     assert win.st.ren is not None, "the 3D renderer did not start after loading"
     win.tabs.setCurrentIndex(win.TAB_MOVIE); win.do_preview(); pump(app)
@@ -115,10 +116,7 @@ def test_notes_follow_the_new_plan(tmp_path, demo, needs_3d):
         note = win.parts_panel.rows[pid]["note"]
         src = key.split("#")[0]
         for on, expect in ((False, "left out"), (True, "")):
-            loop = QtCore.QEventLoop()
-            win.data.switch(src, on); win.worker.finished.connect(loop.quit)
-            if win.worker.isRunning():
-                loop.exec()
+            win.data.switch(src, on); wait_for_job(win.worker)
             pump(app); win.do_preview(); pump(app)
             note = win.parts_panel.rows[pid]["note"]
             assert (expect in note.text()) if expect else note.text() == "", (on, note.text())

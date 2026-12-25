@@ -24,6 +24,7 @@ def test_short_names_of_the_users_files():
 
 QtCore = pytest.importorskip("PySide6.QtCore")
 from PySide6 import QtWidgets  # noqa: E402
+from waiting import wait_for_job
 
 INTERACTIVE = (QtWidgets.QAbstractButton, QtWidgets.QComboBox, QtWidgets.QAbstractSlider, QtWidgets.QAbstractSpinBox,
                QtWidgets.QLineEdit, QtWidgets.QPlainTextEdit)
@@ -34,7 +35,7 @@ def window(tmp_path, demo):
     from tomoreveal.gui import build_gui
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     errs = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errs.append(v)
-    loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
     for _ in range(40):
         app.processEvents()
     if win.st.ren is None:

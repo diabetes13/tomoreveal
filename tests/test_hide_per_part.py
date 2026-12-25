@@ -6,6 +6,7 @@ import tomoreveal as tr
 from tomoreveal import storyboard as sb
 
 from test_tidy_panels import pump, window  # noqa: F401 (fixture)
+from waiting import wait_for_job
 
 
 def _frames_of(plan, pid):
@@ -65,9 +66,9 @@ def test_eyes_hide_in_the_selected_part_and_undo(window, tmp_path):
     path = str(tmp_path / "p.tomoreveal"); assert win.project.save_to(path)
     win.spec["shots"][1].pop("each")
     from PySide6 import QtCore
-    loop = QtCore.QEventLoop(); win.project.open(path)
+    win.project.open(path)
     if win.worker is not None and win.worker.isRunning():
-        win.worker.finished.connect(loop.quit); loop.exec()
+        wait_for_job(win.worker)
     pump(app)
     assert win.spec["shots"][1]["each"] == {k: "hide"}
     win.select_part(win.spec["shots"][1]["id"]); win.vis_scope.combo.setCurrentIndex(1); win.vis_scope.combo.activated.emit(1); pump(app)

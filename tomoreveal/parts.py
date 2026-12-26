@@ -320,8 +320,8 @@ def rescale_spec(spec, to_point, to_length, to_index, shape=None, to_range=None)
             if isinstance(anc, dict) and anc.get("xyz") is not None:
                 anc["xyz"] = pt(anc["xyz"])
     for v in [spec.get("view")] + [p.get("view") for p in spec.get("shots", [])]:
-        if isinstance(v, dict) and v.get("pan") is not None:
-            v["pan"] = pt(v["pan"])
+        if isinstance(v, dict) and v.get("pan") is not None:  # (M-01: a shift, so the difference of two points)
+            v["pan"] = [a - b for a, b in zip(pt(v["pan"]), pt([0.0, 0.0, 0.0]))]
         if isinstance(v, dict) and v.get("pivot") is not None:  # (free rotation)
             v["pivot"] = pt(v["pivot"])
     for p in spec.get("shots", []):

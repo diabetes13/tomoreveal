@@ -23,6 +23,20 @@ Projects with a look, a background or a structure style that 3.14 does not have,
 mouse, need this version or later: 3.14 opened them and drew something else without a word. 3.15.0 refuses them too, because
 it does not know these new names. Projects without them still open in 3.14 and 3.15.0.
 
+- **Exporting and importing parts (2026-12-26)**, the sixth and last part of the fixes from that review:
+  - **Cuts** from a parts file apply to the imported parts only; before, they cut the other parts too. Your own cuts of the
+    whole movie stay off in the imported parts. A cut that a part left behind moves stands where it stood. An imported
+    cross-section has a cut of its own. Into its own project, a part has each cut and arrow once, not twice.
+  - **Models**: only those that the exported parts show go into the file. They are hidden in the parts that were there, and
+    yours in the imported ones. Their colours, forms and places are kept in another project, and a model that follows another
+    still does. A model is never matched to a structure of the same name any more.
+  - **Single objects** (close-ups, paths, arrows): the file says how many voxels an object has and where it is. If the object
+    with that number is another one here, the part shows none, and a message asks you to choose it again; before, it could show
+    another object. Parts made with the volume flipped another way: a question comes first.
+  - **Groups**: exported parts keep the speed of their group, in a group of their own.
+  - **Relative to the clip box** no longer shifts a view that was not shifted.
+  - After **Export parts…**, a message says what is not in the file: fills, and what a part takes over from earlier ones.
+  - Older versions can read the new files, but not what is new in them: groups, the object check and the flip.
 - **The window says what it does (2026-12-26)**, the fifth part of the fixes from that review:
   - **After Undo and Redo** the settings of a cut and of a fill show the values they have again. They kept the undone number,
     and changing the box beside it wrote it back.

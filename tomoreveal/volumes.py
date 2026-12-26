@@ -619,6 +619,11 @@ class Dataset:
         return self._lev[key]
 
     # connected objects inside a structure, for click-to-focus
+    def in_file(self, k):
+        """(a function (z0, z1) -> structure k's voxels in those slices of its file, the file's shape); shown flipped or smaller."""
+        arr = self._files[k][0]; sc = self.scores.get(k)
+        return ((lambda z0, z1: arr[z0:z1] >= sc["thr"] * sc["scale"]) if sc else (lambda z0, z1: arr[z0:z1] == self._labels[k][1])), arr.shape
+
     def components(self, k):
         ds = self.frozen()
         if k not in ds._comp:
@@ -627,9 +632,7 @@ class Dataset:
                 lbl, _ = ndimage.label(ds.mask(k, ds.bbox[k]), structure=np.ones((3, 3, 3), bool))
             else:  # (plan S-4: numbered as in the file)
                 from .object_numbers import shown_labels
-                arr, b = ds._files[k]; sc = ds.scores.get(k)
-                inside = (lambda z0, z1: arr[z0:z1] >= sc["thr"] * sc["scale"]) if sc else (lambda z0, z1: arr[z0:z1] == ds._labels[k][1])
-                lbl = shown_labels(inside, arr.shape, ds.bbox[k], b, ds.flip)
+                inside, shape = ds.in_file(k); lbl = shown_labels(inside, shape, ds.bbox[k], ds._files[k][1], ds.flip)
             ds._comp[k] = (lbl, ndimage.find_objects(lbl), np.bincount(lbl.ravel()))
         return ds._comp[k]
 

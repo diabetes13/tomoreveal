@@ -7,14 +7,14 @@ THREE = np.ones((3, 3, 3), bool)
 DEPTH = 32  # slices labelled at a time
 
 
-def file_labels(inside, shape, view):
-    """The labels ndimage.label gives for the whole file, at the voxels view (3 slices, step > 0) only. inside(z0, z1): the
-    structure's voxels in those slices of the file. In slabs joined at their borders, so the whole file is never held."""
+def _numbered(inside, nz, take):
+    """The numbers ndimage.label gives for the whole file, worked out in slabs joined at their borders, so the whole file is
+    never held. take(z0, labels) -> what to keep of a slab, in slab numbers. Returns ({slab number: number}, [what was kept])."""
     from scipy import ndimage
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
-    zs = np.arange(*view[0].indices(shape[0])); outs, pairs, top, prev = [], [], 0, None
-    for z0 in range(0, shape[0], DEPTH):
+    outs, pairs, top, prev = [], [], 0, None
+    for z0 in range(0, nz, DEPTH):
         lab, n = ndimage.label(inside(z0, z0 + DEPTH), structure=THREE); lab[lab > 0] += top
         if prev is not None and n:
             p = np.pad(prev, 1); a = lab[0]
@@ -23,12 +23,57 @@ def file_labels(inside, shape, view):
                     q = p[dy:dy + a.shape[0], dx:dx + a.shape[1]]; t = (a > 0) & (q > 0)
                     if t.any():
                         pairs.append(np.unique(np.c_[q[t], a[t]], axis=0))
-        outs.append(lab[zs[(zs >= z0) & (zs < z0 + DEPTH)] - z0][:, view[1], view[2]].copy()); prev = lab[-1].copy(); top += n
+        outs.append(take(z0, lab)); prev = lab[-1].copy(); top += n
     e = np.vstack(pairs) if pairs else np.zeros((0, 2), int)
     _, c = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(top + 1, top + 1)), directed=False)
     first = np.full(c.max() + 1, top + 1); np.minimum.at(first, c, np.arange(top + 1))
     order = np.empty(len(first), np.int32); order[np.argsort(first)] = np.arange(len(first))
-    return order[c][np.concatenate(outs)]
+    return order[c], outs
+
+
+def file_labels(inside, shape, view):
+    """The labels ndimage.label gives for the whole file, at the voxels view (3 slices, step > 0) only. inside(z0, z1): the
+    structure's voxels in those slices of the file."""
+    zs = np.arange(*view[0].indices(shape[0]))
+    number, outs = _numbered(inside, shape[0], lambda z0, lab: lab[zs[(zs >= z0) & (zs < z0 + DEPTH)] - z0][:, view[1], view[2]].copy())
+    return number[np.concatenate(outs)]
+
+
+def file_facts(inside, shape):
+    """[voxels, sum of x, sum of y, sum of z] (4, objects + 1) of every object of the file, by its number."""
+    def take(z0, lab):
+        v = np.nonzero(lab); n = lab[v]
+        if not len(n):
+            return np.zeros(0, int), np.zeros((4, 0))
+        lo = int(n.min()); n = n - lo
+        sums = [np.bincount(n), *(np.bincount(n, weights=v[a] + (z0 if a == 0 else 0)) for a in (2, 1, 0))]
+        return lo + np.arange(len(sums[0])), np.array(sums, float)
+    number, outs = _numbered(inside, shape[0], take)
+    at = number[np.concatenate([i for i, _s in outs])]; sums = np.concatenate([s for _i, s in outs], axis=1)
+    return np.array([np.bincount(at, weights=s, minlength=int(number.max()) + 1) for s in sums])
+
+
+def facts(ds, key, ns):
+    """{n: [voxels, [x, y, z] of its centre]} of these objects of a structure, in its file (full size, not flipped): what tells
+    whether an object is the same one in another project (E-10). Numbers that are not there are left out."""
+    k = ds.id_of(key); ns = sorted({int(n) for n in ns if int(n) > 0}); ds = ds.frozen()
+    if k is None or not ns or ds.bbox.get(k) is None:
+        return {}
+    if ds._files.get(k) is None:
+        lab, objs, counts = ds.components(k); got = {}
+        for n in ns:
+            if n <= len(objs) and objs[n - 1] is not None:
+                v = np.nonzero(lab[objs[n - 1]] == n)
+                got[n] = [int(counts[n]), [float(v[a].mean()) + objs[n - 1][a].start + ds.bbox[k][a].start for a in (2, 1, 0)]]
+    else:
+        inside, shape = ds.in_file(k); t = file_facts(inside, shape)
+        got = {n: [int(t[0, n]), [float(t[a, n] / t[0, n]) for a in (1, 2, 3)]] for n in ns if n < t.shape[1] and t[0, n] > 0}
+    return {n: [v, [round(x, 2) for x in c]] for n, (v, c) in got.items()}
+
+
+def same_object(a, b):
+    """Whether two facts are of the same object (the centre to 0.01 voxel, and its rounding)."""
+    return bool(a and b) and int(a[0]) == int(b[0]) and all(abs(float(x) - float(y)) < 0.015 for x, y in zip(a[1], b[1]))
 
 
 def shown_labels(inside, shape, box, b, flip):

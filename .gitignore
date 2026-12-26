@@ -34,3 +34,15 @@ handoff/
 
 # Benchmark results (asv)
 .asv/
+
+# Planning files and working notes: kept on the computer, never published
+/CLAUDE.md
+/PLAN-*.md
+/NOTES-*.md
+/REVIEW-*.md
+/QC-REPORT-*.md
+/plan-*/
+/docs/dev/handoff.md
+/docs/dev/plan-*.md
+/docs/dev/*-answers.md
+/docs/dev/*-survey.md

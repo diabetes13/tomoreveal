@@ -205,6 +205,23 @@ def test_the_window_says_so_and_can_switch(window, tmp_path):
     assert win.info["dims"] == [60, 60, 60] and win.spec["equal_voxels"] == [3.0, 1.0, 1.0] and not errs
 
 
+def test_the_shape_changes_without_closing_the_renderer_in_the_worker(window, tmp_path, monkeypatch):
+    """26 Dec 2026: "Treat the voxels as cubes" closed the 3D window in the worker thread. Its drawing context was still in
+    use on the window's thread, and about one run in ten of the test above ended in a segmentation fault."""
+    import threading
+    from tomoreveal.render import Renderer
+    app, win, errs = window; t, lab = ball_files(tmp_path)
+    for key in [s["key"] for s in win.st.seg_sources] + ["file:" + p for p in win.st.tomo_files]:
+        job(app, win, lambda key=key: win.data.run(lambda log: win.st.remove_source(key, log=log, make_renderer=False)))
+    job(app, win, lambda: win.data.add_files([t, lab])); closed, draws = [], []; close, draw = Renderer.close, Renderer.draw
+    monkeypatch.setattr(Renderer, "close", lambda self: (closed.append(threading.current_thread() is threading.main_thread()), close(self))[1])
+    monkeypatch.setattr(Renderer, "draw", lambda self, *a, **k: (draws.append(win.busy), draw(self, *a, **k))[1])
+    for shape in ((20, 60, 60), (60, 60, 60)):
+        old = win.st.ren; job(app, win, win.data.cubes_cb.click)
+        assert win.st.ren is not old and win.st.ren.shape == shape  # made again, for the new shape
+    assert closed == [True, True] and draws and not any(draws) and not errs
+
+
 def test_the_methods_text_says_so(tmp_path):
     from tomoreveal import methods
     t, lab = ball_files(tmp_path); st = tr.Studio(headless=True); info = st.add_files([t, lab], log=quiet, make_renderer=False)

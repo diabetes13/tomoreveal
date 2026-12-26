@@ -12,6 +12,10 @@ Brought in from `free-rotation` after 3.15.0: steps, models per part, groups of 
 - A duplicate gets copies of the arrows and texts of its part; those shown through several parts show in the copy as well.
 - While a movie is made or files are read, **New**, **Open**, **Import parts** and added files say what has to end first.
 
+**Fixed (2026-12-26): a rare crash with "Treat the voxels as cubes".** Now and then the program was gone without a message
+after this box was switched on or off. The 3D picture was closed in the background while the window still used it; the
+window now closes it itself, as it already did for a flip and for another size.
+
 **What older projects notice:** a **Hold** right after another part now goes on with that part's last picture. After a
 push-in or a zoom-in to a model it stays zoomed in and keeps the model (it zoomed back out), and it keeps the choices the
 part before it made for the labels (legend, scale bar and so on). Give the Hold its own view or label choices to change

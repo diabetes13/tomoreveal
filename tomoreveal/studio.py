@@ -658,7 +658,8 @@ class Studio:
         was, self.as_stored = self.cubes, bool(on)
         if self.unequal and was == self.as_stored:
             return self.info()
-        self._drop_renderer()
+        self._stale = True  # the renderer is made again on the window's thread, never here: closed in the worker, Mesa went on
+        # with the freed drawing context, and now and then the program was gone (exit 139; benchmarks/window_closed_in_thread.py)
         log("changing the shape of the voxels and building 3D surfaces ...")
         return self._update(log, make_renderer)
 

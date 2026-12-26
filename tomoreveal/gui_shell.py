@@ -21,7 +21,8 @@ STEPS = (("data", "Data", "Load a tomogram, a segmentation, or both"),
          ("labels", "Labels", "Legend, scale bar, title, captions, arrows and text"),
          ("make", "Make movie", "Choose what the movie is for, then make it"))
 STEP_DATA, STEP_STRUCTURES, STEP_MOVIE, STEP_LOOK, STEP_LABELS, STEP_MAKE = range(6)
-RAIL_W = 96
+RAIL_W = 88    # (with the gap at its left 96, as in the design)
+GAP = 8        # between the panes, and round them (design: space-2)
 PANEL_W = 360   # left panel and inspector (Q2: 360 px each on the user's screen)
 LOAD_FIRST = "Load data first"
 
@@ -44,11 +45,12 @@ class RailButton(QtW.QToolButton):
         from PySide6 import QtGui as QtG
         p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing)
         text = "✓" if self.badge == "done" else "!" if self.badge == "attention" else str(self.badge)
-        col = {"done": self.palette().highlight().color(), "attention": QtG.QColor("#b8860b")}.get(self.badge, QtG.QColor("#d0453a"))
+        from . import gui_tokens as tk
+        col = {"done": QtG.QColor(tk.colour("secondary-container", is_dark())), "attention": QtG.QColor("#b8860b")}.get(self.badge, QtG.QColor("#d0453a"))
         f = QtG.QFont(self.font()); f.setPointSizeF(max(6.5, f.pointSizeF() * 0.75)); f.setBold(True); p.setFont(f)
         w = max(16, QtG.QFontMetrics(f).horizontalAdvance(text) + 8); r = QtC.QRectF(self.width() - w - 6, 4, w, 16)
         p.setPen(QtG.QPen(self.palette().window().color(), 2)); p.setBrush(col); p.drawRoundedRect(r, 8, 8)
-        p.setPen(QtG.QColor("#ffffff")); p.drawText(r, QtC.Qt.AlignCenter, text); p.end()
+        p.setPen(QtG.QColor(tk.colour("on-surface-variant", is_dark())) if self.badge == "done" else QtG.QColor("#ffffff")); p.drawText(r, QtC.Qt.AlignCenter, text); p.end()
 
 
 class Steps(QtC.QObject):
@@ -59,11 +61,17 @@ class Steps(QtC.QObject):
     def __init__(self, parent):
         super().__init__(parent)
         self.rail = QtW.QWidget(); self.rail.setObjectName("rail"); self.rail.setFixedWidth(RAIL_W)
-        rl = QtW.QVBoxLayout(self.rail); rl.setContentsMargins(4, 8, 4, 8); rl.setSpacing(4)
+        rl = QtW.QVBoxLayout(self.rail); rl.setContentsMargins(0, 8, GAP, 8); rl.setSpacing(4)
         self.group = QtW.QButtonGroup(self); self.group.setExclusive(True)
         self.buttons, self.texts, self.tips, self._shown = [], [], [], []
         self.panel = QtW.QWidget(); self.panel.setObjectName("left_panel")
-        pl = QtW.QVBoxLayout(self.panel); pl.setContentsMargins(0, 0, 0, 0); pl.setSpacing(4)
+        pl = QtW.QVBoxLayout(self.panel); pl.setContentsMargins(4, 10, 4, 10); pl.setSpacing(4)
+        head = QtW.QHBoxLayout(); head.setContentsMargins(10, 0, 10, 0)  # the open step's name, as in the design
+        self.head = QtW.QLabel(""); self.head.setObjectName("step_title"); self.count_lbl = QtW.QLabel(""); self.count_lbl.setObjectName("step_count")
+        f = self.head.font(); f.setWeight(f.Weight.Light); f.setPointSizeF(f.pointSizeF() * 1.9); self.head.setFont(f)  # large and light
+        from .gui_theme import figures
+        self.count_lbl.setFont(figures(self.count_lbl.font()))
+        head.addWidget(self.head, 1); head.addWidget(self.count_lbl); pl.addLayout(head)
         self.stack = QtW.QStackedWidget(); pl.addWidget(self.stack, 1)
         self.next_btn = QtW.QPushButton(""); self.next_btn.setObjectName("next_step"); pl.addWidget(self.next_btn)
         from .gui_theme import variant
@@ -93,7 +101,7 @@ class Steps(QtC.QObject):
         out = []
         for _ in STEPS:
             scroll = QtW.QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(QtW.QFrame.NoFrame)
-            page = QtW.QWidget(); lay = QtW.QVBoxLayout(page); scroll.setWidget(page)
+            page = QtW.QWidget(); lay = QtW.QVBoxLayout(page); scroll.setWidget(page); page.setAutoFillBackground(False)
             lay.setSizeConstraint(QtW.QLayout.SetMinimumSize)  # grow and scroll rather than squash rows together
             self.stack.addWidget(scroll); out.append((page, lay))
         return out
@@ -138,6 +146,7 @@ class Steps(QtC.QObject):
         if i == self._current:
             return
         self._current = i; self.stack.setCurrentIndex(i); self._sync_next()
+        self.head.setText(self.texts[i]); self.count_lbl.setText(f"{i + 1} of {len(self.texts)}")
         self.currentChanged.emit(i)
 
     def _clicked(self, i):
@@ -223,12 +232,15 @@ def build_frame(win, steps, stage, inspector, timeline):
     whole width (Q1). Splitters between the panes and above the timeline."""
     central = QtW.QWidget(); v = QtW.QVBoxLayout(central); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(0)
     win.app_bar = AppBar(win); v.addWidget(win.app_bar)
-    vsplit = QtW.QSplitter(QtC.Qt.Vertical); vsplit.setChildrenCollapsible(False); v.addWidget(vsplit, 1)
+    vsplit = QtW.QSplitter(QtC.Qt.Vertical); vsplit.setChildrenCollapsible(False)
+    room = QtW.QVBoxLayout(); room.setContentsMargins(GAP, 0, GAP, GAP); room.addWidget(vsplit); v.addLayout(room, 1)
     top = QtW.QWidget(); h = QtW.QHBoxLayout(top); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(0)
     h.addWidget(steps.rail)
     hsplit = QtW.QSplitter(QtC.Qt.Horizontal); hsplit.setChildrenCollapsible(False); h.addWidget(hsplit, 1)
     hsplit.addWidget(steps.panel); hsplit.addWidget(stage); hsplit.addWidget(inspector)
     hsplit.setStretchFactor(0, 0); hsplit.setStretchFactor(1, 1); hsplit.setStretchFactor(2, 0)
     vsplit.addWidget(top); vsplit.addWidget(timeline); vsplit.setStretchFactor(0, 1); vsplit.setStretchFactor(1, 0)
+    for sp in (hsplit, vsplit):
+        sp.setHandleWidth(GAP)
     win.setCentralWidget(central); win.hsplit, win.vsplit = hsplit, vsplit
     return central

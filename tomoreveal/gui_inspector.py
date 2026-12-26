@@ -20,7 +20,7 @@ from .gui_theme import DIM
 
 
 def _scrolled(w):
-    s = QtW.QScrollArea(); s.setWidgetResizable(True); s.setFrameShape(QtW.QFrame.NoFrame); s.setWidget(w)
+    s = QtW.QScrollArea(); s.setWidgetResizable(True); s.setFrameShape(QtW.QFrame.NoFrame); s.setWidget(w); w.setAutoFillBackground(False)
     return s
 
 
@@ -31,9 +31,9 @@ class Inspector(QtW.QStackedWidget):
         super().__init__(); self.win = win; self.setObjectName("inspector"); self.pages = {}
         self.setVisible(False)
         for key in self.PAGES:
-            page = QtW.QWidget(); v = QtW.QVBoxLayout(page); v.setContentsMargins(6, 6, 6, 6); v.setSpacing(6)
+            page = QtW.QWidget(); v = QtW.QVBoxLayout(page); v.setContentsMargins(10, 12, 6, 12); v.setSpacing(6)
             head = QtW.QLabel(""); head.setObjectName("inspector_title"); head.setWordWrap(True)
-            f = head.font(); f.setBold(True); f.setPointSizeF(f.pointSizeF() * 1.1); head.setFont(f)
+            f = head.font(); f.setBold(True); f.setPointSizeF(f.pointSizeF() * 1.25); head.setFont(f)
             sub = QtW.QLabel(""); sub.setStyleSheet(DIM); sub.setWordWrap(True)
             body = QtW.QWidget(); bl = QtW.QVBoxLayout(body); bl.setContentsMargins(0, 0, 0, 0)
             v.addWidget(head); v.addWidget(sub); v.addWidget(body); v.addWidget(win.levels.note(key)); v.addStretch(1)

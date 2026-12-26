@@ -56,7 +56,7 @@ def test_icons_follow_the_theme(window):
     win.set_theme("dark"); pump(app); dark = colour_of(b)
     assert near(light, tk.colour("on-surface-variant", False)) and near(dark, tk.colour("on-surface-variant", True))
     win.set_theme("light"); pump(app)
-    t = win.purposes.tiles["talk"]; assert t.corner() == 16
-    t.setDown(True); assert t.corner() == 8  # the pressed corner (design)
+    t = win.purposes.tiles["talk"]; assert t.corner() == 6
+    t.setDown(True); assert t.corner() == 3  # the pressed corner (design)
     t.setDown(False)
     assert not errs, errs

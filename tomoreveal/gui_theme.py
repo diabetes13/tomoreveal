@@ -63,14 +63,20 @@ def dark_palette():
 
 STYLE = """
 QWidget#app_bar, QWidget#rail { background: %(surface-container)s; }
-QWidget#stage { background: %(stage)s; }
+QWidget#stage { background: %(stage)s; border-radius: 8px; }
+Preview { background: %(stage)s; color: %(on-stage)s; }
+QWidget#left_panel, QStackedWidget#inspector, QWidget#timeline { background: %(surface)s; border: 1px solid %(outline-variant)s; border-radius: 8px; }
+QScrollArea, QScrollArea > QWidget#qt_scrollarea_viewport { background: transparent; }
+QSplitter::handle { background: transparent; }
+QLabel#step_count { color: %(on-surface-variant)s; }
 QToolTip { background: %(inverse-surface)s; color: %(surface)s; border: 0px; padding: 4px 8px; border-radius: 4px; }
 QPushButton { color: %(on-surface)s; background: %(surface-container-low)s; border: 1px solid %(outline-variant)s;
-              border-radius: 8px; padding: 4px 12px; min-height: 20px; }
+              border-radius: 4px; padding: 4px 12px; min-height: 20px; }
 QPushButton:hover { background: %(surface-container-hover)s; }
 QToolButton#levels_note { color: %(primary)s; background: transparent; border: 0px; padding: 6px 4px; text-align: left; }
-QToolButton#levels_note:hover { text-decoration: underline; }
-QPushButton:pressed { background: %(surface-pressed)s; border-radius: 6px; }
+QToolButton#levels_note { color: %(on-surface-variant)s; text-decoration: underline; }
+QToolButton#levels_note:hover { color: %(on-surface)s; }
+QPushButton:pressed { background: %(surface-pressed)s; border-radius: 3px; }
 QPushButton:checked { background: %(secondary-container)s; color: %(on-secondary-container)s; border-color: %(primary)s; }
 QPushButton:disabled { color: %(disabled-content)s; background: %(disabled-container)s; border-color: %(disabled-container)s; }
 QPushButton:flat { background: transparent; border: 0px; color: %(primary)s; }
@@ -78,20 +84,20 @@ QPushButton:flat:hover { background: %(surface-hover)s; }
 QPushButton:flat:checked { background: %(secondary-container)s; color: %(on-secondary-container)s; }
 QPushButton:flat:pressed { background: %(surface-pressed)s; }
 QPushButton:flat:disabled { color: %(disabled-content)s; background: transparent; }
-QPushButton[variant="filled"] { background: %(primary)s; color: %(on-primary)s; border: 0px; border-radius: 18px;
+QPushButton[variant="filled"] { background: %(primary)s; color: %(on-primary)s; border: 0px; border-radius: 5px;
                                 min-height: 28px; padding: 6px 20px; font-weight: 600; }
 QPushButton[variant="filled"]:hover { background: %(primary-hover)s; }
-QPushButton[variant="filled"]:pressed { background: %(primary-pressed)s; border-radius: 8px; }
+QPushButton[variant="filled"]:pressed { background: %(primary-pressed)s; border-radius: 3px; }
 QPushButton[variant="filled"]:disabled { background: %(disabled-container)s; color: %(disabled-content)s; }
 QPushButton[variant="tonal"] { background: %(secondary-container)s; color: %(on-secondary-container)s; border: 0px;
-                               border-radius: 18px; min-height: 28px; padding: 6px 16px; }
+                               border-radius: 5px; min-height: 28px; padding: 6px 16px; }
 QPushButton[variant="tonal"]:hover { background: %(secondary-container-hover)s; }
-QPushButton[variant="tonal"]:pressed { background: %(secondary-container-pressed)s; border-radius: 8px; }
+QPushButton[variant="tonal"]:pressed { background: %(secondary-container-pressed)s; border-radius: 3px; }
 QPushButton[variant="tonal"]:disabled { background: %(disabled-container)s; color: %(disabled-content)s; }
-QPushButton[hero="true"] { min-height: 44px; border-radius: 26px; padding: 6px 28px; }
-QPushButton[hero="true"]:pressed { border-radius: 12px; }
+QPushButton[hero="true"] { min-height: 44px; border-radius: 6px; padding: 6px 28px; }
+QPushButton[hero="true"]:pressed { border-radius: 5px; }
 QToolButton { color: %(on-surface)s; background: %(surface-container-low)s; border: 1px solid %(outline-variant)s;
-              border-radius: 8px; padding: 2px 6px; }
+              border-radius: 4px; padding: 2px 6px; }
 QToolButton:hover { background: %(surface-container-hover)s; }
 QToolButton:pressed { background: %(surface-pressed)s; }
 QToolButton:checked { background: %(secondary-container)s; color: %(on-secondary-container)s; border-color: %(primary)s; }
@@ -103,23 +109,25 @@ QToolButton[autoRaise="true"]:disabled { background: transparent; }
 QToolButton[popupMode="2"] { padding-right: 18px; }
 QToolButton::menu-indicator { subcontrol-origin: padding; subcontrol-position: center right; right: 5px; }
 QToolButton[variant="tonal"] { background: %(secondary-container)s; color: %(on-secondary-container)s; border: 0px;
-                               border-radius: 18px; min-height: 28px; padding: 4px 28px 4px 16px; }
+                               border-radius: 5px; min-height: 28px; padding: 4px 28px 4px 16px; }
 QToolButton[variant="tonal"]:hover { background: %(secondary-container-hover)s; }
 QToolButton[variant="tonal"]:pressed { background: %(secondary-container-pressed)s; }
-QWidget#rail QToolButton { border: 0px; border-radius: 16px; padding: 4px 2px; color: %(on-surface-variant)s; background: transparent; }
+QWidget#rail QToolButton { border: 0px; border-radius: 5px; padding: 4px 2px; color: %(on-surface-variant)s; background: transparent; }
 QWidget#rail QToolButton:hover { background: %(surface-container-hover)s; }
 QWidget#rail QToolButton:checked { background: %(secondary-container)s; color: %(on-surface)s; font-weight: 600; }
 QWidget#rail QToolButton:disabled { color: %(disabled-content)s; }
-QLineEdit, QTextEdit#words { background: %(surface)s; border: 1px solid %(field-edge)s; border-radius: 4px; padding: 3px 6px;
+QLineEdit, QTextEdit#words { background: %(surface)s; border: 1px solid %(field-edge)s; border-radius: 4px; padding: 5px 8px;
             selection-background-color: %(primary)s; selection-color: %(on-primary)s; }
-QLineEdit:focus { border: 2px solid %(primary)s; padding: 2px 5px; }
+QLineEdit:focus { border: 2px solid %(primary)s; padding: 4px 7px; }
+QLineEdit[tomoreveal_number="true"] { padding: 3px 5px; }
+QLineEdit[tomoreveal_number="true"]:focus { padding: 2px 4px; }
 QTextEdit#words { padding: 1px 3px; }
 QTextEdit#words:focus { border: 2px solid %(primary)s; padding: 0px 2px; }
 QLineEdit:disabled { color: %(disabled-content)s; background: %(surface-container-low)s; }
 QComboBox, QAbstractSpinBox { background: %(surface)s; color: %(on-surface)s; border: 1px solid %(field-edge)s; border-radius: 4px;
-                              min-height: 20px; selection-background-color: %(primary)s; selection-color: %(on-primary)s; }
-QComboBox { padding: 1px 2px 1px 5px; }
-QAbstractSpinBox { padding: 0px 0px 0px 1px; }
+                              min-height: 24px; selection-background-color: %(primary)s; selection-color: %(on-primary)s; }
+QComboBox { padding: 1px 2px 1px 8px; }
+QAbstractSpinBox { padding: 0px 0px 0px 6px; }
 QComboBox:hover, QAbstractSpinBox:hover { border-color: %(primary)s; }
 QComboBox:focus, QAbstractSpinBox:focus { border: 1px solid %(primary)s; }
 QComboBox:disabled, QAbstractSpinBox:disabled { color: %(disabled-content)s; background: %(surface-container-low)s;
@@ -156,12 +164,15 @@ QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; lef
 QMenu { background: %(surface-container)s; border: 1px solid %(outline-variant)s; padding: 4px 0px; }
 QMenu::item:selected { background: %(secondary-container)s; color: %(on-secondary-container)s; }
 QMenu::item:disabled { color: %(disabled-content)s; }
-QWidget[selected="true"] { background: %(secondary-container)s; border-radius: 12px; }
+QFrame#part { background: %(surface-container-low)s; border: 0px; border-radius: 5px; }
+QFrame#part:hover { background: %(surface-container-hover)s; }
+QFrame#part[selected="true"] { background: %(secondary-container)s; border: 1px solid %(primary)s; }
+QWidget[selected="true"] { background: %(secondary-container)s; border-radius: 5px; }
 QSlider:horizontal { min-height: 32px; }
-QSlider::groove:horizontal { height: 12px; border-radius: 6px; background: %(secondary-container)s; }
-QSlider::sub-page:horizontal { background: %(primary)s; border-radius: 6px; margin-right: 3px; }
-QSlider::add-page:horizontal { background: %(secondary-container)s; border-radius: 6px; margin-left: 3px; }
-QSlider::handle:horizontal { background: %(primary)s; width: 4px; margin: -10px 0px; border-radius: 2px; }
+QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: %(secondary-container)s; }
+QSlider::sub-page:horizontal { background: %(secondary)s; border-radius: 2px; margin-right: 3px; }
+QSlider::add-page:horizontal { background: %(secondary-container)s; border-radius: 2px; margin-left: 3px; }
+QSlider::handle:horizontal { background: %(primary)s; width: 6px; margin: -7px 0px; border-radius: 3px; }
 QSlider::handle:horizontal:pressed { background: %(primary-pressed)s; }
 QSlider::sub-page:horizontal:disabled, QSlider::handle:horizontal:disabled { background: %(disabled-content)s; }
 QSlider::add-page:horizontal:disabled { background: %(disabled-container)s; }
@@ -169,14 +180,14 @@ QFrame#snackbar { background: %(inverse-surface)s; border-radius: 8px; }
 QFrame#snackbar QLabel { color: %(surface)s; }
 QFrame#snackbar QPushButton { background: transparent; border: 0px; color: %(inverse-primary)s; font-weight: 600; }
 QFrame#snackbar QToolButton, QFrame#pickbanner QToolButton, QFrame#coachcard QToolButton { background: transparent; border: 0px; }
-QFrame#pickbanner { background: %(tertiary-container)s; border-radius: 18px; }
+QFrame#pickbanner { background: %(tertiary-container)s; border-radius: 5px; }
 QFrame#pickbanner QLabel { color: %(on-tertiary-container)s; }
 QLabel#keycap { border: 1px solid %(on-tertiary-container)s; border-radius: 3px; padding: 0px 4px; }
-QFrame#coachcard[tone="tip"] { background: %(primary-container)s; border: 0px; border-radius: 12px; }
+QFrame#coachcard[tone="tip"] { background: %(primary-container)s; border: 0px; border-radius: 5px; }
 QFrame#coachcard[tone="tip"] QLabel, QFrame#coachcard[tone="tip"] QPushButton { color: %(on-primary-container)s; }
-QFrame#coachcard[tone="caution"] { background: %(tertiary-container)s; border: 0px; border-radius: 12px; }
+QFrame#coachcard[tone="caution"] { background: %(tertiary-container)s; border: 0px; border-radius: 5px; }
 QFrame#coachcard[tone="caution"] QLabel, QFrame#coachcard[tone="caution"] QPushButton { color: %(on-tertiary-container)s; }
-QFrame#coachcard[tone="error"] { background: %(error-container)s; border: 0px; border-radius: 12px; }
+QFrame#coachcard[tone="error"] { background: %(error-container)s; border: 0px; border-radius: 5px; }
 QFrame#coachcard[tone="error"] QLabel, QFrame#coachcard[tone="error"] QPushButton { color: %(on-error-container)s; }
 QFrame#coachcard QPushButton { font-weight: 600; }
 QCheckBox::indicator, QAbstractItemView::indicator { width: 12px; height: 12px; border: 2px solid %(on-surface-variant)s;
@@ -285,7 +296,13 @@ def message_color(kind, on_snackbar=False):
         return _MESSAGE[is_dark()].get(kind)
     from . import gui_tokens as tk
     dark = is_dark()
-    return {"err": tk.colour("error", not dark), "ok": tk.colour("inverse-primary", dark)}.get(kind)
+    return {"err": tk.colour("error", not dark), "ok": tk.colour("surface", dark)}.get(kind)
+
+
+def figures(font):
+    """The same font size with digits of one width, for times, lengths and counts that change."""
+    f = QtG.QFont(font); f.setFamilies(["JetBrains Mono", "Roboto Mono", "Noto Sans Mono", "Cascadia Mono", "Menlo", "DejaVu Sans Mono"]); f.setStyleHint(QtG.QFont.Monospace); f.setPointSizeF(font.pointSizeF() * 0.94)
+    return f
 
 
 def restyle(w):

@@ -394,7 +394,7 @@ def build_gui(args):
             self.snack = Snackbar(self.stage_w); self.msg_lbl = self.snack.label
             self.banner = PickBanner(self.stage_w, lambda: self.clicks.escape() or self.clicks.end())
             self.banner.top_y = lambda: self.right.geometry().top() + 8 if hasattr(self, "right") else 52
-            self.coach = CoachCard(self.close_card); self.steps.panel.layout().insertWidget(0, self.coach)
+            self.coach = CoachCard(self.close_card); self.steps.panel.layout().insertWidget(1, self.coach)  # under the step's name
             self.coach_closed, self.steps_seen, self.saved_movie_spec = set(), set(), None
             # data
             lay = lays[self.STEP_DATA]
@@ -686,7 +686,7 @@ def build_gui(args):
             row = QtW.QHBoxLayout(); row.addStretch(1); row.addWidget(self.open_btn); row.addWidget(self.dir_btn); row.addStretch(1)
             dv.addSpacing(12); dv.addLayout(row); dv.addWidget(self.back_btn, 0, QtC.Qt.AlignCenter); dv.addStretch(2)
             # the stage: Movie / Slices switch and the message line above the picture
-            stage = self.stage_w; sv = QtW.QVBoxLayout(stage); sv.setContentsMargins(4, 4, 4, 0)
+            stage = self.stage_w; sv = QtW.QVBoxLayout(stage); sv.setContentsMargins(8, 8, 8, 12)
             bar = QtW.QHBoxLayout(); bar.setSpacing(2); self.stage_btns = {}
             grp = QtW.QButtonGroup(self); grp.setExclusive(True)
             for key, text, tip in (("movie", "Movie", "The 3D preview of the movie at the playhead"),

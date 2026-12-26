@@ -83,7 +83,7 @@ class Switch(QtW.QAbstractButton):
         if not en:
             track, border, knob = C(t["disabled-container"]), C(t["disabled-content"]), C(t["disabled-content"])
         elif on:
-            track, border, knob = C(t["primary"]), C(t["primary"]), C(t["on-primary"])
+            track, border, knob = C(t["secondary"]), C(t["secondary"]), C(t["on-secondary"])
         else:
             track, border, knob = C(t["surface-container-highest"]), C(t["outline"]), C(t["outline"])
         p.setPen(QtG.QPen(border, 2)); p.setBrush(track); p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
@@ -247,8 +247,8 @@ class _Corner(QtC.QObject):
         self.b.setStyleSheet(f"border-radius: {self.radius}px;")  # (the widget's own sheet wins over the application's)
 
 
-def press_corner(button, rest=None, pressed=8):
+def press_corner(button, rest=None, pressed=3):
     """Give a filled or tonal button the pressed-corner motion of the design."""
-    rest = rest if rest is not None else (26 if button.property("hero") else 18)
+    rest = rest if rest is not None else (6 if button.property("hero") else 5)
     button._corner = _Corner(button, rest, pressed)
     return button._corner

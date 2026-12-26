@@ -6,7 +6,7 @@ from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 from .storyboard import part_name
 from .edits import ann_locked, part_locked
 
-from .gui_theme import TYPE_COLOURS, ink_on, part_colour  # noqa: E402 (readable in both themes; also used by the Movie step)
+from .gui_theme import TYPE_COLOURS, figures, ink_on, part_colour  # noqa: E402 (readable in both themes; also used by the Movie step)
 
 
 def playhead_colour():
@@ -939,12 +939,13 @@ class Timeline(QtW.QWidget):
 
     def __init__(self):
         super().__init__()
-        lay = QtW.QVBoxLayout(self); lay.setContentsMargins(0, 0, 0, 0); lay.setSpacing(2)
+        self.setObjectName("timeline"); self.setAttribute(QtC.Qt.WA_StyledBackground)
+        lay = QtW.QVBoxLayout(self); lay.setContentsMargins(8, 8, 8, 8); lay.setSpacing(4)
         self.canvas = TimelineCanvas()
+        self.buttons = QtW.QHBoxLayout(); self.buttons.setContentsMargins(0, 0, 0, 0); lay.addLayout(self.buttons)  # one bar on top
         self.strip = OverviewStrip(self.canvas); self.strip.setVisible(False); lay.addWidget(self.strip)
         lay.addWidget(self.canvas)
         self.scroll = QtW.QScrollBar(QtC.Qt.Horizontal); self.scroll.setVisible(False); lay.addWidget(self.scroll)
-        self.buttons = QtW.QHBoxLayout(); self.buttons.setContentsMargins(8, 0, 8, 0); lay.addLayout(self.buttons)
         # the zoom bar: [-] ----o---- [+]  [Fit all]  [Zoom to part]  [Compact]
         zb = QtW.QWidget(); zl = QtW.QHBoxLayout(zb); zl.setContentsMargins(0, 0, 0, 0); zl.setSpacing(3); self.zoom_bar = zb
 
@@ -964,9 +965,9 @@ class Timeline(QtW.QWidget):
         self.compact_btn = QtW.QToolButton(); self.compact_btn.setText("Compact"); self.compact_btn.setCheckable(True)
         self.compact_btn.setToolTip("Lower blocks, for long movies."); self.compact_btn.toggled.connect(self.canvas.set_compact); zl.addWidget(self.compact_btn)
         self._syncing = False
-        self.buttons.addStretch(1)
-        self.info_row = QtW.QHBoxLayout(); self.info_row.setContentsMargins(8, 0, 8, 4); lay.addLayout(self.info_row)  # (the zoom row is here, not in the buttons: G-21)
-        self.info = ElidedLabel(""); self.info.setStyleSheet("color: palette(placeholder-text)")
+        self.buttons.addSpacing(24)
+        self.info_row = QtW.QHBoxLayout(); self.info_row.setContentsMargins(0, 0, 0, 0); self.buttons.addLayout(self.info_row, 1)  # Play, the time and the zoom: the rest of the bar
+        self.info = ElidedLabel(""); self.info.setStyleSheet("color: palette(placeholder-text)"); self.info.setFont(figures(self.info.font()))
         self.info_row.addWidget(self.info, 1); self.info_row.addWidget(zb)
         c = self.canvas
         c.frame_changed.connect(self._frame); c.released.connect(self.released)

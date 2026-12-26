@@ -88,6 +88,8 @@ class TipFilter(QtC.QObject):
         t = e.type()
         if t == QtC.QEvent.Wheel:
             return wheel_to_panel(obj, e)
+        if t == QtC.QEvent.Show and isinstance(obj, QtW.QAbstractSpinBox) and not obj.lineEdit().textMargins().left():
+            obj.lineEdit().setTextMargins(6, 0, 0, 0)  # room before the number (Qt ignores a style sheet's padding here)
         if t in (QtC.QEvent.KeyPress, QtC.QEvent.ShortcutOverride) and isinstance(obj, QtW.QAbstractSpinBox):
             return _number_keys(obj, t, e)
         return t == QtC.QEvent.ToolTip and QtW.QApplication.instance().property("tomoreveal_tips") is False
@@ -256,8 +258,7 @@ class Preview(QtW.QLabel):
     def __init__(self):
         super().__init__(); self.setAlignment(QtC.Qt.AlignCenter); self.setWordWrap(True)
         self.setMinimumSize(320, 180); self.setSizePolicy(QtW.QSizePolicy.Ignored, QtW.QSizePolicy.Ignored)
-        self.setStyleSheet("Preview { background: palette(base); color: palette(placeholder-text); border-radius:8px; padding:6px }")  # (named: the
-        # photo bar and other things lying on the picture took it over too)
+        # (its ground is the design's neutral "stage" grey, from the application style sheet: never a tint beside the picture)
         self._img = None; self._press = None; self._moved = False; self.overlay = None; self._ov = False
         self.box_mode = False; self._box = None  # drawing a frame for a close-up of a region
         self.stroke = []
@@ -517,18 +518,18 @@ class RangeSlider(QtW.QWidget):
         return int(round(self.mn + (self.mx - self.mn) * min(1.0, max(0.0, (x - 9) / max(1, self.width() - 18)))))
 
     def paintEvent(self, e):
-        from . import gui_tokens as tk  # 3.7 (design Slider): track 12 high, two 4 x 32 handles, the kept part in primary
+        from . import gui_tokens as tk  # a thin track with two handles, as the sliders of the style sheet
         from .gui_theme import is_dark
         t = tk.theme(is_dark()); C = QtG.QColor; en = self.isEnabled()
         p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing); h = self.height(); cy = h / 2
         p.setPen(QtC.Qt.NoPen); p.setBrush(C(t["secondary-container"] if en else t["disabled-container"]))
-        p.drawRoundedRect(QtC.QRectF(9, cy - 6, self.width() - 18, 12), 6, 6)
+        p.drawRoundedRect(QtC.QRectF(9, cy - 2, self.width() - 18, 4), 2, 2)
         x0, x1 = self._x(self.lo), self._x(self.hi)
         if x1 - x0 > 8:
-            p.setBrush(C(t["primary"] if en else t["disabled-content"])); p.drawRoundedRect(QtC.QRectF(x0 + 4, cy - 6, x1 - x0 - 8, 12), 2, 2)
+            p.setBrush(C(t["secondary"] if en else t["disabled-content"])); p.drawRoundedRect(QtC.QRectF(x0 + 4, cy - 2, x1 - x0 - 8, 4), 2, 2)
         p.setBrush(C(t["primary"] if en else t["disabled-content"]))
         for x in (x0, x1):
-            p.drawRoundedRect(QtC.QRectF(x - 2, cy - 16, 4, 32), 2, 2)
+            p.drawRoundedRect(QtC.QRectF(x - 3, cy - 9, 6, 18), 3, 3)
 
     def mousePressEvent(self, e):
         x = e.position().x(); dl, dh = abs(x - self._x(self.lo)), abs(x - self._x(self.hi))

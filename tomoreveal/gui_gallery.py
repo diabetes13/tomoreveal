@@ -138,8 +138,8 @@ class GalleryTile(QtW.QAbstractButton):
         return self._pics[en]
 
     def corner(self):
-        """corner-lg (16) at rest; corner-sm (8) while pressed (design: the pressed corner)."""
-        return 8 if self.isDown() else 16
+        """6 at rest, 3 while pressed (2026-12-26: small corners)."""
+        return 3 if self.isDown() else 6
 
     def _small(self):
         f = QtG.QFont(self.font()); f.setPointSizeF(max(7.0, f.pointSizeF() * 0.88)); return f
@@ -166,6 +166,8 @@ class GalleryTile(QtW.QAbstractButton):
             clip = QtG.QPainterPath(); clip.addRoundedRect(box, 6, 6)
             p.save(); p.setClipPath(clip); p.drawPixmap(box, pic, QtC.QRectF(pic.rect())); p.restore()
         y = 6 + self.pic_h + (4 if self.pic_h else 0)
+        if not self.pic_h:  # no picture: the name and the line in the middle of the tile
+            y = max(y, (self.height() - self.fontMetrics().height() - QtG.QFontMetrics(self._small()).height()) // 2)
         f = QtG.QFont(self.font()); f.setBold(True); p.setFont(f)
         p.setPen(C(t["on-secondary-container"] if on else t["on-surface"] if en else t["disabled-content"]))
         fm = QtG.QFontMetrics(f)

@@ -121,3 +121,13 @@ def test_fills_get_one_sentence_word_for_word(st, tmp_path, monkeypatch):
     assert "Empty space was filled with a flat colour for illustration by hand" in methods.paragraph(spec, st.ds)
     spec["fills"][0]["on"] = False
     assert "fill" not in methods.paragraph(spec, st.ds)
+
+
+def test_an_opaque_slice(demo):
+    st = tr.Studio(headless=True); st.add_files([demo["tomogram"], demo["labels"]], log=lambda *a: None, make_renderer=False)
+    spec = tr.default_spec(st.ds); spec["style"].setdefault("tomogram", {}).update(show=True, opacity=1.0); spec["style"]["slice_thickness"] = 5
+    from tomoreveal.parts import thickness_of
+    assert thickness_of(spec) == 5
+    words = methods._tomogram_words(spec, st.ds); assert words.startswith("an opaque slice averaged over 5")
+    spec["style"]["tomogram"]["opacity"] = 0.5; assert methods._tomogram_words(spec, st.ds).startswith("a see-through slice (50 % opaque) averaged")
+    spec["style"]["slice_thickness"] = 1; spec["style"]["tomogram"]["opacity"] = 1.0; assert methods._tomogram_words(spec, st.ds).startswith("a single opaque slice")

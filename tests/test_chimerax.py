@@ -201,3 +201,18 @@ def test_folders_with_quotes_in_their_names():
     assert CX._quote("/a/two of cats' movies/x.stl") == "\"/a/two of cats' movies/x.stl\""
     got = CX.panel_commands((640, 360), "/a/two of cats' movies/c.mp4", 30)[-1]
     assert "encode \\x22/a/two of cats' movies/c.mp4\\x22 format" in got and got.count('"') == 6
+
+
+def a_map(tmp_path):
+    import mrcfile
+    z, y, x = np.mgrid[:20, :20, :20]; p = str(tmp_path / "m.mrc")
+    with mrcfile.new(p) as f:
+        f.set_data(np.exp(-((z - 10) ** 2 + (y - 10) ** 2 + (x - 10) ** 2) / 30.0).astype(np.float32)); f.voxel_size = 4.0
+    return p
+
+
+def test_a_map_goes_to_chimerax_with_its_contour_and_colour(tmp_path):
+    m = M.new_model(a_map(tmp_path)); m["look"]["contour"] = 0.25
+    assert CX._form_commands(2, m, "#ff8800") == ["volume #2 style surface step 1 level 0.25 color #ff8800"]
+    m["look"]["contour"] = None; mf = M.read(m["path"]); got = CX._form_commands(1, m, None, mf)
+    assert got == [f"volume #1 style surface step 1 level {M.default_contour(mf):.6g}"]

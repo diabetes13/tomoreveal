@@ -138,6 +138,19 @@ def tidy(spec, before):
     return changed
 
 
+def put_back(old, new, pid):
+    """W-13: the groups of old in new (in place), and when part pid still plays at another speed, also the parts' order."""
+    spec_groups = copy.deepcopy(old.get(KEY))
+    new.pop(KEY, None)
+    if spec_groups:
+        new[KEY] = spec_groups; tidy(new, old)
+    if speeds_of(new).get(pid, 1.0) != speeds_of(old).get(pid, 1.0):
+        at = {p.get("id"): i for i, p in enumerate(old.get("shots") or [])}; place = -1; keys = {}
+        for p in new.get("shots") or []:  # (a part that is new stays behind the one before it)
+            place = at.get(p.get("id"), place); keys[p.get("id")] = (place, p.get("id") not in at)
+        new["shots"].sort(key=lambda p: keys[p.get("id")])
+
+
 def _scaled(part, f, fps=30):
     """A copy of part with every length multiplied by f (f = 1 / speed)."""
     p = copy.deepcopy(part)

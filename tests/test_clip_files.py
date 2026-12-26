@@ -91,7 +91,7 @@ def test_the_window_lets_go_a_moment_after_the_last_picture(shown, mine, tmp_pat
     assert _until(app, lambda: not C._READERS) and renamed(mine)
     new = str(tmp_path / "green.mp4"); green(new); os.replace(new, mine); os.utime(mine, (time.time() + 5,) * 2)
     win.do_preview(); a = C.frame_at(p, 0.4, (320, 240)); assert a[..., 1].min() > 200
-    cv = win.timeline.canvas; cv.grab(); assert C.stamp(mine) in {k[1] for k in cv._thumbs if k[0] == mine}  # (the small pictures too)
+    cv = win.timeline.canvas; cv.grab(); assert C.mark_of(mine) in {k[0] for k in cv._thumbs}  # (the small pictures too)
 
 
 def test_the_window_lets_go_when_the_part_goes_and_not_while_a_movie_is_made(shown, mine):

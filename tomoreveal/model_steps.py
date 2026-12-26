@@ -168,3 +168,43 @@ def model_frames(spec, frames, fps, shape):
         if out:
             f["mpl"] = out
         last = out or None
+
+
+def mark_parts(spec, key, show):
+    """The model `key` in the parts with ids in `show`, left out of the others (parts that are on). True: that
+    changed something."""
+    changed = False
+    for p in spec.get("shots") or []:
+        if not p.get("on", True):
+            continue
+        each = dict(p.get("each") or {}); hide = p["id"] not in show
+        if hide == (each.get(key) == "hide"):
+            continue
+        changed = True
+        if hide:
+            each[key] = "hide"
+        else:
+            each.pop(key, None)
+        if each:
+            p["each"] = each
+        else:
+            p.pop("each", None)
+    return changed
+
+
+def models_in_new_part(spec, part, after=None, only=None):
+    """Before a new part goes in (after the part with that id). 2026-12-16: a model left out of every part (a box marks it)
+    stays out of a new one. only: a model that shows in the new part and leaves the others."""
+    from .edits import about
+    before = next((p for p in spec["shots"] if p["id"] == after), None)
+    for m in M.models_of(spec):
+        k = M.key_of(m)
+        if k == only or k in about(part):
+            continue  # (a close-up of the model itself: it was left out of it, and a grey wall was all there was)
+        if before is not None and k in about(before) and part.get("type") == "hold" and not part.get("view") and (before.get("each") or {}).get(k) != "hide":
+            continue  # (2026-12-24: a step after the zoom into a model: the model vanished from it)
+        on = [p for p in spec["shots"] if p.get("on", True) and k not in about(p)]
+        if on and all((p.get("each") or {}).get(k) == "hide" for p in on) and k not in (part.get("each") or {}):
+            part["each"] = {**(part.get("each") or {}), k: "hide"}
+    if only:
+        mark_parts(spec, only, set())

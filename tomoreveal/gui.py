@@ -308,12 +308,12 @@ def build_gui(args):
                 pm = "point"
             self.pivot_acts[pm].setChecked(True)
             for a in list(self.turn_acts.values()) + list(self.pivot_acts.values()) + [self.straighten_act]:
-                a.setEnabled(bool(self.spec))
+                a.setEnabled(self._can_edit())  # (not while a movie is made)
 
         def set_pivot_choice(self, key):
             """View ▸ Turn around: the middle of the segmentation, a point I set, or the middle of the picture."""
             from .gui_turn import set_point
-            if not self.spec:
+            if not self._can_edit():
                 return
             if key == "picture":
                 self.spec["pivot_mode"] = "picture"; self.editor.record()
@@ -368,7 +368,7 @@ def build_gui(args):
 
         def set_turning(self, key):
             """View ▸ Turning: free or upright, stored in the project (one undo step)."""
-            if not self.spec:
+            if not self._can_edit():
                 return
             if key == "free":
                 self.spec["view_mode"] = "free"
@@ -1121,6 +1121,8 @@ def build_gui(args):
 
         def dropEvent(self, e):
             self.empty.set_drop(False)
+            if not self.project.free("add files"):
+                return
             paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
             projects = [p for p in paths if p.lower().endswith(".tomoreveal")]
             parts = [p for p in paths if p.lower().endswith(".trparts")]
@@ -1172,8 +1174,8 @@ def build_gui(args):
                         traceback.print_exc()
 
         def load(self, paths=(), roi=None, image=None, features=()):
-            if self.busy or self.gen is not None:
-                self.not_now(); return
+            if not self.project.free("add files"):
+                return
             st, paths, features = self.st, list(paths), list(features); self.clip_files.all()
             self.run_job(lambda log: st.load(paths, roi=roi, image=image, log=log, as_features=features, make_renderer=False))
 
@@ -1316,15 +1318,9 @@ def build_gui(args):
                 traceback.print_exc()
             self.say(msg, None if cancelled else "err"); self.settled()
 
-        def not_now(self):
-            """Opening, loading or starting over while a movie is made or files are read."""
-            self.say("Not while a movie is made or files are read. Press Cancel first, or wait until that is done.", "err")
-
         def start_over(self):
             """Unload everything: a new, empty project (File > New)."""
-            if self.busy or self.gen is not None:
-                self.not_now(); return
-            if not self.project.confirm_discard("starting over"):
+            if not self.project.free("start over") or not self.project.confirm_discard("starting over"):
                 return
             self.unload(); self.project.autosave.remove(); self.say("")
 

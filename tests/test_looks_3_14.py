@@ -49,7 +49,8 @@ def test_details_that_change_nothing_are_not_named():
 def test_every_setting_is_known_here():
     """A new setting of the looks is either in PLAIN, or draws nothing by itself."""
     details = {"brightness", "colour_strength", "bands", "band_edge", "band_dark", "clay_colour", "in_colour", "matcap", "paleness", "paper_colour",
-               "texture_motion", "families"}
+               "texture_motion", "families",
+               "fit_background"}  # (the strength of an old look's own fade, shadow and glass on a dark or light background)
     old = {"preset", "background", "shadow", "reach", "outline", "outline_colour", "between", "glass", "glass_opacity", "glass_colour", "depth_fade",
            "lighting", "richer", "glass_outline", "material", "pastel", "membrane_colour"}
     assert set(lk.STYLE35_DEFAULTS) == details | old | set(L3.PLAIN)

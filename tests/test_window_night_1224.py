@@ -250,7 +250,7 @@ def test_opening_something_while_a_movie_is_made_says_why_not(window, tmp_path, 
     win.quality_cb.setCurrentIndex(0); win.folder_le.setText(str(tmp_path)); win.name_le.setText("m"); win.make_movie()
     try:
         for do in (lambda: win.project.open(f), lambda: win.load(paths=[demo["tomogram"]])):
-            win.say(""); do(); assert "Not while a movie is made" in win.msg_lbl.text()
+            win.say(""); do(); assert "when that is finished" in win.msg_lbl.text()
     finally:
         win.cancel_render()
     assert not errs, errs

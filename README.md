@@ -390,7 +390,7 @@ Lock what is finished, so it can't change by accident:
 - **An arrow, text box, drawn shape or label** (legend, slice number, scale bar, title, caption, orientation marker): right-click it ▸ **Lock**. It can still be selected, but not dragged or changed. A small padlock shows beside it in the preview, never in the movie.
 - **Edit ▸ Lock all parts** and **Edit ▸ Unlock all** (which also unlocks arrows, text and labels).
 
-Settings for the whole movie still apply to locked parts, as a master style applies to every slide: structure colours and styles, the Look step, the order of the structures. When such a change reaches a locked part, the window says so ("This also changes locked part 3."). Trying to change something locked does nothing and says "Part 3 is locked. Click its padlock to change it.", with **Unlock**. Locking and unlocking are undo steps; undoing an older change never changes a part that is still locked.
+Settings for the whole movie still apply to locked parts, as a master style applies to every slide: structure colours and styles, the Look step, the order of the structures. When such a change reaches a locked part, the window says so ("This also changes locked part 3."). A locked part keeps its speed too: a group's speed, **Group parts…** and **Ungroup** are refused when they would change it. Trying to change something locked does nothing and says "Part 3 is locked. Click its padlock to change it.", with **Unlock**. Locking and unlocking are undo steps; undoing an older change never changes a part that is still locked.
 
 ![Part 1 locked (padlock, striped block, greyed settings) and an overview split into parts 3 and 4 (demo data)](docs/images/29-lock-split.png)
 
@@ -489,7 +489,7 @@ They can be combined:
 - **Camera movement: wiggle**: the camera circles slightly around the object, so its 3D shape shows while it stays in place. It starts and ends at rest, and fits whole circles into the close-up so it ends where it began. Choose the size, the speed (slow to fast) and the shape: circle, figure eight, or drift (slow, never repeating).
 - **Camera push-in**: the camera moves slowly closer (it never goes so close that the objects leave the picture).
 - **Highlight**: the objects pulse brighter, or get a glowing outline.
-- **Object effect: cross-section sweep** is no longer offered (2026-12-15): a cut that moves through the objects does the same and more (Structures step, Cuts; a cut can be used only in this close-up). Projects that already use it play as before.
+- **Object effect: cross-section sweep** is no longer offered (2026-12-15): a cut that moves through the objects does the same and more (Movie step, Cuts; a cut can be used only in this close-up). Projects that already use it play as before.
 - **Object effect: grow in**: the objects build up from the bottom or from the slice, or fade in.
 
 #### View from here

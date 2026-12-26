@@ -47,6 +47,33 @@ def ffmpeg_exe():
         raise UserError(NO_FFMPEG) from exc
 
 
+_FFMPEG_VERSIONS = {}  # (path, size, time of the program file) -> its version
+
+
+def ffmpeg_version():
+    """FFmpeg's version (None: there is no FFmpeg), asked once per program file. It is part of every kept piece's key, and
+    now and then FFmpeg gives no answer (1 in 176, measured): an empty one is asked again, up to three times, then the
+    program file's own size and time stand in for it (E-28: every part was made again, though nothing had changed)."""
+    import imageio_ffmpeg
+    try:
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:  # noqa: BLE001
+        return None
+    path = shutil.which(exe) or exe
+    try:
+        st = os.stat(path); file = (path, st.st_size, st.st_mtime)
+    except OSError:
+        file = (path, None, None)
+    for _ in range(0 if file in _FFMPEG_VERSIONS else 3):
+        try:
+            got = str(imageio_ffmpeg.get_ffmpeg_version() or "").strip()
+        except Exception:  # noqa: BLE001 (it did not start: asked again)
+            got = ""
+        if got:
+            _FFMPEG_VERSIONS[file] = got; break
+    return _FFMPEG_VERSIONS.get(file) or " ".join(str(v) for v in file)
+
+
 def start_ffmpeg(cmd, run=False, **kw):
     """subprocess.Popen (or .run) of an FFmpeg command; a plain UserError when FFmpeg cannot be started."""
     try:
@@ -136,11 +163,12 @@ def output_paths(out, formats):
 
 
 def settings_hash(spec, ds):
-    """Fingerprint of what a movie shows: its settings, the data (grid, structures, voxels) and the program that draws it.
-    An interrupted movie is continued only when this is the same."""
-    from .pieces import files_of_spec
-    files = files_of_spec(spec)  # (2026-12-24: a clip or logo saved again would be mixed with the old one)
-    s = json.dumps(dict({"files": files} if files else {}, spec=spec, shape=list(ds.shape), tomo=ds.tomo_name, keys=sorted(c["key"] for c in ds.classes.values()),
+    """Fingerprint of what a movie shows: its settings, the data (grid, structures, voxels), the files of its models,
+    clips and card pictures (size and time) and the program that draws it. An interrupted movie is continued only when
+    this is the same."""
+    from .pieces import files_of_movie
+    files = files_of_movie(spec)
+    s = json.dumps(dict(**({"files": files} if files else {}), spec=spec, shape=list(ds.shape), tomo=ds.tomo_name, keys=sorted(c["key"] for c in ds.classes.values()),
                         data=ds.fingerprint(), program=[__version__, PICTURE_VERSION]), sort_keys=True, default=str)
     return hashlib.sha256(s.encode()).hexdigest()[:16]
 

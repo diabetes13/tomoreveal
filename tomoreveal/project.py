@@ -9,7 +9,7 @@ import hashlib
 import json
 import os
 
-from . import map_axes
+from . import looks_3_14, map_axes
 from .common import UserError, __version__, norm_path, pid_alive, still_running, this_process  # noqa: F401 (pid_alive: its old place)
 from .surface_styles import used as _styles_used
 from .annotations import styles_used as _text_styles_used
@@ -22,18 +22,6 @@ PLAIN = 2   # 3.6.2 / 3.7 / 3.8.0 open it
 # older version would play wrong (`"requires"`), and gets schema 3 only then. Every version refuses a project that needs
 # a feature it doesn't know, and names it. Each entry: name -> (plain words for the message, test on the spec).
 # New features add themselves here (their phase says so); names are never reused.
-def _new_look(spec):
-    """Whether the movie's look, or a part's, uses settings new in 3.15 (missing or default ones draw as before)."""
-    from .look import part_style35, style35
-    owns = [p["look"] for p in spec.get("shots") or [] if isinstance(p, dict) and isinstance(p.get("look"), dict)]
-    for L in [style35(spec)] + [part_style35(spec, o) for o in owns]:
-        if L.get("shading", "smooth") != "smooth" or L.get("palette", "own") != "own":
-            return True
-        if any(float(L.get(k) or 0.0) > 0 for k in ("glow", "granulation", "edge_pool", "paper", "outline_wobble")):
-            return True
-    return False
-
-
 FEATURES = {
     "part_flat_sheet": ("flat sheets in a part",  # Phase 3: a part's Smoother membranes "flat sheet"
                         lambda spec: any(((p.get("look") or {}).get("soften") == 4) for p in spec.get("shots") or []
@@ -58,7 +46,7 @@ FEATURES = {
                 lambda spec: any(isinstance(p, dict) and isinstance(p.get("section"), dict) and p["section"].get("on")
                                  for p in spec.get("shots") or [])),
     "looks_315": ("drawn, painted or shiny looks (Cel, Cartoon, Clay, Painted, Wax ...)",  # 3.15: an older version would
-                  lambda spec: _new_look(spec)),  # draw them as another look
+                  lambda spec: False),  # draw them as another look. Only read: projects of 24 to 26 December; now looks_3_14
     "removed_structures": ("structures removed from the project",  # 5.3: an older version would bring them back
                            lambda spec: bool(spec.get("removed"))),
     "structure_order": ("an order of the structures",  # 5.1: the legend would be in another order
@@ -186,7 +174,7 @@ def _file_numbers(spec):
     return bool((spec.get("flip") or spec.get("bin") in (2, 4) or spec.get("equal_voxels")) and named(spec))
 
 
-FEATURES["map_axes"] = map_axes.FEATURE
+FEATURES["map_axes"] = map_axes.FEATURE; FEATURES.update(looks_3_14.FEATURES)
 FEATURES[OBJECT_NUMBERS] = ("single objects in a volume shown flipped, smaller or drawn out", _file_numbers)
 
 

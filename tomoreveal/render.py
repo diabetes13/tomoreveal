@@ -16,6 +16,7 @@ from .picking import PreviewPicking
 from .camera import pose_camera
 from .kept import Kept
 from .picture_looks import PictureLooks
+from .render_objects import ObjectSurfaces, smooth_normals
 from .render_styles import MeshStyles
 from .render_markers import ChainMoves, ModelMarkers, ModelMorph, ModelSharpen
 from .shadows import restore_unlit, unlit_to_ambient
@@ -173,14 +174,7 @@ HEAVY_WHILE_MOVING = True  # 2026-12-20 (the user's window lagged with a 13.7 M 
 # light far copy (0.2 s -> 0.05 s per picture on an RTX 4070 with the user's TD session)
 
 
-def _smooth(mesh):
-    """The mesh with its array "Normals" in use: copied by name alone, VTK drew the surface in flat facets (25 Dec 2026)."""
-    if "Normals" in mesh.point_data:
-        mesh.point_data.active_normals_name = "Normals"
-    return mesh
-
-
-class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelSharpen, ChainMoves, ModelMorph, FillFaces, AngleSlice):
+class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelSharpen, ChainMoves, ModelMorph, FillFaces, AngleSlice, ObjectSurfaces):
     def __init__(self, ds, headless=False):
         if headless and software_rendering_available():
             os.environ["VTK_DEFAULT_OPENGL_WINDOW"] = "vtkOSOpenGLRenderWindow"
@@ -339,8 +333,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         else:
             how, at = D.close_of(cur.get("look"), settings.get("kind", "atoms"))
         tiles = None; mixed = how == "mix"  # (chains drawn their own way: only from close_at on, as set)
-        as_surface = (settings.get("look") or {}).get("draw", "surface") == "surface"  # (a tube or balls stay so close up)
-        if settings.get("kind", "atoms") == "atoms" and (how == "surface" or as_surface and how in ("same", "mix")):  # 2026-12-18: 2 Å where seen
+        plain = (settings.get("look") or {}).get("draw", "surface") == "surface"  # (P-01: a tube or balls stay as they
+        # are, unless "fine surface" is chosen: then a surface with the fine pieces in it, from the share set, close_at)
+        if settings.get("kind", "atoms") == "atoms" and (how == "surface" or (plain and how in ("same", "mix"))):  # 2026-12-18: 2 Å where seen
             tiles = self._fine_tiles(kk, settings, vox, fine=how == "surface")
             if tiles is not None:
                 how = ("tiles",) + tiles
@@ -353,11 +348,13 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             return None
         lo = [b[2].start, b[1].start, b[0].start]; hi = [b[2].stop, b[1].stop, b[0].stop]
         pos, _foc, _up, angle, scale = self._cam_now
-        if form is None and (tiles is None or mixed) and D.share_of_picture(lo, hi, pos, angle, scale) < at:
+        if form is None and (tiles is None or mixed or not plain) and D.share_of_picture(lo, hi, pos, angle, scale) < at:
             return None
         now = cur.get("look") or {}  # (look keys that change no surface are read from the settings now: 2026-12-16)
         base = {k: v for k, v in (settings.get("look") or {}).items() if k not in M.DRAWN_ONLY}
         m = dict(settings, look={**base, **{k: now[k] for k in M.DRAWN_ONLY if k in now}, "close": how})
+        if tiles is not None:
+            m["look"]["draw"] = "surface"
         got = D.ready(m, vox, how)
         if got is not None and tiles is not None:
             self.__dict__.setdefault("_last_fine", {})[kk] = (D.key_of(m, vox, "tiles"), got)
@@ -794,7 +791,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             act.SetVisibility(True); set_opacity(act, op); translucent |= op < 0.999 and act.GetVisibility()
             act.GetProperty().SetColor(*col)
             if op < 0.999 and kk in objects:  # see-through: drawn without its objects in focus (they can't match
-                rest = self._rest_cut(kk, tuple(sorted(objects[kk])))  # when drawn over their own glass)
+                rest = self._rest_mesh(kk, objects[kk])  # when drawn over their own glass)
                 if rest is not None:
                     act.mapper.SetInputData(rest); act._rest = True; act._shown_mesh = rest
         for act in self.comp_actors.values():
@@ -1089,75 +1086,11 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self.path_view = dict(lines=lines, marks=marks)
 
     # ---------- close-up animations (fx) ----------
-    def _without_objects(self, mesh, k, cids):
-        """The surface `mesh` of structure k without the closed pieces that are its objects cids, or None when they can't be
-        told apart there (softened into their neighbours). (2026-12-24: made anew from the voxels it stopped the window for 1
-        to 3 s at the first picture of a close-up in a large session; the pieces are the same ones.)"""
-        from scipy.sparse import coo_matrix
-        from scipy.sparse.csgraph import connected_components
-        from .surface_styles import object_of_points
-        got = self.__dict__.setdefault("_rest_kept", Kept()).get((mesh,), (k, tuple(cids)))
-        if got is not None:
-            return got[0]
-        ds = self.ds; out = None; pts = np.asarray(mesh.points)
-        if k in getattr(ds, "_models", {}) or not mesh.n_cells or not mesh.is_all_triangles:
-            return None
-        near = np.zeros(len(pts), bool); key = ds.classes[k]["key"]
-        for cid in cids:
-            lo, hi = ds.target_box({"class": key, "component": int(cid)}, pad=False)
-            near |= np.all((pts >= np.asarray(lo) - 3.0) & (pts <= np.asarray(hi) + 3.0), axis=1)
-        tri = np.asarray(mesh.faces).reshape(-1, 4)[:, 1:]; some = near[tri].any(1); idx = np.flatnonzero(near)
-        if len(idx):
-            t = tri[some]; use, inv = np.unique(t, return_inverse=True); inv = inv.reshape(t.shape)
-            e = np.vstack([inv[:, :2], inv[:, 1:]]); n = len(use)
-            _, piece = connected_components(coo_matrix((np.ones(len(e), np.int8), (e[:, 0], e[:, 1])), shape=(n, n)), directed=False)
-            ids = object_of_points(ds, k, pts[use]); mine = np.isin(ids, [int(c) for c in cids])
-            theirs = np.isin(piece, np.unique(piece[mine])); other = theirs & ~mine & (ids > 0)
-            if mine.any() and not other.any() and near[use][theirs].all():  # (whole pieces of these objects only)
-                drop = np.zeros(len(pts), bool); drop[use[theirs]] = True; keep = ~drop[tri[:, 0]]; new = np.cumsum(~drop) - 1
-                f = new[tri[keep]]; out = self.pv.PolyData(pts[~drop], np.column_stack([np.full(len(f), 3), f]).ravel()) if len(f) else self.pv.PolyData()
-                if len(f) and "Normals" in mesh.point_data:
-                    out.point_data["Normals"] = np.asarray(mesh.point_data["Normals"])[~drop]; _smooth(out)
-        self._rest_kept.put((mesh,), (k, tuple(cids)), (out,))
-        return out
-
-    def _fx_mesh(self, k, cid, kind="item"):
-        """Surfaces used by the effects, cached: the item itself, the item with outward-facing polygons (for capped
-        clipping), and the rest of a structure without some of its objects (cid: a tuple of them)."""
-        src = self.mesh_of(k); key = (k, cid, kind, tuple(sorted(self._soften_now.items())))
-        if src is None or (cid is None and kind == "item"):
-            return src
-        # (single objects and the rest of a structure do not depend on how a cut opens it now: 24 Dec 2026)
-        own = (src if cid is None else self.uncut_of(k),)
-        got = self._fx_meshes.get(own, key)
-        if got is None:
-            ds = self.ds
-            cids = [int(c) for c in (cid if isinstance(cid, tuple) else (cid,))] if cid is not None else []
-            if kind == "rest" and self.level_of(k) == FLAT:  # 3.7 1.2: the sheet without them
-                if self._flat_pending(k, cids, "rest"):
-                    return src  # the whole sheet meanwhile (not kept: asked again next frame)
-                m = ds.flat_piece(k, cids, "rest", self._soften_now.get(k))
-            elif kind == "rest" and self._without_objects(own[0], k, cids) is not None:
-                m = self._without_objects(own[0], k, cids)
-            elif kind == "rest":
-                from .volumes import surface
-                lbl, _, _ = ds.components(k); sl = ds.bbox[k]
-                m = surface(ds.kept_mask(k, sl) & ~np.isin(lbl, cids), [x.start for x in sl], ds.param(k, "smoothing"), ds.step,
-                            self._soften_now.get(k, ds.param(k, "soften")), ds.shape)
-            else:
-                if cid is not None and self._flat_pending(k, (int(cid),)):
-                    return ds.comp_mesh(k, int(cid), self._soften_now.get(k), plain=True)  # meanwhile, not kept
-                m = src if cid is None else ds.comp_mesh(k, int(cid), self._soften_now.get(k))
-                if m is not None and kind == "outward":
-                    m = m.compute_normals(flip_normals=True, split_vertices=False)  # our surfaces are wound inwards
-            got = self._fx_meshes.put(own, key, (m if m is not own[0] else m.copy(deep=False),))
-        return got[0]
-
     def _clipped(self, k, cid, normal, origin):
         """(body, cap) of an item cut by a plane on the CPU (the six OpenGL clipping planes are all in use); cached by the
         plane's position rounded to 0.5 voxel."""
         n = np.asarray(normal, float); o = np.round(np.asarray(origin, float) * 2) / 2
-        src = self.mesh_of(k)
+        src = self._own_mesh(k, cid)
         meanwhile = cid is not None and self._flat_pending(k, (int(cid),))  # a flat piece not made yet (3.7 1.2)
         key = (k, cid, tuple(np.round(n, 3)), tuple(o), id(src), meanwhile)
         if key in self._cut_cache and self._cut_cache[key][2] is src:
@@ -1212,7 +1145,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                     act.SetVisibility(False)
                 else:  # the greyed structure must not draw this object (nor the others in focus) uncut over the cut
                     cids = tuple(sorted(int(c) for kk, c in items if kk == k and c is not None))
-                    act.SetVisibility(False); rest = self._fx_mesh(k, cids, "rest"); sa = self.actors.get(k)
+                    act.SetVisibility(False); rest = self._rest_mesh(k, cids); sa = self.actors.get(k)
                     if sa is not None and rest is not None:
                         sa.mapper.SetInputData(rest); sa._rest = True; sa._shown_mesh = rest
                 col = np.array(pr.GetColor())
@@ -1633,7 +1566,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         ds = self.ds; translucent = False
 
         def without(k):  # (structure k's surface, cut as it is, without the objects that move on their own)
-            return self._rest_cut(k, tuple(sorted(alone[k]))) if alone.get(k) else self.mesh_of(k)
+            return self._rest_mesh(k, alone[k]) if alone.get(k) else self.mesh_of(k)
         R, c, n = np.asarray(om["R"], float), np.asarray(om["c"], float), om.get("cut")
         M = matrix(R, c, t=om.get("t"))  # (11.5: a lift moves them up too)
         ex = om.get("ex")  # 11.5: explode, each object its own way
@@ -1822,12 +1755,6 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             self._set_matrix(inner, getattr(act, "_om_M", None))  # (Phase 11: turning with its object)
             inner.SetVisibility(pr.GetOpacity() > 0.002)
 
-    def _rest_cut(self, k, cids):
-        """Structure k without the objects cids, cut as the structure is."""
-        rest = self._fx_mesh(k, cids, "rest")
-        cc = cutm.cpu_cuts(self._cuts_now, self.ds.classes[k]["key"]) if self._cuts_now and rest is not None else []
-        return self._cpu_cut((k, "rest"), rest, cc) if cc else rest
-
     def _moved_cut(self, k, cid, act):
         """The surface of an object that moves on its own: every cut of its structure applied where the object stands
         (also the ones drawn with planes, which stay behind while it moves)."""
@@ -1877,7 +1804,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             m = pv.PolyData(np.asarray(mesh.points)[used], np.column_stack([np.full(len(t), 3), new[t]]).ravel())
             for name in mesh.point_data.keys():
                 m.point_data[name] = np.asarray(mesh.point_data[name])[used]
-            return _smooth(m)
+            return smooth_normals(m)
         if not through.any():
             return part(whole) if whole.any() else pv.PolyData()
         cut = clip(part(through))
@@ -1891,7 +1818,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         for name in a.point_data.keys():
             if name in cut.point_data:
                 out.point_data[name] = np.concatenate([np.asarray(a.point_data[name]), np.asarray(cut.point_data[name])])
-        return _smooth(out)
+        return smooth_normals(out)
 
     def _cpu_cut(self, k, mesh, cc):
         """Structure k's surface with the processor cuts cc applied (no caps yet: 10.4); kept per surface and cut."""

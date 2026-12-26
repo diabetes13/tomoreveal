@@ -65,9 +65,9 @@ def test_the_view_narrows_along_the_flight(studio):
 
 @pytest.mark.parametrize("name", ["cel", "cartoon", "clay", "pastel_poster", "shiny", "painted", "warmcool", "wax"])
 def test_older_versions_are_told_about_the_new_looks(studio, name):
-    spec = tr.default_spec(studio.ds); assert "looks_315" not in pj.requires_of(spec)
-    lk.apply_look(spec, "soft"); assert "looks_315" not in pj.requires_of(spec)
-    lk.apply_look(spec, name); assert "looks_315" in pj.requires_of(spec)
+    spec = tr.default_spec(studio.ds); assert "a_newer_look" not in pj.requires_of(spec)
+    lk.apply_look(spec, "soft"); assert "a_newer_look" not in pj.requires_of(spec)
+    lk.apply_look(spec, name); assert "a_newer_look" in pj.requires_of(spec)
 
 
 def test_no_highlight_on_a_structure_drawn_in_steps(studio):

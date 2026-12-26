@@ -7,10 +7,14 @@ captions are not drawn over it; "show"), and as a card "fade_in", "fade_out", "t
 dissolve). It plays at its own speed: frame i of the part shows the file at from + i / fps.
 
 Frames are read with FFmpeg (imageio-ffmpeg): one reader per file that goes on frame by frame while a movie is made,
-and starts again at the time wanted (-ss) when the next frame is behind it or far ahead.
+and starts again at the time wanted (-ss) when the next frame is behind it or far ahead. A file is let go when it is not
+being read (M-03: Windows can't move, rename or replace an open file): with nobody to `keep` the readers, after each
+picture; a movie being made keeps them to its end, the window until a moment after the last picture (gui_clip_files).
 """
 import json
 import os
+import time
+import weakref
 
 import numpy as np
 
@@ -20,6 +24,10 @@ DIALOG_FILTER = "Movies (*.mp4 *.mov *.m4v *.avi *.mkv *.webm *.mpg *.mpeg)"
 FITS = (("fit (whole picture)", "fit"), ("fill (edges cut off)", "fill"))
 LABELS = (("hide this movie's labels", "hide"), ("show them over the clip", "show"))
 SKIP_AHEAD = 90  # frames: further ahead than this, FFmpeg starts again at the time wanted instead of reading on
+
+
+def clips_of(spec):
+    return [p for p in spec.get("shots") or [] if isinstance(p, dict) and p.get("type") == "clip"]
 
 
 def start_of(part):
@@ -122,13 +130,15 @@ class Reader:
 
 
 _READERS = {}
+_USED = {}  # when each was asked for last
+_KEEPERS = weakref.WeakSet()
 
 
 def reader(path, use="movie"):
     """The reader of a file for one use: the movie (and the preview) reads on frame by frame; the timeline's pictures
     ("timeline") jump about, so they have their own (review 2026-12-09: they made the movie's reader start again).
     2026-12-24: a file replaced on disk gets a new reader (the old one went on with its old pictures)."""
-    key = (path, use); r = _READERS.get(key)
+    key = (path, use); r = _READERS.get(key); _USED[key] = time.monotonic()
     if r is not None and r.mark != mark_of(path):
         _READERS.pop(key).close(); r = None
     if r is None:
@@ -137,6 +147,40 @@ def reader(path, use="movie"):
                 _READERS.pop(p).close()
         r = _READERS[key] = Reader(path)
     return r
+
+
+def keep(who):
+    """Readers stay open between pictures as long as `who` (a movie being made, the window) doesn't leave."""
+    _KEEPERS.add(who)
+
+
+def leave(who):
+    _KEEPERS.discard(who)
+    if not _KEEPERS:
+        close_all()
+
+
+def let_go(idle=0.0, paths=None):
+    """Close the readers not asked for since `idle` seconds, and those of files not in `paths`. With its last picture, so
+    that a replaced file is read afresh."""
+    now = time.monotonic()
+    for key in [k for k in _READERS if now - _USED.get(k, 0.0) >= idle or (paths is not None and k[0] not in paths)]:
+        _READERS.pop(key).close(); _USED.pop(key, None)
+        if key[1] == "movie":
+            _LAST.clear()
+
+
+def close_all():
+    let_go(); _LAST.clear()
+
+
+def stamp(path):
+    """(size, time) of a file: another one when it was replaced; None when it is not there."""
+    try:
+        st = os.stat(path)
+    except (OSError, TypeError):
+        return None
+    return st.st_size, st.st_mtime
 
 
 def placed(img, size, fit="fit", bg=(0, 0, 0)):
@@ -162,7 +206,10 @@ def frame_at(part, t, size, bg=(0, 0, 0)):
     if _LAST.get("key") == key:
         return _LAST["img"]
     img = placed(r.frame(i), size, part.get("fit", "fit"), bg)
-    _LAST.update(key=key, img=img)
+    if _KEEPERS:
+        _LAST.update(key=key, img=img)
+    else:
+        close_all()
     return img
 
 

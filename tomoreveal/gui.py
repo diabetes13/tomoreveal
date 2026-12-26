@@ -104,6 +104,7 @@ def build_gui(args):
     from .encode import output_paths
     from . import gui_widgets as gw
     from .gui_background import Background
+    from .gui_clip_files import ClipFiles
     from .gui_progress import ProgressLine
     from .gui_threshold import ThresholdSlider
     from .gui_widgets import Preview, RangeSlider, TipFilter, Worker, fmt_time, to_qimage, while_alive
@@ -120,7 +121,7 @@ def build_gui(args):
             self.selected_part = None  # id of the part selected on the timeline
             self._path_worker = None
             self.busy = False; self.gen = self.job = None; self.worker = None; self._drag0 = None
-            self.background = Background(self)  # fills, fits and close-up meshes, made in threads
+            self.background, self.clip_files = Background(self), ClipFiles(self)  # fills, fits and close-up meshes, made in threads
             self._file_shape = None; self.vox_lbl = {}; self.last_movie = None
             self.selected_structure = None  # 3.7: the structure whose settings the inspector shows (its ⚙ in the Structures step)
             self.sel_structs = set()  # PLAN-3.7 5.3: the structures selected in the Structures step (Ctrl- and Shift-click: several)
@@ -1173,7 +1174,7 @@ def build_gui(args):
         def load(self, paths=(), roi=None, image=None, features=()):
             if self.busy or self.gen is not None:
                 self.not_now(); return
-            st, paths, features = self.st, list(paths), list(features)
+            st, paths, features = self.st, list(paths), list(features); self.clip_files.all()
             self.run_job(lambda log: st.load(paths, roi=roi, image=image, log=log, as_features=features, make_renderer=False))
 
         def set_tomogram(self, key):
@@ -1332,7 +1333,7 @@ def build_gui(args):
             or its renderer, then empty the window."""
             if self.photo.on:  # 2026-12-23: the steps and the app bar stayed away in the empty window
                 self.photo.leave()
-            self.stop_play(); self.clicks.end()
+            self.stop_play(); self.clicks.end(); self.clip_files.all()
             self.frame_store.clear()
             self.point_panel.close_panel()
             le, self.label_editor = self.label_editor, None
@@ -2960,7 +2961,7 @@ def build_gui(args):
             for wk in (self._surf_worker, self._path_worker, self._shadow_worker, self._shade_worker):
                 if wk is not None and wk.isRunning():
                     wk.let_go(); self.hide(); wk.wait()
-            self.background.close()
+            self.background.close(); self.clip_files.close()
             self.project.clean_exit(); self.st._drop_renderer(); e.accept()
 
     app = QtW.QApplication.instance() or QtW.QApplication(sys.argv[:1])

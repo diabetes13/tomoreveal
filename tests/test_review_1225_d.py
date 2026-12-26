@@ -135,7 +135,7 @@ def test_a_part_is_never_longer_than_an_hour(studio):
 
 def test_a_skipped_file_is_replaced_only_by_a_new_one_of_its_name():
     e = lambda p: dict(key="labels:" + p, kind="labels", path=p)  # noqa: E731
-    st = dict(sources=[e("/a/labels.mrc")], segmentation_enabled={}); lost = [(e("/b/labels.mrc"), {})]
+    st = dict(sources=[e("/a/labels.mrc")], segmentation_enabled={}); lost = dict(sources=[e("/b/labels.mrc")], segmentation_enabled={}, tomogram_source=None, tomogram_auto=False)
     assert len(pj.with_skipped(st, lost, {"/a/labels.mrc"})["sources"]) == 2 and len(pj.with_skipped(st, lost, set())["sources"]) == 1
 
 

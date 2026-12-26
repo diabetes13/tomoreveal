@@ -86,6 +86,8 @@ def test_the_button_turns_the_model(window, pdb, monkeypatch):
     # Spin it in this part: the selected part's object move, about its own axis
     pid = next(p["id"] for p in win.spec["shots"] if p["type"] not in ("card", "clip")); win.select_part(pid); win.select_structure(key); pump(app)
     assert win._own_spin_btn.toolTip()
+    win._own_spin_btn.click(); wait(); assert not win.parts_panel.part(pid).get("object_move")  # (W-15: a new model is hidden in it)
+    gm.show_everywhere(win, key); wait(); win.select_part(pid); win.select_structure(key); pump(app)
     win._own_spin_btn.click(); wait()
     om = win.parts_panel.part(pid)["object_move"]
     assert om["move"] == {**om["move"], "kind": "spin", "axis": "own"} and om["items"][0]["structure"] == key

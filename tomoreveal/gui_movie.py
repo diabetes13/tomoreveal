@@ -26,9 +26,9 @@ REVEAL_TIPS = {"reveal": "The slice slides down through the tomogram and the str
                "reveal_x": "A side section of the tomogram sweeps along X and the structures appear behind it",
                "reveal_y": "A side section of the tomogram sweeps along Y and the structures appear behind it",
                "walls_close": "A new box cut closes in from the edges of the volume to the middle half. Change the box in "
-                              "the Structures step to choose where the walls stop.",
+                              "the Movie step, under Cuts, to choose where the walls stop.",
                "box_open": "A new box cut opens a hole in the middle of everything, growing from nothing. Change the box "
-                           "in the Structures step to choose how big the hole gets."}
+                           "in the Movie step, under Cuts, to choose how big the hole gets."}
 CARD_ENTRIES = (("Title card", "title_card"), ("End card (thank you)", "end_card"), ("Blank card", "card"))
 
 
@@ -223,8 +223,8 @@ class MovieEditor(QtC.QObject):
     MOVIE_WIDE = ("shots", "annotations", "overlays", "view", "output", "view_mode", "pivot_mode")  # (not movie-wide looks)
 
     def _push(self):
-        """One undo step, after the lock guard: what changed in a locked part or item is put back, with a message."""
-        old = self.history.current
+        """One undo step, after the lock guard: what changed in a locked part or item is put back, with a message (False)."""
+        old = self.history.current; bad = []
         from .gui_models import keep_inside
         kept = keep_inside(self.win)  # 2026-12-16: a model's box stays inside the volume
         if kept:
@@ -238,7 +238,7 @@ class MovieEditor(QtC.QObject):
                 self.win.build_controls(); self.win.schedule(0)
             else:
                 self._note_locked(old)
-        self.history.push(self.spec)
+        self.history.push(self.spec); return not bad
 
     def _note_locked(self, old):
         """A movie-wide change (structures, the look, the order ...) changes locked parts too: say so."""
@@ -252,7 +252,7 @@ class MovieEditor(QtC.QObject):
 
     def refused(self, kind, ident):
         """Say that a locked part or item can't be changed, with Unlock."""
-        if kind == "part":
+        if kind in ("part", "speed"):
             fn = lambda: self.set_lock(ident, on=False)
         else:
             a = next((x for x in self.spec.get("annotations") or [] if x["id"] == ident), None)
@@ -359,13 +359,14 @@ class MovieEditor(QtC.QObject):
         return False
 
     def commit(self, select=None, show=None):
-        """After an edit: one undo step, rebuild the Movie step, redraw; optionally select a part and show its start."""
-        self.hist_timer.stop(); self._push()
+        """After an edit: one undo step, rebuild the Movie step, redraw; optionally select a part and show its start.
+        False when something locked refused it (its message is on show: say nothing over it)."""
+        self.hist_timer.stop(); done = self._push()
         if select is not None:
             self.win.clicks.end_for(select); self.win.selected_part = select
         if show is not None:
             self.win.req = {"at": {"part": show, "u": 0}}
-        self.win.build_controls(); self.win.schedule(0); self.refresh_buttons()
+        self.win.build_controls(); self.win.schedule(0); self.refresh_buttons(); return done
 
     # ---- where new parts go ----
     def anchor(self):
@@ -398,7 +399,7 @@ class MovieEditor(QtC.QObject):
         return None
 
     # ---- edits ----
-    def insert(self, part, after=None):
+    def insert(self, part, after=None, only=None):  # (only: a model that shows in this part alone, W-12)
         if self.spec is None:
             return
         if after not in (None, "start") and after not in [p["id"] for p in self.spec["shots"]]:
@@ -406,14 +407,10 @@ class MovieEditor(QtC.QObject):
         after = after or self.anchor()
         from .parts import window_part_defaults
         window_part_defaults(part, bool((self.win.info or {}).get("has_tomogram")))  # (a part made in the window)
-        from . import models as M  # 2026-12-16: a model left out of every part (a box marks it) stays out of a new one
-        on = [p for p in self.spec["shots"] if p.get("on", True)]
-        for m in M.models_of(self.spec):
-            k = M.key_of(m)
-            if on and all((p.get("each") or {}).get(k) == "hide" for p in on) and k not in (part.get("each") or {}):
-                part["each"] = {**(part.get("each") or {}), k: "hide"}
+        from .model_steps import models_in_new_part
+        models_in_new_part(self.spec, part, only)
         edits.insert_part(self.spec, part, after=after)
-        self.commit(select=part["id"], show=part["id"])
+        return self.commit(select=part["id"], show=part["id"])
 
     def add(self, kind, after=None):
         if kind == "title_card":  # at the start, with the tomogram's name as the title
@@ -465,8 +462,8 @@ class MovieEditor(QtC.QObject):
         part["cuts"] = {"move": {c["id"]: move}}
         self.insert(part, after)
         self.win.say(("Added walls that close in. " if kind == "walls_close" else "Added a hole that opens. ")
-                     + "The cut waits at its start before this part and stays open after it. Change its box in the "
-                     "Structures step.", "ok")
+                     + "The cut waits at its start before this part and stays open after it. Change its box under "
+                     "Cuts in the Movie step.", "ok")
 
     # ---- PLAN-3.7 10.3: reveal the inside ----
     def _structure_choices(self):
@@ -521,7 +518,7 @@ class MovieEditor(QtC.QObject):
             if self.is_locked(part["id"]):
                 self.spec["cuts"].pop(); return
             part["cuts"] = own; self.commit(select=part["id"])
-        self.win.say(f"{name} opens here. The cut is in Structures ▸ Cuts; its angle and where it faces can be changed there.", "ok")
+        self.win.say(f"{name} opens here. The cut is in Movie step ▸ Cuts; its angle and where it faces can be changed there.", "ok")
 
     def peel_away(self, after=None):
         """+ Add part ▸ Peel away...: a still part in which a structure fades away over the whole part."""
@@ -560,7 +557,7 @@ class MovieEditor(QtC.QObject):
         in (part["swap"]); the model is left out of the other parts, and turns into its close-up look (a cartoon for
         an atomic model whose Close up said "same")."""
         from . import models as M
-        from .gui_models import model_swap_parts, set_parts
+        from .gui_models import model_swap_parts
         m = M.find(self.spec, mid)
         if m is None or self.win.st.ds is None:
             return
@@ -586,8 +583,8 @@ class MovieEditor(QtC.QObject):
         look = dict(m.get("look") or {})
         if M.kind_of(m["path"]) == "atoms" and look.get("close", "same") == "same":
             m["look"] = dict(look, close="cartoon")
-        self.insert(part, after)
-        set_parts(self.win, key, {part["id"]})  # (one more Undo step: the model in this part only)
+        if not self.insert(part, after, only=key):
+            return
         names = [(self.spec["classes"].get(k) or {}).get("name", k) for k in outs]
         first = " The camera zooms in first, then" if order == "first" else ""
         self.win.say(f"Added a zoom-in to {m.get('name') or 'the model'}:{first} " + (f"{', '.join(names)} fade{'s' if len(names) == 1 else ''} "
@@ -652,24 +649,27 @@ class MovieEditor(QtC.QObject):
         got = ask_group(self.win, pid)
         if not got:
             return
-        first, last, speed = got
-        G.new_group(self.spec, first, last, speed); self.commit()
-        g = G.group_of(self.spec, first)
-        self.win.say(f"{g['name']}: {len(g['ids'])} parts play at {speed * 100:.0f} %. Right-click its bar over the "
-                     "timeline to change the speed.", "ok")
+        first, last, speed = got; G.new_group(self.spec, first, last, speed)
+        if not self.commit():
+            return
+        g = G.group_of(self.spec, first); self.win.say(f"{g['name']}: {len(g['ids'])} parts play at {speed * 100:.0f} %. "
+                                                       "Right-click its bar over the timeline to change the speed.", "ok")
 
     def group_speed(self, gid, speed):
         from . import groups as G
         if self.spec is None:
             return
-        G.set_speed(self.spec, gid, speed); self.commit()
+        G.set_speed(self.spec, gid, speed)
+        if not self.commit():  # (refused: the box shows the real speed again)
+            QtC.QTimer.singleShot(0, self, lambda: self.win.parts_panel.fill_details(self.win.selected_part))
 
     def ungroup(self, gid):
         from . import groups as G
         if self.spec is None:
             return
-        G.remove_group(self.spec, gid); self.commit()
-        self.win.say("Ungrouped: the parts play at their own speed again.", "ok")
+        G.remove_group(self.spec, gid)
+        if self.commit():
+            self.win.say("Ungrouped: the parts play at their own speed again.", "ok")
 
     def group_menu(self, gid, menu=None):
         """The menu of a group's bar (and of its parts): speeds, Group speed…, Ungroup."""
@@ -1425,9 +1425,9 @@ class PartsPanel(QtW.QWidget):
             lab = QtW.QLabel(f"{g['name']}, speed"); lab.setToolTip("This part is in a group played faster or slower")
             self.win._group_speed = sp
             add("Group", _hrow(lab, sp, ug))
-        if t in ("focus", "overview", "hold") and not (t == "hold" and p.get("step_camera")):  # PLAN-3.7 Phase 11
-            # (2026-12-18, the user: a step needs no Move objects; models are moved in the picture, Steps stage 2)
-            from .gui_objects import object_rows
+        from .gui_objects import move_of, object_rows  # PLAN-3.7 Phase 11 (2026-12-18, the user: a step needs no Move
+        # objects; models are moved in the picture, Steps stage 2; W-15: but any part with a move shows its settings)
+        if (t in ("focus", "overview", "hold") and not (t == "hold" and p.get("step_camera"))) or (t not in ("card", "clip") and move_of(p)):
             object_rows(self, pid, p, form)
         if t == "clip":  # a video: no structures, slice or camera of this movie
             add("Duration", _spin(0.1, 36000, float(p.get("seconds", 5)), lambda v: self._clip_length(pid, v)))
@@ -2070,7 +2070,7 @@ class PartsPanel(QtW.QWidget):
         ek = _combo(EFFECTS + ((OLD_SECTION,) if ef["kind"] == "section" else ()), ef["kind"],
                     lambda v: self._fx(pid, "effect", rebuild=True, kind=v))
         ek.setToolTip("Grow in: the objects appear gradually. To show an object's inside, add a cut that moves through it "
-                      "(Structures step, Cuts).")
+                      "(Movie step, Cuts).")
         ws = [ek]
         if ef["kind"] == "section":
             ws.append(_combo(SECTION_DIRS, ef.get("direction", "slices"), lambda v: self._fx(pid, "effect", rebuild=True, direction=v)))

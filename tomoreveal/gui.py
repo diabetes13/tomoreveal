@@ -277,12 +277,12 @@ def build_gui(args):
                 pm = "point"
             self.pivot_acts[pm].setChecked(True)
             for a in list(self.turn_acts.values()) + list(self.pivot_acts.values()) + [self.straighten_act]:
-                a.setEnabled(bool(self.spec))
+                a.setEnabled(self._can_edit())  # (not while a movie is made)
 
         def set_pivot_choice(self, key):
             """View ▸ Turn around: the middle of the segmentation, a point I set, or the middle of the picture."""
             from .gui_turn import set_point
-            if not self.spec:
+            if not self._can_edit():
                 return
             if key == "picture":
                 self.spec["pivot_mode"] = "picture"; self.editor.record()
@@ -297,7 +297,7 @@ def build_gui(args):
 
         def set_turning(self, key):
             """View ▸ Turning: free or upright, stored in the project (one undo step)."""
-            if not self.spec:
+            if not self._can_edit():
                 return
             if key == "free":
                 self.spec["view_mode"] = "free"
@@ -422,7 +422,7 @@ def build_gui(args):
             clip_page = QtW.QWidget(); cpl = QtW.QVBoxLayout(clip_page); cpl.setContentsMargins(0, 0, 0, 0)
             self.inspector.put("clip", clip_page)
             g, gl = self._group("Keep only a part", dpl, "insp_clip_link", True)
-            self.clip_link = QtW.QPushButton("✂ Open the clip box (Structures ▸ Cuts)")
+            self.clip_link = QtW.QPushButton("✂ Open the clip box (Movie step ▸ Cuts)")
             self.clip_link.setToolTip("Keeping only a part of the tomogram is the first cut in the Movie step's Cuts "
                                       "list: Whole movie (clip box)")
             self.clip_link.clicked.connect(lambda: self.cuts_panel.open_clip()); gl.addWidget(self.clip_link)
@@ -1031,6 +1031,8 @@ def build_gui(args):
 
         def dropEvent(self, e):
             self.empty.set_drop(False)
+            if not self.project.free("add files"):
+                return
             paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
             projects = [p for p in paths if p.lower().endswith(".tomoreveal")]
             parts = [p for p in paths if p.lower().endswith(".trparts")]
@@ -1166,9 +1168,7 @@ def build_gui(args):
 
         def start_over(self):
             """Unload everything: a new, empty project (File > New)."""
-            if self.busy or self.gen is not None:
-                return
-            if not self.project.confirm_discard("starting over"):
+            if not self.project.free("start over") or not self.project.confirm_discard("starting over"):
                 return
             self.unload(); self.project.autosave.remove(); self.say("")
 

@@ -23,6 +23,21 @@ Projects with a look, a background or a structure style that 3.14 does not have,
 mouse, need this version or later: 3.14 opened them and drew something else without a word. 3.15.0 refuses them too, because
 it does not know these new names. Projects without them still open in 3.14 and 3.15.0.
 
+- **The window says what it does (2026-12-26)**, the fifth part of the fixes from that review:
+  - **After Undo and Redo** the settings of a cut and of a fill show the values they have again. They kept the undone number,
+    and changing the box beside it wrote it back.
+  - **Zoom into it** (a model) is one Undo step; after one Undo the model was hidden in its own zoom-in.
+  - **Locked parts keep their speed**: a group's speed, **Group parts…** and **Ungroup** are refused when they would change the
+    speed of a locked part, and the message names the part. Before, the part changed and the message disappeared at once.
+  - **Spin it in this part**: the settings of the spin show in every part that has one, steps and slides too. If the model
+    is hidden there, or the part is locked, the button says so and changes nothing.
+  - **While a movie is made or files are read**, New, Open, Open recent, Import parts, Revert to saved and a dropped file say
+    why they can't go on; nothing happened. **View ▸ Turning** and **Turn around** are off meanwhile: they changed the
+    settings.
+  - Texts that named the Structures step for the **Cuts** list name the Movie step, where it is.
+  - **Continue in ChimeraX** gives a density map its contour level and its colour.
+  - A model file with several models (NMR) says that the first is shown. A refused **Same place as** jumps back. The methods
+    text says "an opaque slice".
 - **Models, reuse, memory and older versions (2026-12-26)**, the fourth part of the fixes from that review:
   - **A model drawn as a tube or balls** stays one when you come close; pieces of a molecular surface appeared in it.
     **Close up ▸ fine surface** gives the surface all over, from the share of the picture you set, whatever the size of the

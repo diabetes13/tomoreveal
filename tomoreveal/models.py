@@ -197,7 +197,7 @@ class ModelFile:
     def summary(self):
         if self.kind == "atoms":
             n = len(self.chains)
-            return f"atomic model · {n} chain{'s' if n != 1 else ''} · {len(self.atoms):,} atoms"
+            return f"atomic model · {n} chain{'s' if n != 1 else ''} · {len(self.atoms):,} atoms" + (f" · {self.note}" if self.note else "")
         if self.kind == "map":
             a, _o, st = self.map
             return f"density map · {a.shape[2]} × {a.shape[1]} × {a.shape[0]} · {st[0]:.3g} Å" + (f" · {self.note}" if self.note else "")
@@ -260,7 +260,7 @@ def _read_atoms(mf):
     if len(s) == 0:
         raise UserError(f"{os.path.basename(mf.path)} has no atoms")
     from . import model_backbone as mb
-    model = s[0]; mb.one_position(model); xyz, ch, ca, names, backbone = [], [], [], [], []
+    mf.note = f"the first of {len(s)} models in the file" if len(s) > 1 else ""; model = s[0]; mb.one_position(model); xyz, ch, ca, names, backbone = [], [], [], [], []
     els, bfs, rns, fracs, seqs, rnum = [], [], [], [], [], []
     for i, chain in enumerate(model):
         pts, cas, oxs, nums, ps = [], [], [], [], []

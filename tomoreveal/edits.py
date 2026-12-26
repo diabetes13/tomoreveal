@@ -74,7 +74,8 @@ def locked_things(spec):
 
 def locked_changes(old, new):
     """The things locked both before and after an edit whose settings differ, or that are gone, in the order found:
-    [("part" | "ann" | "label", id)]. Locking or unlocking something is not a change of a locked thing."""
+    [("part" | "ann" | "label" | "speed" (of a part, through its group), id)]. Locking or unlocking something is not a
+    change of a locked thing."""
     before, after = locked_things(old), locked_things(new)
     ids_new = {("part", p["id"]) for p in new.get("shots") or []} | {("ann", a["id"]) for a in new.get("annotations") or []}
     out = []
@@ -98,7 +99,9 @@ def locked_changes(old, new):
                 out.append(k)
         elif k[0] != "label" and k not in ids_new:  # deleted (still locked when it went)
             out.append(k)
-    return out
+    from .groups import speeds_of
+    was, now = speeds_of(old), speeds_of(new)  # (W-13: a group's speed is not written in its parts)
+    return out + [("speed", i) for k, i in before if k == "part" and (k, i) in after and was.get(i, 1.0) != now.get(i, 1.0)]
 
 
 def locked_share(spec):
@@ -121,6 +124,9 @@ def put_back(old, new, changes):
             if ident in STYLE_SHOW:  # (the legend and slice number are switched on and off in the style)
                 new.setdefault("style", {})[STYLE_SHOW[ident]] = bool(was.get("show"))
             continue
+        if kind == "speed":
+            from .groups import put_back as groups_back
+            groups_back(old, new, ident); continue
         key = "shots" if kind == "part" else "annotations"
         src = [x for x in old.get(key) or [] if x["id"] == ident][0]; dst = new.setdefault(key, [])
         cur = next((x for x in dst if x["id"] == ident), None)
@@ -145,7 +151,7 @@ def keep_locked(current, snap):
 
 
 def what_is(spec, kind, ident):
-    if kind == "part":
+    if kind in ("part", "speed"):
         ids = [p["id"] for p in spec.get("shots") or []]
         return f"Part {ids.index(ident) + 1}" if ident in ids else "That part"
     if kind == "label":
@@ -160,6 +166,8 @@ def what_is(spec, kind, ident):
 
 def locked_message(spec, kind, ident):
     who = what_is(spec, kind, ident)
+    if kind == "speed":
+        return f"{who} is locked, and this would change its speed. Click its padlock to change it."
     if who.startswith("Part") or who == "That part":
         return f"{who} is locked. Click its padlock to change it."
     return f"{who} is locked. Right-click it and choose Unlock to change it."

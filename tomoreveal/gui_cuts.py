@@ -156,6 +156,7 @@ class CutSettings(QtW.QWidget):
         if c is None:
             return
         fn(c); self.win.schedule(0)  # (one undo step once things settle)
+        self._sig = self._now(c)  # (W-05: what the boxes show now, so that Undo fills them again)
         self.win.cuts_panel.sync()
         if refill:
             QtC.QTimer.singleShot(0, self, lambda: self.fill(self.cid, force=True))
@@ -184,10 +185,13 @@ class CutSettings(QtW.QWidget):
         self.change(go, refill=True)
 
     # -- the form
+    def _now(self, c):
+        w = self.win
+        return json.dumps([c, sorted((w.spec or {}).get("classes", {})), (w.st.ds.shape if w.st.ds is not None else None)],
+                          default=str)
+
     def fill(self, cid, force=False):
-        self.cid = cid; c = self.cut(); w = self.win
-        sig = json.dumps([c, sorted((w.spec or {}).get("classes", {})), (w.st.ds.shape if w.st.ds is not None else None)],
-                         default=str)
+        self.cid = cid; c = self.cut(); w = self.win; sig = self._now(c)
         if not force and sig == self._sig:
             return
         self._sig = sig; clear_layout(self.form)

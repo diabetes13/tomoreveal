@@ -640,7 +640,8 @@ class FillSettings(QtW.QWidget):
         fn(f)
         if now:
             self.win.editor.commit()
-        else:
+        else:  # (W-05: what the boxes show now, so that Undo fills them again; "Not made" is still to be shown)
+            self._sig = (self._now(f), self._sig[1] if self._sig else None)
             self.win.editor.changed(); self.win.schedule(0)
         self.win.fills_panel.sync()
 
@@ -654,9 +655,11 @@ class FillSettings(QtW.QWidget):
         w.selected_fill = None; w._insp_last = "structure"; w.editor.commit(); w.inspector.sync()
         w.say(f"Deleted {f.get('name') or 'the fill'}.", None)
 
+    def _now(self, f):
+        return json.dumps([f, sorted((self.win.spec or {}).get("classes", {}))], default=str)
+
     def fill(self, fid, force=False):
-        self.fid = fid; f = self.fill_(); w = self.win
-        sig = json.dumps([f, sorted((w.spec or {}).get("classes", {}))], default=str)
+        self.fid = fid; f = self.fill_(); w = self.win; sig = (self._now(f), f is not None and stopped(w, f))
         if not force and sig == self._sig:
             return
         self._sig = sig; clear_layout(self.form)

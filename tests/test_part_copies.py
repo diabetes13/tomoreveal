@@ -189,9 +189,9 @@ def test_a_cut_of_a_locked_part_still_says_so(window):
 
 
 def test_a_duplicate_in_a_group_with_a_locked_part(window):
-    app, win, errs = window; a, b = still(), still(); a["lock"] = True; _movie(app, win, [a, b])
-    G.new_group(win.spec, a["id"], b["id"], 2.0); win.say(""); win.editor.commit(); pump(app)
-    assert "This also changes locked part 1" in win.snack.label.text()
+    app, win, errs = window; a, b = still(), still(); _movie(app, win, [a, b])
+    G.new_group(win.spec, a["id"], b["id"], 2.0); assert win.editor.commit(); win.editor.set_lock(a["id"]); pump(app)
+    assert G.speeds_of(win.spec)[a["id"]] == 2.0  # (locked first, the group is refused: W-13)
     win.say(""); win.editor.duplicate(b["id"]); pump(app)
     assert "locked" not in win.snack.label.text() and len(G.groups_of(win.spec)[0]["ids"]) == 3
     assert not errs, errs

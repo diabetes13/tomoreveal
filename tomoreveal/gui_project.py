@@ -387,6 +387,14 @@ class ProjectManager(QtC.QObject):
             return self.save()
         return c == "discard"
 
+    def free(self, what):
+        """True when the data may change now. Else it says why not (W-16; ask it before any file window opens)."""
+        w = self.win
+        if w.gen is None and not w.busy:
+            return True
+        w.say(f"{'A movie is being made' if w.gen is not None else 'Files are being read'}: {what} when that is finished.", "err")
+        return False
+
     # ---- commands ----
     def new(self):
         self.win.start_over()  # asks about unsaved changes first
@@ -400,6 +408,8 @@ class ProjectManager(QtC.QObject):
         return os.path.dirname(first) if first else os.path.expanduser("~")
 
     def open_dialog(self):
+        if not self.free("open a project"):
+            return
         p, _ = QtW.QFileDialog.getOpenFileName(self.win, "Open project", self.default_folder(), f"TomoReveal projects (*{pj.EXT});;All files (*)")
         if p:
             self.open(p)
@@ -436,12 +446,12 @@ class ProjectManager(QtC.QObject):
         return True
 
     def revert(self):
-        if self.path and not self.win.busy and self.win.gen is None and (not self.dirty or self.ask_revert()):
+        if self.path and self.free("go back to the saved project") and (not self.dirty or self.ask_revert()):
             self.open(self.path, ask=False)
 
     def open(self, path, ask=True):
         """Open a project file: ask about unsaved changes, find the data files, then load them."""
-        if self.win.busy or self.win.gen is not None:
+        if not self.free("open a project"):
             return False
         if ask and not self.confirm_discard("opening another project"):
             return False

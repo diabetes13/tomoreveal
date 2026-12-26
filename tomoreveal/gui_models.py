@@ -13,7 +13,7 @@ from .gui_icons import set_icon
 from .common import UserError
 from .gui_clicks import Mode
 from .gui_model_place import on_change, position_row, rotation_row
-from .model_steps import hand_over
+from .model_steps import hand_over, mark_parts
 
 
 def ask_file(win):
@@ -530,7 +530,8 @@ def follow_row(win, form, mid):
         else:
             mm["follow"] = v
             if any(x.get("follow") == mid for x in M.models_of(win.spec)):  # (a model followed by others can't follow)
-                win.say("Other models are in this one's place, so it keeps its own.", "err"); mm.pop("follow", None); return
+                win.say("Other models are in this one's place, so it keeps its own.", "err"); mm.pop("follow", None)
+                cb.setCurrentIndex(0); return
         win.editor.commit()
     cb.activated.connect(put); win._follow_cb = cb
     form.addRow("Same place as", cb)
@@ -1031,15 +1032,8 @@ def model_rows(win, form, key):
         spin_b.setToolTip("The selected part spins the model once about its own long axis (change the move in the "
                         "part's settings: turn, rock, how many turns)")
 
-        def own_spin():  # 2026-12-19: the part's object move, about the model's own axis
-            from . import objects as ob
-            pid = win.selected_part; part = win.parts_panel.part(pid) if pid else None
-            if part is None or part.get("type") in ("card", "clip"):
-                win.say("Select the part that should spin the model first (on the timeline).", "err")
-                return
-            win.parts_panel.set(pid, "object_move", ob.new_move([(key, None)], kind="spin", axis="own"), rebuild=True)
-            win.say("This part now spins the model about its own axis. Its settings say how.", "ok")
-        spin_b.clicked.connect(lambda _=False: own_spin()); win._own_spin_btn = spin_b
+        from .gui_objects import spin_model
+        spin_b.clicked.connect(lambda _=False: spin_model(win, key)); win._own_spin_btn = spin_b
         form.addRow("Own axis", flow_row(own, by)); form.addRow("", spin_b); form.addRow("", mouse)
     form.addRow(PartsChecks(win, key))  # 3.13: only some parts of the movie (2026-12-13: a list you can see)
     marker_row(win, form, mid)  # 2026-12-15
@@ -1207,23 +1201,7 @@ def words(spec, key):
 
 def set_parts(win, key, show):
     """The model in the parts with ids in `show` and left out of the others: one Undo step."""
-    changed = False
-    for p in win.spec.get("shots") or []:
-        if not p.get("on", True):
-            continue
-        each = dict(p.get("each") or {}); hide = p["id"] not in show
-        if hide == (each.get(key) == "hide"):
-            continue
-        changed = True
-        if hide:
-            each[key] = "hide"
-        else:
-            each.pop(key, None)
-        if each:
-            p["each"] = each
-        else:
-            p.pop("each", None)
-    if changed:
+    if mark_parts(win.spec, key, show):
         win.editor.commit()
 
 

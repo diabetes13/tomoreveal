@@ -7,6 +7,7 @@ from PySide6 import QtWidgets as QtW
 from . import gui_clicks as clk
 from . import objects as ob
 from .gui_widgets import flow_row
+from .objects import move_of
 
 
 def _combo(items, current, tip):
@@ -87,6 +88,27 @@ def object_rows(panel, pid, p, form):
     speed.activated.connect(lambda i: change(lambda o: o.__setitem__("ease", speed.itemData(i))))
     form.addRow("Cut", cut); form.addRow("Speed", speed)
     _note(form)
+
+
+def spin_model(win, key):
+    """Spin it in this part (a model's settings): the selected part turns the model once about its own long axis
+    (2026-12-19). W-15: where that can't be seen, or the part is locked, it says so and changes nothing."""
+    from .parts import class_spec, hidden_in
+    pid = win.selected_part; part = win.parts_panel.part(pid) if pid else None
+    if part is None or part.get("type") in ("card", "clip"):
+        win.say("Select the part that should spin the model first (on the timeline).", "err"); return
+    if win.editor.is_locked(pid):
+        return
+    n = [p["id"] for p in win.spec["shots"]].index(pid) + 1; k = win.st.ds.id_of(key)
+    if key in hidden_in(part):
+        win.say(f"The model is hidden in part {n}, so it can't spin there. Tick part {n} under In which parts of the movie "
+                "first, or choose another part.", "err"); return
+    if not ((win.spec["classes"].get(key) if k is None else class_spec(win.spec, win.st.ds, k)) or {}).get("show", True):
+        win.say("The model is hidden in the whole movie, so it can't spin. Open its eye in the Structures step first.", "err"); return
+    win.parts_panel.set(pid, "object_move", ob.new_move([(key, None)], kind="spin", axis="own"), rebuild=True)
+    m = move_of(win.parts_panel.part(pid))
+    if m is not None and m["items"] == [(key, None)]:  # (else: Cancel in the question about a split part)
+        win.say("This part now spins the model about its own axis. Its settings say how.", "ok")
 
 
 def _note(form):

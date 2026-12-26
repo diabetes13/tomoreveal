@@ -122,7 +122,13 @@ def camera_command(pos, foc, up, S, angle, scale, size):
 
 def _form_commands(n, m, own=None):
     """How a model is drawn in TomoReveal, as near as ChimeraX's own commands get."""
-    look = m.get("look") or {}
+    look = m.get("look") or {}; own = own if isinstance(own, str) and own.startswith("#") else None
+    if m.get("kind") == "map":  # (its contour level and colour)
+        try:
+            lvl = look.get("contour"); lvl = M.default_contour(M.read(m["path"])) if lvl is None else float(lvl)
+        except (M.UserError, OSError):
+            return [f"color #{n} {own}"] if own else []
+        return [f"volume #{n} style surface level {lvl:.6g}" + (f" color {own}" if own else "")]
     if m.get("kind") != "atoms":
         return []
     draw = look.get("draw", "surface"); out = []
@@ -145,7 +151,7 @@ def _form_commands(n, m, own=None):
         out.append(f"color bfactor #{n}")
     elif col == "hydrophobic":
         out.append(f"color byattribute kdHydrophobicity #{n} palette cyanmaroon")
-    elif isinstance(own, str) and own.startswith("#"):  # (one colour: the structure's colour in TomoReveal)
+    elif own:  # (one colour: the structure's colour in TomoReveal)
         out.append(f"color #{n} {own}")
     return out
 

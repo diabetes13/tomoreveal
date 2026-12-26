@@ -276,7 +276,7 @@ Structures that are hidden in Dragonfly, and the background, are listed in grey 
 
 #### Cuts
 
-Under the structures, **Cuts** lists what cuts the picture. The first line is **The whole tomogram (clip box)**, the clip box of the Data step (click it to go there). **+ Add cut** adds a **box**, a **plane**, a **slab** (a thick plane) or a **wedge**; click a cut for its settings on the right:
+In the Movie step, under the parts, **Cuts** lists what cuts the picture. The first line is **Whole movie (clip box)** (click it for its settings; the Data step has a button that opens it too). **+ Add cut** adds a **box**, a **plane**, a **slab** (a thick plane) or a **wedge**; click a cut for its settings on the right:
 
 - **Cuts**: **Everything (all structures and the slice)**, or tick the structures it cuts (and **the slice**); the others stay whole. So the outer membrane can be cut open while the proteins inside stay whole.
 - **Keep**: what stays: inside the box or outside it (a hole); the side a plane faces or the other side; inside a slab or outside it; everything but the wedge (cut away) or only the wedge.
@@ -299,7 +299,7 @@ A cut can also **move** during a part: in the part's settings, **Moves** says ho
 - **Walls close in**: a new box cut closes in from the edges of the volume to the middle half.
 - **A box opens**: a new box cut opens a hole in the middle, growing from nothing.
 
-Change the new cut in **Structures ▸ Cuts** to choose where the walls stop or how big the hole gets.
+Change the new cut in **Movie step ▸ Cuts** to choose where the walls stop or how big the hole gets.
 
 #### Reveal the inside
 
@@ -309,7 +309,7 @@ Change the new cut in **Structures ▸ Cuts** to choose where the walls stop or 
 - A close-up's settings have a **Cut it open…** button too: it opens just the objects in focus (one vesicle, one organelle), and the same structure elsewhere stays whole.
 - **+ Add a part ▸ Close-up ▸ Peel away…**: a still part in which a structure fades away slowly over the whole part, leaving what is inside.
 
-The cut is an ordinary cut in **Structures ▸ Cuts**, so its angle, where it faces and how it moves can be changed there and in the part's **Moves**.
+The cut is an ordinary cut in **Movie step ▸ Cuts**, so its angle, where it faces and how it moves can be changed there and in the part's **Moves**.
 
 #### A region of the slice
 
@@ -388,7 +388,7 @@ Lock what is finished, so it can't change by accident:
 - **An arrow, text box, drawn shape or label** (legend, slice number, scale bar, title, caption, orientation marker): right-click it ▸ **Lock**. It can still be selected, but not dragged or changed. A small padlock shows beside it in the preview, never in the movie.
 - **Edit ▸ Lock all parts** and **Edit ▸ Unlock all** (which also unlocks arrows, text and labels).
 
-Settings for the whole movie still apply to locked parts, as a master style applies to every slide: structure colours and styles, the Look step, the order of the structures. When such a change reaches a locked part, the window says so ("This also changes locked part 3."). Trying to change something locked does nothing and says "Part 3 is locked. Click its padlock to change it.", with **Unlock**. Locking and unlocking are undo steps; undoing an older change never changes a part that is still locked.
+Settings for the whole movie still apply to locked parts, as a master style applies to every slide: structure colours and styles, the Look step, the order of the structures. When such a change reaches a locked part, the window says so ("This also changes locked part 3."). A locked part keeps its speed too: a group's speed, **Group parts…** and **Ungroup** are refused when they would change it. Trying to change something locked does nothing and says "Part 3 is locked. Click its padlock to change it.", with **Unlock**. Locking and unlocking are undo steps; undoing an older change never changes a part that is still locked.
 
 ![Part 1 locked (padlock, striped block, greyed settings) and an overview split into parts 3 and 4 (demo data)](docs/images/29-lock-split.png)
 
@@ -486,7 +486,7 @@ They can be combined:
 - **Camera movement: wiggle**: the camera circles slightly around the object, so its 3D shape shows while it stays in place. It starts and ends at rest, and fits whole circles into the close-up so it ends where it began. Choose the size, the speed (slow to fast) and the shape: circle, figure eight, or drift (slow, never repeating).
 - **Camera push-in**: the camera moves slowly closer (it never goes so close that the objects leave the picture).
 - **Highlight**: the objects pulse brighter, or get a glowing outline.
-- **Object effect: cross-section sweep** is no longer offered (2026-12-15): a cut that moves through the objects does the same and more (Structures step, Cuts; a cut can be used only in this close-up). Projects that already use it play as before.
+- **Object effect: cross-section sweep** is no longer offered (2026-12-15): a cut that moves through the objects does the same and more (Movie step, Cuts; a cut can be used only in this close-up). Projects that already use it play as before.
 - **Object effect: grow in**: the objects build up from the bottom or from the slice, or fade in.
 
 #### View from here

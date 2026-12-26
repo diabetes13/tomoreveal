@@ -99,7 +99,7 @@ def _tomogram_words(spec, ds):
         def nm(k):
             return f", {k * vox / 10:.1f} nm" if vox else ""
         if n > 1:
-            words = words.replace("a single", "a") + f" averaged over {n} neighbouring slices{nm(n)}"
+            words = words.replace("a single opaque", "an opaque").replace("a single", "a") + f" averaged over {n} neighbouring slices{nm(n)}"
             if own:
                 words += " (" + " or ".join(f"{k} slices" if k > 1 else "one slice" for k in own) + " in some parts)"
         else:

@@ -149,12 +149,12 @@ def test_title_caption_legend_and_labels_take_styled_words(studio):
     f = _frame(spec, ds); p = spec["shots"][0]; p["caption"] = "outer membrane"
     f = sb.build_plan(copy.deepcopy(spec), ds).frames[25]
     base = ren.draw(f, spec, (640, 360))
+    other = next(n for n in ("DejaVu Serif", "Times New Roman", "Georgia", *fonts.table()) if n in fonts.table())  # (one this computer has)
     for change in (lambda s: s["style"].__setitem__("title_runs", [{"text": "Selenomonas sputigena", "i": True}, {"text": ", cell 3"}]),
                    lambda s: s["shots"][0].__setitem__("caption_runs", [{"text": "outer", "b": True}, {"text": " membrane"}]),
                    lambda s: s["classes"][keys["vesicles"]].__setitem__("name_runs", [{"text": "vesi", "i": True}, {"text": "cles"}]),
                    lambda s: s["annotations"][0]["label"].__setitem__("runs", [{"text": "CO"}, {"text": "2", "sub": True}, {"text": " pocket"}]),
-                   lambda s: ov.set_item(s, "legend", font="DejaVu Serif") if "DejaVu Serif" in fonts.table() else
-                   ov.set_item(s, "legend", italic=True)):
+                   lambda s: ov.set_item(s, "legend", font=other)):
         s = copy.deepcopy(spec); change(s)
         assert not np.array_equal(ren.draw(f, s, (640, 360)), base)
     assert np.array_equal(ren.draw(f, spec, (640, 360)), base)

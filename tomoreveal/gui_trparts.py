@@ -122,8 +122,10 @@ def ask_import(win, data, mapping):
 def import_file(win, path=None):
     """File ▸ Import parts…: the parts after the part under the playhead, one Undo step. Returns the new part ids."""
     import tomoreveal.gui_trparts as me
-    if win.spec is None or win.st.ds is None or not win._can_edit():
+    if not win.project.free("import parts"):
         return None
+    if win.spec is None or win.st.ds is None:
+        win.say("Add a tomogram or a segmentation first: the parts go into its movie.", "err"); return None
     path = path or me.ask_file(win)
     if not path:
         return None

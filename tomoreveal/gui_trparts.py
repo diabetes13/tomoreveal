@@ -7,6 +7,7 @@ from PySide6 import QtWidgets as QtW
 
 from . import map_axes, trparts as T
 from .common import UserError
+from .object_numbers import in_words
 
 
 def free_path(base):
@@ -75,8 +76,9 @@ def export(win, pid):
     except (UserError, OSError) as e:
         win.say(str(e) if isinstance(e, UserError) else f"The parts could not be saved: {e.strerror or e}.", "err"); return None
     n = b - a + 1
-    win.say(f"Exported {n} part{'s' if n != 1 else ''} to {os.path.basename(got['path'])}." + (
-        f" Not copied, because it does not open as a picture: {', '.join(os.path.basename(p) for p in left)}." if left else ""), "warn" if left else "ok")
+    win.say(" ".join([f"Exported {n} part{'s' if n != 1 else ''} to {os.path.basename(got['path'])}.",
+                      *([f"Not copied, because it does not open as a picture: {', '.join(os.path.basename(p) for p in left)}."] if left else []),
+                      *T.export_notes(win.spec, win.st.ds, ids[a:b + 1])]), "warn" if left else "ok")
     return got["path"]
 
 
@@ -131,6 +133,14 @@ def ask_import(win, data, mapping):
     return dict(mapping={k: cb.currentData() for k, cb in combos.items()}, positions=pos.currentData(), look=bool(look.currentData()))
 
 
+def ask_flip(win, text):
+    """Import parts that were made with another flip, or not (tests replace this)."""
+    box = QtW.QMessageBox(win); box.setWindowTitle("Import parts"); box.setIcon(QtW.QMessageBox.Question); box.setText(text)
+    yes = box.addButton("Import", QtW.QMessageBox.AcceptRole); no = box.addButton("Cancel", QtW.QMessageBox.RejectRole)
+    box.setDefaultButton(no); box.exec()
+    return box.clickedButton() is yes
+
+
 def import_file(win, path=None):
     """File ▸ Import parts…: the parts after the part under the playhead, one Undo step. Returns the new part ids."""
     import tomoreveal.gui_trparts as me
@@ -145,6 +155,9 @@ def import_file(win, path=None):
         data = T.read(path)
     except UserError as e:
         win.say(str(e), "err"); return None
+    text = T.flip_question(data, win.st.ds)
+    if text and not me.ask_flip(win, text):
+        return None
     mapping = T.match(data, here_structures(win))
     if T.all_matched(data, mapping, win.st.ds.shape):
         got = dict(mapping=mapping, positions="same", look=False)
@@ -154,8 +167,9 @@ def import_file(win, path=None):
             return None
     from . import storyboard as sb
     after = sb.part_at_frame(win.editor.plan, win.timeline.frame) if win.editor.plan is not None else None
+    rep = {}
     try:
-        new, ids = T.imported(win.spec, data, got["mapping"], got["positions"], got["look"], after, win.st.ds.shape)
+        new, ids = T.imported(win.spec, data, got["mapping"], got["positions"], got["look"], after, win.st.ds.shape, win.st.ds, rep)
     except Exception as e:  # 2026-12-24 (damaged in a way read() does not know)
         print(f"  note: {os.path.basename(path)}: {type(e).__name__}: {e}")
         win.say(str(e) if isinstance(e, UserError) else f"{os.path.basename(path)} is damaged: its parts can't be imported. Nothing was changed.", "err")
@@ -163,8 +177,16 @@ def import_file(win, path=None):
     turned = map_axes.check(new)  # P-03: maps from an older file, drawn mirrored or turned there
     win.spec.clear(); win.spec.update(new)  # (widgets keep the same settings object)
     win.editor.commit(select=ids[0] if ids else None)
-    n = len(ids)
-    win.say(f"Imported {n} part{'s' if n != 1 else ''} from {os.path.basename(path)}.", "ok")
+    n = len(ids); g = rep.get("group")
+    win.say(f"Imported {n} part{'s' if n != 1 else ''} from {os.path.basename(path)}."
+            + (f" In {g['name']} {'they play' if n != 1 else 'it plays'} at {100 * g['speed']:g} %, as the parts beside {'them' if n != 1 else 'it'}."
+               if g else ""), "ok")
+    if rep.get("lost"):
+        win.working.add(f"Not the same object in this project, or not there: an object in {in_words(win.spec, rep['lost'])}. Choose it again."
+                        + (" A score file with another threshold has other objects." if rep.get("score") else ""))
+    if rep.get("check"):
+        win.working.add("This parts file is from an older TomoReveal, which did not save which object is meant. Check the object in "
+                        f"{in_words(win.spec, rep['check'])}.")
     if turned:
         win.working.add(map_axes.turned_note(turned))
     return ids

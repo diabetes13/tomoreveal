@@ -132,3 +132,11 @@ def test_in_the_window(window, tmp_path, monkeypatch):
     assert gt.import_file(win) is None and asked and len(win.spec["shots"]) == n
     assert win.project.act_import_parts.toolTip()
     assert not errors, errors
+
+
+def test_a_shifted_view_keeps_its_shift():
+    """Plan fix3, M-01: a pan is a shift, not a place ("Relative to the clip box" with pan 0, 0, 0 gave 60, 0, 0)."""
+    for pan, how, want in (([0.0, 0.0, 0.0], "clip", [0.0, 0.0, 0.0]), ([10.0, 4.0, 0.0], "clip", [20.0, 4.0, 0.0]), ([51.0, 0.0, 0.0], "scale", [25.4, 0.0, 0.0])):
+        q = {"shots": [{"id": "p", "type": "overview", "view": {"pan": list(pan), "pivot": [50.0, 60.0, 10.0]}}]}
+        T.place_points(q, how, (48, 320, 256), (48, 320, 128) if how == "scale" else (48, 320, 256), {"x": [40, 140]}, {"x": [20, 220]})
+        assert q["shots"][0]["view"]["pan"] == pytest.approx(want)

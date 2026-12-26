@@ -237,7 +237,7 @@ class ViewCube(QtW.QWidget):
         dark = is_dark(); p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing)
         g = self.geometry_now()
         panel = QtG.QColor(tk.colour("surface-container", dark)); panel.setAlpha(225)  # readable over any picture
-        p.setPen(QtC.Qt.NoPen); p.setBrush(panel); p.drawRoundedRect(QtC.QRectF(0.5, 0.5, SIZE - 1, SIZE - 1), 14, 14)
+        p.setPen(QtC.Qt.NoPen); p.setBrush(panel); p.drawRoundedRect(QtC.QRectF(0.5, 0.5, SIZE - 1, SIZE - 1), 6, 6)
         face_col = QtG.QColor(tk.colour("surface-container-high", dark)); face_col.setAlpha(225)
         line = QtG.QColor(tk.colour("outline", dark)); text = QtG.QColor(tk.colour("on-surface", dark))
         hl = QtG.QColor(tk.colour("primary", dark)); hl.setAlpha(110)
@@ -338,7 +338,7 @@ class AxesMarker(QtW.QWidget):
         from .gui_theme import is_dark
         dark = is_dark(); p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing)
         panel = QtG.QColor(tk.colour("surface-container", dark)); panel.setAlpha(225)
-        p.setPen(QtC.Qt.NoPen); p.setBrush(panel); p.drawRoundedRect(QtC.QRectF(0.5, 0.5, AXES_SIZE - 1, AXES_SIZE - 1), 12, 12)
+        p.setPen(QtC.Qt.NoPen); p.setBrush(panel); p.drawRoundedRect(QtC.QRectF(0.5, 0.5, AXES_SIZE - 1, AXES_SIZE - 1), 6, 6)
         paint_axes(p, self.win, *cam, QtC.QPointF(AXES_SIZE / 2, AXES_SIZE / 2), AXES_SIZE * 0.3, 1.25)
         p.end()
 

@@ -12,7 +12,7 @@ from .gui_widgets import run_menu, when_set
 from .gui_data import clear_layout
 from .gui_fold import Fold, fold_rows
 from .gui_timeline import ElidedLabel
-from .gui_theme import DIM, part_colour
+from .gui_theme import DIM, figures, part_colour, restyle, variant
 from .transitions import ease_curve, transition_of
 
 TYPE_NAMES = {"slide": "slides", "overview": "overviews", "focus": "close-ups", "hold": "holds", "card": "cards", "path": "camera paths",
@@ -1219,14 +1219,14 @@ class PartsPanel(QtW.QWidget):
         pid = p["id"]
         box = QtW.QFrame(); box.setFrameShape(QtW.QFrame.StyledPanel); box.setObjectName("part")
         v = QtW.QVBoxLayout(box); v.setContentsMargins(4, 2, 4, 2); v.setSpacing(2)
-        head = ClickableHeader(); h = QtW.QHBoxLayout(head); h.setContentsMargins(0, 0, 0, 0)
+        head = ClickableHeader(); h = QtW.QHBoxLayout(head); h.setContentsMargins(4, 2, 4, 2); h.setSpacing(8)
         head.setToolTip("Click to see the settings of this part on the right of the picture; right-click to duplicate, "
                         "move or delete it")
         head.setCursor(QtC.Qt.PointingHandCursor)
         tick = Switch(); tick.setToolTip("Switch off to leave this part out of the movie without deleting it")
         tick.setAccessibleName(f"Use part {[q['id'] for q in self.win.spec['shots']].index(pid) + 1}")
         num = QtW.QLabel(""); num.setFixedWidth(18)
-        name = ElidedLabel(""); dur = QtW.QLabel(""); dur.setStyleSheet(DIM)
+        name = ElidedLabel(""); dur = QtW.QLabel(""); dur.setStyleSheet(DIM); dur.setFont(figures(dur.font()))
         head.setContextMenuPolicy(QtC.Qt.CustomContextMenu)  # 3.7: the ⋮ menu is the right-click menu
         head.customContextMenuRequested.connect(lambda pos: run_menu(self.row_menu(pid), head.mapToGlobal(pos)))
         stripe = QtW.QFrame(); stripe.setFixedWidth(5); stripe.setObjectName("stripe")  # 3.6: as on the timeline
@@ -1323,7 +1323,7 @@ class PartsPanel(QtW.QWidget):
         r = self.rows.get(self.open_id)
         if r:
             clear_layout(r["form"]); r["details"].setVisible(False)
-            r["box"].setStyleSheet("")
+            r["box"].setProperty("selected", False); restyle(r["box"])
         self.open_id = None; self.lock_btn.setVisible(False)
         if sync:
             self.win.inspector.sync()
@@ -1342,7 +1342,7 @@ class PartsPanel(QtW.QWidget):
         if front:
             self.win._insp_last = "part"
         self.win.inspector.sync()
-        r["box"].setStyleSheet("QFrame#part { border: 1px solid palette(highlight); border-radius: 3px }")  # not its labels
+        r["box"].setProperty("selected", True); restyle(r["box"])  # (the design's selected row)
         if select:
             self.win.selected_part = pid; self.win.timeline.set_selected(pid)
             if self.win.timeline.canvas.parts.get(pid):

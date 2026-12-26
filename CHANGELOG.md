@@ -11,6 +11,14 @@ that. Movie pieces kept for reuse are made again once: balls, sticks and ribbons
 before. Projects that use steps, part groups, a model's own place or form per part, or turns about a model's own axis
 need this version or later.
 
+### The window looks like its design
+
+- The left panel, the settings on the right and the timeline are panes of their own, with round corners on the tinted window. The picture lies on a neutral grey, so a white picture has visible edges.
+- The step's name stands at the top of the left panel. The timeline's buttons, **Play**, the time and the zoom are one bar above the parts (there were two rows under them).
+- The window's greys are neutral and its one accent is amber, so nothing beside the picture tints the colours of your structures. Corners are small, lines thin, the step's name large and light, and times stand in digits of one width. **Make movie** is the only solid button.
+- Fields are a little higher, and the text of a number box no longer touches its edge.
+- Fixed: the preview cut 6 pixels off each side of the picture (movies and saved pictures were never cut).
+
 ### The review of 25 December 2026
 
 Twelve reviewers looked at the newest parts; the twenty points that mattered most are fixed.

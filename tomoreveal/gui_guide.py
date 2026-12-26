@@ -218,7 +218,7 @@ class EmptyState(QtW.QWidget):
         v = QtW.QVBoxLayout(self); v.addStretch(2)
         box = QtW.QWidget(); box.setMaximumWidth(440); bv = QtW.QVBoxLayout(box); bv.setSpacing(10)
         shapes = QtW.QLabel(""); shapes.setPixmap(self._shapes()); shapes.setAlignment(QtC.Qt.AlignCenter)
-        self.head = QtW.QLabel("Drop your tomogram and segmentation here"); _bold(self.head, 1.6)
+        self.head = QtW.QLabel("Drop your tomogram and segmentation here"); f = self.head.font(); f.setWeight(f.Weight.Light); f.setPointSizeF(f.pointSizeF() * 1.9); self.head.setFont(f)
         self.head.setWordWrap(True); self.head.setAlignment(QtC.Qt.AlignCenter)
         self.text = QtW.QLabel("A tomogram, a segmentation (Dragonfly session, labels or scores), or both. "
                                "Your files are only read, never changed.")
@@ -236,11 +236,11 @@ class EmptyState(QtW.QWidget):
     @staticmethod
     def _shapes():
         dpr = 2; pm = QtG.QPixmap(150 * dpr, 50 * dpr); pm.setDevicePixelRatio(dpr); pm.fill(QtC.Qt.transparent)
-        p = QtG.QPainter(pm); p.setRenderHint(QtG.QPainter.Antialiasing); p.setPen(QtC.Qt.NoPen)
-        p.setBrush(QtG.QColor("#d6e3ff")); p.drawEllipse(QtC.QRectF(8, 6, 38, 38))
-        p.setBrush(QtG.QColor("#dae2f9")); p.drawRoundedRect(QtC.QRectF(56, 6, 38, 38), 10, 10)
-        p.setBrush(QtG.QColor("#f9d8e8"))
-        p.drawPolygon(QtG.QPolygonF([QtC.QPointF(123, 6), QtC.QPointF(143, 44), QtC.QPointF(103, 44)])); p.end()
+        p = QtG.QPainter(pm); p.setRenderHint(QtG.QPainter.Antialiasing)
+        for y, col in ((31, "#8c8c8c"), (22, "#e0a030"), (13, "#8c8c8c"), (4, "#8c8c8c")):  # slices of a tomogram, one marked
+            c = QtG.QColor(col); fill = QtG.QColor(c); fill.setAlpha(40); p.setPen(QtG.QPen(c, 1.5)); p.setBrush(fill)
+            p.drawPolygon(QtG.QPolygonF([QtC.QPointF(56, y), QtC.QPointF(112, y), QtC.QPointF(94, y + 14), QtC.QPointF(38, y + 14)]))
+        p.end()
         return pm
 
     def set_kept(self, kept):

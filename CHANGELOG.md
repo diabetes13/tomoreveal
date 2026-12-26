@@ -57,6 +57,20 @@ is filled. Everything else keeps its settings; the new choices below are for new
   back; the upper Make movie button rests in the last step; larger eyes and colour squares, with names for screen readers.
 - **Splitting** a part leaves the dissolve of its cut as it was. Many messages say more plainly what to do.
 
+### The last open points of the 3.15.0 review (findings 4 and 7)
+
+**What older projects notice:** in the Painted look the thick and thin stretches of the ink lines lie in other places. Wide and
+wobbly outlines have the right colour out to their edge. A fill drawn with *Paint* on the slice follows its opacity.
+
+- **Painted, ink wobble:** the thick and thin stretches stay on the structures while the camera turns, and go along with
+  objects and models that move; they stood still on the screen while the outlines turned under them. They keep about the same
+  length on the screen at any zoom.
+- **Outlines** wider than a pixel were nearly black in places (dashes along membranes) in looks that colour their lines.
+- **Fills on the slice** are drawn again only when something about them changes (35-75 ms less a picture on a slice of
+  1000 x 1300), and a slide no longer keeps a hidden face for every slice in memory. The opacity of a fill with *Paint* did
+  nothing on the slice.
+- For developers: the table of looks is `looks_table.py`, the Painted look's colours and families `colour_families.py`.
+
 ### The review of 24 December 2026
 
 Eleven reviewers (movie logic, drawing, the window's code, files, design, wording, first use, promises, speed, redundant

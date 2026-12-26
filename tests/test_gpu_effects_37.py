@@ -82,6 +82,7 @@ def test_the_card_gives_the_same_pictures(own, needs_cuda):
             for f in frames:
                 ren.effects_on = "cpu"; a = ren.show(f, spec, SIZE, preview=True)
                 ren.effects_on = "gpu"; b = ren.show(f, spec, SIZE, preview=True)
+                assert gpu_effects.ready(), f"{name}: the card gave up and the processor drew it"
                 worst = max(worst, int(np.abs(a.astype(int) - b.astype(int)).max()))
     finally:
         ren.effects_on = "cpu"

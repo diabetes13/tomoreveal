@@ -496,7 +496,7 @@ def flood_open(walls, occupied, seed, vox_nm, gap_nm=ENDS_GAP_NM, lines=None, ca
 def vesicle_like(name):
     """Vesicles, granules and organelles (by name): "mostly surrounded" is tried for these by default."""
     import re
-    from .look import ORGANELLE_WORDS
+    from .colour_families import ORGANELLE_WORDS
     words = re.findall(r"[a-z]+", str(name).lower())
     return any(w in ORGANELLE_WORDS or w.startswith(("vesc", "vesic", "granul")) for w in words)
 

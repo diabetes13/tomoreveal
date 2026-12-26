@@ -14,6 +14,7 @@ from . import fills as F
 from .common import hex2rgb
 from .kept import Kept
 
+FACE_KEYS = ("ax", "pos", "i", "through", "cuts", "tint", "colour", "texture", "strength")  # (_face_parts, besides the mask)
 LEGEND_INDENT = "    "  # a fill's legend row sits under its structure's, indented
 FACE_LIFT = 0.55  # voxels off the plane, towards the camera: the face lies just above the slice it colours
 SLICE_LIFT = 0.02  # a tint on the slice: just off it (and drawn in front of it by polygon offset)
@@ -248,38 +249,49 @@ class FillFaces:
             slice_on = show_slice and float(s.get("slice", 1.0)) >= 0.999 and not s.get("an")
             for ax, pos, side, through, own in self._face_planes(s):
                 at_slice = slice_on and ax == 2 and through is None and abs(pos - (int(s.get("k", 0)) + 0.5)) < 1e-6
-                pic = self._face_picture(spec, fl, ax, pos, side, through, grey=self._slice_grey_now() if at_slice else None, own=own)
-                if pic is not None:
-                    if at_slice:  # on the slice's own points and right on it: drawn exactly as the slice is (a face a
-                        # voxel above it was shifted against the slice's grain when seen at an angle)
-                        k = int(s.get("k", 0))
-                        want[(ax, round(pos, 2))] = (ax, k + side * SLICE_LIFT, (pic, self._slice_grey_now()))
-                        continue
-                    want[(ax, round(pos, 2))] = (ax, pos + side * FACE_LIFT, pic)
-        for key, a in acts.items():
-            if key not in want:
+                grey = self._slice_grey_now() if at_slice else None
+                parts = self._face_parts(spec, fl, ax, pos, side, through, own, grey is not None)
+                # (at the slice: on its own points and right on it, drawn exactly as the slice is; a face a voxel above it
+                # was shifted against the slice's grain when seen at an angle)
+                at = int(s.get("k", 0)) + side * SLICE_LIFT if at_slice else pos + side * FACE_LIFT
+                want[(ax, round(pos, 2))] = ((ax, own, through is not None), ax, at, grey, parts)
+        shown = {plane for plane, *_ in want.values()}
+        for plane, a in list(acts.items()):
+            if plane not in shown:
                 a.SetVisibility(False)
-        for key, (ax, pos, pic) in want.items():
-            a = acts.get(key); pk = (pos, hash(pic[0].tobytes() if isinstance(pic, tuple) else pic.tobytes()))
-            if a is not None and getattr(a, "_fill_key", None) == pk:
-                a.SetVisibility(True); continue
-            mesh, alpha = self._slice_face(pos, *pic) if isinstance(pic, tuple) else self._face_mesh(ax, pos, pic)
-            if a is not None and getattr(a, "_point_face", False) != isinstance(pic, tuple):
-                self.pl.remove_actor(a, render=False); a = acts[key] = None
-            if a is None:
-                a = acts[key] = self.pl.add_mesh(mesh, scalars="rgb", rgb=True, lighting=False, show_scalar_bar=False,
-                                                 pickable=False, render=False)
-                for p in self.cplanes[:5]:
-                    a.mapper.AddClippingPlane(p)
-                a.mapper.SetResolveCoincidentTopologyToPolygonOffset()
+        for plane, ax, at, grey, parts in want.values():
+            self._show_face(plane, ax, at, grey, parts)
+
+    def _show_face(self, plane, ax, at, grey, parts):
+        """The face of one plane, kept while nothing it is made of changes: 35-75 ms a picture on a slice of 1000 x 1300
+        (26 Dec 2026). One actor per plane, whatever its place: a slide left a hidden face behind for every slice."""
+        acts = self.fill_actors; a = acts.get(plane)
+        masks = [p["m"] for p in parts]  # (compared by identity: a fill made again is another mask)
+        key = (at, None if grey is None else (grey.shape, hash(grey.tobytes())), repr([[p[k] for k in FACE_KEYS] for p in parts]))
+        if a is not None and a._face_key == key and len(a._face_masks) == len(masks) and all(x is y for x, y in zip(a._face_masks, masks)):
+            a.SetVisibility(a._face_any); return
+        pic = self._paint_face(parts, grey)
+        if pic is None:  # (nothing of any fill on it)
+            if a is not None:
+                a.SetVisibility(False); a._face_key, a._face_masks, a._face_any = key, masks, False
+            return
+        mesh, alpha = self._slice_face(at, pic, grey) if grey is not None else self._face_mesh(ax, at, pic)
+        if a is not None and a._point_face != (grey is not None):
+            self.pl.remove_actor(a, render=False); a = None
+        if a is None:
+            a = acts[plane] = self.pl.add_mesh(mesh, scalars="rgb", rgb=True, lighting=False, show_scalar_bar=False,
+                                               pickable=False, render=False)
+            for p in self.cplanes[:5]:
+                a.mapper.AddClippingPlane(p)
+            a.mapper.SetResolveCoincidentTopologyToPolygonOffset()
+        else:
+            a.mapper.SetInputData(mesh); a.mapper.SelectColorArray("rgb")
+            if grey is not None:
+                a.mapper.SetScalarModeToUsePointFieldData()
             else:
-                a.mapper.SetInputData(mesh); a.mapper.SelectColorArray("rgb")
-                if isinstance(pic, tuple):
-                    a.mapper.SetScalarModeToUsePointFieldData()
-                else:
-                    a.mapper.SetScalarModeToUseCellData()
-            a._point_face = isinstance(pic, tuple)
-            a._fill_key = pk; a.GetProperty().SetOpacity(alpha); a.SetVisibility(True)
+                a.mapper.SetScalarModeToUseCellData()
+        a._point_face = grey is not None; a._face_key, a._face_masks, a._face_any = key, masks, True
+        a.GetProperty().SetOpacity(alpha); a.SetVisibility(True)
 
     def _slice_face(self, pos, pic, grey):
         """A face on the slice (z) as the slice is drawn: colours on the voxel centres, smooth between them. Every cell
@@ -287,7 +299,8 @@ class FillFaces:
         pv = self.pv; nz, ny, nx = self.shape
         img = pv.ImageData(dimensions=(nx, ny, 1), spacing=(1, 1, 1), origin=(0.0, 0.0, pos))
         on = pic[..., 3] > 0
-        rgb = np.repeat(grey[..., None], 3, -1).astype(np.uint8); rgb[on] = pic[on, :3]
+        rgb = np.repeat(grey[..., None], 3, -1).astype(np.uint8); w = pic[on, 3:4] / 255.0  # (mixed here, the face stays opaque)
+        rgb[on] = np.round(pic[on, :3] * w + rgb[on] * (1.0 - w)).astype(np.uint8)
         img.point_data["rgb"] = rgb.reshape(-1, 3)
         c = on[:-1, :-1] | on[1:, :-1] | on[:-1, 1:] | on[1:, 1:]  # (cells (y, x), x fastest)
         mesh = img.extract_cells(np.nonzero(c.ravel())[0]).extract_surface(algorithm="dataset_surface")
@@ -313,9 +326,13 @@ class FillFaces:
         under this face; a fill with blend "tint" (the default) then shows it through, coloured, with soft edges, as
         opaque cells (a see-through face made the whole picture see-through: +160 ms). own: the id of the cut whose face
         this is; every other cut takes its share of the face away."""
-        nz, ny, nx = self.shape; n = (nx, ny, nz)[ax]
+        return self._paint_face(self._face_parts(spec, fl, ax, pos, side, through, own, grey is not None), grey)
+
+    def _face_parts(self, spec, fl, ax, pos, side, through, own, at_slice):
+        """What the picture of a plane is made of: a dict per fill that may show on it (FACE_KEYS and its mask "m").
+        _paint_face reads nothing else, so a face is made again exactly when one of these changes."""
+        n = self.shape[2 - ax]; out = []
         i = int(np.clip(np.floor(pos + 0.5) if side > 0 else np.floor(pos - 0.5) + 0, 0, n - 1))
-        out = None
         for f in fl:
             share = self._fill_share(spec, f)
             if share <= 0.002:
@@ -323,36 +340,47 @@ class FillFaces:
             m = self.fill_mask(spec, f)
             if m is None:
                 continue
-            _, m, _, w = self._fill_pieces(f, m)[0]; share *= w  # (a moved object's fill leaves the face)
+            _, m, _, w = self._fill_pieces(f, m)[0]  # (a moved object's fill leaves the face)
+            tint = at_slice and f.get("blend", "tint") == "tint"
+            cuts = [c for c in self._fill_cuts(spec, f) if c["id"] != own]
+            if at_slice:
+                cuts += [c for c in self._cuts_now or [] if cutm.applies(c, "slice") and cutm.on_gpu(c)]
+            out.append(dict(m=m, ax=ax, pos=float(pos), i=i, through=through, cuts=cuts, tint=tint,
+                            colour=self._fill_now(spec, f, F.tint_colour if tint else F.colour_of),
+                            texture=float(f.get("texture", 0.0) or 0.0), strength=float(f.get("opacity", 1.0)) * share * w))
+        return out
+
+    def _paint_face(self, parts, grey):
+        """The RGBA picture of a plane from its `_face_parts` (see _face_picture)."""
+        out = None
+        for p in parts:
+            m, ax, i, through = p["m"], p["ax"], p["i"], p["through"]
             # (z, y, x) -> the plane's points in ImageData order (its first axis fastest): (y, x), (z, x) or (z, y)
             if through is not None:
-                lo, hi = max(0, through[0]), min(n, through[1])
+                lo, hi = max(0, through[0]), min(m.shape[2 - ax], through[1])
                 if hi <= lo:
                     continue
                 sl = m[:, :, lo:hi].any(2) if ax == 0 else m[:, lo:hi, :].any(1) if ax == 1 else m[lo:hi].any(0)
             else:
                 sl = m[:, :, i] if ax == 0 else m[:, i, :] if ax == 1 else m[i]
-            sl = self._face_kept(sl, [c for c in self._fill_cuts(spec, f) if c["id"] != own]
-                                 + ([c for c in self._cuts_now or [] if cutm.applies(c, "slice") and cutm.on_gpu(c)]
-                                    if grey is not None else []), ax, pos)
+            sl = self._face_kept(sl, p["cuts"], ax, p["pos"])
             if not sl.any():
                 continue
             if out is None:
                 out = np.zeros(sl.shape + (4,), np.uint8)
-            if grey is not None and f.get("blend", "tint") == "tint":
-                self._tint(out, grey, sl, spec, f, share); continue
-            c = np.asarray(hex2rgb(self._fill_now(spec, f, F.colour_of)), np.float32) * 255
-            tex = float(f.get("texture", 0.0) or 0.0)
-            if tex > 0:  # paint texture: the Painted look's speckle, fixed to the voxels (NumPy noise)
+            if p["tint"]:
+                self._tint(out, grey, sl, p["colour"], p["strength"]); continue
+            c = np.asarray(hex2rgb(p["colour"]), np.float32) * 255
+            if p["texture"] > 0:  # paint texture: the Painted look's speckle, fixed to the voxels (NumPy noise)
                 from .paint import speckle
                 yy, xx = np.nonzero(sl)
                 pts = np.zeros((len(yy), 3), np.float32)
                 cols = {2: (0, 1), 1: (0, 2), 0: (1, 2)}[ax]  # (x, y, z) of the plane's two axes
                 pts[:, cols[0]] = xx; pts[:, cols[1]] = yy; pts[:, ax] = i
-                out[sl, :3] = np.clip(c[None, :] * speckle(pts, tex)[:, None], 0, 255).astype(np.uint8)
+                out[sl, :3] = np.clip(c[None, :] * speckle(pts, p["texture"])[:, None], 0, 255).astype(np.uint8)
             else:
                 out[sl, :3] = c.astype(np.uint8)
-            out[sl, 3] = int(round(255 * float(f.get("opacity", 1.0)) * share))
+            out[sl, 3] = int(round(255 * p["strength"]))
         return out
 
     def _face_kept(self, sl, cuts, ax, pos):
@@ -366,17 +394,18 @@ class FillFaces:
             sl = sl & (cutm.kept_distance(c, *q, self.shape) > 0)
         return sl
 
-    def _tint(self, out, grey, sl, spec, f, share):
+    @staticmethod
+    def _tint(out, grey, sl, colour, strength):
         """The slice under the fill, coloured (2026-12-21, the user: "subtle, and still see the things inside it", like
-        easymode's cytoplasm): each pixel keeps the slice's lightness and takes the fill's colour, by the fill's opacity,
+        easymode's cytoplasm): each pixel keeps the slice's lightness and takes the fill's colour, by its strength (opacity),
         fading out over TINT_EDGE pixels at its edge. Fills on the same plane tint one after another."""
         from scipy import ndimage as nd
         a = nd.gaussian_filter(sl.astype(np.float32), TINT_EDGE) if TINT_EDGE > 0 else sl.astype(np.float32)
-        a = np.maximum(a, sl) * float(f.get("opacity", 1.0)) * share  # (full strength inside, soft only outside)
+        a = np.maximum(a, sl) * strength  # (full strength inside, soft only outside)
         on = a > 0.03
         if not on.any():
             return
-        c = np.asarray(hex2rgb(self._fill_now(spec, f, F.tint_colour)), np.float32)
+        c = np.asarray(hex2rgb(colour), np.float32)
         c = (c + (1.0 - c) * TINT_LIGHT) * TINT_GAIN
         had = out[..., 3] > 0
         base = np.where(had[..., None], out[..., :3], grey[..., None]).astype(np.float32)[on]

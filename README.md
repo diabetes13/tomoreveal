@@ -867,6 +867,7 @@ The source code is in the `tomoreveal` folder:
 | `overlays.py`, `gui_overlays.py` | Legend, slice number, scale bar, title and caption; dragging them in the preview |
 | `cards.py`, `gui_cards.py` | Title and end cards |
 | `look.py`, `gui_look.py` | Lighting, shadows, anti-aliasing, vignette, surface styles |
+| `looks_table.py`, `colour_families.py` | What each look sets and the lists of choices; watercolour colours and colour families |
 | `paths.py`, `gui_paths.py` | Camera paths along structures and through points |
 | `names.py`, `help_texts.py` | Short file names; every tooltip |
 | `cli.py`, `webapp.py`, `demo.py` | Commands, browser interface, demo data |

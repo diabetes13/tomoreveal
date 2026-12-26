@@ -1,13 +1,13 @@
 """PLAN-looks Phase 8: the window's rows of the Painted look's settings (Look step, section Depth and colour) and the
 colour family of one structure (Structures step, section In the look). Every change goes through Look35Controls.set,
 so the look becomes your own ("Custom") unless the values still match a look; a structure's family is not part of the
-look (look.set_family)."""
+look (colour_families.set_family)."""
 from PySide6 import QtGui as QtG
 
 from .gui_widgets import swatch_css
 from PySide6 import QtWidgets as QtW
 
-from . import look as lk
+from . import colour_families as cf, look as lk
 from .gui_look import _quiet, _setv, _slider
 
 PAINT_KEYS = ("granulation", "edge_pool", "outline_wobble", "paper")
@@ -76,7 +76,7 @@ class PaintRows:
         w = self.look35.win
         if w.spec is None or getattr(w.st, "ds", None) is None:
             return
-        lk.group_families(w.spec, w.st.ds); sync_families(w); w.schedule()
+        cf.group_families(w.spec, w.st.ds); sync_families(w); w.schedule()
 
     def sync(self, L):
         on = painted(L)
@@ -102,19 +102,19 @@ def family_row(win, form, key):
     hue.setToolTip("Choose the family's colour from a colour wheel (every structure in the family moves towards it)")
 
     def put(j):
-        lk.set_family(win.spec, key, cb.itemData(j)); sync_families(win); win.schedule()
+        cf.set_family(win.spec, key, cb.itemData(j)); sync_families(win); win.schedule()
 
     def pick():
         name = cb.currentData()
         if name is None:
             return
         fam = (lk.style35(win.spec).get("families") or {}).get(name) or {}
-        h = ask_hue(win, float(fam.get("hue", dict(lk.FAMILIES).get(name, 0.0))))
+        h = ask_hue(win, float(fam.get("hue", dict(cf.FAMILIES).get(name, 0.0))))
         if h is None:
             return
-        if lk.family_of(win.spec, key) != name:
-            lk.set_family(win.spec, key, name)
-        lk.set_family_hue(win.spec, name, h); sync_families(win); win.schedule()
+        if cf.family_of(win.spec, key) != name:
+            cf.set_family(win.spec, key, name)
+        cf.set_family_hue(win.spec, name, h); sync_families(win); win.schedule()
     cb.activated.connect(put); hue.clicked.connect(pick)
     row = QtW.QWidget(); h = QtW.QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0)
     h.addWidget(cb, 1); h.addWidget(hue)
@@ -130,7 +130,7 @@ def sync_families(win, only=None):
     if win.spec is None:
         return
     L = lk.style35(win.spec); on = float(L.get("family_pull") or 0) > 0; fams = L.get("families") or {}
-    names = [n for n, _ in lk.FAMILIES] + [n for n in fams if n not in dict(lk.FAMILIES)]
+    names = [n for n, _ in cf.FAMILIES] + [n for n in fams if n not in dict(cf.FAMILIES)]
     rows = getattr(win, "_family_cb", {})
     for key, (cb, hue, form, row) in list(rows.items()):
         if only is not None and key != only:
@@ -141,9 +141,9 @@ def sync_families(win, only=None):
             rows.pop(key, None); continue
         if [cb.itemData(i) for i in range(cb.count())] != [None] + names:
             _quiet(cb, lambda cb=cb: (cb.clear(), cb.addItem("none", None), [cb.addItem(n, n) for n in names]))
-        cur = lk.family_of(win.spec, key)
+        cur = cf.family_of(win.spec, key)
         _quiet(cb, lambda cb=cb, cur=cur: cb.setCurrentIndex(max(0, cb.findData(cur))))
-        hd = (fams.get(cur) or {}).get("hue", dict(lk.FAMILIES).get(cur)) if cur else None
+        hd = (fams.get(cur) or {}).get("hue", dict(cf.FAMILIES).get(cur)) if cur else None
         hue.setEnabled(cur is not None)
         c = QtG.QColor.fromHsvF((float(hd) % 360) / 360.0, 0.55, 0.85) if hd is not None else QtG.QColor("#cccccc")
         hue.setStyleSheet(swatch_css(c.name()))

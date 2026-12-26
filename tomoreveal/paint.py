@@ -8,7 +8,7 @@ SciPy for movies, CuPy for the screen) and must give the same picture with both.
   while the camera turns and moves with them when they move (object moves move the actor, not the points).
 - `flicker_seed`: the texture renewed 8 times a second on the movie clock ("flickers like hand-drawn animation").
 - `wet_edge`: darker paint pooled along the inside of each shape's edge (from the id picture).
-- `wobble`: ink outlines of uneven width.
+- `ink_field`, `wobble`: ink outlines of uneven width; the thick and thin stretches are fixed to the structures too.
 - `paper_grain`: a faint grain fixed to the picture, like the paper it is painted on.
 """
 import math
@@ -20,7 +20,9 @@ SPECKLE_DEPTH = 0.25                       # the darkest speckle: 1 - granulatio
 FLICKER_RATE = 8                           # new paint texture per second of movie with "flicker"
 WET_WIDTH = 3.0                            # px at 1080 lines: how far the darker paint reaches in from the edge
 WET_DARK = 0.3                             # darkest, at the edge, with "Darker paint at the edges" 100 %
-WOBBLE_PERIOD = 40.0                       # px at 1080 lines between thick and thin stretches of an ink outline
+INK_SIZE = 30.0                            # px at 1080 lines: about the length of a thick or thin stretch of an ink outline
+INK_SPREAD = 0.125                         # standard deviation of the ink's noise (around 0.5) ...
+NOISE_SPREAD = 0.185                       # ... and of value_noise as it comes
 PAPER_DARK = 0.12                          # strongest grain, with "Paper texture" 100 %
 
 
@@ -38,13 +40,13 @@ def _table(seed):
     return _TABLES[seed]
 
 
-def value_noise(points, size, seed=0):
+def value_noise(points, size, seed=0, xp=np):
     """Smooth noise in 0..1 at 3D points (n, 3), features about `size` apart: values at the corners of a lattice,
     blended with a smooth step. (A table looked up, not a hash per point: 2.5 times faster on 4.5 M points.)"""
-    T = _table(seed); m = NOISE_N - 1
-    p = np.asarray(points, np.float32) / np.float32(size)
-    i = np.floor(p); f = p - i; f = f * f * (3.0 - 2.0 * f)
-    i = i.astype(np.int64); out = np.zeros(len(p), np.float32)
+    T = xp.asarray(_table(seed)); m = NOISE_N - 1
+    p = xp.asarray(points, xp.float32) / xp.float32(size)
+    i = xp.floor(p); f = p - i; f = f * f * (3.0 - 2.0 * f)
+    i = i.astype(xp.int64); out = xp.zeros(len(p), xp.float32)
     for dx in (0, 1):
         wx = f[:, 0] if dx else 1.0 - f[:, 0]; ix = ((i[:, 0] + dx) & m) * (NOISE_N * NOISE_N)
         for dy in (0, 1):
@@ -99,37 +101,63 @@ def wet_edge(out, idimg, bg, amount, H, xp, nd):
     return out
 
 
-_FIELDS = {}
+INK_SEED = 90001  # (a noise of its own for each size of the ink's features)
 
 
-def wobble_field(W, H):
-    """A smooth noise picture (2H, 2W) in 0..1, made once per size with NumPy (it is cut at the scene's place)."""
-    key = (W, H)
-    if key not in _FIELDS:
-        from scipy import ndimage as snd
-        rng = np.random.default_rng(1234)
-        sig = max(1.0, WOBBLE_PERIOD * H / 1080.0 / 4.0)
-        f = snd.gaussian_filter(rng.random((2 * H, 2 * W)).astype(np.float32), sig, mode="wrap")
-        f = (f - f.min()) / max(1e-6, float(f.max() - f.min()))
-        if len(_FIELDS) > 8:
-            _FIELDS.clear()
-        _FIELDS[key] = f
-    return _FIELDS[key]
+def ink_noise(points, size, xp=np):
+    """Smooth noise around 0.5 (spread INK_SPREAD) at surface points (n, 3) in voxels, its features about `size` voxels
+    long. It is made of noises whose sizes are powers of two, the two next to `size` blended: so it is fixed to the
+    surface, and a zoom changes one size over into the next without a jump."""
+    at = math.log2(max(1e-3, float(size))); o = math.floor(at); u = at - o
+    v = 0.0
+    for k, w in ((o, 1.0 - u), (o + 1, u)):
+        if w > 0:
+            v = v + w * (value_noise(points, 2.0 ** k, INK_SEED + k, xp) - 0.5)
+    return 0.5 + v * (INK_SPREAD / (NOISE_SPREAD * math.sqrt((1.0 - u) ** 2 + u ** 2)))
 
 
-def wobble(edge, amount, at, xp, rows=None):
-    """Ink outlines of uneven width: `edge` (bool) grown by a pixel where a smooth noise field is high, more of it
-    with more `amount`. at: (x, y) pixels the field is anchored to (the scene's middle on screen), so the thick and thin
-    stretches move with the scene, not with the picture's frame. rows: (first row, height of the whole picture) when
-    edge is a band of rows of it."""
-    if amount <= 0:
-        return edge
+def _rows_times(q, M, xp):
+    """q @ M.T for rows q (n, m) and a small NumPy matrix M, written out: CuPy's own product needs cuBLAS, which the
+    `cupy-core` package comes without (the card's effects then switched themselves off)."""
+    return xp.stack([sum(q[:, j] * float(v) for j, v in enumerate(row)) for row in np.asarray(M)], -1)
+
+
+def own_points(p, back, xp=np):
+    """World points (n, 3) as points of the surface itself; back: the actor's own matrix undone (4 x 4; None: it stands
+    where its surface is), so ink and texture go along when an object or model is moved."""
+    return p if back is None else _rows_times(p, back[:3, :3], xp) + xp.asarray(back[:3, 3])
+
+
+def ink_field(edge, bg, zb, code, place, grown, W, H, y0, xp, nd):
+    """How thick the ink is wanted at each pixel beside the outlines (float32, around 0.5; 0 away from them): ink_noise at
+    the points of the structures next to them. edge: the outlines; bg, zb, code: where nothing is, the depth and the
+    structure (its id colour as one number) of each pixel, rows y0 on of a picture W x H; grown: pixels the outlines
+    reach out over the background. place: `Renderer._ink_places`.
+
+    At its edge a surface turns away from the camera and its depth changes fast from pixel to pixel, so the noise is
+    averaged over a few pixels inside; that also carries it out to the ink over the background."""
+    from .picture_looks import square
+    sig = max(1.0, 1.5 * H / 1080.0, (grown + 3) / 3.0); r = int(math.ceil(3 * sig))
+    near = ~bg & square(edge, r, xp.logical_or)
+    ys, xs = xp.nonzero(near)
+    if not len(ys):
+        return xp.zeros(edge.shape, xp.float32)
+    q = _rows_times(xp.stack([(xs + 0.5) / W * 2 - 1, 1 - (ys + y0 + 0.5) / H * 2, zb[ys, xs].astype(xp.float64) * 2 - 1,
+                              xp.ones(len(ys))], -1), place.inv, xp)
+    p = q[:, :3] / q[:, 3:4]; c = code[ys, xs]
+    for own, back in place.moved.items():
+        m = c == own
+        p[m] = own_points(p[m], back, xp)
+    v = xp.zeros(edge.shape, xp.float32); v[ys, xs] = ink_noise(p, INK_SIZE * H / 1080.0 * place.voxels, xp)
+    n = nd.gaussian_filter(near.astype(xp.float32), sig, truncate=3.0); v = nd.gaussian_filter(v, sig, truncate=3.0)
+    return xp.where(n > 1e-4, v / xp.maximum(n, 1e-4), 0.0)
+
+
+def wobble(edge, amount, field):
+    """Ink outlines of uneven width: `edge` (bool) grown by a pixel where `field` (ink_field) is high, more of it with
+    more `amount`."""
     from .picture_looks import plus
-    h, W = edge.shape; y0, H = rows or (0, h)
-    F = wobble_field(W, H)
-    ox = int(round(at[0])) % W; oy = int(round(at[1])) % H + y0
-    f = xp.asarray(F[oy:oy + h, ox:ox + W])
-    return edge | (plus(edge) & (f > 1.0 - 0.7 * float(amount)))
+    return edge | (plus(edge) & (field > 1.0 - 0.7 * float(amount)))
 
 
 _GRAIN = {}

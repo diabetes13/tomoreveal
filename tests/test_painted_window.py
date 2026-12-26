@@ -1,7 +1,7 @@
 """PLAN-looks Phase 8: the Painted look in the window: its rows on the Look page, families grouped when it is chosen,
 and a structure's colour family (with its hue from a colour wheel)."""
 import tomoreveal.gui_paint as gp
-from tomoreveal import look as lk
+from tomoreveal import colour_families as cf, look as lk
 
 from test_tidy_panels import window  # noqa: F401 (fixture)
 
@@ -27,12 +27,12 @@ def test_the_painted_rows_and_colour_families(window, monkeypatch):
     win.show_step(win.STEP_STRUCTURES); key = next(iter(win._grid_rows)); win.select_structure(key); pump(app)
     cb, hue = win._family_cb[key][:2]
     cb.setCurrentIndex(cb.findData("filaments")); cb.activated.emit(cb.currentIndex()); pump(app)
-    assert lk.family_of(win.spec, key) == "filaments"
+    assert cf.family_of(win.spec, key) == "filaments"
     monkeypatch.setattr(gp, "ask_hue", lambda w, h: 100.0)
     hue.click(); pump(app)
     assert lk.style35(win.spec)["families"]["filaments"]["hue"] == 100.0
     rows.group.click(); pump(app)  # Group automatically keeps a family chosen by hand
-    assert lk.family_of(win.spec, key) == "filaments"
+    assert cf.family_of(win.spec, key) == "filaments"
     win.look35.choose("soft"); pump(app)  # the families stay with the project, Soft does not use them
     assert lk.style35(win.spec)["families"] and not rows.texture.isVisibleTo(page)
     win.show_step(win.STEP_STRUCTURES); win.select_structure(key); pump(app)

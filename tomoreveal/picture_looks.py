@@ -1,6 +1,7 @@
 """The look of a frame after VTK has drawn it (3.5): soft shadows baked into the surface colours, see-through
 membranes, outlines and depth fade from the depth buffer and a flat-colour pass, the vignette and the background blur.
 Mixed into Renderer, which provides pl, ds, vtk, shape, size, img, cplanes, actors, comp_actors and the other actors."""
+import collections
 import contextlib
 
 import numpy as np
@@ -27,6 +28,14 @@ def square(a, r, op):
     return a
 
 
+def beside(key, bg, reach, nd, xp):
+    """The structure (its id colour as one number) at or next to each pixel, 0 where there is none within `reach` pixels.
+    A pixel right beside one takes that one; only those further out look further (26 Dec 2026: the outer pixels of wide or
+    wobbly outlines found none and were drawn nearly black)."""
+    key = xp.where(bg, 0, key); near = nd.grey_dilation(key, size=3)
+    return near if reach <= 1 else xp.where(near > 0, near, nd.grey_dilation(key, size=2 * reach + 1))
+
+
 def plus(a):
     """A bool picture grown by one pixel up, down, left and right (NumPy or CuPy)."""
     b = a.copy()
@@ -35,6 +44,10 @@ def plus(a):
 
 RIM_LIGHT = 0.4      # how far towards white the outlines round the outside go on a dark background
 FLOOR_COVER = 0.07   # Clay's floor shadow: at most this dark on average (a crowded tomogram shades everything)
+
+
+# where the ink of the outlines sits (PictureLooks._ink_places); moved: `turned` by id colour, filled in per id picture
+InkPlaces = collections.namedtuple("InkPlaces", "inv voxels turned moved", defaults=({},))
 
 
 class PictureLooks:
@@ -132,16 +145,22 @@ class PictureLooks:
             f = self._glowing(f, mesh, kk, glow, col, cb)  # PLAN-looks 9.5: thin parts lighter (Wax)
             vertex_colours(act, mesh, col, f, cb)  # PLAN-looks 2.1: one composer, one array ("shade_rgb")
 
-    def _scene_middle(self, size):
-        """(x, y) pixels of the middle of the shown structures on screen (where the outline wobble is anchored)."""
-        bs = [a.GetBounds() for a in self.actors.values() if a.GetVisibility()]
-        if not bs:
-            return (0.0, 0.0)
-        b = np.array(bs, float)
-        c = ((b[:, 0].min() + b[:, 1].max()) / 2, (b[:, 2].min() + b[:, 3].max()) / 2, (b[:, 4].min() + b[:, 5].max()) / 2)
-        r = self.pl.renderer; r.SetWorldPoint(*c, 1.0); r.WorldToDisplay(); x, y, _ = r.GetDisplayPoint()
-        W, H = size; rw, rh = r.GetSize()
-        return (x * W / max(1, rw), (rh - y) * H / max(1, rh))
+    def _ink_places(self, size):
+        """What fixes the ink of the outlines to the structures (paint.ink_field): `inv` from the picture (-1..1, depth
+        too) back into the scene, `voxels` a pixel is wide where the camera looks, and `turned` {id(actor): the matrix
+        that undoes its own} of the actors that are moved."""
+        W, H = size; cam = self.pl.renderer.GetActiveCamera()
+        M = cam.GetCompositeProjectionTransformMatrix(W / H, -1, 1)
+        inv = np.linalg.inv(np.array([[M.GetElement(i, j) for j in range(4)] for i in range(4)]))
+        high = 2.0 * (cam.GetParallelScale() if cam.GetParallelProjection()
+                      else cam.GetDistance() * np.tan(np.radians(cam.GetViewAngle()) / 2.0))
+        turned = {}
+        for a in (*self.actors.values(), *self.comp_actors.values()):
+            if a is not None and a.GetVisibility():
+                m = a.GetMatrix(); m = np.array([[m.GetElement(i, j) for j in range(4)] for i in range(4)])
+                if not np.array_equal(m, np.eye(4)) and abs(np.linalg.det(m)) > 1e-12:
+                    turned[id(a)] = np.linalg.inv(m)
+        return InkPlaces(inv, high / H, turned)
 
     def _speckle(self, mesh, L35):
         """PLAN-looks 8: the paint texture of a surface (paint.speckle from its own points), kept per surface and seed."""
@@ -419,10 +438,7 @@ class PictureLooks:
                     skip -= set(groups[g]); inks.append((float(np.mean([going[kk] for kk in groups[g]])), id_picture(set(skip))))
             else:
                 full = id_picture() if idp is None else idp
-        mid = self._scene_middle(size) if float(L35.get("outline_wobble", 0.0) or 0.0) > 0 else None
-        if mid is not None:
-            from .paint import wobble_field
-            wobble_field(W, H)  # (made once, here, not in every thread)
+        place = self._ink_places(size) if float(L35.get("outline_wobble", 0.0) or 0.0) > 0 else None
         n = THREADS if xp is np and not (zb is not None and not s.get("dr")) else 1  # (no range given: it is measured on the whole)
         halo = self._halo(L35, H); n = max(1, min(n, H // max(2, 2 * halo)))
         cuts = [2 * int(v) for v in np.linspace(0, H // 2, n + 1)]; cuts[-1] = H
@@ -436,14 +452,14 @@ class PictureLooks:
 
             def ids(p):
                 return None if p is None else (p[0][lo:hi], p[1][lo:hi], *p[2:])
-            got = self._ink_band(img[lo:hi], s, spec, size, L35, transparent, rows(zb), rows(sd), ids(idp), [(w, ids(p)) for w, p in inks], ids(full), mid, lo)
+            got = self._ink_band(img[lo:hi], s, spec, size, L35, transparent, rows(zb), rows(sd), ids(idp), [(w, ids(p)) for w, p in inks], ids(full), place, lo)
             if res is None:
                 return got
             res[a:b] = got[a - lo:b - lo]
         got = in_threads(band, range(n))
         return got[0] if res is None else res
 
-    def _ink_band(self, img, s, spec, size, L35, transparent, zb, sd, idp, inks, full, mid, y0):
+    def _ink_band(self, img, s, spec, size, L35, transparent, zb, sd, idp, inks, full, place, y0):
         """`_outlines_and_fade` of the rows of the picture from y0 on: img, the scene's depth zb, the see-through slice's
         depth sd, and the id pictures (picture, depth, ids) for the wet edges and the outlines (None: not needed);
         inks: the id pictures of the outlines step by step while something is going."""
@@ -492,17 +508,17 @@ class PictureLooks:
             out = wet_edge(out, idimg, zb >= 0.99999, float(L35["edge_pool"]), H, xp, nd)
         if L35["outline"] != "off":
             if inks:  # 3.7 1.4 (R20): the outlines with and without what is going, blended by how far it is there
-                plain = out; out = self._outlines(plain.copy(), s, spec, size, L35, transparent, linear, f, inks[0][1], mid, y0)
+                plain = out; out = self._outlines(plain.copy(), s, spec, size, L35, transparent, linear, f, inks[0][1], place, y0)
                 for w, pic in inks[1:]:
-                    more = self._outlines(plain.copy(), s, spec, size, L35, transparent, linear, f, pic, mid, y0)
+                    more = self._outlines(plain.copy(), s, spec, size, L35, transparent, linear, f, pic, place, y0)
                     out = (1.0 - w) * out + w * more
             else:
-                out = self._outlines(out, s, spec, size, L35, transparent, linear, f, full, mid, y0)
+                out = self._outlines(out, s, spec, size, L35, transparent, linear, f, full, place, y0)
         return xp.clip(xp.round(out), 0, 255).astype(xp.uint8)
 
-    def _outlines(self, out, s, spec, size, L35, transparent, linear, f, idp, mid=None, y0=0):
+    def _outlines(self, out, s, spec, size, L35, transparent, linear, f, idp, place=None, y0=0):
         """The outlines of the id picture idp drawn over `out` (float, changed and returned), both the picture's rows from
-        y0 on; mid: the scene's middle on the screen (`_scene_middle`, for the wobble)."""
+        y0 on; place: `_ink_places`, for the wobble."""
         xp, nd = self._fx_mods(); bf = {} if xp is np else {"brute_force": True}  # (CuPy: more than one iteration)
         from .look import OUTLINE_PX
         W, H = size
@@ -525,11 +541,11 @@ class PictureLooks:
                 code = idimg[..., 0].astype(xp.int64) * 65536 + idimg[..., 1].astype(xp.int64) * 256 + idimg[..., 2]
                 edge &= ~xp.isin(code, xp.asarray(plain))
             w = OUTLINE_PX[L35["outline"]] * H / 1080.0
-            it = int(max(0, round((w - 1.0) / 2)))
+            it = grown = int(max(0, round((w - 1.0) / 2)))
             outer = float(L35.get("outline_outer", 1.0) or 1.0)
             if outer > 1.0:  # PLAN-looks 2.3: silhouettes (next to the background) thicker than the edges inside
                 sil = edge & nd.binary_dilation(bg, iterations=1, **bf)
-                it_o = int(max(0, round((w * outer - 1.0) / 2)))
+                it_o = grown = int(max(0, round((w * outer - 1.0) / 2)))
                 # (PLAN-looks 4: the extra width grows outwards only, into the background, so thin filaments and small
                 # particles keep their colour inside a bold outline)
                 edge = (nd.binary_dilation(edge, iterations=it, **bf) if it else edge) | \
@@ -547,8 +563,11 @@ class PictureLooks:
                 if se.any():
                     edge = (edge & ~se) | (plus(se) & bg)  # (a plus, not a square: round rings, not boxes)
             if float(L35.get("outline_wobble", 0.0) or 0.0) > 0:  # PLAN-looks 8: ink of uneven width
-                from .paint import wobble
-                edge = wobble(edge, float(L35["outline_wobble"]), mid, xp, rows=(y0, H))
+                from .paint import ink_field, wobble
+                code = idimg[..., 0].astype(xp.int32) * 65536 + idimg[..., 1].astype(xp.int32) * 256 + idimg[..., 2]
+                moved = {c[0] * 65536 + c[1] * 256 + c[2]: place.turned[id(a)] for c, a in actors.items() if id(a) in place.turned}
+                field = ink_field(edge, bg, zb, code, place._replace(moved=moved), grown, W, H, y0, xp, nd)
+                edge = wobble(edge, float(L35["outline_wobble"]), field)
             if L35["glass"] and L35["glass_outline"] != "all":  # see-through membranes: only their outer edge, or none
                 key0 = idimg[..., 0].astype(xp.int64) * 65536 + idimg[..., 1].astype(xp.int64) * 256 + idimg[..., 2]
                 glass_ids = [c[0] * 65536 + c[1] * 256 + c[2] for c, kk in ids.items() if self._membrane(spec, kk)]
@@ -558,6 +577,7 @@ class PictureLooks:
                         edge &= ~nd.binary_dilation(gm, iterations=2, **bf)
                     else:  # keep the edge where a membrane meets something else; drop its folds and inner walls
                         edge &= ~nd.binary_erosion(gm, iterations=2, **bf)
+            reach = grown + 3  # (the line itself, the wobble, the soft edge and small objects' rings)
             alpha = xp.clip(nd.gaussian_filter(edge.astype(xp.float32), 0.5) * 1.6, 0, 1) * 0.9
             glow = L35["outline_colour"] == "glow"
             col = xp.zeros((*edge.shape, 3), xp.float32) + {"black": 0.0, "glow": 190.0}.get(L35["outline_colour"], 40.0)
@@ -572,7 +592,7 @@ class PictureLooks:
             elif L35["outline_colour"] in ("shade", "glow", "ink") or L35["glass"]:
                 key = idimg[..., 0].astype(xp.int64) * 65536 + idimg[..., 1].astype(xp.int64) * 256 + idimg[..., 2]
                 lut = {c[0] * 65536 + c[1] * 256 + c[2]: kk for c, kk in ids.items()}
-                near_id = nd.grey_dilation(xp.where(bg, 0, key), size=3)  # the structure next to each outline pixel
+                near_id = beside(key, bg, reach, nd, xp)  # the structure next to each outline pixel
                 for code, kk in lut.items():
                     m = near_id == code
                     if not m.any():
@@ -594,7 +614,7 @@ class PictureLooks:
                 # 2026-12-23: a dark line vanishes on black and only makes the objects smaller: round their outside the
                 # line is a light shade of each one's own colour (between structures it stays dark)
                 key = idimg[..., 0].astype(xp.int64) * 65536 + idimg[..., 1].astype(xp.int64) * 256 + idimg[..., 2]
-                near_id = nd.grey_dilation(xp.where(bg, 0, key), size=3)
+                near_id = beside(key, bg, reach, nd, xp)
                 rim = nd.binary_dilation(bg, iterations=it + 2, **bf) & (alpha > 0.004)
                 for c, kk in ids.items():
                     m = rim & (near_id == c[0] * 65536 + c[1] * 256 + c[2])

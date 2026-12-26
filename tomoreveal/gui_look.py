@@ -7,6 +7,7 @@ from .gui_widgets import swatch_css
 
 from .gui_numbers import NumberEdit
 from . import look as lk
+from .colour_families import group_families
 from .gui_fold import Section
 from .gui_theme import DIM
 from .gui_models import PartsChecks
@@ -584,7 +585,7 @@ class Look35Controls(QtC.QObject):
         lk.apply_look(w.spec, name)
         L = lk.style35(w.spec); ds = getattr(w.st, "ds", None)
         if float(L.get("family_pull") or 0) > 0 and not L.get("families") and ds is not None:
-            lk.group_families(w.spec, ds)  # (PLAN-looks 8: a look that draws families together starts grouped)
+            group_families(w.spec, ds)  # (PLAN-looks 8: a look that draws families together starts grouped)
         w.build_controls(); w.schedule()
 
     def set(self, **kw):

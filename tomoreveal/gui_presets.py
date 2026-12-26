@@ -19,10 +19,9 @@ PIC = (140, 88)
 KEY = "presets/looks"
 
 # short names and one line for the tiles (the whole note is the tooltip)
-TILE_NAMES = {"ceramic_glass": "Ceramic and glass"}
+TILE_NAMES = {}
 TILE_LINES = {"classic": "Lit colours on black", "soft": "White, soft shadows", "dark": "Soft shadows on black",
-              "ceramic": "Matte, like porcelain", "ceramic_glass": "See-through membranes", "glass": "Pale see-through membranes",
-              "illustration": "Thick outlines, flat light", "tomogram": "Over the tomogram slice",
+              "ceramic": "Matte, like porcelain", "glass": "Pale see-through membranes",
               "cel": "Light in flat steps, dark outlines", "cartoon": "Bright and flat, bold outlines",
               "clay": "Grey clay, your pick in colour", "pastel_poster": "Pastels, soft outlines, paper",
               "shiny": "Glossy, like plastic or jelly", "painted": "Watercolour, ink lines, paper",
@@ -145,6 +144,20 @@ class BackgroundRow(QtW.QWidget):
         lk.set_look(w.spec, background=kind); self.show_kind(kind); w.look35.sync(); w.presets.sync(); w.schedule()
 
 
+def looks_frame(frames, i):
+    """The frame the pictures of the looks are drawn from: the one shown, or, on a title card, a clip or in a fade, the
+    nearest that shows the scene (25 Dec 2026: after a ready-made tour every look was a picture of the title card)."""
+    ok = lambda f: f.get("card") is None and not f.get("blend") and f.get("pose") is not None  # noqa: E731
+    full = lambda f: ok(f) and (f.get("reveal") or f.get("cut") == "all")  # noqa: E731
+    if ok(frames[i]):
+        return i
+    for want in (full, ok):
+        near = [j for j, f in enumerate(frames) if want(f)]
+        if near:
+            return min(near, key=lambda j: abs(j - i))
+    return i
+
+
 class PresetsPanel(QtC.QObject):
     """The gallery of looks (attribute names kept from the Presets tab: `cards`, `save_btn`, `redo`)."""
 
@@ -227,7 +240,7 @@ class PresetsPanel(QtC.QObject):
         while self.mine.count():
             it = self.mine.takeAt(0); w = it.widget()  # store it first: after setParent(None), it.widget() is None
             if w is not None:
-                w.setParent(None); w.deleteLater()
+                w.hide(); w.setParent(None); w.deleteLater()
         for k in [k for k in self.cards if k[0] == "mine"]:
             self.cards.pop(k)
         presets = saved_presets()
@@ -241,7 +254,8 @@ class PresetsPanel(QtC.QObject):
         self._key = None; self.sync()
 
     def _menu(self, name, at):
-        self.menu_for(name).exec(at)
+        from .gui_widgets import run_menu
+        run_menu(self.menu_for(name), at)
 
     def menu_for(self, name):
         """The right-click menu of a saved look."""
@@ -251,8 +265,8 @@ class PresetsPanel(QtC.QObject):
 
     def ask_delete(self, name):
         """Deleting a saved look asks first: it is gone from every project."""
-        return QtW.QMessageBox.question(self.win, "Delete the look", f"Delete your look '{name}'? It is gone from every project.",
-                                        QtW.QMessageBox.Yes | QtW.QMessageBox.Cancel, QtW.QMessageBox.Cancel) == QtW.QMessageBox.Yes
+        from . import gui_widgets as gw
+        return gw.question(self.win, "Delete the look", f"Delete your look '{name}'? It is gone from every project.", "Delete") == QtW.QMessageBox.Yes
 
     def sync(self):
         """Mark the look in use (none when it was changed), and the background."""
@@ -268,8 +282,11 @@ class PresetsPanel(QtC.QObject):
         for k, t in self.cards.items():
             if t.isChecked() != (k == cur):
                 t.setChecked(k == cur)
-        self.now_lbl.setText("" if cur is not None else "You changed the look. Save it under My looks to use it again.")
-        self.now_lbl.setVisible(cur is None)
+        old = next((t for t, d in lk.OLD_LOOKS if d == L["preset"]), None)  # (2026-12-23: opened from an older project)
+        self.now_lbl.setText(f"This movie uses the look {old}, which is no longer in the list. It is drawn as before; save it "
+                             "under My looks to use it again." if old else
+                             "" if cur is not None else "You changed the look. Save it under My looks to use it again.")
+        self.now_lbl.setVisible(cur is None or old is not None)
         kind = L["background"]
         if kind not in lk.BG_COLOURS:
             bg = w.spec.get("style", {}).get("bg", "#000000").lower()
@@ -309,10 +326,11 @@ class PresetsPanel(QtC.QObject):
             _store(presets); self.rebuild_mine()
 
     def _ask_save(self):
+        from . import gui_widgets as gw
         name, ok = QtW.QInputDialog.getText(self.win, "Save this look", "Name of the look:")
         if ok and name.strip():
-            if name.strip() in saved_presets() and QtW.QMessageBox.question(
-                    self.win, "Save this look", f"Replace your look '{name.strip()}'?") != QtW.QMessageBox.Yes:
+            if name.strip() in saved_presets() and gw.question(
+                    self.win, "Save this look", f"Replace your look '{name.strip()}'?", "Replace") != QtW.QMessageBox.Yes:
                 return
             self.save(name)
 
@@ -358,8 +376,9 @@ class PresetsPanel(QtC.QObject):
             if p is None:
                 return
             apply_preset(sp, p)
+        lk.set_look(sp, glow=0.0)  # (light through thin parts, Wax: not seen at this size, and 4 s of work on a large session)
         try:
-            plan, i = w.st.plan_frame(sp, {"t": w.frame / max(1, w.total - 1)})
+            plan, i = w.st.plan_frame(sp, w.here_req()); i = looks_frame(plan.frames, i)
             img = w.st.ren.draw(plan.frames[i], sp, THUMB, aa="fxaa", annotate=False)  # no smoothing setting here: Fast
         except Exception:  # a picture is a nicety: never stop the window for it
             return

@@ -9,6 +9,7 @@ import pytest
 
 import tomoreveal as tr
 from tomoreveal import storyboard as sb
+from waiting import wait_for_job
 
 
 @pytest.fixture
@@ -103,7 +104,7 @@ def window(tmp_path, demo, needs_3d):
     from tomoreveal.gui import build_gui
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True)); win.resize(1400, 900)
     errs = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errs.append(v)
-    loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
     for _ in range(30):
         app.processEvents()
     assert win.st.ren is not None
@@ -152,9 +153,9 @@ def test_clicks_while_the_file_sizes_are_estimated(window, demo):
     win.set_busy(True); assert win.export.est_gen is None and not win.export.tick.isActive()
     win.set_busy(False)
     start_estimate(win, 3)
-    loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]])
+    win.load(paths=[demo["tomogram"], demo["labels"]])
     if win.worker is not None and win.worker.isRunning():
-        win.worker.finished.connect(loop.quit); loop.exec()
+        wait_for_job(win.worker)
     pump(app, 40)
     assert "Could not" not in win.export.est_lbl.text() and not errs, (win.export.est_lbl.text(), errs)
 
@@ -222,9 +223,7 @@ def test_a_flip_closes_the_renderer_on_the_window_thread_and_nothing_draws_meanw
     monkeypatch.setattr(Renderer, "draw", lambda self, *a, **k: draws.append(win.busy) or real_draw(self, *a, **k))
     for axes in (("x",), ()):
         queue_thumbnails(win); start_estimate(win, 3)
-        loop = QtCore.QEventLoop(); win.flip_volume(axes); win.worker.finished.connect(loop.quit)
-        if win.worker.isRunning():
-            loop.exec()
+        win.flip_volume(axes); wait_for_job(win.worker)
         pump(app, 40)
     assert closed and all(closed), closed  # every close on the window's thread
     assert not any(draws)  # nothing drew while the worker had the data

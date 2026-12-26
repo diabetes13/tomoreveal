@@ -195,7 +195,7 @@ def test_a_fill_of_the_demo_data_is_kept_on_disk_and_never_on_a_structure(tmp_pa
     assert not calls and np.array_equal(m, m2)  # from the disk
     g = F.new_fill({"kind": "inside", "structures": [key], "objects": "all"})
     m3, rep3 = F.compute(spec, ds, g)
-    assert sum(rep3.get(k, 0) for k in F.METHODS) + rep3.get("none", 0) == len(rep3["each"]) > 0
+    assert sum(rep3.get(k, 0) for k in F.METHODS) + rep3.get("none", 0) - rep3.get("whole", 0) == len(rep3["each"]) > 0
     assert m3 is not None and not (m3 & occ).any()
 
 

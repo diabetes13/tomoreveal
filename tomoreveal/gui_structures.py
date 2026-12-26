@@ -6,6 +6,7 @@ from PySide6 import QtGui as QtG
 from PySide6 import QtWidgets as QtW
 
 from .gui_theme import DIM
+from .gui_widgets import run_menu
 
 SORTS = (("by name", "name"), ("by size", "size"), ("as in the file", "file"))
 
@@ -58,7 +59,8 @@ def _set_order(win, order):
 
 def chosen(win, k):
     """The structures a menu entry acts on: the selected ones when the clicked one is among them, else the clicked."""
-    sel = [kk for kk in win.sel_structs if kk in win._grid_rows]
+    order = [c["key"] for c in listed(win)]  # (as listed: a set has no order, and Move up looked at its first)
+    sel = sorted((kk for kk in win.sel_structs if kk in win._grid_rows), key=lambda kk: order.index(kk) if kk in order else len(order))
     return sel if k in sel else [k]
 
 
@@ -162,7 +164,10 @@ def sync_removed(win):
                 out = st.build_structure(key, log=log, make_renderer=False)
             return out
         names = ", ".join((win.spec["classes"].get(k) or {}).get("name", k) for k in need)
-        win.run_job(build, f"Bringing back {names} ...")
+
+        def back():
+            win.spec["removed"] = [k for k in win.spec.get("removed") or [] if k not in need] + need; st.set_removed(win.spec["removed"])
+        win.run_job(build, f"Bringing back {names} ...", back=back)
 
 
 # ---- the Structures panel ----
@@ -181,6 +186,65 @@ def row_clicked(win, k):
         win.select_structure(None if win.selected_structure == k and win.sel_structs == {k} else k)
 
 
+def row_renamed(win, k):
+    """A double-click on a row: its settings, with the name ready to be typed over."""
+    win._sel_anchor = k; win.select_structure(k)
+    QtC.QTimer.singleShot(0, win, lambda: (win.sname_le.edit.setFocus(), win.sname_le.edit.selectAll()))
+
+
+def ask_specks(win, start, note):
+    """The smallest size to keep (voxels), or None. Tests replace this."""
+    n, ok = QtW.QInputDialog.getInt(win, "Remove specks", note, start, 0, 100_000_000, 50)
+    return n if ok else None
+
+
+def speck_size(ds, keys):
+    """A size to begin with (voxels): pieces so small that together they are under 2 % of each structure and yet are most
+    of its pieces; at least 30."""
+    import numpy as np
+    out = []
+    for key in keys:
+        k = ds.id_of(key)
+        if k is None or ds.classes[k].get("kind") == "model" or ds.bbox.get(k) is None or k not in ds._comp:
+            continue  # (only structures already taken apart: it must not stop the window)
+        n = np.sort(np.asarray(ds.components(k)[2][1:], float)); n = n[n > 0]
+        if len(n) > 3:
+            small = np.searchsorted(np.cumsum(n), 0.02 * n.sum()); out.append(float(n[min(small, len(n) - 1)]))
+    return int(max(30, round(float(np.median(out)), -1))) if out else 30
+
+
+def remove_specks(win):
+    """Every structure's "Remove specks smaller than" at once; one Undo step."""
+    from .overlays import voxel_size
+    keys = [c["key"] for c in win.listed_structures() if not c.get("background") and c.get("kind") != "model"]
+    if not keys or win.st.ds is None:
+        return
+    vox = voxel_size(win.spec, win.st.ds); n = speck_size(win.st.ds, keys)
+    note = "Leave out every piece smaller than this many voxels, in all structures" + (
+        f"\n(1000 voxels are {1000 * (vox / 10.0) ** 3:,.0f} nm\u00b3 here). 0 keeps everything." if vox else ".\n0 keeps everything.")
+    import tomoreveal.gui_structures as me
+    n = me.ask_specks(win, n, note)
+    if n is None:
+        return
+    for key in keys:
+        win.spec["classes"].setdefault(key, {})["min_object_voxels"] = int(n)
+    win.editor.commit(); win.apply_params()
+    win.say(f"Pieces smaller than {n:,} voxels are left out of {len(keys)} structures." if n else "Every piece is shown again.", "ok",
+            ("Undo", lambda: win.editor.undo()))
+
+
+def clear_colours(win):
+    """Every structure gets the next colour of common.CLEAR_COLOURS, in the window's order; one Undo step."""
+    from .common import CLEAR_COLOURS
+    keys = [c["key"] for c in win.listed_structures() if not c.get("background")]
+    for i, k in enumerate(keys):
+        win.spec["classes"].setdefault(k, {})["color"] = CLEAR_COLOURS[i % len(CLEAR_COLOURS)]
+    win.editor.commit()
+    n, good = len(keys), 9  # (measured: from the tenth on some are close to others, most of all for colour-blind readers)
+    win.say(f"{n} structure{'s have new colours that are' if n != 1 else ' has a new colour that is'} easy to tell apart, also for colour-blind readers." if n <= good else
+            f"{n} structures have new colours. The first {good} are easy to tell apart, also for colour-blind readers; for the others use labels, or hide some.", "ok", ("Undo", lambda: win.editor.undo()))
+
+
 def menu_for(win, k):
     """The right-click menu of a structure's row (built here so tests can trigger its actions)."""
     row = win._grid_rows.get(k)
@@ -189,7 +253,11 @@ def menu_for(win, k):
         return m
     keys = chosen(win, k); several = len(keys) > 1
     m.addAction("Settings", lambda: win.select_structure(k))
-    a = m.addAction("Add close-up", lambda: win._struct_closeup(k)); a.setEnabled(row["mesh"])
+    a = m.addAction("Zoom into it" if str(k).startswith("model:") else "Add close-up", lambda: win._struct_closeup(k)); a.setEnabled(row["mesh"])
+    from . import gui_fills  # 2026-12-23: one click, without the dialog
+    a = m.addAction("Fill inside", lambda: gui_fills.add_one(win, k)); a.setEnabled(row["mesh"])
+    a.setToolTip("Fill the space inside this structure with a soft see-through colour, for illustration. An open shape is "
+                 "closed where the segmentation ends.")
     m.addAction("Choose colour...", lambda: win.pick_color(k))
     m.addSeparator()
     order = list(win._grid_rows); first, last = order.index(keys[0]) == 0, order.index(keys[-1]) == len(order) - 1
@@ -197,6 +265,10 @@ def menu_for(win, k):
                                ("Move to top", "top", "", first), ("Move to bottom", "bottom", "", last)):
         a = m.addAction(text + ("\t" + sc if sc else ""), lambda how=how: move(win, keys, how)); a.setEnabled(not off)
         a.setToolTip("Lists, menus and the legend follow this order; the picture is not changed")
+    a = m.addAction("Give all clear colours", lambda: clear_colours(win))
+    a.setToolTip("New colours for every structure that are easy to tell apart, also for colour-blind readers. Undo brings yours back.")
+    a = m.addAction("Remove specks everywhere...", lambda: remove_specks(win))
+    a.setToolTip("Leave the small pieces of every structure out of the movie at once. Your files are not changed; 0 brings them back.")
     sub = m.addMenu("Sort all"); sub.setToolTipsVisible(True)
     for text, by in SORTS:
         a = sub.addAction(text, lambda by=by: sort(win, by)); a.setToolTip("Put every structure in this order")
@@ -210,7 +282,7 @@ def menu_for(win, k):
 def show_menu(win, k, pos):
     row = win._grid_rows.get(k)
     if row is not None:
-        menu_for(win, k).exec(row["w"].mapToGlobal(pos))
+        run_menu(menu_for(win, k), row["w"].mapToGlobal(pos))
 
 
 def removed_box(win):

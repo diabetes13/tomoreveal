@@ -6,6 +6,7 @@ import pytest
 
 QtCore = pytest.importorskip("PySide6.QtCore")
 from PySide6 import QtWidgets  # noqa: E402
+from waiting import wait_for_job
 
 
 @pytest.fixture
@@ -24,7 +25,7 @@ def wait(app, win, start):
     """Start a job and wait for the worker with an event loop (polling with qWait is far too slow)."""
     start()
     if win.worker is not None and win.worker.isRunning():
-        loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit); loop.exec()
+        wait_for_job(win.worker)
     for _ in range(40):
         app.processEvents()
 

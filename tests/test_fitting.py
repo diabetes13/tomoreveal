@@ -7,6 +7,7 @@ from scipy import ndimage
 import tomoreveal as tr
 from tomoreveal import fitting as F, models as M, orient
 from test_models import write_pdb
+from waiting import wait_for_job
 
 
 @pytest.fixture
@@ -80,7 +81,7 @@ def test_add_click_fit_choose_and_undo_in_the_window(window, pdb, monkeypatch):
     def wait():
         for _ in range(400):
             if win.worker is not None and win.worker.isRunning():
-                loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit); loop.exec()
+                wait_for_job(win.worker)
             t = getattr(win, "_fit_thread", None)
             if t is not None:
                 t.join(); pump(app, 5); continue
@@ -124,7 +125,7 @@ def test_the_score_shown_for_a_fit_near_the_click():
     from tomoreveal.gui_models import score_of, score_words
     f = {"match": 0.31, "inside": 0.92}
     assert score_of(f, False) == 0.31 and score_of(f, True) == 0.92 and score_of({"match": 0.4}, True) == 0.4
-    assert score_words(f, True) == "92 % of the structure inside it" and score_words(f, False) == "31 % match"
+    assert score_words(f, True) == "92 % of the model inside it" and score_words(f, False) == "31 % match"
 
 
 def test_a_binning_hint_when_the_sizes_differ_by_a_bin_factor():

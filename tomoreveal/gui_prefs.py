@@ -62,7 +62,12 @@ class Preferences(QtW.QDialog):
         self._movie_rows(lay)  # PLAN-3.7 16
         bb = QtW.QDialogButtonBox(QtW.QDialogButtonBox.Close); bb.rejected.connect(self.reject); lay.addWidget(bb)
         bb.button(QtW.QDialogButtonBox.Close).setToolTip("Close Preferences (changes are kept at once)")
-        self.resize(500, 300)
+        for b in self.findChildren(QtW.QPushButton):  # (Enter in a number box pressed the first button: Clear now)
+            b.setAutoDefault(False)
+        bb.button(QtW.QDialogButtonBox.Close).setDefault(True)
+        self.setMinimumWidth(500); self.adjustSize()
+        need = lay.heightForWidth(500) if lay.hasHeightForWidth() else lay.sizeHint().height()
+        self.resize(500, max(need, lay.sizeHint().height()))
 
     def _movie_rows(self, lay):
         """Making movies: reuse unchanged parts (off at first), how much to keep, where, and Clear now."""
@@ -142,6 +147,7 @@ def clear_cache(win, ask=True):
 
 def ask_clear(win, used):
     """(tests replace this)"""
-    r = QtW.QMessageBox.question(win, "TomoReveal", f"Remove the kept pieces of movies ({used / 1e9:.1f} GB)? Your movies "
-                                 "are not touched; the next movie is made from the start.")
+    from . import gui_widgets as gw
+    r = gw.question(win, "TomoReveal", f"Remove the kept pieces of movies ({used / 1e9:.1f} GB)? Your movies "
+                                 "are not touched; the next movie is made from the start.", "Remove")
     return r == QtW.QMessageBox.Yes

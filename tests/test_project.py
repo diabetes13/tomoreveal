@@ -11,6 +11,7 @@ import pytest
 import tomoreveal as tr
 from tomoreveal import project as pj
 from tomoreveal.common import UserError
+from waiting import wait_for_job
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -149,7 +150,7 @@ def wait(app, win, start=None):
     if start:
         start()
     if win.worker is not None and win.worker.isRunning():
-        loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit); loop.exec()
+        wait_for_job(win.worker)
     for _ in range(40):
         app.processEvents()
 
@@ -191,8 +192,12 @@ def test_save_close_open(demo, tmp_path, errors):
     if win.st.ren is None:
         pytest.skip("3D rendering is not available here")
     assert win.windowTitle() == "TomoReveal – Untitled"
-    change_things(win); wait(app, win); pause(app, 500)
-    assert win.windowTitle().endswith(" *") and win.project.dirty
+    change_things(win); wait(app, win); assert win.project.dirty  # (known at once; the title's * follows 0.4 s later)
+    for _ in range(50):
+        if win.windowTitle().endswith(" *"):
+            break
+        pause(app, 100)
+    assert win.windowTitle().endswith(" *")
     path = str(tmp_path / "data" / "demo.tomoreveal")
     assert win.project.save_to(path)
     assert win.windowTitle() == "TomoReveal – demo.tomoreveal" and not win.project.dirty
@@ -492,7 +497,7 @@ def test_revert_has_a_question_of_its_own(work, asked, tmp_path):
 def test_closing_during_a_movie_also_asks_about_unsaved_changes(work, asked, monkeypatch):
     from PySide6 import QtWidgets
     app, win, d = work; log, answers = asked
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: log.append("movie") or QtWidgets.QMessageBox.Yes)
+    monkeypatch.setattr("tomoreveal.gui_widgets.question", lambda *a, **k: log.append("movie") or QtWidgets.QMessageBox.Yes)
     win.name_le.setText("half"); win.make_movie()
     assert win.gen is not None
     while win.gen is not None and win.progress.value() < 3:
@@ -687,8 +692,8 @@ def test_undo_outlives_a_change_of_data(work, tmp_path):
     assert win.spec["view"]["zoom"] == pytest.approx(2.6) and win.spec["classes"][new]["show"]
     k = win.st.ds.id_of(new)
     assert win.st.ren.actors[k].GetVisibility() and len(h.states) == n + 2
-    wait(app, win, lambda: win.flip_volume(("z",)))  # older steps hold object numbers that mean other objects now
-    assert len(h.states) == 1 and not h.can_undo
+    wait(app, win, lambda: win.flip_volume(("z",)))  # the older steps are flipped along (2026-12-24)
+    assert len(h.states) == n + 2 and h.can_undo and all(s["flip"] == ["z"] for s in h.states)
     win.set_view(zoom=2.0); pause(app, 800); assert h.can_undo
     a, vox = load_volume(d["tomogram"]); other = str(tmp_path / "other.mrc"); write_mrc(other, a[:40, :100, :90], vox)
     wait(app, win, lambda: win.load(paths=[other]))  # another grid

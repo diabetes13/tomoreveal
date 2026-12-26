@@ -1,10 +1,12 @@
 """3.6 phase 4 (R18): hide structures in some parts only, with eyes in the Structures panel on the right."""
 import numpy as np
+import pytest
 
 import tomoreveal as tr
 from tomoreveal import storyboard as sb
 
 from test_tidy_panels import pump, window  # noqa: F401 (fixture)
+from waiting import wait_for_job
 
 
 def _frames_of(plan, pid):
@@ -64,11 +66,31 @@ def test_eyes_hide_in_the_selected_part_and_undo(window, tmp_path):
     path = str(tmp_path / "p.tomoreveal"); assert win.project.save_to(path)
     win.spec["shots"][1].pop("each")
     from PySide6 import QtCore
-    loop = QtCore.QEventLoop(); win.project.open(path)
+    win.project.open(path)
     if win.worker is not None and win.worker.isRunning():
-        win.worker.finished.connect(loop.quit); loop.exec()
+        wait_for_job(win.worker)
     pump(app)
     assert win.spec["shots"][1]["each"] == {k: "hide"}
     win.select_part(win.spec["shots"][1]["id"]); win.vis_scope.combo.setCurrentIndex(1); win.vis_scope.combo.activated.emit(1); pump(app)
     assert not win._grid_rows[k]["cb"].isChecked()
     assert not errs
+
+
+@pytest.mark.parametrize("kind", ["dissolve", "black", "white"])
+@pytest.mark.parametrize("how", ["hide", "faint"])
+def test_a_dissolve_keeps_what_each_picture_shows(studio, kind, how):
+    """2026-12-25: a structure hidden (or faint) in the part before came up in its last pictures and in the one that was
+    dissolving away: the segmentation appeared round a model on the way out of it."""
+    ds = studio.ds; spec = tr.default_spec(ds); key = next(c["key"] for c in ds.classes.values() if not c["background"])
+    a = sb.new_part("overview", motion="none", seconds=1); b = sb.new_part("overview", motion="none", seconds=1, transition=1.0)
+    b["transition_in"] = {"kind": kind}; what = "vis" if how == "hide" else "pop"; there = 1.0 if how == "hide" else 0.2
+    a["each" if how == "hide" else "opacity"] = {key: "hide" if how == "hide" else 0.2}
+    spec["shots"] = [a, b]; plan = sb.build_plan(spec, ds); blends = 0
+    for f in plan.frames:
+        if f["part"] == a["id"]:
+            assert f[what][key] == there
+        else:
+            assert key not in f.get(what, {})
+        if f.get("blend") and f["blend"]["src"] is not None and f["blend"]["src"]["part"] == a["id"]:
+            blends += 1; assert f["blend"]["src"][what][key] == there
+    assert blends > 5

@@ -146,8 +146,8 @@ class ExplorePanel(QtW.QWidget):
         g = QtW.QGroupBox("Use in the movie"); gl = QtW.QVBoxLayout(g); lay.addWidget(g)
         from .gui_widgets import FlowLayout
         rw = QtW.QWidget(); row = FlowLayout(rw)  # (3.7: two lines when the inspector is narrow)
-        self.start_btn = QtW.QPushButton("Start the slice sweep here"); self.start_btn.clicked.connect(lambda: self.set_range(start=True))
-        self.end_btn = QtW.QPushButton("End the slice sweep here"); self.end_btn.clicked.connect(lambda: self.set_range(start=False))
+        self.start_btn = QtW.QPushButton("Start the slide here"); self.start_btn.clicked.connect(lambda: self.set_range(start=True))
+        self.end_btn = QtW.QPushButton("End the slide here"); self.end_btn.clicked.connect(lambda: self.set_range(start=False))
         row.addWidget(self.start_btn); row.addWidget(self.end_btn); gl.addWidget(rw)
         self.range_lbl = self._dim(""); gl.addWidget(self.range_lbl)
         self.focus_btn = QtW.QPushButton("Add a close-up (point at a structure)")  # (2026-12-17: the longer text widened the inspector)
@@ -279,8 +279,9 @@ class ExplorePanel(QtW.QWidget):
             self.read_lbl.setText(f"slice {self.k + 1} of {self.nz}" + self._z_text())
 
     def _z_text(self):
+        from .overlays import voxel_size  # (2026-12-24: a typed voxel size counts here too)
         from .parts import thickness_of
-        v = self.st.ds.vox; n = thickness_of(self.get_spec() or {})
+        spec = self.get_spec() or {}; v = voxel_size(spec, self.st.ds); n = thickness_of(spec)
         avg = f" ({n}-slice average)" if n > 1 else ""  # (10.6)
         return (f" · z = {self.k * v / 10:.1f} nm" if v else "") + avg
 
@@ -306,8 +307,8 @@ class ExplorePanel(QtW.QWidget):
     def _range_text(self):
         spec = self.get_spec()
         zr = (spec or {}).get("z_range")
-        self.range_lbl.setText(f"The slice sweep goes from slice {zr[0] + 1} to {zr[1] + 1}." if zr else
-                               "The slice sweep goes through all slices.")
+        self.range_lbl.setText(f"The slide goes from slice {zr[0] + 1} to {zr[1] + 1}." if zr else
+                               "The slide goes through all slices.")
 
     def set_range(self, start):
         spec = self.get_spec()
@@ -317,7 +318,7 @@ class ExplorePanel(QtW.QWidget):
         lo, hi = (self.k, max(self.k, hi)) if start else (min(lo, self.k), self.k)
         self.on_range(None if (lo, hi) == (0, self.nz - 1) else [int(lo), int(hi)])
         self._range_text(); self._cache.clear(); self.refresh()
-        self.say(f"The slice sweep now goes from slice {lo + 1} to {hi + 1}.", "ok")
+        self.say(f"The slide now goes from slice {lo + 1} to {hi + 1}.", "ok")
 
     def add_focus(self):
         r = getattr(self, "under", None)

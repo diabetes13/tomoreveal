@@ -2,6 +2,8 @@
 steps (Cel shading) and where the look's light comes from. Every change goes through Look35Controls.set, so the look
 becomes your own ("Custom") unless the values still match a look."""
 from PySide6 import QtGui as QtG
+
+from .gui_widgets import swatch_css
 from PySide6 import QtWidgets as QtW
 
 from . import look as lk
@@ -10,6 +12,7 @@ from .gui_look import _quiet, _setv, _slider
 KINDS = (("smooth", "smooth"), ("in flat steps", "bands"), ("flat colour", "flat"), ("shiny material", "matcap"),
          ("warm and cool", "warmcool"), ("soft, like wax", "wrap"))
 PICTURE_COLOUR = (0.36, 0.56, 0.80)  # the spheres in the Shiny material choices
+from .gui_levels import show_row  # (rows that may also be advanced)
 
 
 def material_icon(kind, size=24):
@@ -206,20 +209,19 @@ class ShadingRows:
         _quiet(self.palette, lambda: self.palette.setCurrentIndex(max(0, self.palette.findData(L.get("palette", "own")))))
         _quiet(self.grey, lambda: self.grey.setChecked(bool(L.get("grey_colours"))))
         _quiet(self.slice_tone, lambda: self.slice_tone.setCurrentIndex(max(0, self.slice_tone.findData(L.get("slice_tone", "none")))))
-        self._fill_keep(L); self.form.setRowVisible(self.keep, L.get("palette") == "clay")
+        self._fill_keep(L); show_row(self.form, self.keep, L.get("palette") == "clay")
         _setv(self.paleness, 100 * float(L.get("paleness", lk.PASTEL_POSTER)))
-        self.form.setRowVisible(self.paleness, L.get("palette") == "pastel")
-        paper = L.get("background") in lk.PAPERS; self.form.setRowVisible(self.paper, paper)
+        show_row(self.form, self.paleness, L.get("palette") == "pastel")
+        paper = L.get("background") in lk.PAPERS; show_row(self.form, self.paper, paper)
         col = lk.background_colour(self.look35.win.spec, self._paper_kind())
-        self.paper.setStyleSheet(f"background:{col}; border:1px solid palette(mid); border-radius:3px; "
-                                 "min-height: 0px; min-width: 0px; padding: 0px")
+        self.paper.setStyleSheet(swatch_css(col))
         steps = kind == "bands"
         _quiet(self.material, lambda: self.material.setCurrentIndex(max(0, self.material.findData(L.get("matcap", "plastic")))))
-        self.form.setRowVisible(self.material, kind == "matcap")
+        show_row(self.form, self.material, kind == "matcap")
         _setv(self.glow, 100 * float(L.get("glow", 0.0) or 0.0))
-        self.form.setRowVisible(self.glow, kind == "wrap" or float(L.get("glow", 0.0) or 0.0) > 0)
+        show_row(self.form, self.glow, kind == "wrap" or float(L.get("glow", 0.0) or 0.0) > 0)
         for w in (self.steps, self.softness, self.darkest):
-            self.form.setRowVisible(w, steps)
+            show_row(self.form, w, steps)
         self.light_from.setEnabled(bool(L.get("lighting")))
         _quiet(self.highlight, lambda: self.highlight.setCurrentIndex(max(0, self.highlight.findData(L.get("highlight", "none")))))
         self.highlight.setEnabled(bool(L.get("lighting")))

@@ -8,6 +8,7 @@ import pytest
 import tomoreveal as tr
 from tomoreveal import render
 from tomoreveal.common import UserError
+from waiting import wait_for_job
 
 
 def short_spec(studio):
@@ -153,12 +154,12 @@ def test_replace_question_covers_an_existing_poster(tmp_path, demo, needs_3d, mo
     from tomoreveal.gui import build_gui
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     try:
-        loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+        win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
         for _ in range(30):
             app.processEvents()
         open(str(tmp_path / "movie_poster.png"), "wb").write(b"old poster")  # only the poster is there
         asked = []
-        monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a: asked.append(a[2]) or QtWidgets.QMessageBox.No)
+        monkeypatch.setattr("tomoreveal.gui_widgets.question", lambda *a: asked.append(a[2]) or QtWidgets.QMessageBox.No)
         win.folder_le.setText(str(tmp_path)); win.name_le.setText("movie")
         win.make_movie()
         assert asked and "movie_poster.png" in asked[0] and win.gen is None
@@ -198,12 +199,12 @@ def window(tmp_path, demo, needs_3d, monkeypatch):
     data = {k: shutil.copy(demo[k], str(tmp_path / os.path.basename(demo[k]))) for k in ("tomogram", "labels")}
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path / "movies"), headless=True))
     errs = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errs.append(v)
-    loop = QtCore.QEventLoop(); win.load(paths=[data["tomogram"], data["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[data["tomogram"], data["labels"]]); wait_for_job(win.worker)
     run_for(app, 0.3)
     assert win.st.ren is not None, "the 3D renderer did not start after loading"
     make_short(win); win.name_le.setText("m")
     win.prev_timer.stop(); win.do_preview()
-    win.asked = []; monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: win.asked.append(a[2]) or QtWidgets.QMessageBox.No)
+    win.asked = []; monkeypatch.setattr("tomoreveal.gui_widgets.question", lambda *a, **k: win.asked.append(a[2]) or QtWidgets.QMessageBox.No)
     yield app, win, errs
     sys.excepthook = old; win.render_timer.stop(); win.gen = None; win.close()
 
@@ -281,7 +282,7 @@ def test_make_movie_at_once_has_the_new_threshold(window, monkeypatch, tmp_path)
     z, y, x = np.mgrid[0:win.st.ds.shape[0], 0:win.st.ds.shape[1], 0:win.st.ds.shape[2]]
     ball = np.sqrt((z - 20.0) ** 2 + (y - 60.0) ** 2 + (x - 60.0) ** 2)
     p = str(tmp_path / "demo__ball.mrc"); write_mrc(p, np.clip(1 - ball / 15, 0, 1).astype(np.float32), 10.0)
-    loop = QtCore.QEventLoop(); win.load(paths=[p], features=[p]); win.worker.finished.connect(loop.quit); loop.exec(); run_for(app, 0.3)
+    win.load(paths=[p], features=[p]); wait_for_job(win.worker); run_for(app, 0.3)
     make_short(win); ds = win.st.ds; k = next(iter(ds.scores)); key = ds.key_of(k)
     got = drawn_with(win, monkeypatch, lambda: ds.classes[k]["threshold"])
     win._thr_changed(key, 0.8)
@@ -330,7 +331,7 @@ def slow_surfaces(monkeypatch, seconds, fail=None):
 def test_cancel_and_close_while_make_movie_waits(window, monkeypatch, how):
     from PySide6 import QtWidgets
     app, win, errs = window; key = win.st.ds.key_of(2)
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.Yes)
+    monkeypatch.setattr("tomoreveal.gui_widgets.question", lambda *a, **k: QtWidgets.QMessageBox.Yes)
     slow_surfaces(monkeypatch, 0.6)
     win._param_changed(key, "smoothing", 3); spec = win.spec_for(); win.make_movie(); run_for(app, 0.2)
     assert win.gen is not None and win.job is None and "surface" in win.status_lbl.text() and not win.pages[win.STEP_STRUCTURES].isEnabled()
@@ -383,7 +384,7 @@ def test_parts_that_are_left_out_are_asked_about_once(window, monkeypatch, yes, 
     def question(parent, title, text, *a):
         asked.append(text); run_for(app, 0.3)  # a dialog has its own event loop: timers go on
         return QtWidgets.QMessageBox.Yes if yes else QtWidgets.QMessageBox.No
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", question)
+    monkeypatch.setattr("tomoreveal.gui_widgets.question", question)
     if waits:
         slow_surfaces(monkeypatch, 0.3); win._param_changed(win.st.ds.key_of(2), "smoothing", 3)
     said = make(app, win)
@@ -395,7 +396,7 @@ def test_parts_that_are_left_out_are_asked_about_once(window, monkeypatch, yes, 
 def test_a_movie_of_which_nothing_can_be_drawn(window, monkeypatch, capfd):
     from PySide6 import QtWidgets
     app, win, errs = window; asked = []
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: asked.append(a) or QtWidgets.QMessageBox.Yes)
+    monkeypatch.setattr("tomoreveal.gui_widgets.question", lambda *a, **k: asked.append(a) or QtWidgets.QMessageBox.Yes)
     add_a_part_that_cannot_be_drawn(win)
     for p in win.spec["shots"][:-1]:
         p["on"] = False
@@ -560,7 +561,7 @@ def test_the_window_plays_the_movie_saved_next_to_the_old_one(window, monkeypatc
     app, win, errs = window; out = movie_file(win)
     os.makedirs(os.path.dirname(out), exist_ok=True); open(out, "wb").write(b"old movie")
     from PySide6 import QtWidgets
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.Yes)  # replace it
+    monkeypatch.setattr("tomoreveal.gui_widgets.question", lambda *a, **k: QtWidgets.QMessageBox.Yes)  # replace it
     locked(monkeypatch, out); said = make(app, win)
     new = out[:-4] + " (new).mp4"
     assert is_movie(new) and open(out, "rb").read() == b"old movie" and not problems_of(said)

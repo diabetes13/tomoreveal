@@ -54,7 +54,6 @@ HEADS = (("arrowhead at the end", "end"), ("arrowheads at both ends", "both"), (
          ("no arrowhead", "none"))
 LAYERS = (("Arrows and text", "arrows"), ("Legend and scale bar", "labels"))  # separate transparent movies (6.3)
 DRAW_ON = 1.0  # seconds for a shape to draw itself on ("draw on")
-BEHIND = (("draw normally", "normal"), ("draw faintly", "faint"), ("hide", "hide"))
 GROW = 0.4  # seconds for the shaft to draw from tail to tip
 
 
@@ -66,7 +65,7 @@ def new_arrow(xyz, structure=None, component=None, label="", parts="all"):
     return dict(id=new_id(), kind="arrow", visible=True,
                 anchor=dict(xyz=[float(v) for v in xyz], structure=structure, component=None if component is None else int(component)),
                 tail=dict(angle=135.0, length=0.12), label=dict(text=label, size=1.0, side="auto"), keep_outside=False,
-                style=dict(shape="arrow", color="auto", outline=True, width=1.0, head=1.0, opacity=1.0, radius=0.03),
+                style=dict(shape="arrow", color="auto", outline=True, width=1.0, head=1.0, opacity=1.0, radius=0.03, label_box=True),
                 show=dict(parts=parts, start=None, end=None, fade=0.4, appear="fade"), behind="normal", hide_when_hidden=True)
 
 
@@ -179,33 +178,41 @@ def plan_annotations(spec, ds, frames, segments, fr, fps, aspect):
     if not anns:
         return
     from .frame_passes import taken_back
-    for frs in [frames] + [run for run, _ in taken_back(frames)]:  # (the frames a dissolve blends away: on their own)
-        for a in anns:
-            _plan_one(a, frs, ds, fr, fps, aspect)
+    for frs, stayed in [(frames, None)] + taken_back(frames):  # (the frames a dissolve blends away: on their own)
+        by = {}
+        for j, f in enumerate(frs):
+            by.setdefault(f.get("part"), []).append(j)
+        tips = {a["id"]: _plan_one(a, frs, ds, fr, fps, aspect, by) for a in anns}
+        _keep_apart(anns, frs, tips, spec, fps, aspect, stayed)
 
 
-def _plan_one(a, frames, ds, fr, fps, aspect):
-    """One annotation in a run of frames that follow each other."""
+def _plan_one(a, frames, ds, fr, fps, aspect, by=None):
+    """One annotation in a run of frames that follow each other. by: {part id: its frames' numbers}. Its tip is worked out
+    only where it can show, and as far around that as its fade reaches (25 Dec 2026: in every frame of the movie, and with a
+    label on every structure the window stood still for seconds after each change)."""
     sh = a.get("show") or {}; fade = max(0.0, float(sh.get("fade", 0.4) or 0)); how = sh.get("appear", "fade")
     alpha = np.zeros(len(frames)); grown = np.ones(len(frames)); angle = [None] * len(frames)
     s0, s1 = show_times(a)
-    for j, f in enumerate(frames):
+    parts = (a.get("show") or {}).get("parts", "all"); near = np.zeros(len(frames), bool)
+    for j in range(len(frames)) if by is None or not isinstance(parts, list) else sorted(j for p in set(parts) for j in by.get(p, ())):
+        f = frames[j]
         if not shown_at(a, f):
             continue
-        t = f["tp"]
+        t = f["tp"]; near[j] = True
         ain = 1.0 if how == "pop" or fade <= 0 else _ramp((t - s0) / fade)
         if how in ("grow", "draw"):
             grown[j] = _ramp((t - s0) / (GROW if how == "grow" else max(0.05, float(sh.get("draw", DRAW_ON) or DRAW_ON))))
             ain = 1.0
         aout = 1.0 if fade <= 0 or s1 is None else _ramp((s1 - t) / fade)
         alpha[j] = min(ain, aout)
-    anchor = anchor_xyz(a)
+    anchor = anchor_xyz(a); tips = None
     if anchor is not None:  # fade out (over the fade time) while the point is outside the picture
-        from .objects import moved_point
         ad = (a.get("pin") or {}) if a["kind"] == "text" else a.get("anchor")
-        on = np.array([(lambda p: p[2] and -0.02 <= p[0] <= 1.02 and -0.02 <= p[1] <= 1.02)(project(fr, f["pose"], moved_point(f, ad, anchor), aspect))
-                       for f in frames], bool)
-        nf = max(1, int(round(fade * fps)))
+        nf = max(1, int(round(fade * fps))); at = np.flatnonzero(near); near[:] = False
+        for i in np.split(at, np.flatnonzero(np.diff(at) > 1) + 1) if len(at) else ():
+            near[max(0, i[0] - nf):i[-1] + nf + 1] = True
+        tips = [project(fr, f["pose"], _moved(ds, f, ad, anchor), aspect) if q else None for f, q in zip(frames, near)]
+        on = np.array([p is None or (p[2] and -0.02 <= p[0] <= 1.02 and -0.02 <= p[1] <= 1.02) for p in tips], bool)
         if not on.all():
             alpha *= np.clip(frames_from_off(on) / nf, 0, 1)
         if a["kind"] == "arrow" and a.get("keep_outside") and a["anchor"].get("structure") is not None:
@@ -221,6 +228,105 @@ def _plan_one(a, frames, ds, fr, fps, aspect):
         if alpha[j] > 0.002:
             frames[j].setdefault("ann", {})[a["id"]] = [round(float(alpha[j]), 3), round(float(grown[j]), 3),
                                                         None if angle[j] is None else round(angle[j], 2)]
+    return tips
+
+
+APART_H = 1080      # the picture height the words are measured at for this
+APART_TIME = 0.35   # seconds a label takes to make room for another, and to come back
+
+
+def _words(a, aspect):
+    """(width, height, top offset) of an item's words in a picture APART_H high; None without any."""
+    from .render import get_font
+    H = APART_H; px = max(10, round(H * 0.024)); st = a.get("style") or {}
+    if a["kind"] == "text":
+        text = str(a.get("text") or "")
+        if not text:
+            return None
+        size = float(st.get("size", 1.0)); fp = max(9, round(px * 1.15 * size))
+        if rich(st, a.get("runs")):
+            blk = block_of(text, a.get("runs"), st, fp, bold=bool(st.get("bold"))); pad = px * 0.5 * float(st.get("padding") or 1.0)
+            return blk.width + 2 * pad, blk.height + 1.6 * pad, 0
+        f = get_font(fp, bool(st.get("bold"))); lines = text.splitlines() or [text]
+        return max(f.getlength(x) for x in lines) + px, round(px * 1.15 * size * 1.25) * len(lines) + 0.8 * px, 0
+    lab = a.get("label") or {}
+    if not lab.get("text"):
+        return None
+    fp = max(9, round(px * float(lab.get("size", 1.0))))
+    if rich(st, lab.get("runs")):
+        blk = block_of(lab["text"], lab.get("runs"), st, fp); return blk.width, blk.height, 0
+    l, t, r, b = get_font(fp).getbbox(lab["text"]); return r - l, b - t, t
+
+
+def _words_at(a, tip, ang, words, W, H, px):
+    """(x, y) where an arrow's label or a text box stands before it makes room for others."""
+    tw, th, tp = words
+    if a["kind"] == "text":
+        if tip is not None:
+            x, y = tip[0] + px * 0.6, tip[1] - th / 2
+        else:
+            from .overlays import place
+            pos = a.get("pos") or {}
+            x, y = place(dict(x=pos.get("x", 0.72), y=pos.get("y", 0.18), anchor=pos.get("anchor", "top-left")), tw, th, W, H, (W * 0.72, H * 0.18))
+        return min(max(0, x), W - tw), min(max(0, y), H - th)
+    t = a.get("tail") or {}; angle = math.radians(float(ang if ang is not None else t.get("angle", 135))); L = float(t.get("length", 0.12)) * H
+    tail = (tip[0] + math.cos(angle) * L, tip[1] - math.sin(angle) * L); gap = px * 0.35
+    x = tail[0] + (gap if math.cos(angle) >= 0 else -gap - tw); y = tail[1] - th / 2 - tp
+    x = min(max(2, x), W - tw - 2); y = min(max(2, y), H - th - 2)
+    if x <= tip[0] <= x + tw and y <= tip[1] <= y + th:  # clamping would cover the tip: the other side
+        x = tail[0] - gap - tw if math.cos(angle) >= 0 else tail[0] + gap; x = min(max(2, x), W - tw - 2)
+    return x, y
+
+
+def _keep_apart(anns, frames, tips, spec, fps, aspect, stayed=None):
+    """Labels that come close make room for each other: how far each is moved down, worked out for the whole run of frames
+    and eased, as the 4th number of its entry in "ann" (a share of the picture's height). 25 Dec 2026: it was decided
+    frame by frame, and a label jumped by its whole height when two of them met."""
+    if stayed is not None:  # (the pictures a dissolve took back: as in the last one that stayed)
+        for f in frames:
+            for k, v in (f.get("ann") or {}).items():
+                last = (stayed.get("ann") or {}).get(k)
+                if last is not None and len(last) > 3 and len(v) == 3:
+                    v.append(last[3])
+        return
+    many = [j for j, f in enumerate(frames) if len(f.get("ann") or ()) > 1]
+    if not many:
+        return
+    from scipy.ndimage import maximum_filter1d, uniform_filter1d
+    H = APART_H; W = H * aspect; px = max(10, round(H * 0.024)); size = {}; done = []; n = len(frames); w = max(1, int(round(APART_TIME * fps / 2)))
+    for a in anns:
+        if a["kind"] in DRAWN:
+            continue
+        if a["id"] not in size:
+            size[a["id"]] = _words(a, aspect)
+        ws = size[a["id"]]; mine = [j for j in range(n) if a["id"] in (frames[j].get("ann") or ())]
+        if ws is None or not mine:
+            continue
+        pos = np.full((n, 2), np.nan); need = np.zeros(n); push = np.zeros(n)
+        for j in mine:
+            t = None if tips.get(a["id"]) is None else (tips[a["id"]][j][0] * W, tips[a["id"]][j][1] * H)
+            if t is None and a["kind"] == "arrow":
+                t = (float(a["tip2d"][0]) * W, float(a["tip2d"][1]) * H) if a.get("tip2d") else (0.0, 0.0)
+            pos[j] = _words_at(a, t, frames[j]["ann"][a["id"]][2], ws, W, H, px)
+        placed = {j: [(q[j, 0], q[j, 1], q[j, 0] + bw, q[j, 1] + bh) for q, bw, bh in done if q[j, 0] == q[j, 0]] for j in mine}
+        for _ in range(6):  # (moved further than it had to at a moment, it may meet the next one below)
+            more = False
+            for j in mine:
+                if placed[j]:
+                    y = pos[j, 1] + push[j]; dy = _apart(pos[j, 0], y, ws[0], ws[1] + ws[2], placed[j], H)[1] - y
+                    if dy > 0.05:
+                        need[j] = push[j] + dy; more = True
+            if not more:
+                break
+            for run in np.split(np.array(mine), np.flatnonzero(np.diff(mine) > 1) + 1):  # (each time it is shown)
+                if need[run].any():  # as much as is needed at every moment, and gently there and back
+                    v = maximum_filter1d(np.pad(need[run], 4 * w, mode="edge"), 4 * w + 1)
+                    v = uniform_filter1d(uniform_filter1d(v, 2 * w + 1), 2 * w + 1)[4 * w:-4 * w]
+                    push[run] = np.minimum(v, np.maximum(0.0, H - ws[1] - ws[2] - 2 - pos[run, 1]))
+        for j in mine:
+            if push[j] > 0.05:
+                pos[j, 1] += push[j]; frames[j]["ann"][a["id"]].append(round(float(push[j]) / H, 5))
+        done.append((pos, ws[0], ws[1] + ws[2]))
 
 
 def frames_from_off(on):
@@ -261,10 +367,40 @@ def _colour(c, dark):
     return tuple(int(round(255 * v)) for v in hex2rgb(c))
 
 
-def _visible_here(a, s, spec, ds, xyz, anc=None):
+def _moved(ds, s, anc, xyz):
+    """Where a pinned point is in frame s: with its object, also while the objects of its structure move apart (11.5)."""
+    from .objects import moved_point, object_centres
+    from .objects import moves_in
+    key = (anc or {}).get("structure"); cid = (anc or {}).get("component")
+    mine = [m for m in moves_in(s) if any(k == key and c in (None, cid) for k, c in m.get("items") or [])]
+    om = mine[-1] if mine else {}; ex = om.get("ex")  # (the newest move of this object, also one that ended and is held)
+    if ex is not None and xyz is not None and cid is not None:
+        oc = object_centres(ds, ds.id_of(key)).get(int(cid)) if ds.id_of(key) is not None else None
+        if oc is not None:
+            return [float(v) for v in np.asarray(xyz, float) + (oc - np.asarray(om["c"], float)) * float(ex["a"]) * float(ex.get("far", 1.0))]
+    return moved_point(s, anc, xyz)
+
+
+def _still_there(s, key, cid, cuts, at, shape):
+    """0..1: how much of the spot `at` (where it stands, before any move) this part leaves: hidden or see-through in this
+    part, peeled away, taken away by a cut. (A structure that is only faint is still pointed at.)"""
+    w = min(1.0, (1.0 - float((s.get("vis") or {}).get(key, 0.0))) / 0.25) * min(1.0, float((s.get("pop") or {}).get(key, 1.0)) / 0.1)
+    from .objects import moves_in
+    for om in moves_in(s):
+        if om.get("fade") and any(k == key and c in (None, cid) for k, c in om.get("items") or []):
+            w *= 1.0 - float(om["fade"])
+    if cuts:
+        from .cuts import applies, kept_distance
+        if any(applies(c, key) and float(kept_distance(c, *at, shape)) < -1.0 for c in cuts):
+            return 0.0
+    return min(1.0, max(0.0, w))
+
+
+def _visible_here(a, s, spec, ds, xyz, anc=None, cuts=(), at=None):
     """0..1: hidden while its structure is switched off or fully see-through, cut away by the reveal or the clip box, or
     faded or hidden in a close-up (look.closeup_factor: the others, and this structure's own setting in the close-up).
-    Glass is not hiding: the opacity they draw with is not asked."""
+    Glass is not hiding: the opacity they draw with is not asked. cuts: those of this frame; at: the point before it
+    moved with its object (24 Dec 2026: an arrow stayed, pointing at a structure hidden, peeled or cut away)."""
     if not a.get("hide_when_hidden", True) or xyz is None:
         return 1.0
     from .look import closeup_factor
@@ -285,11 +421,15 @@ def _visible_here(a, s, spec, ds, xyz, anc=None):
     cut = s.get("cut") or ("above" if s.get("reveal") else "none")
     if s.get("ax") in ("x", "y"):  # PLAN-3.7 10.2: revealed along X or Y
         z, kk = (x if s["ax"] == "x" else y), float(s["ak"])
+    elif s.get("ax") == "any" and s.get("an") is not None:  # (10.2.5: along any angle, measured from the middle)
+        n = np.asarray(s["an"], float); n = n / (np.linalg.norm(n) or 1.0)
+        z, kk = float((np.asarray(xyz, float) - (np.array(ds.shape[::-1], float) - 1) / 2) @ n), float(s["ak"])
     else:
         kk = float(s["k"])
     if not s.get("reveal") or (cut == "above" and z < kk + 0.5):
         return 0.0  # not yet revealed: the cutting plane has not passed it
-    return closeup_factor(s, key, (anc or {}).get("component"))
+    cid = (anc or {}).get("component")
+    return closeup_factor(s, key, cid) * _still_there(s, key, cid, cuts, xyz if at is None else at, ds.shape)
 
 
 def is_2d(a):
@@ -372,50 +512,87 @@ def draw(layer, P, ren, s, spec, size, zbuf=None, only=None):
         d.onto(layer)
 
 
+SIGHT_R = 0.022     # of the picture's height: the size of the area round a tip that is looked at
+SIGHT_NEAR = 0.012  # ... and how much nearer than the tip a surface must be to hide it (its own roughness does not)
+SIGHT = (0.15, 0.6)  # the share of the area in sight at which a label begins to show, and shows in full
+
+
+def _in_sight(ren, zbuf, xyz, tip, W, H):
+    """0..1: how much a point is in sight, from the share of a small area round it that nothing stands in front of. (25 Dec
+    2026: one pixel decided it, and labels on turning structures blinked, 13 times in 81 frames on the user's adhesin.)"""
+    r = max(2, int(round(SIGHT_R * H))); cx, cy = int(round(tip[0])), int(round(H - tip[1]))  # (rows from the bottom here)
+    x0, x1, y0, y1 = max(0, cx - r), min(zbuf.shape[1], cx + r + 1), max(0, cy - r), min(zbuf.shape[0], cy + r + 1)
+    if x0 >= x1 or y0 >= y1:
+        return 1.0
+    cam = ren.pl.renderer.GetActiveCamera(); near, far = cam.GetClippingRange(); d = np.asarray(cam.GetDirectionOfProjection(), float)
+    dist = float((np.asarray(xyz, float) - np.asarray(cam.GetPosition(), float)) @ d); z = np.asarray(zbuf[y0:y1, x0:x1], float)
+    if cam.GetParallelProjection():
+        eye = near + z * (far - near); high = 2.0 * float(cam.GetParallelScale())
+    else:
+        eye = near * far / np.maximum(far - z * (far - near), 1e-9); high = 2.0 * dist * math.tan(math.radians(cam.GetViewAngle() / 2))
+    yy, xx = np.mgrid[y0:y1, x0:x1]; inside = (xx - cx) ** 2 + (yy - cy) ** 2 <= r * r
+    share = float((eye[inside] >= dist - SIGHT_NEAR * high).mean()) if inside.any() else 1.0
+    q = min(1.0, max(0.0, (share - SIGHT[0]) / (SIGHT[1] - SIGHT[0]))); return q * q * (3 - 2 * q)
+
+
+SIGHT_TIME = 0.2  # seconds: how gently a label follows its tip going out of sight and coming back
+
+
+def _calm(ren, aid, seen):
+    """`seen` following on from the frame before in a run of frames (a movie, playback: `Renderer.in_run`): something
+    thin that sweeps past the tip does not make the label blink. A picture on its own shows it as it is."""
+    now = getattr(ren, "clock", None)
+    if now is None or not getattr(ren, "in_run", False):
+        return seen
+    kept = ren.__dict__.setdefault("_sight", {}); at, value, before = kept.get(aid) or (None, 0.0, None)
+    if at is not None and now != at:  # (drawn twice at one moment, a dissolve: both follow on from the frame before)
+        before = (at, value)
+    if before is not None and 0.0 < now - before[0] <= 0.25:
+        seen = before[1] + (seen - before[1]) * (1.0 - math.exp(-(now - before[0]) / SIGHT_TIME))
+    kept[aid] = (now, seen, before)
+    return seen
+
+
 def _draw_all(d, P, ren, s, spec, W, H, ds, dark, px, vis, zbuf, only=None):
     placed = []  # label boxes already drawn (to keep labels apart)
+    # (in a small picture the words are larger than their share, overlays.Painter: then they are parted where they are)
+    planned = P.px <= 1.05 * 0.024 * H and not any(a["id"] in vis and is_drawn(a) and (a.get("label") or {}).get("text") for a in items(spec))  # (_keep_apart)
     for a in items(spec):
         if a["id"] not in vis or not a.get("visible", True) or (only is not None and layer_of(a) != only):
             continue
-        alpha, grown, ang = vis[a["id"]]
+        v = vis[a["id"]]; alpha, grown, ang = v[:3]  # v[3]: how far it is moved down (_keep_apart; None: not worked out)
+        down = 0.0 if planned and len(v) < 4 else None if not planned or v[3] is None else float(v[3]) * H
         st = a.get("style") or {}
         alpha *= float(st.get("opacity", 1.0))
         anc = anchor_xyz(a)
         if anc is not None:  # PLAN-3.7 11.3: pinned to an object that turns: the point turns with it
-            from .objects import moved_point
-            anc = moved_point(s, (a.get("pin") or {}) if a["kind"] == "text" else a.get("anchor"), anc)
+            at = anc; anc = _moved(ds, s, (a.get("pin") or {}) if a["kind"] == "text" else a.get("anchor"), anc)
         tip = (float(a["tip2d"][0]) * W, float(a["tip2d"][1]) * H) if is_2d(a) and a["kind"] == "arrow" else None
         if anc is not None:
             (fx, fy), front = ren._project(anc)
             if not front:
                 continue
             tip = (fx * W, fy * H)
-            alpha *= _visible_here(a, s, spec, ds, anc)
+            alpha *= _visible_here(a, s, spec, ds, anc, cuts=getattr(ren, "_cuts_now", None) or (), at=at)
             if zbuf is not None and a.get("behind", "normal") != "normal":
-                ren_ = ren.pl.renderer; ren_.SetWorldPoint(*[float(v) for v in anc], 1.0); ren_.WorldToDisplay(); _, _, zt = ren_.GetDisplayPoint()
-                xi, yi = int(round(tip[0])), int(round(H - tip[1]))
-                if 0 <= xi < W and 0 <= yi < H:
-                    win = zbuf[max(0, yi - 1):yi + 2, max(0, xi - 1):xi + 2]
-                    if zt > float(win.max()) + 2e-4:  # behind something
-                        alpha *= 0.5 if a["behind"] == "faint" else 0.0
+                seen = _calm(ren, a["id"], _in_sight(ren, zbuf, anc, tip, W, H)); alpha *= seen + (1.0 - seen) * (0.5 if a["behind"] == "faint" else 0.0)
         if alpha <= 0.002:
             continue
         col = _colour(st.get("color"), dark); A = int(round(255 * min(1.0, alpha)))
         outline = (0, 0, 0, int(A * 0.7)) if sum(col) > 380 else (255, 255, 255, int(A * 0.7))
         extra = []  # more things it points at: (index, screen point, opacity)
         for j, m in enumerate(pointers(a)):
-            from .objects import moved_point
-            mxyz = moved_point(s, m, m["xyz"])
+            mxyz = _moved(ds, s, m, m["xyz"])
             (mx, my), front = ren._project(mxyz)
-            aj = _visible_here(a, s, spec, ds, mxyz, m) if front else 0.0
+            aj = _visible_here(a, s, spec, ds, mxyz, m, cuts=getattr(ren, "_cuts_now", None) or (), at=m["xyz"]) if front else 0.0
             if front and -0.02 <= mx <= 1.02 and -0.02 <= my <= 1.02 and aj > 0.002:
                 extra.append((j, (mx * W, my * H), aj))
         if a["kind"] in DRAWN:
             box = _drawn(d, a, tip, grown, W, H, px, col, A, outline, st, P, placed)
         elif a["kind"] == "arrow" and tip is not None:
-            box = _arrow(d, a, tip, ang, grown, W, H, px, col, A, outline, st, P, placed, extra)
+            box = _arrow(d, a, tip, ang, grown, W, H, px, col, A, outline, st, P, placed, extra, down)
         else:
-            box = _text(d, a, tip, W, H, px, col, A, st, P, placed, dark, extra, outline)
+            box = _text(d, a, tip, W, H, px, col, A, st, P, placed, dark, extra, outline, down)
         if box is not None:
             P.rects[f"ann:{a['id']}"] = dict(box=box, shown=True)
 
@@ -563,7 +740,7 @@ def _filled_body(line, w, hl, hw, head):
     return pts
 
 
-def _arrow(d, a, tip, ang, grown, W, H, px, col, A, outline, st, P, placed, extra=()):
+def _arrow(d, a, tip, ang, grown, W, H, px, col, A, outline, st, P, placed, extra=(), down=None):
     t = a.get("tail") or {}; shape = st.get("shape", "arrow")
     angle = math.radians(float(ang if ang is not None else t.get("angle", 135)))
     L = float(t.get("length", 0.12)) * H
@@ -637,7 +814,8 @@ def _arrow(d, a, tip, ang, grown, W, H, px, col, A, outline, st, P, placed, extr
         x = min(max(2, x), W - tw - 2); y = min(max(2, y), H - th - 2)
         if x <= tip[0] <= x + tw and y <= tip[1] <= y + th:  # clamping would cover the tip: the other side
             x = tail[0] - gap - tw if math.cos(angle) >= 0 else tail[0] + gap; x = min(max(2, x), W - tw - 2)
-        x, y = _apart(x, y, tw, th, placed, H)
+        x, y = _apart(x, y, tw, th, placed, H) if down is None else (x, min(y + down, H - th - 2))
+        _label_back(d, st, outline, x, y + tp, tw, th, px, A)
         if rl is None:
             d.text((x, y), lab["text"], font=f, fill=col + (A,), stroke_width=max(1, round(px * 0.09)), stroke_fill=outline)
         else:
@@ -748,6 +926,7 @@ def _drawn(d, a, ref, grown, W, H, px, col, A, outline, st, P, placed):
         back = line[min(len(line) - 1, 3)] - line[0] if a["kind"] not in ("ellipse", "rect") else np.array([1.0, 1.0])
         x = q[0] - gap - tw if back[0] > 0 else q[0] + gap; y = q[1] - th / 2 - tp
         x = min(max(2, x), W - tw - 2); y = min(max(2, y), H - th - 2); x, y = _apart(x, y, tw, th, placed, H)
+        _label_back(d, st, outline, x, y + tp, tw, th, px, A)
         if rl is None:
             d.text((x, y), lab["text"], font=f, fill=col + (A,), stroke_width=max(1, round(px * 0.09)), stroke_fill=outline)
         else:
@@ -809,6 +988,14 @@ def text_effects(st, px, A, outline=None):
     return sw, sc, ((0.55 * A / 255, max(1.0, px * 0.22)) if st.get("shadow") else None)
 
 
+def _label_back(d, st, outline, x, y, tw, th, px, A):
+    """A see-through plate behind a label, in the colour of its thin edge (style "label_box", new arrows, 2026-12-24:
+    over a dark structure the words could not be read)."""
+    if st.get("label_box") and outline is not None:
+        m = px * 0.3
+        d.rounded_rectangle([x - m, y - m, x + tw + m, y + th + m], radius=px * 0.35, fill=tuple(outline[:3]) + (int(A * 0.6),))
+
+
 def _label(d, lab, st, px, col, A, outline):
     """An arrow's or shape's label: (width, height, top offset, draw(x, y))."""
     size = max(9, round(px * float(lab.get("size", 1.0))))
@@ -828,7 +1015,7 @@ def _apart(x, y, tw, th, placed, H, gap=4):
     return x, min(y, H - th - 2)
 
 
-def _text(d, a, tip, W, H, px, col, A, st, P, placed, dark, extra=(), outline=None):
+def _text(d, a, tip, W, H, px, col, A, st, P, placed, dark, extra=(), outline=None, down=None):
     from .overlays import place
     text = str(a.get("text") or "")
     if not text:
@@ -849,7 +1036,7 @@ def _text(d, a, tip, W, H, px, col, A, st, P, placed, dark, extra=(), outline=No
         pos = a.get("pos") or {}
         x0, y0 = place(dict(x=pos.get("x", 0.72), y=pos.get("y", 0.18), anchor=pos.get("anchor", "top-left")), bw, bh, W, H, (W * 0.72, H * 0.18))
     x0, y0 = min(max(0, x0), W - bw), min(max(0, y0), H - bh)
-    x0, y0 = _apart(x0, y0, bw, bh, placed, H)
+    x0, y0 = _apart(x0, y0, bw, bh, placed, H) if down is None else (x0, min(y0 + down, H - bh - 2))
     box = st.get("box", "dark")
     back = {"dark": (0, 0, 0, int(A * 0.6)), "light": (255, 255, 255, int(A * 0.75))}.get(box)
     if box == "fill":  # a box in a colour chosen from the colour wheel; automatic text: black or white, whichever reads

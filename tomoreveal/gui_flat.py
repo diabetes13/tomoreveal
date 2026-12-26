@@ -4,6 +4,7 @@ from PySide6 import QtWidgets as QtW
 
 from . import flat_membrane as fm
 from .gui_theme import DIM
+from .gui_widgets import when_set
 
 
 def measured(win, key):
@@ -120,7 +121,7 @@ def flat_rows(win, key, sc, f):
     th.setSpecialValueText("as measured"); th.setValue(float(st["thickness"] or 0))
     th.setToolTip("The thickness of the sheet: 'as measured' uses the median thickness of the segmented membrane; type a "
                   "number to choose it yourself")
-    th.editingFinished.connect(lambda: set_(thickness=float(th.value()) or None))
+    when_set(th, lambda: set_(thickness=float(th.value()) or None))
     f.addRow("Thickness", th)
     note = QtW.QLabel(""); note.setWordWrap(True); note.setStyleSheet(DIM)
     note.setToolTip("Flat sheet: a model, not the segmentation as it is")

@@ -6,7 +6,8 @@ spec["cuts"] is a list of cuts:
      "plane": {"point": [x, y, z] | None, "normal": [x, y, z]},       (plane, slab, wedge; point None = the middle)
      "width": voxels (slab), "angle": degrees (wedge), "axis": "x" | "y" | "z" (wedge), "start": degrees (wedge),
      "applies_to": "all" | [structure keys, and "slice" for the tomogram slice],
-     "keep": "inside" | "outside", "cap": "none" | "pale" | "solid" | "painted" (PLAN-looks 8.4), "show_frame": bool, "lock": bool}
+     "keep": "inside" | "outside", "cap": "none" | "pale" | "solid" | "painted" (PLAN-looks 8.4), "show_frame": bool, "lock": bool,
+     "soft": True (2026-12-24: dissolves in and out at the parts it is on in; missing = in one frame, as before)}
 The clip box (Data step, Keep only a part) stays where it is and acts as the first cut, "the whole tomogram", so older
 projects are unchanged. A part may switch cuts on and off: part["cuts"] = {"on": [ids]} (missing = every cut). A cut may be limited to some
 parts: cut["only_in"] = [part ids] (missing = every part; since 2026-12-13 a cut added while a part is selected starts in
@@ -44,7 +45,7 @@ def new_cut(shape, grid, name=None, applies_to="all", keep=None):
         return c
     c = dict(id=secrets.token_hex(4), name=name or f"Cut ({SHAPE_WORDS[shape].split(' (')[0]})", shape=shape,
              applies_to=applies_to if applies_to == "all" else list(applies_to),
-             keep=keep or ("outside" if shape == "wedge" else "inside"), cap="none", show_frame=True)
+             keep=keep or ("outside" if shape == "wedge" else "inside"), cap="none", show_frame=True, soft=True)
     if shape == "box":
         c["box"] = {"x": [nx // 4, nx - 1 - nx // 4], "y": [ny // 4, ny - 1 - ny // 4], "z": None}
     else:
@@ -54,6 +55,9 @@ def new_cut(shape, grid, name=None, applies_to="all", keep=None):
     if shape == "wedge":
         c.update(angle=90.0, axis="z", start=0.0)
     return c
+
+
+CUT_BLEND = 0.5  # seconds: cuts dissolve in and out over this where no flight leads into their part
 
 
 def cuts_of(spec):
@@ -69,9 +73,18 @@ def on_in(spec, part):
     pid = (part or {}).get("id")  # (10.3: a cut "already open" in one close-up is on only there)
     ids = [c["id"] for c in cuts_of(spec) if not isinstance(c.get("only_in"), list) or pid in c["only_in"]]
     own = (part or {}).get("cuts")
-    if isinstance(own, dict) and isinstance(own.get("on"), list):
-        return [i for i in ids if i in own["on"]]
+    if isinstance(own, dict) and isinstance(own.get("on"), list):  # (its own list is about the cuts of every part: one made
+        mine = {c["id"] for c in cuts_of(spec) if isinstance(c.get("only_in"), list)}  # for this part later is not in it)
+        return [i for i in ids if i in own["on"] or i in mine]
     return ids
+
+
+def on_everywhere(spec, cid):
+    """A cut that is on in every part now: also in the parts with a list of their own (locked ones keep theirs)."""
+    for p in spec.get("shots") or []:
+        own = p.get("cuts")
+        if isinstance(own, dict) and isinstance(own.get("on"), list) and cid not in own["on"] and not p.get("lock"):
+            own["on"].append(cid)
 
 
 def parts_of(cut):
@@ -100,6 +113,20 @@ def switched(spec, cut, pid, on):
     return None if set(on_list) >= set(ids) else [i for i in ids if i in on_list]
 
 
+def also_in(spec, pid, new):
+    """The cuts limited to some parts, `pid` among them, are on in part `new` too (its second piece, its copy)."""
+    for c in cuts_of(spec):
+        if isinstance(c.get("only_in"), list) and pid in c["only_in"] and new not in c["only_in"]:
+            c["only_in"].insert(c["only_in"].index(pid) + 1, new)
+
+
+def not_in(spec, pid):
+    """Part `pid` is gone (joined to the piece before it): no cut names it any more."""
+    for c in cuts_of(spec):
+        if isinstance(c.get("only_in"), list) and pid in c["only_in"]:
+            c["only_in"].remove(pid)
+
+
 def applies(cut, key):
     """Whether a cut applies to a structure key (or "slice", the tomogram slice)."""
     to = cut.get("applies_to", "all")
@@ -115,6 +142,7 @@ def frame_cuts(spec, frames):
     shots = spec.get("shots") or []; by_id = {p.get("id"): p for p in shots}
     for f in frames:
         f["cuts"] = on_in(spec, by_id.get(f.get("part")))
+    _soft_changes(spec, frames, by_id)
     mv = {}  # cut id -> [(part id, first main frame, last main frame, first frame, last frame)] in movie order
     spans = {}
     for i, f in enumerate(frames):
@@ -132,21 +160,62 @@ def frame_cuts(spec, frames):
     if not mv:
         return
     from .transitions import smooth01
+    from .parts import span_u
+
+    def share(pid, m, i, m0, m1):  # (2026-12-24: a piece of a split part plays its stretch of the move)
+        L = m1 - m0 + 1; part = by_id[pid]
+        u = span_u(part, 0, L) if i < m0 else (span_u(part, L - 1, L) if part.get("span") else 1.0) if i > m1 else span_u(part, i - m0, L)
+        return round(u if m.get("ease") == "steady" else smooth01(u), 5)
     for i, f in enumerate(frames):
         q = {}
         for cid, lst in mv.items():
+            left = None  # where the last part that moved it left it, when that is not its end (a piece whose rest was deleted)
             for pid, m, (a, b, m0, m1) in lst:
                 if i < a:  # before this part: at its start (only before the first that moves it; later ones end the earlier)
                     if pid == lst[0][0]:
-                        q[cid] = [pid, 0.0]
+                        q[cid] = [pid, share(pid, m, i, m0, m1)]
                     break
+                here = share(pid, m, i, m0, m1); left = None
                 if i <= b:
-                    u = 0.0 if i < m0 else 1.0 if i > m1 else (i - m0) / max(1, m1 - m0)
-                    q[cid] = [pid, round(u if m.get("ease") == "steady" else smooth01(u), 5)]
+                    q[cid] = [pid, here]
                     break
+                left = [pid, here] if here < 1.0 else None
+            if left is not None and cid not in q:
+                q[cid] = left
         if q:
             f["cutq"] = q
     _slice_shares(spec, frames)
+
+
+def _soft_changes(spec, frames, by_id):
+    """2026-12-24: over the flight into a part with other cuts, frames get "cutfrom" (the cuts of the part before) and
+    "cutm" (0..1): the picture dissolves from those cuts to its own (Renderer.draw). Half the scene came back in one
+    frame. Without a flight (the same view) the first half second does it. Only when one of the cuts that change is
+    "soft" (cuts made since then), and never across a cut, a dissolve or a card."""
+    from .transitions import smooth01, transition_of
+    soft = {c["id"] for c in cuts_of(spec) if c.get("soft")}
+
+    def owner(g):
+        p = by_id.get(g.get("part")) or {}
+        return p.get("split_from") or g.get("part")
+    for i in range(1, len(frames) if soft else 0):
+        f, before = frames[i], frames[i - 1]
+        if f.get("part") == before.get("part") or f.get("blend") or f.get("card") is not None or before.get("card") is not None \
+                or not soft & (set(before["cuts"]) ^ set(f["cuts"])) or transition_of(by_id.get(f.get("part")) or {})["kind"] != "flight":
+            continue
+        run = []
+        for g in frames[i:]:
+            if g.get("part") != f.get("part") or (g.get("phase") != f.get("phase") and f.get("phase") == "transition"):
+                break
+            run.append(g)
+        if f.get("phase") != "transition":
+            for g in frames[i + len(run):]:  # (25 Dec 2026: the pieces of a split part go on with it: a split made it faster)
+                if owner(g) != owner(f) or g.get("phase") != f.get("phase") or set(g["cuts"]) != set(f["cuts"]):
+                    break
+                run.append(g)
+            run = run[:min(max(1, len(run) // 2), int(round(CUT_BLEND * float((spec.get("output") or {}).get("fps") or 30))))]
+        for n, g in enumerate(run, 1):
+            g["cutfrom"] = list(before["cuts"]); g["cutm"] = round(smooth01(n / (len(run) + 1)), 4)
 
 
 def _slice_shares(spec, frames):
@@ -535,10 +604,6 @@ def flip_cuts(spec, grid, axes):
             c["start"] = t0 % 360.0
 
 
-def bin_cuts(spec, r, grid=None):
-    rescale_cuts(spec, lambda p: [float(v) * r for v in p], lambda d: float(d) * r, lambda v, a: v * r, grid)
-
-
 def rescale_cuts(spec, to_point, to_length, to_index, grid=None):
     """Cuts moved with the rest of the settings (parts.rescale_spec)."""
     top = None if grid is None else {"x": grid[2] - 1, "y": grid[1] - 1, "z": grid[0] - 1}
@@ -600,10 +665,6 @@ def reach_of(spec, ds, s=None):
             lo = (1 - share) * np.maximum(lo - m, 0.0) + m; hi = (1 - share) * np.minimum(hi + m, top) + share * top - m
         return lo, hi
     return reach
-
-
-def uses_cuts(spec):
-    return bool(cuts_of(spec))
 
 
 # ---- PLAN-3.7 10.3: cut it open

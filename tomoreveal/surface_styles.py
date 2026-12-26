@@ -20,7 +20,7 @@ LINE_COLOURS = (("own colour", "own"), ("darker colour", "darker"), ("black", "b
 BY = (("its own colour", "own"), ("height (Z)", "height"), ("distance to…", "distance"), ("curvature", "curvature"),
       ("size of each object", "size"))
 RAMPS = (("viridis", "viridis"), ("cividis", "cividis"), ("magma", "magma"))  # colour-blind-safe ramps
-SIZES = (("diameter", "diameter"), ("volume", "volume"))
+SIZES = (("length", "diameter"), ("segmented volume", "volume"))
 COLOUR_DEFAULTS = dict(by="own", to=None, within=20.0, size="diameter", ramp="viridis", reverse=None)
 SURFACE_OPACITY = 0.4
 LINE_PUSH = 0.3  # voxels: lines sit this far outside the surface they were made from, so the surface never covers them
@@ -264,7 +264,8 @@ def measure_name(cb, names=None):
         return f"distance to {other}", "nm"
     if by == "curvature":
         return "mean curvature", "1/nm"
-    return ("volume", "nm³") if cb.get("size") == "volume" else ("diameter", "nm")
+    # 2026-12-24: "diameter" was wrong for long objects (a 3.6 nm thick filament got 138 nm), "volume" for hollow ones
+    return ("segmented volume", "nm³") if cb.get("size") == "volume" else ("size", "nm")
 
 
 def _unit_scale(units, nm):
@@ -333,17 +334,28 @@ def object_of_points(ds, k, pts):
 
 
 def object_sizes(ds, k, volume, sc):
-    """{object id: size}: the mean of its two largest widths (diameter), or its voxels (volume), in units."""
-    _, objs, counts = ds.components(k); out = {}
+    """{object id: size}: its length along its own long axis (diameter: of a round object that is its width), or its voxels
+    (volume), in units. (25 Dec 2026: the mean of the two longest sides of its box along X, Y and Z made a filament along X
+    half as long as it is, and one of the same length across the corner another size.)"""
+    lbl, objs, counts = ds.components(k); out = {}
     for i, o in enumerate(objs, start=1):
         if o is None:
             continue
         if volume:
             out[i] = float(counts[i]) * sc
         else:
-            w = sorted((s.stop - s.start for s in o), reverse=True)
-            out[i] = float(w[0] + w[1]) / 2.0 * sc
+            out[i] = _own_length(lbl[o] == i) * sc
     return out
+
+
+def _own_length(mask, most=200_000):
+    """The length (voxels) of an object along its own long axis (the main axis of its voxels)."""
+    p = np.argwhere(mask)
+    if len(p) < 2:
+        return 1.0
+    p = (p[::len(p) // most + 1] - p.mean(0)).astype(np.float32)
+    t = p @ np.linalg.eigh(np.cov(p.T))[1][:, -1]
+    return float(np.ptp(t)) + 1.0
 
 
 def _sizes(ds, k, pts, volume, sc, nm):
@@ -379,7 +391,9 @@ def methods_words(cb, struct_name, lo, hi, names, nm):
     name, u = measure_name(cb, names)
     if nm is None:
         u = {"nm": "voxels", "1/nm": "1/voxel", "nm³": "voxels³"}[u]
-    what = {"size": f"the {name} of each object", "height": "height", "distance": f"the {name}",
+    size = ("the segmented volume of each object (a hollow object: its wall)" if cb.get("size") == "volume" else
+            "the size of each object (its length along its own long axis)")
+    what = {"size": size, "height": "height", "distance": f"the {name}",
             "curvature": "mean curvature"}[cb["by"]]
     return f"Colours of {struct_name} show {what} ({_num(lo)}–{_num(hi)} {u}, {cb.get('ramp') or 'viridis'} colour ramp)"
 

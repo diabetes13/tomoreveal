@@ -45,7 +45,7 @@ def _pick(win, fx, fy):
     try:
         p = win.st.pick_at(win.spec_for(), fx, fy)
     except Exception as exc:
-        win.say(f"Could not pick: {exc}", "err"); return None
+        win.say(f"TomoReveal could not tell what you clicked ({exc}). Click again.", "err"); return None
     if not p.get("found"):
         win.say("Nothing there. Click directly on a coloured structure.", "err"); return None
     return p
@@ -59,13 +59,26 @@ class NewCloseup(Mode):
     def __init__(self, after=None):
         self.after = after
 
+    @staticmethod
+    def turned(win):
+        """The fresh scene's view when the user turned it to find the structure (else None: seen from the top)."""
+        import json
+        v = (getattr(win, "fresh", None) or {}).get("view"); old = win.spec["view"]
+        same = v is None or json.dumps([v.get(k) for k in ("tilt", "az", "rot")]) == json.dumps([old.get(k) for k in ("tilt", "az", "rot")])
+        return None if same else v
+
     def click(self, win, fx, fy):
         p = _pick(win, fx, fy)
         if p is None:
             return True
         extra = f" (one object, {p['voxels']:,} voxels)" if p.get("component") is not None else ""
         target = {"class": p["class"], "component": p["component"]} if p.get("component") is not None else {"class": p["class"]}
-        win.clicks.end(); win.add_focus(target, p["name"], self.after)
+        from .parts import focus_shot
+        view = self.turned(win); win.clicks.end(); part = focus_shot(target, p["name"])
+        if view is not None:
+            from .gui_turn import set_closeup_view
+            set_closeup_view(part, view)
+        win.editor.insert(part, self.after)
         win.say(f"Added a close-up of {p['name']}{extra}.", "ok")
 
 
@@ -379,9 +392,12 @@ class ClickModes(QtC.QObject):
     def start(self, mode):
         """Start `mode`, ending the one before."""
         self.end()
+        if self.win.slices_shown():  # 2026-12-23: the click is on the movie's picture; on the slices nothing happened
+            self.win.show_slices(False)
         w = self.win; bar = getattr(w, "drawbar", None)
         if bar is not None and bar.tool() != "select":  # (3.6) one at a time: a drawing tool or a click mode
             w.pen.cancel(); bar.set_tool("select")
+        self._was = None  # (the picture before a mode that goes to the main view)
         self.mode = mode; mode.message = mode.text(w); mode.selected = w.selected_part
         w.prev.setCursor(QtC.Qt.CrossCursor); w.prev.box_mode = mode.box; w.prev._box = None
         self._sync()
@@ -394,7 +410,7 @@ class ClickModes(QtC.QObject):
             gui_fresh.start(w, mode.fresh, k)
             mode.message = mode.message + " You can turn and zoom this fresh view; no part changes."
         elif mode.main and w.spec:
-            w.req = w._main_req(); w.schedule(0)
+            self._was = (w.req,); w.req = w._main_req(); w.schedule(0)
         if hasattr(w, "banner"):  # 3.7: the PickBanner says what the click is for, until Esc
             w.banner.show_text(mode.message)
         else:
@@ -440,7 +456,10 @@ class ClickModes(QtC.QObject):
         """Esc: end the active mode. False when there was none."""
         if self.mode is None:
             return False
-        self.end(); return True
+        was, self._was = getattr(self, "_was", None), None; self.end()
+        if was is not None:  # (25 Dec 2026: the picture stayed on the main view, beside the settings of the part selected)
+            self.win.req = was[0]; self.win.schedule(0)
+        return True
 
     def click(self, fx, fy):
         """A click in the preview. True when a mode took it."""

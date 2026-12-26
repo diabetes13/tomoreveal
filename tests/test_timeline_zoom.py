@@ -8,6 +8,7 @@ QtCore = pytest.importorskip("PySide6.QtCore")
 from PySide6 import QtGui, QtTest  # noqa: E402
 
 from tomoreveal import storyboard as sb  # noqa: E402
+from waiting import wait_for_job
 
 
 @pytest.fixture
@@ -16,7 +17,7 @@ def window(tmp_path, demo, needs_3d):
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     win.resize(1400, 900)
     errors = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errors.append(v)
-    loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
     pump(app)
     win.do_preview(); pump(app)
     yield app, win, errors
@@ -127,9 +128,9 @@ def test_zoom_is_saved_with_the_project(window, tmp_path):
     v = c.view_state(); assert not v["fit"] and v["compact"]
     path = str(tmp_path / "z.tomoreveal"); assert win.project.save_to(path)
     win.timeline.fit_btn.click(); win.timeline.compact_btn.setChecked(False)
-    loop = QtCore.QEventLoop(); win.project.open(path)
+    win.project.open(path)
     if win.worker is not None and win.worker.isRunning():
-        win.worker.finished.connect(loop.quit); loop.exec()
+        wait_for_job(win.worker)
     pump(app); win.do_preview(); pump(app)
     got = c.view_state()
     assert not got["fit"] and got["compact"] and got["seconds"] == pytest.approx(v["seconds"], rel=0.005)

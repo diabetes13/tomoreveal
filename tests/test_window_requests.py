@@ -9,6 +9,7 @@ import pytest
 
 QtCore = pytest.importorskip("PySide6.QtCore")
 from PySide6 import QtWidgets as QtW  # noqa: E402
+from waiting import wait_for_job
 
 
 @pytest.fixture
@@ -17,7 +18,7 @@ def win(tmp_path, demo, needs_3d, monkeypatch):
     from tomoreveal.gui import build_gui
     app, w = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     errs = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errs.append(v)
-    loop = QtCore.QEventLoop(); w.load(paths=[demo["tomogram"], demo["labels"]]); w.worker.finished.connect(loop.quit); loop.exec()
+    w.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(w.worker)
     for _ in range(30):
         app.processEvents()
     yield app, w, errs
@@ -109,10 +110,11 @@ def test_the_click_banner_shows_the_whole_message(win):
     assert not errs, errs
 
 
-def test_held_keys_are_let_go_when_the_window_is_left(win):
+def test_held_keys_are_let_go_when_the_window_is_left(win, monkeypatch):
     app, w, errs = win
+    monkeypatch.setattr(w, "isActiveWindow", lambda: False)
     w.nav.held = "x"
-    app.sendEvent(w, QtCore.QEvent(QtCore.QEvent.ActivationChange))  # (offscreen: the window is not the active one)
+    app.sendEvent(w, QtCore.QEvent(QtCore.QEvent.ActivationChange))
     assert w.nav.held is None
     assert not errs, errs
 

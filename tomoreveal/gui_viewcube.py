@@ -5,7 +5,7 @@ a view (Turn around X / Y / Z, Roll)."""
 import numpy as np
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
-from . import edits, gui_turn as gt
+from . import edits, gui_steps as gs, gui_turn as gt
 from . import gui_tokens as tk
 
 SIZE = 128          # the widget (pixels); the cube is drawn about half of it
@@ -13,6 +13,7 @@ MARGIN = 8
 KEY = "nav/view_cube"
 AXES_KEY = "nav/axes_marker"  # 2026-12-13: the X / Y / Z marker, a widget of its own beside the cube
 AXES_SIZE = 84
+CUBE_ROOM, AXES_ROOM = (320, 190), (460, 250)  # px: the smallest picture they are shown over
 EDGE = 0.55         # a click further than this from a face's middle (in half-widths) picks its edge or corner
 AXIS_COLOURS = {"x": "#d64545", "y": "#2e9a46", "z": "#3b6fd6"}  # X red, Y green, Z blue, as in most 3D programs
 BUTTONS = {"up": ("▲", "Turn the view 90° so the top comes towards you"),
@@ -41,7 +42,9 @@ def corner(win):
         ov = overlay_settings(win.spec_for())
     except Exception:
         ov = {}
-    used = {(ov.get(n) or {}).get("anchor") for n in ("legend", "axes", "scale_bar") if (ov.get(n) or {}).get("show")}
+    parts_ = [p.get("overlays") or {} for p in (win.spec or {}).get("shots") or []]  # (2026-12-23: a zoom-in shows its
+    used = {(ov.get(n) or {}).get("anchor") for n in ("legend", "axes", "scale_bar")  # scale bar itself; one place for all parts)
+            if (ov.get(n) or {}).get("show") or any(o.get(n) == "show" for o in parts_)}
     for c in ("bottom-right", "top-left", "bottom-left", "top-right"):
         if c not in used:
             return c
@@ -91,7 +94,7 @@ class ViewCube(QtW.QWidget):
                         "turn by 90°, ↺ ↻ roll. The coloured arrows beside it (or in it, when View ▸ XYZ axes is off) are the "
                         "tomogram's X (red), Y (green) and Z (blue): hold that letter while dragging the picture to turn around it. Only in the preview, never in "
                         "the movie (View ▸ View cube hides it).")
-        self._press = None; self._drag = False; self._hover = None; self.setVisible(False)
+        self._press = None; self._drag = False; self._step = None; self._hover = None; self.setVisible(False)
         self.axes = AxesMarker(prev, win, self)  # 2026-12-13: the X / Y / Z marker apart from the cube
 
     # ---- where it is and what it shows ----
@@ -105,8 +108,15 @@ class ViewCube(QtW.QWidget):
         if getattr(self, "axes", None) is not None:
             self.axes.update()  # (the held axis lights up there)
 
+    def room(self, w, h):
+        """Is the picture on screen at least w x h pixels? (2026-12-23: in a small window the cube and the axes covered half of it)"""
+        if self.prev.image_px() is None:
+            return False
+        a, b = self.prev.to_widget(0, 0), self.prev.to_widget(1, 1)
+        return b.x() - a.x() >= w and b.y() - a.y() >= h
+
     def place(self):
-        on = self.wanted(); self.setVisible(on)
+        on = self.wanted() and self.room(*CUBE_ROOM); self.setVisible(on)
         chip = getattr(self.win, "centre_chip", None)
         if not on and (chip is None or self.win.spec is None or self.prev.image_px() is None):
             if chip is not None:
@@ -184,8 +194,15 @@ class ViewCube(QtW.QWidget):
         if self._press is not None:
             d = pos - self._press
             if not self._drag and abs(d.x()) + abs(d.y()) > 3:
-                self._drag = True; nav = self.win.nav; nav.push(force=True); self.win._drag0 = None
-            if self._drag:
+                self._drag = True; nav = self.win.nav; nav.finish(); self._step = None
+                step = gs.here(self.win) if nav.ready() else None
+                if step is not None:  # (2026-12-23: the cube on a step turned the movie's main view instead)
+                    gs.press(nav, step, "turn", self._press); self._step = nav.drag; nav.drag = None
+                else:
+                    nav.push(force=True); self.win._drag0 = None
+            if self._drag and self._step is not None:
+                gs.move(self.win.nav, self._step, pos); self.update()
+            elif self._drag:
                 self.win.on_drag(d.x(), d.y()); self.update()
             return
         h = self.hit(pos); hv = None if h is None else (h[1] if h[0] == "button" else tuple(np.round(h[1], 3)))
@@ -219,8 +236,8 @@ class ViewCube(QtW.QWidget):
         from .gui_theme import is_dark
         dark = is_dark(); p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing)
         g = self.geometry_now()
-        panel = QtG.QColor(tk.colour("surface-container", dark)); panel.setAlpha(170)  # readable over any picture
-        p.setPen(QtC.Qt.NoPen); p.setBrush(panel); p.drawRoundedRect(QtC.QRectF(0.5, 0.5, SIZE - 1, SIZE - 1), 14, 14)
+        panel = QtG.QColor(tk.colour("surface-container", dark)); panel.setAlpha(225)  # readable over any picture
+        p.setPen(QtC.Qt.NoPen); p.setBrush(panel); p.drawRoundedRect(QtC.QRectF(0.5, 0.5, SIZE - 1, SIZE - 1), 6, 6)
         face_col = QtG.QColor(tk.colour("surface-container-high", dark)); face_col.setAlpha(225)
         line = QtG.QColor(tk.colour("outline", dark)); text = QtG.QColor(tk.colour("on-surface", dark))
         hl = QtG.QColor(tk.colour("primary", dark)); hl.setAlpha(110)
@@ -232,7 +249,7 @@ class ViewCube(QtW.QWidget):
             if shade > 0.35:
                 c = self.to2d(g, n); tc = QtG.QColor(text); tc.setAlpha(int(255 * min(1.0, shade * 1.4)))
                 p.setPen(tc); p.drawText(QtC.QRectF(c.x() - 30, c.y() - 8, 60, 16), QtC.Qt.AlignCenter, name)
-        if getattr(self, "axes", None) is None or not self.axes.isVisible():  # (2026-12-13: drawn here only when the
+        if getattr(self, "axes", None) is None or not self.axes.isVisible() and self.room(*AXES_ROOM):  # (2026-12-13: drawn here only when the
             self.paint_axes(p, g)                                          # separate marker is switched off)
         if self._hover is not None and not isinstance(self._hover, str):  # the spot a click goes to
             h = np.asarray(self._hover, float); spot = h / np.max(np.abs(h))
@@ -302,7 +319,7 @@ class AxesMarker(QtW.QWidget):
     def place(self, c, x, y, cube_on):
         """Beside the cube in corner c (x, y = the cube's place), towards the middle of the picture; in the corner when
         the cube is hidden."""
-        on = self.wanted(); self.setVisible(on)
+        on = self.wanted() and self.cube.room(*AXES_ROOM); self.setVisible(on)
         if not on:
             return
         a, b = self.prev.to_widget(0, 0), self.prev.to_widget(1, 1)
@@ -320,8 +337,8 @@ class AxesMarker(QtW.QWidget):
             return
         from .gui_theme import is_dark
         dark = is_dark(); p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing)
-        panel = QtG.QColor(tk.colour("surface-container", dark)); panel.setAlpha(170)
-        p.setPen(QtC.Qt.NoPen); p.setBrush(panel); p.drawRoundedRect(QtC.QRectF(0.5, 0.5, AXES_SIZE - 1, AXES_SIZE - 1), 12, 12)
+        panel = QtG.QColor(tk.colour("surface-container", dark)); panel.setAlpha(225)
+        p.setPen(QtC.Qt.NoPen); p.setBrush(panel); p.drawRoundedRect(QtC.QRectF(0.5, 0.5, AXES_SIZE - 1, AXES_SIZE - 1), 6, 6)
         paint_axes(p, self.win, *cam, QtC.QPointF(AXES_SIZE / 2, AXES_SIZE / 2), AXES_SIZE * 0.3, 1.25)
         p.end()
 

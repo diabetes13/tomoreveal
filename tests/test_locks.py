@@ -8,6 +8,7 @@ import tomoreveal as tr
 from tomoreveal import annotations as an, edits, overlays as ov
 from tomoreveal import storyboard as sb
 from tomoreveal.common import UserError
+from waiting import wait_for_job
 
 
 def spec_with_parts():
@@ -167,9 +168,7 @@ def test_a_flip_moves_a_locked_part_too(window):
     f = sb.new_part("overview", seconds=2); f["centre"] = [10.0, 20.0, 5.0]
     win.editor.insert(f, "start"); pump(app); pid = f["id"]; win.editor.set_lock(pid); pump(app)
     nx = ds.shape[2]
-    loop = QtCore.QEventLoop(); win.flip_volume(("x",)); win.worker.finished.connect(loop.quit)
-    if win.worker.isRunning():
-        loop.exec()
+    win.flip_volume(("x",)); wait_for_job(win.worker)
     pump(app, 40)
     g = win.parts_panel.part(pid)
     assert edits.part_locked(g) and g["centre"][0] == nx - 1 - 10.0 and g["centre"][1:] == [20.0, 5.0]

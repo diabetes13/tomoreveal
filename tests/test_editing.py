@@ -10,6 +10,7 @@ from PySide6 import QtTest, QtWidgets  # noqa: E402
 
 import tomoreveal as tr  # noqa: E402
 from tomoreveal import storyboard as sb  # noqa: E402
+from waiting import wait_for_job
 
 
 @pytest.fixture
@@ -18,7 +19,7 @@ def window(tmp_path, demo, needs_3d):
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     win.resize(1400, 900)
     errors = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errors.append(v)
-    loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
     pump(app)
     assert win.st.ren is not None, "the 3D renderer did not start after loading"
     refresh(app, win)
@@ -144,6 +145,7 @@ def test_shortcuts_only_act_on_the_timeline(window):
     win.editor.add_closeup(win.st.ds.key_of(2), "vesicles"); refresh(app, win)
     n = len(ids(win))
     caption = win.parts_panel.rows[win.selected_part]["caption"]  # the new close-up is open
+    caption = caption.edit  # (the field the user types in; the keys sent to the box round it went to the window)
     caption.setFocus(); QtTest.QTest.keyClick(caption, QtCore.Qt.Key_Delete); QtTest.QTest.keyClick(caption, QtCore.Qt.Key_Z, QtCore.Qt.ControlModifier)
     pump(app)
     assert len(ids(win)) == n

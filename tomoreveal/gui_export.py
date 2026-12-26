@@ -27,11 +27,12 @@ PRORES_NOTE = "The two ProRes .mov files ignore the file size and codec choices.
 LAYER_CHOICES = (("in the movie", "in"), ("as separate transparent movies", "separate"))
 LAYERS_NOTE = ("Separate: the movie has the 3D picture only; arrows and text, and the legend, scale bar and captions, each "
                "go into a transparent .mov of their own (ProRes 4444, same length), listed in a _layers.json next to them. "
-               "Lay them over the movie in a video editor, or with File > Merge layer movies. The scale bar drawn on the "
+               "Lay them over the movie in a video editor, or with File ▸ Merge layer movies... (Advanced). The scale bar drawn on the "
                "slice stays in the 3D movie.")
 
 # what the estimate says before its first result (it starts 2 s after the Make movie step opens, never while a movie is made)
 PENDING = "<span style='color:palette(placeholder-text)'>worked out in a moment, from a few frames of this movie</span>"
+from .gui_levels import show_row  # (rows that may also be advanced)
 
 
 class ExportControls(QtC.QObject):
@@ -149,6 +150,7 @@ class ExportControls(QtC.QObject):
         on = [f for f, cb in self.fmt.items() if cb.isChecked()]
         if not on:  # at least one file
             self.fmt["mp4"].blockSignals(True); self.fmt["mp4"].setChecked(True); self.fmt["mp4"].blockSignals(False); on = ["mp4"]
+            w.say("At least one kind of file is made. Tick another one first to leave MP4 out.")
         self.set_output(formats=on)
 
     def set_output(self, **kw):
@@ -175,7 +177,7 @@ class ExportControls(QtC.QObject):
         if "mov-transparent" in formats:
             notes.append(TRANSPARENT_NOTE)
         self.keep_bg.blockSignals(True); self.keep_bg.setChecked(bool(o.get("keep_background"))); self.keep_bg.blockSignals(False)
-        self.form.setRowVisible(self.keep_bg, "mov-transparent" in formats)
+        show_row(self.form, self.keep_bg, "mov-transparent" in formats)
         if any(f in ("mov-transparent", "mov-prores") for f in formats):
             notes.append(PRORES_NOTE)
         if o.get("layers") == "separate":

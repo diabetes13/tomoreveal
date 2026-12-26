@@ -1,4 +1,5 @@
 """The desktop window (Qt)."""
+import copy
 import json
 import os
 import re
@@ -9,9 +10,9 @@ import traceback
 
 import numpy as np
 
-from .common import UserError, VIEWS
+from .common import UserError, VIEWS, short_name
 from .demo import make_demo
-from . import edits
+from . import edits, fills as _fills
 from .edits import whole_structure
 from .movie import poster_path
 from .paths import missing_paths, work_out
@@ -62,6 +63,27 @@ def keep_free(v, tilt, az, rot):
                          or (az is not None and abs(float(az) - float(v.get("az", 0))) > 1e-6)):
         v.pop("rot")
 
+_LIBRARIES = None
+
+
+def libraries():
+    """The thread that loads the 3D and image libraries (once per program): started when the window is there, so that the
+    first files do not wait for it and the window does not stand still while its renderer is made (0.4 s)."""
+    global _LIBRARIES
+    if _LIBRARIES is None:
+        import importlib
+        import threading
+
+        def load():
+            for name in ("pyvista", "pyvista.plotting", "scipy.ndimage", "skimage.measure"):
+                try:
+                    importlib.import_module(name)
+                except Exception:  # (said where it is needed)
+                    traceback.print_exc()
+        _LIBRARIES = threading.Thread(target=load, daemon=True); _LIBRARIES.start()
+    return _LIBRARIES
+
+
 def build_gui(args):
     from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
     from .gui_data import DataPanel, clear_layout
@@ -70,7 +92,7 @@ def build_gui(args):
     from .gui_movie import MovieEditor, PartsPanel
     from .gui_theme import CHOICES as THEMES, DIM, apply_theme, message_color, variant
     from .gui_project import ProjectManager, log_exception, setup_crash_log, start_hang_watch
-    from .encode import read_partial
+    from .encode import in_use, read_partial
     from .gui_overlays import OverlayControls, OverlayDrag, OverlayToolbar, VoxelRow
     from .gui_clicks import ClickModes, CloseupObject, NewCloseup
     from .look import look_settings, AA_MOVIE, aa_mode, ensure as ensure_look
@@ -80,6 +102,7 @@ def build_gui(args):
     from .gui_export import ExportControls
     from .gui_render import movie_steps, start_surfaces, surfaces_wanted
     from .encode import output_paths
+    from . import gui_widgets as gw
     from .gui_widgets import Preview, RangeSlider, TipFilter, Worker, fmt_time, to_qimage, while_alive
     QUALITY = [("Draft 960 x 540 (fast)", (960, 540)), ("HD 1920 x 1080", (1920, 1080)), ("4K 3840 x 2160 (slow)", (3840, 2160)),
                ("Square 1080 x 1080", (1080, 1080)), ("Portrait 1080 x 1920", (1080, 1920))]
@@ -99,6 +122,7 @@ def build_gui(args):
             self.sel_structs = set()  # PLAN-3.7 5.3: the structures selected in the Structures step (Ctrl- and Shift-click: several)
             self.selected_cut = None  # PLAN-3.7 10.1: the cut whose settings are shown
             self._insp_last = "part"; self.selected_file = None  # what was selected last: the inspector shows it ("part" or "structure")
+            self._at_size = {}  # {size: (settings there, the same moved along)} of Size: half / quarter (_bin_settings)
             self._param_pending = {}; self._soften_cb = {}; self._surf_worker = None; self._shadow_worker = None; self._shade_worker = None
             from .flat_process import FlatStop
             self.flat_stop = FlatStop()  # who stopped which flat sheet of the running job (a new one per job)
@@ -117,18 +141,22 @@ def build_gui(args):
             self.param_timer = QtC.QTimer(self); self.param_timer.setSingleShot(True); self.param_timer.setInterval(500)
             self.param_timer.timeout.connect(self.apply_params)
             self.render_timer = QtC.QTimer(self); self.render_timer.setInterval(0); self.render_timer.timeout.connect(self._render_step)
+            from .gui_levels import Levels
+            self.levels = Levels(self)  # 26 Dec 2026: normal and advanced options (before the pages are made)
             self._build(); self._menus(); self.editor = MovieEditor(self); self.show_empty()
             from .gui_search import install as install_search
             install_search(self)  # 2026-12-13: Edit ▸ Find… (Ctrl+F) and the search field in the app bar
             from .gui_structures import install as structure_keys
             structure_keys(self)  # 5.1: Alt+↑ / Alt+↓ move the selected structures
             self.project = ProjectManager(self, getattr(args, "files", None) or ())
-            self._help_menu(); self.apply_help()
+            self._help_menu(); self.levels.menus_made(); self.apply_help()
             QtC.QTimer.singleShot(500, self, self._test_real_shadows)
             # playback in the preview (real time: frames are skipped when drawing is slower than the frame rate)
             self.play_btn = QtW.QPushButton("Play"); self.play_btn.setToolTip("Play the movie in the preview from the playhead (Space)")
-            self.play_btn.clicked.connect(self.toggle_play); self.timeline.buttons.addWidget(self.play_btn)
+            self.play_btn.clicked.connect(self.toggle_play); variant(self.play_btn, "tonal")
+            self.timeline.info_row.insertWidget(0, self.play_btn)  # beside the time, where a player has it
             self.play_timer = QtC.QTimer(self); self.play_timer.setInterval(5); self.play_timer.timeout.connect(self._play_step)
+            self._show_playing(False)
             self.playing = None  # dict(t0, f0, spec, frames, size, drawn) while playing
             self.timeline.part_selected.connect(lambda _p: self.stop_play())
             self._sync_theme()
@@ -196,6 +224,9 @@ def build_gui(args):
             for t, d in THEMES:
                 a = QtG.QAction(t, self, checkable=True); a.triggered.connect(lambda _=False, d=d: self.set_theme(d))
                 self.theme_group.addAction(a); tm.addAction(a); self.theme_acts[d] = a
+            a = QtG.QAction("Side panel", self, checkable=True); a.setChecked(True); a.setShortcut(QtG.QKeySequence("F9"))
+            a.setToolTip("Show or hide the panel on the left, so the picture has more room (F9). A step at the left edge brings it back.")
+            a.setStatusTip(a.toolTip()); a.toggled.connect(self.show_side_panel); view.addAction(a); self.panel_act = a
             nm = view.addMenu("Moving around in the preview")
             for key, text in (("nav/swap_buttons", "Swap left and right drag (rotate with the right button)"),
                               ("nav/invert_wheel", "Turn the mouse wheel the other way to zoom in")):
@@ -226,7 +257,7 @@ def build_gui(args):
                      "point": "The view turns around a point you chose: double-click a structure, or right-click it ▸ "
                               "Turn around here. C goes back to the middle of the segmentation.",
                      "picture": "The view turns around the point in the middle of the picture, which follows when you "
-                                "move or zoom (as before)."}
+                                "move or zoom."}
             for key, text in PIVOTS:
                 a = QtG.QAction(text, self, checkable=True); a.setToolTip(ptips[key]); a.setStatusTip(ptips[key])
                 a.triggered.connect(lambda _=False, key=key: self.set_pivot_choice(key)); self.pivot_group.addAction(a); pv.addAction(a)
@@ -290,6 +321,46 @@ def build_gui(args):
                 self.editor.record()
             self.sync_turning(); self.prev.update()
 
+        def _length_typed(self):
+            """Movie length: every part longer or shorter (lengths.fit_length), one Undo step."""
+            from . import lengths as L
+            from .storyboard import build_plan
+            want = float(self.length_sb.value()); plan = self.timeline.canvas.plan
+            if self.spec is None or plan is None or abs(L.seconds_of(plan) - want) < 0.06:
+                return
+            if not self.editor.free() or not L.scalable(self.spec):
+                self.say("No part can change its length: they are locked, split, cards or video clips.", "err")
+                self.sync_length(); return
+            got = L.fit_length(self.spec, lambda sp: build_plan(dict(sp, annotations=[]), self.st.ds), want)
+            self.editor.commit()
+            self.say(f"The movie is now {got:.1f} s long." + ("" if abs(got - want) < 0.15 else
+                     " The parts can't get shorter than half a second." if got > want else ""), "ok", ("Undo", lambda: self.editor.undo()))
+
+        def sync_length(self):
+            from .lengths import seconds_of
+            plan = self.timeline.canvas.plan
+            if plan is not None and not self.length_sb.hasFocus():
+                self._setv(self.length_sb, round(seconds_of(plan), 1)); self.length_sb.seen[0] = self.length_sb.value()
+
+        def show_ready_made(self):
+            """The tip card's button: the menu of ready-made movies, under the mouse."""
+            from .gui_gallery import fill_ready_made
+            from . import gui_movie as gm
+            m = QtW.QMenu(self); fill_ready_made(self, m); gm.exec_menu(m, QtG.QCursor.pos())  # (deleted after the click)
+
+        def show_side_panel(self, on):
+            """View ▸ Side panel (F9): the step's own panel, or its room for the picture (2026-12-24, small windows)."""
+            self.steps.hide_btn.setText("Hide panel" if on else "Show panel"); sizes = self.hsplit.sizes()
+            if on == (not self.steps.panel.isHidden()):
+                return
+            if on:
+                w = getattr(self, "_panel_w", self.steps.panel.minimumWidth())
+                self.steps.panel.setVisible(True); self.hsplit.setSizes([w, max(200, sizes[1] - w), sizes[2]])
+            else:
+                self._panel_w = sizes[0]
+                self.steps.panel.setVisible(False); self.hsplit.setSizes([0, sizes[0] + sizes[1], sizes[2]])
+            self.schedule(0)
+
         def set_turning(self, key):
             """View ▸ Turning: free or upright, stored in the project (one undo step)."""
             if not self.spec:
@@ -321,9 +392,9 @@ def build_gui(args):
             from .gui_guide import CoachCard, EmptyState, PickBanner, Snackbar
             self.stage_w = QtW.QWidget(); self.stage_w.setObjectName("stage")
             self.snack = Snackbar(self.stage_w); self.msg_lbl = self.snack.label
-            self.banner = PickBanner(self.stage_w, lambda: self.clicks.end())
+            self.banner = PickBanner(self.stage_w, lambda: self.clicks.escape() or self.clicks.end())
             self.banner.top_y = lambda: self.right.geometry().top() + 8 if hasattr(self, "right") else 52
-            self.coach = CoachCard(self.close_card); self.steps.panel.layout().insertWidget(0, self.coach)
+            self.coach = CoachCard(self.close_card); self.steps.panel.layout().insertWidget(1, self.coach)  # under the step's name
             self.coach_closed, self.steps_seen, self.saved_movie_spec = set(), set(), None
             # data
             lay = lays[self.STEP_DATA]
@@ -361,7 +432,7 @@ def build_gui(args):
             self.inspector.put("file", self.data.file_box)
             g, gl = self._group("Scale", dpl, "insp_scale", True)
             self.voxel_row = VoxelRow(self); gl.addWidget(self.voxel_row); self.voxel_row.setVisible(False)
-            g, gl = self._group("Orientation", dpl, "insp_orientation", True); gl.addWidget(self.data.flip_w)
+            g, gl = self._group("Orientation", dpl, "insp_orientation", True); gl.addWidget(self.data.flip_w); self.flip_group = g
             g, gl = self._group("Size", dpl, "insp_size", True); gl.addWidget(self.data.size_w)
             # structures (3.6: a panel docked on the right, with an eye per structure; 3.7: the Structures step)
             from .gui_visibility import ScopeRow
@@ -384,7 +455,7 @@ def build_gui(args):
                                          "hide a structure, and the colour to change it.")
             from .gui_fills import FillsPanel, FillSettings  # PLAN-looks 10.6: fills, under the structures
             self.selected_fill = None
-            self.fills_panel = FillsPanel(self); lay.addWidget(self.fills_panel)
+            self.fills_panel = FillsPanel(self); lay.addWidget(self.fills_panel); lay.addWidget(self.levels.note("left_structures"))
             lay.addStretch(1)
             # explore (3.7: the Slices view of the stage; its settings are in the inspector while it is shown)
             self.explore = ExplorePanel(self.st, lambda: self.spec, self.spec_for, self._set_z_range,
@@ -399,13 +470,13 @@ def build_gui(args):
             # view
             lay = lays[self.STEP_MOVIE]; self.movie_lay = lay
             self._movie_page(lay)  # 3.7: the gallery of kinds of part, the outline; Main view folded under them
-            self.movie_tools.addWidget(self.cuts_panel); self.movie_tools.addWidget(self.models_box)  # 2026-12-13: cuts and models are made for the movie
+            self.movie_tools.addWidget(self.cuts_panel); self.movie_tools.addWidget(self.models_box); self.movie_tools.addWidget(self.levels.note("left_movie"))  # 2026-12-13: cuts and models are made for the movie
             self.view_group, vl = self._group("Main view", lay, "main_view", False,
                                               "The camera of the overview and of parts without a view of their own. "
                                               "Drag in the preview to rotate, scroll to zoom.")
             pg = QtW.QGridLayout()
             for i, (name, (tilt, az)) in enumerate(VIEWS.items()):
-                b = QtW.QPushButton(name); b.clicked.connect(lambda _=False, t=tilt, a=az: self.set_view(tilt=t, az=a)); pg.addWidget(b, i // 4, i % 4)
+                b = QtW.QPushButton(name); b.setToolTip(f"Look from {'straight above' if not tilt else f'{tilt}° away from straight above'}" + (f", turned {az}°" if az else "")); b.clicked.connect(lambda _=False, t=tilt, a=az: self.set_view(tilt=t, az=a)); pg.addWidget(b, i // 4, i % 4)
             vl.addLayout(pg)
             self.tilt_s = self._slider(vl, "Tilt", 0, 180, lambda v: self.set_view(tilt=v), lambda v: f"{v}\u00b0")
             self.az_s = self._slider(vl, "Rotate", -180, 180, lambda v: self.set_view(az=v), lambda v: f"{v}\u00b0")
@@ -416,8 +487,8 @@ def build_gui(args):
             # the Data step points to it)
             clip_page = QtW.QWidget(); cpl = QtW.QVBoxLayout(clip_page); cpl.setContentsMargins(0, 0, 0, 0)
             self.inspector.put("clip", clip_page)
-            g, gl = self._group("Keep only a part", dpl, "insp_clip_link", True)
-            self.clip_link = QtW.QPushButton("✂ Open the clip box (Structures ▸ Cuts)")
+            g, gl = self._group("Keep only a part", dpl, "insp_clip_link", True); self.clip_link_group = g
+            self.clip_link = QtW.QPushButton("✂ Open the clip box (Movie ▸ Cuts)")
             self.clip_link.setToolTip("Keeping only a part of the tomogram is the first cut in the Movie step's Cuts "
                                       "list: Whole movie (clip box)")
             self.clip_link.clicked.connect(lambda: self.cuts_panel.open_clip()); gl.addWidget(self.clip_link)
@@ -436,7 +507,7 @@ def build_gui(args):
             b = QtW.QPushButton("Reset"); b.clicked.connect(self.reset_clip); row.addWidget(self.clipfit_cb, 1); row.addWidget(b); cl.addLayout(row)
             g, zl = self._group("Slices in the movie", dpl, "insp_slices_range", True)  # 3.7: the slice sweep's range
             row = QtW.QHBoxLayout(); self.zr_s = RangeSlider(); self.zr_lbl = QtW.QLabel(""); self.zr_lbl.setMinimumWidth(80)
-            self.zr_s.setToolTip("The first and last slice the slice sweep goes through (slide parts that go from the "
+            self.zr_s.setToolTip("The first and last slice of the slide (the slide parts that go from the "
                                  "first to the last slice). The Slices view has buttons to set them at the slice shown.")
             self.zr_s.changed.connect(self._zr_changed); row.addWidget(self.zr_s, 1); row.addWidget(self.zr_lbl); zl.addLayout(row)
             # look
@@ -485,7 +556,7 @@ def build_gui(args):
             from .gui_annotations import AnnotationMouse, AnnotationPanel, preview_menu
             self.ann_panel = AnnotationPanel(self, lays[self.STEP_LABELS], lbl); self.ann_mouse = AnnotationMouse(self)
             self.inspector.put("label", self.label_page)
-            lays[self.STEP_LABELS].addStretch(1)
+            lays[self.STEP_LABELS].addWidget(self.levels.note("left_labels")); lays[self.STEP_LABELS].addStretch(1)
             self.label_editor = None; self.preview_menu_extras = [preview_menu(self)]
             self.legend_cb, self.slabel_cb = self.overlay_controls.cb["legend"], self.overlay_controls.cb["slice_label"]
             from .gui_presets import PresetsPanel
@@ -560,7 +631,7 @@ def build_gui(args):
                 w.textChanged.connect(lambda _t: self.preflight.refresh())
             det = Section("Quality details", "quality_details", False, "Size, kinds of file, file size and codec, smooth edges, "
                           "frames per second, motion blur, and arrows and text as separate movies")
-            df = QtW.QFormLayout(det.body); df.setRowWrapPolicy(QtW.QFormLayout.WrapLongRows)
+            self.quality_sec = det; df = QtW.QFormLayout(det.body); df.setRowWrapPolicy(QtW.QFormLayout.WrapLongRows)
             df.addRow("Quality", self.quality_cb)
             self.export = ExportControls(self, df)  # save as, file size and codec, notes (the estimates go above the button)
             mv.addWidget(QtW.QLabel("<b>Estimated file sizes</b>")); mv.addWidget(self.export.est_lbl)
@@ -573,7 +644,7 @@ def build_gui(args):
             self.fps_cb = QtW.QComboBox()  # 3.5: smoother motion
             for t, d in (("30 frames/s", 30), ("60 frames/s", 60)):
                 self.fps_cb.addItem(t, d)
-            self.fps_cb.setToolTip("Smoother motion: 60 fps. Files are about 1.6 times larger and rendering takes twice as long.")
+            self.fps_cb.setToolTip("60 frames/s gives smoother motion. Files are about 1.6 times larger and rendering takes twice as long.")
             self.fps_cb.activated.connect(lambda j: self.spec is not None and (self.spec["output"].__setitem__("fps", int(self.fps_cb.itemData(j))),
                                                                            self.schedule()))
             self.blur_cb = QtW.QCheckBox("Motion blur")
@@ -584,7 +655,7 @@ def build_gui(args):
             df.addRow("Frames per second", self.fps_cb); df.addRow("", self.blur_cb)
             self.export.add_layers_row(df)  # 3.6: arrows and text in the movie, or as separate transparent movies
             self.go_btn = QtW.QPushButton("Make movie"); variant(self.go_btn, "filled", "l"); self.go_btn.clicked.connect(self.make_movie)
-            self.cancel_btn = QtW.QPushButton("Cancel"); self.cancel_btn.clicked.connect(self.cancel_render)
+            self.cancel_btn = QtW.QPushButton("Cancel"); self.cancel_btn.setToolTip("Stop making the movie; its unfinished files are deleted."); self.cancel_btn.clicked.connect(self.cancel_render)
             self.cancel_btn.setToolTip("Stop making the movie (the files made so far are deleted; an older movie stays)")
             mv.addSpacing(6); mv.addWidget(self.go_btn)
             from .gui_motion import WavyProgress, press_corner
@@ -615,7 +686,7 @@ def build_gui(args):
             row = QtW.QHBoxLayout(); row.addStretch(1); row.addWidget(self.open_btn); row.addWidget(self.dir_btn); row.addStretch(1)
             dv.addSpacing(12); dv.addLayout(row); dv.addWidget(self.back_btn, 0, QtC.Qt.AlignCenter); dv.addStretch(2)
             # the stage: Movie / Slices switch and the message line above the picture
-            stage = self.stage_w; sv = QtW.QVBoxLayout(stage); sv.setContentsMargins(4, 4, 4, 0)
+            stage = self.stage_w; sv = QtW.QVBoxLayout(stage); sv.setContentsMargins(8, 8, 8, 12)
             bar = QtW.QHBoxLayout(); bar.setSpacing(2); self.stage_btns = {}
             grp = QtW.QButtonGroup(self); grp.setExclusive(True)
             for key, text, tip in (("movie", "Movie", "The 3D preview of the movie at the playhead"),
@@ -630,7 +701,7 @@ def build_gui(args):
                 press_corner(b)
             self.empty = EmptyState(lambda: self.data.add_files(), self.load_demo); self.right.addWidget(self.empty)  # index 3
             sv.addWidget(self.right, 1)
-            build_frame(self, self.steps, stage, self.inspector, self.timeline)
+            build_frame(self, self.steps, stage, self.inspector, self.timeline); self.levels.pages_made(det)
             press_corner(self.app_bar.make); press_corner(self.empty.add_btn)
             self.steps.panel.setMinimumWidth(PANEL_W); self.inspector.setMinimumWidth(PANEL_W)
             self.hsplit.setSizes([PANEL_W + 60, 900, PANEL_W])  # (phase 1: some pages are still laid out for about 400 px)
@@ -639,11 +710,11 @@ def build_gui(args):
             self.last_movie = None
 
         # ---------- messages and state ----------
-        def say(self, text, kind=None, action=None):
+        def say(self, text, kind=None, action=None, stay=False):
             """A message at the bottom of the stage (3.7: the Snackbar; one place, no status bar). kind None, "ok" or
             "err"; action: (label, function) for one natural next thing, such as Play."""
             self._msg = (text, kind); self._style_message()
-            self.snack.show_message(text or "", kind, action)
+            self.snack.show_message(text or "", kind, action, stay)
 
         def _style_message(self):
             col = message_color(getattr(self, "_msg", ("", None))[1], on_snackbar=True)
@@ -685,7 +756,12 @@ def build_gui(args):
             self.playing = dict(t0=time.monotonic(), f0=f0, spec=spec, frames=plan.frames, fps=plan.fps,
                                 size=(w * 2 // 3, h * 2 // 3), drawn=0, last=None)
             self.playing.update(full=self.playing["size"], small=(w // 2, h // 2))
-            self.play_btn.setText("Stop"); self.prev_timer.stop(); self.play_timer.start()
+            self._show_playing(True); self.prev_timer.stop(); self.play_timer.start()
+
+        def _show_playing(self, on):
+            """The Play button says what a click does now."""
+            from .gui_icons import set_icon
+            self.play_btn.setText("Stop" if on else "Play"); set_icon(self.play_btn, "pause" if on else "play_arrow", 20, "on-secondary-container")
 
         def play_part(self, pid):
             """Play only one part in the preview (from its start to its end)."""
@@ -703,7 +779,7 @@ def build_gui(args):
         def stop_play(self):
             if not self.playing:
                 return
-            last = self.playing["last"]; self.playing = None; self.play_timer.stop(); self.play_btn.setText("Play")
+            last = self.playing["last"]; self.playing = None; self.play_timer.stop(); self._show_playing(False)
             if self.prev.note.text() == SKIP_NOTE:
                 self.prev.set_note("")
             if last is not None:  # leave the preview on the frame it stopped at, at full quality
@@ -723,7 +799,7 @@ def build_gui(args):
             f = min(base + (f - base) // step * step, last) if not end else last
             if f != p["last"]:
                 t0 = time.monotonic(); self.st.ren.text_ref_h = self.st._psize(p["spec"])[1]
-                self.st.ren.clock = f / float(p["fps"])  # PLAN-looks 8: paint that flickers, as in the movie
+                self.st.ren.in_run = True; self.st.ren.clock = f / float(p["fps"])  # PLAN-looks 8: paint that flickers, as in the movie
                 self.st.ren.blur_cap = PLAY_BLUR  # 3.6: playback shows the background blur at the light level
                 try:
                     from .gui_framestore import adopt, frame_key, shown_state
@@ -740,7 +816,7 @@ def build_gui(args):
                     traceback.print_exc(); self.stop_play(); self.say(f"Playback stopped: {exc}", "err"); return
                 finally:
                     self.st.ren.text_ref_h = None; self.st.ren.blur_cap = None; self.st.ren.shadows_async = False
-                    self.st.ren.clock = None
+                    self.st.ren.in_run = False; self.st.ren.clock = None
                 self._make_part_surfaces()
                 from .gui_fills import make_pending
                 make_pending(self)
@@ -809,10 +885,12 @@ def build_gui(args):
 
         def _tab_changed(self, i):
             """Another step was opened (3.7: the rail)."""
+            from .gui_annotations import end_label
+            end_label(self)
             if i != self.STEP_MOVIE and getattr(self, "top_edit", None) is not None:  # (2026-12-19)
                 from . import gui_topview
                 gui_topview.leave(self)
-            self.show_done(False); self.stop_play(); self._sync_stage_bars(); self.schedule(0)
+            self.show_done(False); self.stop_play(); self._sync_stage_bars(); self.schedule(0); self.levels.fresh(); self.sync_app_bar()
             if i == self.STEP_MAKE:  # the check list follows what happens (surfaces, paths, files) once a second
                 self.purposes.sync(); self.preflight.refresh(); self.preflight.timer.start()
             else:
@@ -851,7 +929,7 @@ def build_gui(args):
             if ed is None or not hasattr(self, "act_undo"):  # (while the window is built)
                 return
             ok = self._can_edit(); sel = ed.target() if ok else None
-            self.act_undo.setEnabled(ok and ed.history.can_undo); self.act_redo.setEnabled(ok and ed.history.can_redo)
+            self.act_undo.setEnabled(ok and ed.can_undo); self.act_redo.setEnabled(ok and ed.history.can_redo)
             self.act_split.setEnabled(ok and ed.can_split()); self.act_dup.setEnabled(bool(sel))
             self.act_del.setEnabled(bool(sel) and not edits.part_locked(self.parts_panel.part(sel)))
             self.act_step.setEnabled(ed.can_step())
@@ -930,8 +1008,9 @@ def build_gui(args):
 
         def _sync_stage_bars(self):
             """What is on the picture and the Draw tools sit over the picture in the Labels step only (3.7)."""
-            on = self.spec is not None and self.steps.currentIndex() == self.STEP_LABELS
-            self.toolbar.setVisible(on); self.drawbar.setVisible(on)
+            on = self.spec is not None and self.steps.currentIndex() == self.STEP_LABELS and not (
+                getattr(self, "photo", None) is not None and self.photo.on)
+            self.toolbar.setVisible(on and self.levels.on); self.drawbar.setVisible(on and self.levels.on)  # (26 Dec 2026: advanced)
 
         def show_step(self, i):
             """Open step i (STEP_DATA ... STEP_MAKE) when it is available."""
@@ -948,7 +1027,8 @@ def build_gui(args):
             self.stage_btns["slices" if on else "movie"].setChecked(True)
             if on == self.slices_shown():
                 return
-            self.stop_play(); self.right.setCurrentIndex(1 if on else 0); self.inspector.sync()
+            from .gui_annotations import end_label
+            end_label(self); self.stop_play(); self.right.setCurrentIndex(1 if on else 0); self.inspector.sync()
             if on:
                 self.explore.view.setFocus()
             self.schedule(0)
@@ -982,6 +1062,14 @@ def build_gui(args):
                 self._insp_last = "file" if key is not None else "data"
             self.inspector.sync()
 
+        def sync_app_bar(self):
+            """Make movie and Photo at the top need data."""
+            on = self.spec is not None; bar = self.app_bar
+            for b, tip in ((bar.make, bar.make_tip), (bar.photo, bar.photo_tip)):
+                b.setEnabled(on); b.setToolTip(tip if on else "Add a tomogram or a segmentation first")
+            if on and self.steps.currentIndex() == self.STEP_MAKE:  # (it leads here; the large button on the right makes the movie)
+                bar.make.setEnabled(False); bar.make.setToolTip("You are there: press Make movie on the right of the picture")
+
         def show_empty(self):
             for i in range(self.STEP_STRUCTURES, self.STEP_MAKE + 1):
                 self.steps.setTabVisible(i, False)
@@ -992,7 +1080,9 @@ def build_gui(args):
             kept = hasattr(self, "project") and self.project.kept is not None
             self.prev.clear_image("Your movie is kept. Add data, or File ▸ New to start over." if kept else
                                   "Drop files to begin.\n\nA tomogram, a segmentation, or both: the preview appears here.")
-            self.empty.set_kept(kept); self.right.setCurrentIndex(3); self.banner.show_text(""); self.sync_guide()
+            self.sync_app_bar(); self.empty.set_kept(kept); self.right.setCurrentIndex(3); self.banner.show_text(""); self.sync_guide()
+            if hasattr(self, "editor"):
+                self.editor.refresh_buttons()  # (nothing to undo here)
 
         def set_busy(self, flag, msg=None):
             """While files are read: the Data step shows a progress line and the other tabs are disabled."""
@@ -1034,9 +1124,11 @@ def build_gui(args):
             elif paths:
                 e.acceptProposedAction(); self.load(paths=paths)
 
-        def run_job(self, fn, msg="Reading the files and building 3D surfaces. This can take a minute for large tomograms ...", then=None):
+        def run_job(self, fn, msg="Reading the files and building 3D surfaces. This can take a minute for large tomograms ...", then=None, back=None):
             """Run a Studio call that returns info() in the Worker thread; the renderer is made afterwards on this thread.
-            then: what has to change together with the data, done here first, only if the job succeeds; returns a problem or ""."""
+            then: what has to change together with the data, done here first, only if the job succeeds; returns a problem or "".
+            back: for a job whose settings were changed before it: puts them back when it is cancelled or fails (returns a
+            message instead of the usual one, or None)."""
             if self.busy or self.gen is not None:
                 return
             self.editor.record_pending(); self.project.hold(); self._job_cancel = False; self.set_busy(True, msg)
@@ -1048,14 +1140,31 @@ def build_gui(args):
                         raise UserError("Cancelled: nothing was changed.")
                     log(m)
                 checked.cancelled = lambda: self._job_cancel  # flat sheets made during a load check it (3.7 3.2.2)
+                libraries().join()  # (never two threads loading them at once)
                 with st._rollback():
-                    return fn(checked)
-            self.worker = Worker(job); self._then = then
+                    got = fn(checked); self._find_objects(st)
+                    return got
+            self.worker = Worker(job); self._then, self._back = then, back
             self.worker.log.connect(while_alive(self, lambda m: (self.say(m), self.data.log(m), self.loading.label.setText(m))))
             self.worker.done.connect(self._loaded); self.worker.failed.connect(self._load_failed)
             self.worker.start()
 
+        def _find_objects(self, st):
+            """At the end of a job, still in its thread: the structures of which the movie names single objects are taken
+            apart into them (2026-12-24: done on the window's thread it stood still for 1.4 to 3.7 s with real sessions)."""
+            from .parts import object_structures
+            pend = getattr(self.project, "pending", None); spec = (pend.data.get("spec") if pend is not None else None) or self.spec
+            for key in object_structures(spec) if st.ds is not None else ():
+                k = st.ds.id_of(key)
+                if k is not None and st.ds.bbox.get(k) is not None:
+                    try:
+                        st.ds.components(k)
+                    except Exception:  # (said where it is needed)
+                        traceback.print_exc()
+
         def load(self, paths=(), roi=None, image=None, features=()):
+            if self.busy or self.gen is not None:
+                self.not_now(); return
             st, paths, features = self.st, list(paths), list(features)
             self.run_job(lambda log: st.load(paths, roi=roi, image=image, log=log, as_features=features, make_renderer=False))
 
@@ -1068,10 +1177,10 @@ def build_gui(args):
         def remove_source(self, key):
             self.data.remove(key)
 
-        def _object_refs(self):
+        def _object_refs(self, spec=None):
             """Every place the settings name one object of a structure: dicts holding a structure key and a component."""
-            out = []
-            for p in self.spec.get("shots", []):
+            out = []; spec = spec or self.spec
+            for p in spec.get("shots", []):
                 tgt = p.get("target") or {}
                 if tgt.get("class") is not None and tgt.get("component") is not None:
                     out.append((tgt, "class"))
@@ -1084,11 +1193,11 @@ def build_gui(args):
                 for it in (p.get("object_move") or {}).get("items") or [] if isinstance(p.get("object_move"), dict) else []:
                     if isinstance(it, dict) and it.get("component") is not None:  # PLAN-3.7 Phase 11
                         out.append((it, "structure"))
-            for a in self.spec.get("annotations") or []:
+            for a in spec.get("annotations") or []:
                 for anc in [a.get("anchor"), a.get("pin")] + list(a.get("more") or []):
                     if isinstance(anc, dict) and anc.get("structure") is not None and anc.get("component") is not None:
                         out.append((anc, "structure"))
-            return out
+            return out + _fills.object_refs(spec)
 
         def flip_volume(self, axes):
             """Show the volume flipped (Data step, 3.5). The settings change when the data have."""
@@ -1098,7 +1207,7 @@ def build_gui(args):
             toggled = set(self.st.flip) ^ set(axes)
             if not toggled:
                 return
-            before = self.st.ds.frozen()
+            self.editor.record_pending(); before = self.st.ds.frozen(); self._at_size = {}  # (kept places are of the other side)
             self.run_job(lambda log: self.st.set_flip(axes, log=log, make_renderer=False),
                          "Flipping the volume and building 3D surfaces ...", lambda: self._flip_settings(before, toggled, axes))
 
@@ -1111,22 +1220,32 @@ def build_gui(args):
                 for a in toggled:
                     p[a] = n[a] - 1 - p[a]
                 return p
-            fix = self._object_points(moved, before)
-            flip_spec(self.spec, before.shape, toggled); self.spec.pop("flip", None)
-            if axes:
-                self.spec["flip"] = list(axes)
-            return self._refind(fix, "flip")
+            states = [self.spec, *self.editor.history.states]  # (2026-12-24: the Undo steps move along, so Undo goes on)
+            fixes = [self._object_points(moved, before, s, seen) for seen in [{}] for s in states]
+            for s in states:
+                flip_spec(s, before.shape, toggled); s.pop("flip", None)
+                if axes:
+                    s["flip"] = list(axes)
+            self._grid_kept = True; lost = [self._refind(fix, "flip") for fix in fixes][0]
+            if len(toggled) % 2 and self.spec.get("models"):  # 25 Dec 2026: a fitted model was left out of its density without a word
+                self._mirrored = ("The volume is now a mirror image of what it was. Models keep their hand, so they no longer fit: "
+                                  "check them, and place them again.")  # (said again after the models are placed: gui_models.sync)
+                lost = " ".join(t for t in (lost, self._mirrored) if t)
+            return lost
 
-        def _object_points(self, move, ds=None):
+        def _object_points(self, move, ds=None, spec=None, seen=None):
             """(ref, field, new xyz) of every object in focus: one of its voxels, moved by move({"x","y","z"}). ds: the
-            dataset the objects are in (a frozen() one from before a change); the current one when left out."""
-            ds = ds or self.st.ds; fix = []
-            for ref, field in self._object_refs():
+            dataset the objects are in (a frozen() one from before a change); the current one when left out. seen: the
+            voxels found already ({(structure, object): xyz}), for many settings of the same data (the Undo steps)."""
+            ds = ds or self.st.ds; fix = []; seen = {} if seen is None else seen
+            for ref, field in self._object_refs(spec):
                 k, cid = ds.id_of(ref.get(field)), ref.get("component")
                 try:
-                    sl = ds._comp_slices(k, int(cid)); lbl, objs, _ = ds.components(k)
-                    vox = np.argwhere(lbl[objs[int(cid) - 1]] == int(cid))
-                    z, y, x = vox[len(vox) // 2] + np.array([s.start for s in sl])
+                    if (k, int(cid)) not in seen:
+                        sl = ds._comp_slices(k, int(cid)); lbl, objs, _ = ds.components(k)
+                        vox = np.argwhere(lbl[objs[int(cid) - 1]] == int(cid))
+                        seen[(k, int(cid))] = vox[len(vox) // 2] + np.array([s.start for s in sl])
+                    z, y, x = seen[(k, int(cid))]
                 except (KeyError, IndexError, TypeError, ValueError):
                     continue  # it was not there before either
                 p = move({"x": float(x), "y": float(y), "z": float(z)})
@@ -1143,23 +1262,66 @@ def build_gui(args):
             if b == old:
                 return
             from .volumes import binned_shape
-            r = old / b; ds = self.st.ds
-            native = self.st._tomo_native or tuple(int(n) * old for n in ds.shape)
-            fix = self._object_points(lambda p: {a: v * r for a, v in p.items()})  # read only: nothing changes before the job
+            self.editor.record_pending(); r = old / b; ds = self.st.ds
+            native = self.st.full_shape()
+            # the settings, every Undo step, and the settings kept as they were at other sizes: all of them move along
+            states = [self.spec, *self.editor.history.states, *(then for _was, then in self._at_size.values())]; seen = {}
+            kept = {**self._at_size, old: (copy.deepcopy(self.spec), copy.deepcopy(self.spec))}
+            states.append(kept[old][1])
+            fixes = [self._object_points(lambda p: {a: v * r for a, v in p.items()}, spec=s, seen=seen) for s in states]
+            # (read only: nothing changes before the job)
             what = "full size" if b == 1 else f"1/{b} size"
             self.run_job(lambda log: self.st.set_bin(b, log=log, make_renderer=False), f"Making the volume {what} and building 3D surfaces ...",
-                         lambda: self._bin_settings(r, binned_shape(native, b), b, fix))
+                         lambda: self._bin_settings(r, binned_shape(native, b), b, states, fixes, kept))
 
-        def _bin_settings(self, r, shape, b, fix):
+        def reshape_volume(self, as_cubes):
+            """Treat the voxels as cubes, or draw them out to their true shape (Data step): the volume gets another height,
+            and every place in the settings and the Undo steps moves along (25 Dec 2026: arrows and camera points stayed
+            behind, cuts and the clip box were thrown away)."""
+            if self.busy or self.gen is not None or not self.spec or not self.info:
+                self.data.refresh(self.st.info()); return
+            self.editor.record_pending(); self._at_size = {}; old = self.st.ds.shape; seen = {}
+            states = [self.spec, *self.editor.history.states]
+            fixes = [self._object_points(lambda p: p, spec=s, seen=seen) for s in states]  # (moved once the new size is known)
+            self.run_job(lambda log: self.st.set_as_stored(as_cubes, log=log, make_renderer=False), "Changing the shape of the voxels ...",
+                         lambda: self._reshape_settings(old, states, fixes))
+
+        def _reshape_settings(self, old, states, fixes):
+            from .parts import rescale_spec
+            ds = self.st.ds; f = {a: n / o for a, n, o in zip("zyx", ds.shape, old)}
+
+            def pt(p):  # (the middle of a voxel stays the middle: volumes.to_equal)
+                return [(float(v) + 0.5) * f[a] - 0.5 for v, a in zip(p, "xyz")]
+            for s in states:
+                rescale_spec(s, pt, lambda d: float(d) * f["x"], lambda v, a: (int(v) + 0.5) * f[a] - 0.5, ds.shape)
+                if ds.stretch:
+                    s["equal_voxels"] = list(ds.stretch)
+                else:
+                    s.pop("equal_voxels", None)
+            self._grid_kept = True
+            return [self._refind([(ref, field, pt(xyz)) for ref, field, xyz in fix], "change") for fix in fixes][0]
+
+        def _bin_settings(self, r, shape, b, states, fixes, kept):
             """After Open smaller has worked (N-26: before, the settings were scaled first and stayed scaled when it failed):
-            points, slice numbers and object sizes scaled by r, and the objects in focus found again by a voxel of each."""
+            points, slice numbers and object sizes scaled by r, and the objects in focus found again by a voxel of each, in
+            the settings and in every Undo step (states). kept: {size: (the settings there, the same moved along since)}: back
+            at that size, everything not changed meanwhile is exactly as it was (rounding lost 1 voxel in 2)."""
+            from .edits import put_back_size
             from .storyboard import bin_spec
-            bin_spec(self.spec, r, shape)
-            if b > 1:
-                self.spec["bin"] = b
-            else:
-                self.spec.pop("bin", None)
-            return self._refind(fix, "change")
+            for s in states:
+                bin_spec(s, r, shape)
+                if b > 1:
+                    s["bin"] = b
+                else:
+                    s.pop("bin", None)
+            problems = [self._refind(fix, "change") for fix in fixes]
+            was = kept.pop(b, None); self._at_size = kept; self._grid_kept = True
+            def cut(s):  # (another threshold makes other objects: their old numbers would name the wrong ones)
+                return {k: (c or {}).get("threshold") for k, c in (s.get("classes") or {}).items()}
+            if was is not None and cut(self.spec) == cut(was[1]):
+                for s in [self.spec, *self.editor.history.states]:
+                    new = put_back_size(s, was[1], was[0]); s.clear(); s.update(new)
+            return problems[0]
 
         def _refind(self, fix, what):
             """Find each object in focus again by a voxel of it (ref, field, xyz) in the current data; a message if some are lost."""
@@ -1174,20 +1336,27 @@ def build_gui(args):
                     ref["component"] = int(cid)
                 else:
                     lost += 1
+                    if ref.get("fill") is not None:
+                        ref["lost"] = True
+            _fills.put_refs([ref for ref, _, _ in fix])
             return f"{lost} object{'s' if lost != 1 else ''} in focus could not be found again after the {what}; " \
                    "choose them again in their close-up." if lost else ""
 
         def _loaded(self, info):
-            then, self._then = self._then, None
+            then, self._then = self._then, None; self._back = None
+            self.frame_store.clear()  # (2026-12-24: kept pictures hold the data they were drawn from: every tomogram stayed in memory)
             try:
                 problem = then() if then is not None else ""
             except Exception as exc:  # the data are there all the same
-                traceback.print_exc(); problem = f"{type(exc).__name__}: {exc}"
+                traceback.print_exc(); problem = f"Something unexpected went wrong ({type(exc).__name__}: {exc}). The details are in the log (Help ▸ Show log folder)."
             try:
                 self.st.ensure_renderer()
             except Exception as exc:
                 traceback.print_exc(); self.set_busy(False); self.say(f"Could not start the 3D renderer: {exc}", "err"); return
-            self.set_busy(False); self.apply_info(info)
+            self.set_busy(False); kept, self._grid_kept = getattr(self, "_grid_kept", False), False
+            self.apply_info(info, grid_kept=kept)
+            if not self.busy:
+                self._mirrored = None  # (no model was placed again)
             if problem:
                 self.say(problem, "err")
 
@@ -1199,6 +1368,10 @@ def build_gui(args):
         def _load_failed(self, msg):
             cancelled = getattr(self, "_job_cancel", False); self._job_cancel = False
             self._then = None; self.set_busy(False); msg = ("" if cancelled else self.project.load_failed()) + msg
+            back, self._back = getattr(self, "_back", None), None
+            if back is not None and self.spec is not None:
+                said = back(); msg = said if cancelled and said else msg
+                self.editor.history.called_off(self.spec)
             try:
                 self.st.ensure_renderer()
                 self.apply_info(self.st.info(), keep_message=True)
@@ -1206,10 +1379,14 @@ def build_gui(args):
                 traceback.print_exc()
             self.say(msg, None if cancelled else "err")
 
+        def not_now(self):
+            """Opening, loading or starting over while a movie is made or files are read."""
+            self.say("Not while a movie is made or files are read. Press Cancel first, or wait until that is done.", "err")
+
         def start_over(self):
             """Unload everything: a new, empty project (File > New)."""
             if self.busy or self.gen is not None:
-                return
+                self.not_now(); return
             if not self.project.confirm_discard("starting over"):
                 return
             self.unload(); self.project.autosave.remove(); self.say("")
@@ -1217,7 +1394,11 @@ def build_gui(args):
         def unload(self):
             """Leave the current work (whoever calls this has asked): end everything that would go on using its settings
             or its renderer, then empty the window."""
+            if self.photo.on:  # 2026-12-23: the steps and the app bar stayed away in the empty window
+                self.photo.leave()
             self.stop_play(); self.clicks.end()
+            from .gui_fills import forget_jobs
+            forget_jobs(self); self.frame_store.clear()
             self.point_panel.close_panel()
             le, self.label_editor = self.label_editor, None
             if le is not None:
@@ -1227,12 +1408,15 @@ def build_gui(args):
                 t.stop()
             self._thr_reset = 0; self._param_pending = {}; self.nav._anim = None
             self.coach_closed, self.steps_seen, self.saved_movie_spec = set(), set(), None  # (3.7: they belong to the project)
-            self.st.reset(); self.info = self.spec = None
+            self.st.reset(); self.info = self.spec = None; self.timeline.canvas.ds = None  # (it kept the old volume in memory)
             self.editor.reset_history(); self.data.refresh(self.st.info()); self.project.forget(); self.show_empty()
             self._models_sent = None; self.models_box.refresh()
 
-        def apply_info(self, info, keep_message=False):
-            prev = self.info
+        def apply_info(self, info, keep_message=False, grid_kept=False):
+            """Show what is loaded now. grid_kept: the volume was only flipped or made smaller, and the settings and Undo
+            steps moved along (_flip_settings, _bin_settings)."""
+            prev = self.info; odd = " ".join(info[n] for n in ("shape_note", "data_note")
+                                             if info.get(n) and not (prev and prev.get(n) == info[n]))  # (said once per tomogram)
             self.info = info; self.data.refresh(info)
             self.st.ds.path_async = True  # the window plans without waiting for paths (it may be a new dataset)
             if not info.get("can_show"):
@@ -1244,56 +1428,79 @@ def build_gui(args):
                 self.spec, prev = kept.spec, kept.info
             same = bool(prev and prev.get("can_show") and self.spec)
             if not same:
-                self.spec = info["spec"]; self.req = self._main_req()
+                self._at_size = {}; self.spec = info["spec"]; self.req = self._main_req()
                 if self.project.pending is None:  # a new project (not one being opened): the Soft look (3.5, the user's choice)
                     from .look import apply_look
                     from .overlays import set_item
                     from .parts import tomogram_setting
                     apply_look(self.spec, "soft")
                     set_item(self.spec, "legend", fixed=True, empty_rows="close")  # 3.6: one box size; rows that leave fade (legend_fixed); 3.7: hidden rows close up
+                    for item in ("scale_bar", "slice_label", "title"):
+                        set_item(self.spec, item, edge=True)  # 24 Dec 2026: readable over dark structures and a light slice
                     self.spec["view_mode"] = "free"  # free rotation: new projects turn like a ball (the user's answer)
+                    from .look import mark_membranes  # OM, IM, S-layer ...: ticked as membranes from the start
+                    mark_membranes(self.spec["classes"])  # (kept with it: another name does not change what it is)
                     self.spec["return_to_overview"] = False  # the movie ends on its last part (the user's choice)
                     for part in self.spec.get("shots", []):  # and still overviews (3.5: the user's choice)
                         if part.get("type") == "overview" and part.get("motion") == "rock" and part.get("view") is None:
                             part["motion"] = "none"
+                            part.update(steady_zoom=True, centre="shown", ease_start="gentle", auto_flight=True)
+                            # (2026-12-24: as an overview added by hand; without them a spin of this part moved the camera
+                            # in and out by 60 % and washed the colours out)
                     if info.get("has_tomogram"):  # after slide up and slide back, only the segmentation (the user's choice)
                         for part in self.spec.get("shots", [])[2:]:
                             if part.get("type") in ("slide", "overview", "focus", "hold", "path"):
                                 part["tomogram"] = tomogram_setting("hidden")
             else:  # keep the user's settings of every structure that is still there
-                merge_settings(self.spec, info["spec"], same_grid=prev.get("dims") == info.get("dims"))
+                # (2026-12-24: Size: half threw away the clip box, cuts, models, pans and slice numbers it had just scaled)
+                same_grid = grid_kept or prev.get("dims") == info.get("dims")
+                there = set(self.spec.get("classes") or {}); merge_settings(self.spec, info["spec"], same_grid=same_grid)
+                if self.project.pending is None:  # (a segmentation added now: its membranes too)
+                    from .look import mark_membranes
+                    mark_membranes(self.spec["classes"], [k for k in self.spec["classes"] if k not in there])
+                if not same_grid:
+                    self._at_size = {}  # (what was kept from other sizes is of the old data)
+                if not same_grid and not note:
+                    note = ("This data has another size, so places set before (clip box, cuts, models, slice numbers) start "
+                            "again, and so does Undo.")
             if not same or not self.name_le.text().strip():
                 self.name_le.setText(re.sub(r"\.[^.]+$", "", info.get("tomo_name") or "tomogram")[:60] + "_reveal")
             for i in range(self.STEP_STRUCTURES, self.STEP_MAKE + 1):
                 self.steps.setTabVisible(i, True)
+            self.sync_app_bar()
             self.stage_btns["slices"].setEnabled(True)
             self._sync_thresholds(); self.explore.set_data(info)
             self.timeline.setVisible(True); self.go_btn.setEnabled(True); self._sync_stage_bars()
             if self.right.currentIndex() == 3:  # the empty stage: the picture comes
                 self.right.setCurrentIndex(0)
             self.build_controls()
-            if not keep_message and (note or not same):
+            if odd and not note:
+                self.say(odd, "warn")
+            elif not keep_message and (note or not same):
                 self.say(note or "Your movie is ready to play.", "ok", None if note else ("Play", self.start_play))
+                QtC.QTimer.singleShot(12000, self, self.levels.tell_once)
             elif not keep_message:  # (2026-12-17: adding a model or a flip said "ready to play" again: only the job's progress line goes)
                 self.say("")
-            if same and prev.get("dims") == info.get("dims") and prev.get("flip") == info.get("flip"):
+            if same and (grid_kept or prev.get("dims") == info.get("dims") and prev.get("flip") == info.get("flip")):
                 self.editor.history.merge(info["spec"]); self.editor.refresh_buttons()
             else:  # older steps belong to another movie, another grid, or name objects whose numbers have changed
                 self.editor.reset_history()
             self.schedule(0)
             self.project.after_apply(fresh=not same)
+            if self.spec is None:  # (a project whose settings could not be used: the window is empty again)
+                return
             self.data.refresh(self.info); self.apply_help()  # names the user gave the files, from the settings
             self.inspector.sync()  # 3.7: in the Data step, the settings of the data
 
         # ---------- controls ----------
         def _struct_details(self, c, sc):
             """The settings of one structure, in the inspector (3.7: sections Appearance, Surface, Style, In the look)."""
-            w = QtW.QWidget(); v = QtW.QVBoxLayout(w); v.setContentsMargins(0, 0, 0, 6); k = c["key"]
+            w = QtW.QWidget(); v = QtW.QVBoxLayout(w); v.setContentsMargins(0, 0, 0, 6); k = c["key"]; groups, forms = {}, {}
 
             def section(title, key):
-                g, gl = self._group(title, v, key, True); f = QtW.QFormLayout(); f.setContentsMargins(0, 0, 0, 0)
+                g, gl = self._group(title, v, key, True); groups[key] = g; f = QtW.QFormLayout(); f.setContentsMargins(0, 0, 0, 0)
                 f.setRowWrapPolicy(QtW.QFormLayout.WrapLongRows); gl.addLayout(f)  # about 360 px wide
-                return f
+                forms[key] = f; return f
 
             def slider(lo, hi, val0, fmt, fn):
                 row = QtW.QWidget(); h = QtW.QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0)
@@ -1317,7 +1524,7 @@ def build_gui(args):
                     so.addItem(t)
                 so.setCurrentIndex(next((i for i, (_, d) in enumerate(SURFACES) if d == int(sc.get("soften", 0) or 0)), 0))
                 so.setToolTip("Smoother surface: takes away the bumps and ridges a segmentation leaves, for example on membranes. "
-                              "'Much' can lose parts thinner than 2 voxels. 'Flat sheet' (3.6): a smooth model of a membrane with "
+                              "'Much' can lose parts thinner than 2 voxels. 'Flat sheet': a smooth model of a membrane with "
                               "even thickness; gaps are filled. Use the other levels to show the segmentation as it is.")
 
                 def chose(i, k=k):
@@ -1357,6 +1564,7 @@ def build_gui(args):
             membrane_row(self, inlook, k, self.spec["classes"].get(k, {}).get("name", c.get("name", "")), label="")
             from .gui_paint import family_row
             family_row(self, inlook, k)  # PLAN-looks 8: colour family (Painted)
+            self.levels.structure_rows(k, groups, forms)
             return w
 
         def flat_progress(self, key, text):
@@ -1502,8 +1710,8 @@ def build_gui(args):
             self._paint(row["colb"], sc["color"]); row["name"].setText(sc["name"])
             if row.get("lab") is not None:
                 row["lab"].setText(f"{row['why']}, so not drawn at first" if not sc["show"] else row["why"])
-            old = row["det"]; det = self._struct_details(c, sc); det.setVisible(k == self.selected_structure)
-            self.struct_settings.insertWidget(self.struct_settings.indexOf(old), det); old.setParent(None); old.deleteLater(); row["det"] = det
+            old = row["det"]; det = self._struct_details(c, sc); det.hide()
+            self.struct_settings.insertWidget(self.struct_settings.indexOf(old), det); det.setVisible(k == self.selected_structure); old.hide(); old.setParent(None); old.deleteLater(); row["det"] = det
             self._watch(k, det); self._grid_snap[k] = self._class_snap(k)
             if k == self.selected_structure:
                 self.select_structure(k)  # its name or colour in the inspector's heading
@@ -1520,19 +1728,31 @@ def build_gui(args):
             self.movie_more = QtW.QToolButton(); self.movie_more.setAutoRaise(True); self.movie_more.setAccessibleName("More")
             from .gui_icons import set_icon
             set_icon(self.movie_more, "more_vert", 20)
-            self.movie_more.setPopupMode(QtW.QToolButton.InstantPopup); self.movie_more.setStyleSheet("QToolButton::menu-indicator { image: none; }"); self.movie_more.setToolTip("More: start the movie again from the default parts")
+            self.movie_more.setPopupMode(QtW.QToolButton.InstantPopup); self.movie_more.setStyleSheet("QToolButton::menu-indicator { image: none; }"); self.movie_more.setToolTip("More: ready-made movies for your data, or start again from the default parts")
             m = QtW.QMenu(self.movie_more); self.movie_more.setMenu(m); m.setToolTipsVisible(True)
+            from .ready_made import KINDS as READY
+            rm = m.addMenu("Ready-made movies"); rm.setToolTipsVisible(True); self.ready_acts, self.ready_menu = {}, rm
+            for kind, name, tip in READY:
+                a = rm.addAction(name, lambda kind=kind: self.editor.ready_made(kind)); self.ready_acts[kind] = a
+                a.setToolTip(tip + ". It replaces the parts you have; Undo brings them back.")
             self.reset_parts_act = m.addAction("Reset to the default movie", lambda: self.editor.reset_default())
             self.reset_parts_act.setToolTip("Slide up, slide back revealing the segmentation, overview. Undo brings your parts back.")
             row.addWidget(self.movie_more); ml.addLayout(row)
             self.pick_btn = self.gallery.entries["pick"]; self.pick_btn.toggled.connect(self.set_pick)
-            ml.addSpacing(6); ml.addWidget(QtW.QLabel("<b>Parts of the movie</b>"))
+            ml.addSpacing(6); hr = QtW.QHBoxLayout(); hr.addWidget(QtW.QLabel("<b>Parts of the movie</b>")); hr.addStretch(1)
+            self.length_sb = QtW.QDoubleSpinBox(); self.length_sb.setRange(1.0, 3600.0); self.length_sb.setDecimals(1)
+            self.length_sb.setSuffix(" s"); self.length_sb.setSingleStep(1.0)
+            self.length_sb.setToolTip("The length of the whole movie. Type another one and the parts get longer or shorter "
+                                      "together; the camera's flights between parts, cards, video clips, split parts and "
+                                      "locked parts keep theirs.")
+            lab = QtW.QLabel("Movie length"); lab.setToolTip(self.length_sb.toolTip()); hr.addWidget(lab); hr.addWidget(self.length_sb)
+            gw.when_set(self.length_sb, self._length_typed); ml.addLayout(hr)
             self.parts_panel = PartsPanel(self); ml.addWidget(self.parts_panel)
             self.rto_cb = QtW.QCheckBox("Return to the overview at the end"); self.rto_cb.toggled.connect(lambda v: self._spec_set("return_to_overview", v))
             ml.addWidget(self.rto_cb)
             self.part_eyes = PartEyes(self); ml.addWidget(self.part_eyes)  # 3.7 (Q3): hide structures in the selected part
             self.movie_tools = QtW.QVBoxLayout(); self.movie_tools.setContentsMargins(0, 6, 0, 0); ml.addLayout(self.movie_tools)  # (cuts, models)
-            self.sweep_hint = self._note("A slide-up shows only the moving slice; with the tomogram hidden it shows nothing.", ml)
+            self.sweep_hint = self._note("A slide-up shows only the moving slice, and the tomogram is hidden in it, so it shows nothing. Click the part and set Tomogram to show it.", ml)
             self.sweep_hint.setVisible(False)
             self.movie_group.setToolTip("Add, remove, split and reorder parts on the timeline under the preview, or with its right-click menu.")
 
@@ -1548,12 +1768,17 @@ def build_gui(args):
             self.sname_le.finished.connect(lambda: self.selected_structure is not None and self.spec is not None and
                                            self._runs_set(self.spec["classes"].get(self.selected_structure), "name_runs",
                                                           self.sname_le.runs()))
-            self.scol_btn = QtW.QPushButton(); self.scol_btn.setFixedSize(30, 22); self.scol_btn.setToolTip("Choose the colour of this structure")
+            self.scol_btn = QtW.QPushButton(); self.scol_btn.setFixedSize(32, 26); self.scol_btn.setToolTip("Choose the colour of this structure"); self.scol_btn.setAccessibleName("Colour of the structure")
             self.scol_btn.clicked.connect(lambda: self.selected_structure is not None and self.pick_color(self.selected_structure))
             row.addWidget(self.sname_le, 1); row.addWidget(self.scol_btn); f.addRow("Name", row)
             self.sclose_btn = QtW.QPushButton("Add close-up")
             self.sclose_btn.setToolTip("Add a close-up of this structure to the movie (after the selected part)")
             self.sclose_btn.clicked.connect(lambda: self._struct_closeup()); f.addRow(self.sclose_btn)
+            self.sfill_btn = QtW.QPushButton("Fill inside")  # 2026-12-23
+            self.sfill_btn.setToolTip("Fill the space inside this structure with a soft see-through colour, for illustration. "
+                                      "An open shape is closed where the segmentation ends.")
+            from . import gui_fills as _gf
+            self.sfill_btn.clicked.connect(lambda: _gf.add_one(self, self.selected_structure)); f.addRow(self.sfill_btn)
             return w
 
         def font_note(self):
@@ -1591,8 +1816,10 @@ def build_gui(args):
 
         def _struct_closeup(self, k=None):
             k = self.selected_structure if k is None else k
+            if k is not None and str(k).startswith("model:"):  # a model: the zoom-in made for models
+                self.editor.zoom_to_model(k[6:].split("#")[0], self.selected_part or self.editor.anchor()); return
             if k is not None and self.spec is not None and k in self.spec["classes"]:
-                self.add_focus({"class": k}, self.spec["classes"][k]["name"])
+                self.add_focus({"class": k}, self.spec["classes"][k]["name"], self.selected_part)
 
         def _struct_menu(self, k, pos):  # 5.1 / 5.3: Move, Sort, Remove (gui_structures.menu_for)
             from . import gui_structures
@@ -1618,7 +1845,8 @@ def build_gui(args):
                 rw = FileRow(k); rw.setToolTip("Click to see the settings of this structure on the right of the picture")
                 h = QtW.QHBoxLayout(rw); h.setContentsMargins(2, 3, 4, 3); h.setSpacing(6)
                 cb = EyeButton(); cb.setChecked(bool(sc["show"])); cb.toggled.connect(lambda val, c=c: eye_toggled(self, c, val))
-                colb = QtW.QPushButton(); colb.setFixedSize(22, 16); self._paint(colb, sc["color"])
+                colb = QtW.QPushButton(); colb.setFixedSize(28, 24); self._paint(colb, sc["color"])
+                cb.setAccessibleName(f"Show {sc['name']}"); colb.setAccessibleName(f"Colour of {sc['name']}")
                 colb.clicked.connect(lambda _=False, k=k: self.pick_color(k))
                 why = ("background" if c["background"] else "hidden in Dragonfly" if c["hidden"] else
                        "no name in the session" if not c["named"] else "")
@@ -1636,11 +1864,11 @@ def build_gui(args):
                 for x in (cb, colb):
                     h.addWidget(x)
                 h.addWidget(txt, 1); h.addWidget(count)
-                rw.clicked.connect(lambda k=k: gui_structures.row_clicked(self, k))  # (Ctrl / Shift: several, 5.3)
+                rw.clicked.connect(lambda k=k: gui_structures.row_clicked(self, k)); rw.renamed.connect(lambda k=k: gui_structures.row_renamed(self, k))  # (Ctrl / Shift: several, 5.3)
                 rw.setContextMenuPolicy(QtC.Qt.CustomContextMenu)
                 rw.customContextMenuRequested.connect(lambda pos, k=k: self._struct_menu(k, pos))
                 self.struct_list.addWidget(rw)
-                det = self._struct_details(c, sc); det.setVisible(k == self.selected_structure); self.struct_settings.addWidget(det)
+                det = self._struct_details(c, sc); det.hide(); self.struct_settings.addWidget(det); det.setVisible(k == self.selected_structure)
                 row = dict(w=rw, cb=cb, colb=colb, name=name, det=det, why=why, lab=lab, mesh=bool(c["mesh"])); self._grid_rows[k] = row
                 self._watch(k, [cb, colb]); self._watch(k, det); self._grid_snap[k] = self._class_snap(k)
             box = gui_structures.removed_box(self)  # 5.3: "Removed (n)" with Bring back
@@ -1655,6 +1883,8 @@ def build_gui(args):
             selected rows selected (5.3: Ctrl- and Shift-click), else k alone is selected."""
             rows = getattr(self, "_grid_rows", {}) or {}
             k = k if k in rows else None
+            if k is not None and k != self.selected_structure == self.sname_le.property("key"):
+                self.sname_le._done()  # (its styled words are stored before the field shows another name)
             self.selected_structure = k
             if not keep:
                 self.sel_structs = {k} if k is not None else set()
@@ -1665,7 +1895,10 @@ def build_gui(args):
                 if self.sname_le.text() != sc.get("name", "") and not self.sname_le.hasFocus() or self.sname_le.property("key") != k:
                     self.sname_le.blockSignals(True); self.sname_le.set_content(sc.get("name", ""), sc.get("name_runs")); self.sname_le.blockSignals(False)
                 self.sname_le.setProperty("key", k); self._paint(self.scol_btn, sc.get("color", "#888888"))
-                self.sclose_btn.setEnabled(rows[k]["mesh"])
+                self.sclose_btn.setEnabled(rows[k]["mesh"]); model = str(k).startswith("model:")
+                self.sclose_btn.setText("Zoom into it" if model else "Add close-up"); self.sfill_btn.setVisible(not model)
+                self.sclose_btn.setToolTip("Add a zoom-in: the camera flies in, and what lies under the model fades into it" if model else
+                                           "Add a close-up of this structure to the movie (after the selected part)")
             for key, row in rows.items():
                 row["w"].mark(key == k or key in self.sel_structs); row["det"].setVisible(key == k)
             if hasattr(self, "cuts_panel"):
@@ -1723,12 +1956,13 @@ def build_gui(args):
             self.bg_row.show_kind(kind); self.look35.sync(); self.presets.sync()
             self._setv(self.contrast_s, st.get("contrast", [1, 99])[0] * 2)
             self.title_le.blockSignals(True); self.title_le.set_content(st.get("title", ""), st.get("title_runs")); self.title_le.blockSignals(False)
+            self.levels.apply()
             # PLAN-3.7 14: models placed as the settings say (also after undo). Last: the placing runs in a worker thread,
             # and nothing above may run beside it (2026-12-16: the panels filled while it ran, and the window crashed in VTK).
             sync_models(self)
 
         def _paint(self, b, hexc):
-            b.setStyleSheet(f"background:{hexc}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px")
+            b.setStyleSheet(gw.swatch_css(hexc))
 
         def pick_color(self, k, b=None):
             c = QtW.QColorDialog.getColor(QtG.QColor(self.spec["classes"][k]["color"]), self, "Colour")
@@ -1749,7 +1983,8 @@ def build_gui(args):
             self._class_set(c["key"], "show", v)
             if v and not c["mesh"]:  # e.g. a background structure: its surface is built only when asked for
                 self.run_job(lambda log: self.st.build_structure(c["key"], log=log, make_renderer=False),
-                             f"Building the surface of {self.spec['classes'][c['key']]['name']} ...")
+                             f"Building the surface of {self.spec['classes'][c['key']]['name']} ...",
+                             back=lambda: self.spec["classes"][c["key"]].__setitem__("show", False))
 
         def _class_set(self, k, key, v):
             self.spec["classes"][k][key] = v; self.schedule()
@@ -1774,7 +2009,7 @@ def build_gui(args):
             cb.setToolTip("How this part shows the tomogram slice. 'As in the Look step' follows the Look step's Tomogram "
                           "settings, which hold for the whole movie.")
             op = QtW.QSpinBox(); op.setRange(0, 100); op.setSuffix(" %"); op.setValue(int(round(100 * t["opacity"])))
-            op.setToolTip("Opacity of the faded tomogram"); op.setVisible(t["mode"] == "faded")
+            op.setToolTip("Opacity of the faded tomogram"); op.setHidden(True) if t["mode"] != "faded" else None
             row.addWidget(cb); row.addWidget(op)
             low = QtW.QWidget(); row2 = FlowLayout(low)
             row2.addWidget(QtW.QLabel("It changes"))  # 2026-12-13: said as a sentence ("over the first" was unclear)
@@ -1786,9 +2021,11 @@ def build_gui(args):
                            "in the first seconds of this part (you choose how many). Slowly: the change takes the whole "
                            "part, for example a slide that reveals the segmentation while the tomogram fades away.")
             fade = QtW.QDoubleSpinBox(); fade.setRange(0, 10); fade.setSingleStep(0.25); fade.setSuffix(" s")
-            fade.setValue(float(t["fade"])); fade.setVisible(not t.get("whole"))
+            fade.setValue(float(t["fade"]))
             fade.setToolTip("How many seconds the change takes at the start of this part (0: at once)")
             row2.addWidget(how); row2.addWidget(fade)
+            if t.get("whole"):  # (never shown before it sits in the row:
+                fade.hide()  # it opened for a moment as a window of its own and took the focus away)
             line = QtW.QLabel(); line.setWordWrap(True); line.setStyleSheet(DIM)
             line.setToolTip("What happens to the tomogram at the start of this part, worked out from the movie")
             col.addWidget(top); col.addWidget(low); col.addWidget(line)
@@ -1796,7 +2033,7 @@ def build_gui(args):
             def sync_line():
                 q = self.parts_panel.part(pid) if pid else sh
                 text, acts = tomo_change(self.spec or {}, self.timeline.canvas.plan, pid, has_t) if q is not None else ("", True)
-                line.setText(text); line.setVisible(bool(text)); low.setEnabled(acts)
+                line.setText(text); line.setVisible(bool(text)); low.setEnabled(acts); low.setVisible(bool(acts))  # (26 Dec 2026: greyed-out rows took room)
 
             def put(**kw):
                 sh["tomogram"] = dict(shot_tomogram(sh), **kw); sh.pop("slice", None); self.schedule(); sync_line()
@@ -2110,10 +2347,37 @@ def build_gui(args):
                         state = gui_turn.as_view(self, state, v)
             return self.photo.state(state) if getattr(self, "photo", None) is not None else state
 
+        def _turned_plan(self):
+            """(plan, frame) for the quick pictures of a drag that turns the view, or None: the plan on screen. The
+            picture shows the turned view itself (`_held`), so the movie need not be planned again for every move of the
+            mouse (70 ms with 15 parts); the full picture after the drag plans it."""
+            hold = getattr(self, "_view_hold", None); plan = self.timeline.canvas.plan
+            if self._drag0 is None or self._drag0[0] == "closeup" or hold is None or plan is None or \
+                    self.fresh is not None or self.top_edit is not None or not hold[0] == self.shown_frame() == self.frame or \
+                    self.req not in (None, {"frame": hold[0]}) or not 0 <= hold[0] < len(plan.frames) or \
+                    plan.frames[hold[0]].get("card"):
+                return None
+            self.req = None
+            return plan, hold[0]
+
         def screen_state(self, spec):
             """(state, spec) of the frame at the playhead as the preview shows it (photo mode saves exactly that)."""
-            plan, i = self.st.plan_frame(spec, {"t": self.frame / max(1, self.total - 1)})
-            return self._held(plan.frames[i], i), spec
+            plan, i = self.st.plan_frame(spec, self.here_req())
+            return self._held(self._at_rest(plan, i), i), spec
+
+        def _at_rest(self, plan, i):
+            """Frame i for the picture: right after a part was selected (or got an arrow), as the part looks once its fades
+            are done (storyboard.settled); as in the movie as soon as the playhead is moved by hand."""
+            from .storyboard import settled
+            pid = getattr(self, "_settle", None)
+            return settled(plan, i) if pid is not None and plan.frames[i].get("part") == pid and not self.playing else plan.frames[i]
+
+        def here_req(self):
+            """The place on screen, for a picture of the changed movie: the same moment of the same part (2026-12-24; it was
+            the same share of the whole movie, so a new length put another part in the picture and the next edit seemed to
+            do nothing)."""
+            from .storyboard import place_in
+            return {"place": place_in(self.timeline.canvas.plan, self.frame)}
 
         def do_preview(self, quick=False, rough=None):
             """Draw the picture at the playhead (or self.req). quick: 2/3 size while something moves, and with rough
@@ -2124,12 +2388,32 @@ def build_gui(args):
             QtC.QTimer.singleShot(0, self.font_note)  # (13.2: after this picture, which may have asked for a missing font)
             if self.slices_shown():
                 self.explore._range_text(); self.explore.refresh()
+                req = self.req or self.here_req(); self.req = None  # 2026-12-23: the timeline follows
+                spec = self.spec_for(); plan, i = self.st.plan_frame(spec, req)  # too (it kept showing parts already deleted)
+                self.frame, self.total = i, len(plan.frames)
+                if self.selected_part not in {p["id"] for p in self.spec["shots"]}:
+                    self.selected_part = None
+                self.timeline.set_plan(plan, self.spec, self.st.ds); self.timeline.set_frame(i); self.timeline.set_selected(self.selected_part)
+                self.parts_panel.refresh_lines(); self.go_btn.setEnabled(any(p.get("on", True) for p in self.spec["shots"]))
                 return
-            spec = self.spec_for(); req = self.req or {"t": self.frame / max(1, self.total - 1)}; self.req = None
-            plan, i = self.st.plan_frame(spec, req); frames = plan.frames
+            spec = self.spec_for(); turned = self._turned_plan() if quick else None
+            if turned is not None:
+                plan, i = turned
+            else:
+                asked = self.req is not None; req = self.req or self.here_req(); self.req = None
+                at = req.get("at") or {}
+                if at.get("part") and at["part"] == self.selected_part and float(at.get("u", 0.5) or 0.0) == 0.0:
+                    self._settle = at["part"]
+                plan, i = self.st.plan_frame(spec, req); hold = getattr(self, "_view_hold", None)
+                if hold is not None and not asked and hold[0] == self.shown_frame() == self.frame:  # the same place, with another number: flights
+                    self._view_hold = (i, hold[1])  # before it got longer (the turned view was let go, and the picture jumped)
+            frames = plan.frames
             w, h = self.st._psize(spec); size = (w * 2 // 3, h * 2 // 3) if quick else (w, h)
             self.st.ren.preview_part = self.selected_part
-            state, dspec = self._held(frames[i], i), spec; self._shown_i = i
+            state, dspec = self._held(self._at_rest(plan, i), i), spec; self._shown_i = i
+            if turned is not None:
+                from .gui_turn import with_depth_range
+                state = with_depth_range(self, state)
             from . import cuts as _cuts
             self._shown_cuts = _cuts.active(dspec, state, self.st.ds.shape, _cuts.reach_of(dspec, self.st.ds, state))  # (the cut outlines drawn over this frame)
             if self.top_edit is not None:  # 3.6: the path being edited, seen from above (the settings are unchanged)
@@ -2202,7 +2486,7 @@ def build_gui(args):
             if self.selected_part not in {p["id"] for p in self.spec["shots"]}:
                 self.selected_part = None
             self.timeline.set_plan(plan, self.spec, self.st.ds); self.timeline.set_frame(i); self.timeline.set_selected(self.selected_part)
-            pp = self.parts_panel; r = pp.rows.get(pp.open_id) or {}
+            self.sync_length(); pp = self.parts_panel; r = pp.rows.get(pp.open_id) or {}
             if getattr(r.get("tomo"), "sync_line", None) is not None:
                 try:
                     r["tomo"].sync_line()  # (3.13: the line follows changes to the parts before it)
@@ -2454,6 +2738,7 @@ def build_gui(args):
             if self.right.currentIndex() == 2:  # the finished movie was shown: back to the picture
                 self.right.setCurrentIndex(0)
             self.stop_play()  # any click or key on the timeline stops playback, first: then the frame it points at counts
+            self._settle = None  # (the movie's own frames from here on)
             self.nav.finish()  # a glide ends at its end view, on the view it started on
             if getattr(self, "top_edit", None) is not None:  # (2026-12-19: the playhead left the path seen from above)
                 from . import gui_topview, storyboard as sb
@@ -2516,22 +2801,10 @@ def build_gui(args):
                 return
             from . import gui_turn as gt
             if self._drag0 is None and self.view_part() is None and gt.closeup_part(self) is not None:
-                cu = gt.closeup_part(self); _pos, foc, *_r = self.st.ren.camera_frame()
-                self._drag0 = ("closeup", cu["id"], gt.closeup_view(self, cu), np.asarray(foc, float),
-                               gt.drag_centre(self, None), list((cu.get("view") or {}).get("pan") or [0.0, 0.0, 0.0]))
+                self._drag0 = ("closeup", gt.CloseupTurn(self, gt.closeup_part(self)))
             if self._drag0 is not None and self._drag0[0] == "closeup":  # 2026-12-16: a close-up turns its own angle
-                cu = self.parts_panel.part(self._drag0[1])
-                if cu is None:
-                    return
-                v0, foc, P, pan0 = self._drag0[2:]
-                v = gt.turned(gt.framer(self), v0, how, dx, dy, roll, gt.ctrl_held(), gt.mode(self.spec))
-                gt.set_closeup_view(cu, v)
-                if P is not None:  # 2026-12-18: zoomed in, it turns around the surface at the middle (moved sideways)
-                    from . import orient
-                    fr = gt.framer(self); R = orient.matrix(gt.rot_of(fr, v)) @ orient.matrix(gt.rot_of(fr, v0)).T
-                    cu["view"]["pan"] = [round(float(a + b), 4) for a, b in zip(pan0, (np.eye(3) - R) @ (P - foc))]
-                self.parts_panel.refresh_line(cu["id"]); self.editor.changed()
-                self.req = {"frame": self.frame}; self.do_preview(quick=True); return
+                t = self._drag0[1]
+                t.show(gt.turned(t.fr, t.v0, how, dx, dy, roll, gt.ctrl_held(), gt.mode(self.spec))); return
             if self._drag0 is None:  # the view it changes is taken when it starts, and the point it turns around
                 part = self.view_part(); v0 = dict(part["view"] if part else self.spec["view"]); self.hold_view(part)
                 P = gt.pivot_of(self, v0)  # (2026-12-18: zoomed in, around the surface at the middle, like ChimeraX)
@@ -2577,7 +2850,7 @@ def build_gui(args):
         def movie_name(self):
             """The movie's file name from the Name box (.mp4; the other kinds of file take their own ending)."""
             name = re.sub(r"[^\w\-. ]+", "_", self.name_le.text().strip()).strip() or "tomogram_reveal"
-            return re.sub(r"\.(mp4|mov)$", "", name, flags=re.I) + ".mp4"
+            return (short_name(re.sub(r"\.(mp4|mov)$", "", name, flags=re.I)) or "tomogram_reveal") + ".mp4"  # (255 bytes at most, endings too)
 
         def show_done(self, on):
             """The finished state on the stage: Your movie is saved, Play movie, Show folder (3.7 phase 3.6)."""
@@ -2594,6 +2867,9 @@ def build_gui(args):
         def make_movie(self):
             self.project.take_typing()
             if not self.st.can_show or self.gen is not None or self.busy:
+                if self.gen is None:
+                    self.say("The files are still being read. Try again in a moment." if self.busy else
+                             "There is nothing to make a movie of yet. Add a tomogram or a segmentation first.", "err")
                 return
             if not any(p.get("on", True) for p in self.spec["shots"]):
                 self.say("The movie has no parts. Add one with + Add part under the timeline.", "err"); return
@@ -2603,6 +2879,13 @@ def build_gui(args):
             if spec["output"].get("layers") == "separate":  # 3.6: the layer movies and their list are replaced too
                 from . import layers as _lay
                 outs.update(output_paths(path, [_lay.FORMAT_OF[n] for n in _lay.wanted(spec)])); outs["layers.json"] = _lay.info_path(path)
+            from .clips import refuse_over_clip
+            try:
+                refuse_over_clip(spec, outs.values())
+            except UserError as exc:
+                self.say(str(exc), "err"); return
+            if in_use(path):  # 2026-12-24
+                self.say(f"Another TomoReveal window is making {os.path.basename(path)}. Wait until it is finished, or give this movie another name.", "err"); return
             part = read_partial(path)
             if part and part.get("chunks_done"):
                 from .encode import settings_hash
@@ -2614,14 +2897,14 @@ def build_gui(args):
             there = [os.path.basename(p) for p in list(outs.values()) + [poster_path(path), *paths_for(next(iter(outs.values())))]
                      if os.path.exists(p)]  # the poster, the settings and the methods paragraph are replaced too
             if there and not resume:  # asked once for all of them
-                r = QtW.QMessageBox.question(self, "TomoReveal", f"{', '.join(there)} already exist{'s' if len(there) == 1 else ''} in that "
-                                             f"folder. Replace {'it' if len(there) == 1 else 'them'}?")
+                r = gw.question(self, "TomoReveal", f"{', '.join(there)} already exist{'s' if len(there) == 1 else ''} in that "
+                                             f"folder. Replace {'it' if len(there) == 1 else 'them'}?", "Replace")
                 if r != QtW.QMessageBox.Yes:
                     return
             try:
                 os.makedirs(folder, exist_ok=True)
             except OSError as exc:
-                self.say(f"Cannot use that folder: {exc}", "err"); return
+                self.say(f"TomoReveal can't use the folder {folder} ({exc.strerror or exc}). Choose another folder.", "err"); return
             self.settings.setValue("outdir", folder)
             self.stop_play(); self.project.autosave_now(); self.export.stop()
             self.job = None; self.gen = movie_steps(self, spec, path, resume); self._rendering(True)
@@ -2629,14 +2912,14 @@ def build_gui(args):
             if self.gen is not None:
                 self.render_timer.start()
 
-        def ask_left_out(self, text):
-            return QtW.QMessageBox.question(self, "TomoReveal", text) == QtW.QMessageBox.Yes
+        def ask_left_out(self, text, yes="Make movie"):
+            return gw.question(self, "TomoReveal", text, yes) == QtW.QMessageBox.Yes
 
         def ask_resume(self, part, same):
             """An interrupted movie of this name: True = continue, False = start again, None = do nothing."""
             if not same:
-                r = QtW.QMessageBox.question(self, "TomoReveal", "A movie of this name was interrupted, but the settings, the data or the "
-                                             "program have changed since. Start it again from the beginning?")
+                r = gw.question(self, "TomoReveal", "A movie of this name was interrupted, but the settings, the data or the "
+                                             "program have changed since. Start it again from the beginning?", "Start again")
                 return False if r == QtW.QMessageBox.Yes else None
             box = QtW.QMessageBox(self); box.setWindowTitle("TomoReveal")
             box.setText(f"A movie was interrupted after {part['frames_done']} of {part['total']} frames. Continue it or start again?")
@@ -2664,6 +2947,13 @@ def build_gui(args):
             else:
                 self.export.sync()  # the size and codec of ProRes files can't be chosen
                 self.presets.resume()
+                QtC.QTimer.singleShot(0, self, self._place_models)
+
+        def _place_models(self):
+            """A model moved while a movie was made (a fit that ended) is placed now."""
+            if self.spec is not None and not self.project.closed:
+                from .gui_models import sync
+                sync(self)
 
         def _render_step(self):
             try:
@@ -2714,6 +3004,7 @@ def build_gui(args):
             extra = (f"\nSettings and a methods paragraph for your paper: {os.path.basename(job.methods[1])}"
                      if getattr(job, "methods", None) else "")  # (PLAN-3.7 Phase 8)
             self.done_file.setText(f"{os.path.basename(self.last_movie)} \u00b7 {secs:.1f} s \u00b7 {sizes}\n{os.path.dirname(self.last_movie)}{extra}")
+            self.done_title.setText("Your movie is saved")
             self.saved_movie_spec = self.spec_key(); self.sync_guide(); self.show_done(True)
 
         def _open(self, path):
@@ -2730,7 +3021,7 @@ def build_gui(args):
 
         def closeEvent(self, e):
             if self.gen is not None:
-                r = QtW.QMessageBox.question(self, "TomoReveal", "A movie is still being made. Stop it and quit?")
+                r = gw.question(self, "TomoReveal", "A movie is still being made. Stop it and quit?", "Stop and quit", "Keep making it")
                 if r != QtW.QMessageBox.Yes:
                     e.ignore(); return
             if not self.project.confirm_discard("closing TomoReveal"):
@@ -2758,7 +3049,7 @@ def build_gui(args):
     setup_crash_log()
     from . import fonts
     fonts.warm()  # PLAN-3.7 13.2: the fonts of this computer, found in the background (cached in TomoReveal's folder)
-    win = Main(); win.show()
+    win = Main(); win.show(); QtC.QTimer.singleShot(300, win, libraries)
     if not getattr(args, "headless", False):
         win._hang_watch = start_hang_watch(win)
 

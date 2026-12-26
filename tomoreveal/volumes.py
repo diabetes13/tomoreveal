@@ -8,7 +8,7 @@ import threading
 
 import numpy as np
 
-from .common import PALETTE, UserError, label_dtype, read_json
+from .common import PALETTE, UserError, check_room, free_memory, label_dtype, read_json
 
 _VERSIONS = itertools.count(1)
 
@@ -33,13 +33,20 @@ def clean_labels(a, path):
 
 
 def load_volume(path):
+    """(voxels (z, y, x), voxel size along x in Å or None) of a file."""
+    a, vox, _sizes = read_volume(path)
+    return a, vox
+
+
+def read_volume(path):
+    """(voxels (z, y, x), voxel size along x or None, voxel sizes (x, y, z) or None when the file does not give all three)."""
     if not os.path.isfile(path):
         raise UserError(f"file not found: {path}")
     ext = os.path.splitext(path)[1].lower()
     if ext not in (".tif", ".tiff", ".mrc", ".rec", ".map", ".mrcs", ".st"):
         raise UserError(f"unsupported file type: {os.path.basename(path)} (use .mrc/.rec/.map/.tif or .ORSSession)")
     try:
-        a, vox = _read_volume(path, ext)
+        a, vox, sizes = _read_volume(path, ext)
     except (UserError, MemoryError):
         raise
     except Exception as exc:  # an empty, cut-off or text file: tifffile and mrcfile raise many kinds of error
@@ -48,29 +55,115 @@ def load_volume(path):
         raise UserError(f"{os.path.basename(path)} is empty, cut off or not a {kind} file, so it cannot be read. "
                         "Save or copy it again and add it once more.") from exc
     if a.ndim != 3:
-        raise UserError(f"{os.path.basename(path)}: expected a 3D volume, found shape {a.shape}")
+        raise UserError(f"{os.path.basename(path)} is not a 3D volume (its size is {' x '.join(map(str, a.shape[::-1]))}). Add the whole stack in one file.")
     if a.size == 0:
         raise UserError(f"{os.path.basename(path)} holds no voxels (its size is {' x '.join(map(str, a.shape[::-1]))}), "
                         "so it cannot be read. Save or copy it again and add it once more.")
-    return a, vox
+    return a, vox, sizes
 
 
 def _read_volume(path, ext):
+    # 2026-12-24: more than the free memory ended the window without a word (a small compressed .tif can unpack to 13 GB)
     if ext in (".tif", ".tiff"):
         import tifffile
+        with tifffile.TiffFile(path) as t:
+            check_room(os.path.basename(path), t.series[0].nbytes if t.series else 0, free=free_memory())
         a = tifffile.imread(path)
         if a.ndim == 3 and a.shape[-1] in (3, 4):
             raise UserError(f"{os.path.basename(path)} is a colour (RGB) image, not a 3D volume")
-        return a, None
+        return a, None, None
     import mrcfile
+    check_room(os.path.basename(path), os.path.getsize(path), free=free_memory())
     with mrcfile.open(path, permissive=True) as m:
         if m.data is None:  # permissive: a header that does not fit the file leaves no data
             raise ValueError("no data after the header")
-        vox = float(m.voxel_size.x); a = m.data  # read into memory once (no mmap: the file is closed, not locked)
+        sizes = mrc_sizes(m); a = mrc_voxels(m)  # read into memory once (no mmap: the file is closed, not locked)
+    if not a.flags["C_CONTIGUOUS"]:  # stored in another axis order: laid out slice by slice, as everything here reads it
+        check_room(os.path.basename(path), a.nbytes, free=free_memory()); a = np.ascontiguousarray(a)
     if not a.dtype.isnative:  # big-endian files: one copy in the computer's own byte order (3.7 2.1)
         a = a.astype(a.dtype.newbyteorder("="))
     a.flags.writeable = False  # no copy is made (3.7 2.1, R26), so nothing may write into it: the data stay as read
-    return a, (vox if np.isfinite(vox) and vox > 0 else None)
+    good = [np.isfinite(v) and v > 0 for v in sizes]
+    return a, (sizes[0] if good[0] else None), (sizes if all(good) else None)
+
+
+IMOD_STAMP, IMOD_SIGNED = 1146047817, 1  # words 39 and 40 of the header of a file written by IMOD
+
+
+def mrc_sizes(m):
+    """Voxel sizes (x, y, z) in Å of an open MRC file. (The header gives them along x, y and z, in any axis order.)"""
+    v = m.voxel_size
+    return float(v.x), float(v.y), float(v.z)
+
+
+def mrc_order(m):
+    """Which axis (1 = x, 2 = y, 3 = z) the columns, rows and sections of an open MRC file run along; a header that does
+    not say (zeros in old files) is the usual order."""
+    order = tuple(int(v) for v in (m.header.mapc, m.header.mapr, m.header.maps))
+    return order if sorted(order) == [1, 2, 3] else (1, 2, 3)
+
+
+def mrc_voxels(m):
+    """The voxels of an open MRC file as (z, y, x), whatever the axis order of the file, and with the bytes of older IMOD
+    files as 0 to 255. (24 Dec 2026: both were ignored: volumes came out turned, maps mirrored, grey values scrambled.)"""
+    a = m.data
+    if a is None:
+        return None
+    if a.dtype == np.int8:  # mode 0 is signed, except in IMOD files that do not have the flag for it
+        stamp, flags = np.frombuffer(m.header.tobytes(), m.header.nx.dtype, 2, 152)  # (in the file's own byte order)
+        if stamp == IMOD_STAMP and not flags & IMOD_SIGNED:
+            a = a.view(np.uint8)
+    order = mrc_order(m)
+    if a.ndim == 3 and order != (1, 2, 3):
+        stored = order[::-1]  # the axis of each direction of the array: sections, rows, columns
+        a = np.transpose(a, [stored.index(ax) for ax in (3, 2, 1)])
+    return a
+
+
+EQUAL_WITHIN, MOST_UNEQUAL = 0.01, 10.0  # sizes closer than this are rounding; further apart than this, a wrong header
+
+
+def equal_voxels(sizes):
+    """How much each direction (z, y, x) has to be drawn out so that voxels of these sizes (x, y, z) become cubes; None when
+    they are cubes already, or when the sizes cannot be right. (24 Dec 2026: only the size along x was read, so a volume of
+    10 x 10 x 30 Å voxels was drawn at a third of its height, with a scale bar that was wrong in z.)"""
+    if not sizes:
+        return None
+    lo, hi = min(sizes), max(sizes)
+    if hi <= lo * (1 + EQUAL_WITHIN) or hi > lo * MOST_UNEQUAL:
+        return None
+    return tuple(round(float(v) / lo, 6) for v in sizes[::-1])
+
+
+def equal_shape(shape, factors):
+    """Grid (nz, ny, nx) after to_equal."""
+    return tuple(max(1, int(round(n * f))) for n, f in zip(shape, factors)) if factors else tuple(shape)
+
+
+def to_equal(a, factors, smooth):
+    """The volume drawn out by factors (z, y, x), as a new compact array of the same type: values between two voxels are
+    mixed (smooth=True: tomograms, scores), or each new voxel takes the old one it lies in (labels)."""
+    new = equal_shape(a.shape, factors)
+    check_room("the volume with equal voxels", int(np.prod(new, dtype=np.int64)) * a.dtype.itemsize, free=free_memory())
+    for ax, n in enumerate(new):
+        was = a.shape[ax]
+        if n == was:
+            continue
+        at = (np.arange(n) + 0.5) * was / n  # the middle of each new voxel, in old voxels
+        if not smooth:
+            a = np.take(a, np.minimum(at.astype(int), was - 1), axis=ax); continue
+        at = np.clip(at - 0.5, 0, was - 1); i = at.astype(int); j = np.minimum(i + 1, was - 1)
+        kind = np.result_type(a.dtype, np.float32); w = (at - i).astype(kind)
+        out = np.empty([n if d == ax else s for d, s in enumerate(a.shape)], a.dtype)
+        for k in range(out.shape[0]):  # one slice at a time: no second copy as floats
+            if ax == 0:
+                v = a[i[k]] * (1 - w[k]) + a[j[k]] * w[k]
+            else:
+                ww = w[:, None] if ax == 1 else w
+                v = np.take(a[k], i, axis=ax - 1) * (1 - ww) + np.take(a[k], j, axis=ax - 1) * ww
+            out[k] = np.rint(v) if a.dtype.kind in "iu" else v
+        a = out
+    return np.ascontiguousarray(a)
 
 
 def looks_like_labels(a):
@@ -128,17 +221,20 @@ def regrid(a, shape, src, log=print):
                         f"{shape[2]} x {shape[1]} x {shape[0]}, and the proportions differ, so it is not the same volume.")
     from scipy.ndimage import zoom
     log(f"{src}: resampling {a.shape[::-1]} -> {tuple(shape)[::-1]} (same field of view at a different binning)")
-    out = zoom(a.astype(np.float32), fac, order=1)
+    # (grid_mode: voxel k of the smaller grid covers the voxels k fac .. (k + 1) fac - 1 of the larger one; without it the
+    # outer voxels were lined up instead, and structures away from the middle were drawn (fac - 1) / 2 voxels off)
+    out = zoom(a.astype(np.float32), fac, order=1, mode="nearest", grid_mode=True)
     res = np.zeros(shape, np.float32); sl = tuple(slice(0, min(o, t)) for o, t in zip(out.shape, shape)); res[sl] = out[sl]
     return res
 
 
 def write_mrc(path, arr, vox):
+    """vox: the voxel size in Å, or its sizes along x, y and z."""
     import mrcfile
     with mrcfile.new(path, overwrite=True) as m:
         m.set_data(arr)
         if vox:
-            m.voxel_size = (vox, vox, vox)
+            m.voxel_size = (vox, vox, vox) if np.isscalar(vox) else tuple(float(v) for v in vox)
 
 
 def sidecar_classes(path):
@@ -146,7 +242,12 @@ def sidecar_classes(path):
     for cand in (os.path.splitext(path)[0] + ".json", os.path.join(os.path.dirname(path), "classes.json")):
         if os.path.isfile(cand):
             try:
-                return {int(k): {kk: v[kk] for kk in ("name", "color") if kk in v} for k, v in read_json(cand).items()}
+                d = read_json(cand); out = {}
+                for k, v in d.items() if isinstance(d, dict) else ():  # {"1": "membrane"} is understood too; other entries are skipped
+                    if str(k).strip().isdigit() and isinstance(v, (str, dict)):
+                        v = {"name": v} if isinstance(v, str) else v
+                        out[int(k)] = {kk: str(v[kk]) for kk in ("name", "color") if isinstance(v.get(kk), (str, int, float))}
+                return out
             except Exception as exc:
                 print(f"  note: could not read {cand} ({exc})")
     return {}
@@ -235,6 +336,8 @@ def bin_volume(arr, b, average=False):
     nz, ny, nx = binned_shape(arr.shape, b)
     if not average:
         return np.ascontiguousarray(arr[:nz * b:b, :ny * b:b, :nx * b:b])
+    if min(arr.shape) < b:  # (thinner than one block: its last slices stand for the missing ones)
+        arr = np.pad(arr, [(0, max(0, b - n)) for n in arr.shape], mode="edge")
     out = np.zeros((nz, ny, nx), np.float32)
     for z in range(b):  # one slice of the block at a time: no float copy of the whole volume
         sub = arr[z:nz * b:b, :ny * b, :nx * b].astype(np.float32)
@@ -243,6 +346,27 @@ def bin_volume(arr, b, average=False):
     if arr.dtype.kind in "iu":
         info = np.iinfo(arr.dtype); out = np.clip(np.rint(out), info.min, info.max).astype(arr.dtype)
     return out
+
+
+def missing_voxels(a):
+    """How many voxels of a tomogram hold no number (NaN) or an infinite one."""
+    if a.dtype.kind != "f" or not a.size or np.isfinite(a.min()) and np.isfinite(a.max()):
+        return 0
+    return int(sum(a[z].size - np.count_nonzero(np.isfinite(a[z])) for z in range(a.shape[0])))
+
+
+def greys(v, lo, hi, invert=False):
+    """Grey levels (uint8) of tomogram values between lo and hi; voxels that hold no number are black."""
+    v = np.asarray(v); bad = ~np.isfinite(v) if v.dtype.kind == "f" else None
+    if bad is not None and bad.any():
+        v = np.where(bad, lo, v)
+    else:
+        bad = None
+    g = np.clip((v - lo) * (255.0 / (hi - lo)), 0, 255).astype(np.uint8)
+    g = 255 - g if invert else g
+    if bad is not None:
+        g[bad] = 0
+    return g
 
 
 class Dataset:
@@ -254,7 +378,10 @@ class Dataset:
         self.tomo = None; self.vox = None; self._shape = None
         self._tomo_vox = self._seg_vox = None  # each source's own voxel size: the tomogram's wins
         self.tomo_name = self.seg_name = ""; self.tomo_version = None
+        self.missing = 0  # voxels of the tomogram that hold no number (NaN, infinite): drawn black, left out of the contrast
         self.flip = ()  # axes of the volume shown flipped (3.5): a subset of "x", "y", "z"
+        self.stretch = None     # 24 Dec 2026: how much (z, y, x) are drawn out so that unequal voxels become cubes (equal_voxels)
+        self.file_sizes = None  # the voxel sizes (x, y, z) in Å in the files, when they are not the same
         self.classes, self.bbox, self.meshes, self.scores, self._comp, self._lev = {}, {}, {}, {}, {}, {}
         self._labels = {}      # structure id -> (label array of its source, label value)
         self._models = {}      # PLAN-3.7 14: structure id -> (cropped mask z, y, x; offset z, y, x; drawn mesh) of a model
@@ -283,7 +410,7 @@ class Dataset:
         the grid, the voxel size, the voxel count of each label structure, and about a million voxels of the tomogram and of
         each segmentation, taken as arr[::s, ::s, ::s] (nothing else is copied). The same voxels loaded again give the same
         answer. Thresholds and the flip are in the settings. Kept until the voxels or the flip change."""
-        key = (self.tomo_version, tuple(sorted({str(c["data"]) for c in self.classes.values()})), self.flip)
+        key = (self.tomo_version, tuple(sorted({str(c["data"]) for c in self.classes.values()})), self.flip, self.stretch)
         if self._fp is not None and self._fp[0] == key:
             return self._fp[1]
         counts = {c["key"]: c["voxels"] for c in self.classes.values() if c["kind"] == "label"}
@@ -305,13 +432,13 @@ class Dataset:
         self._tomo_vox = vox if arr is not None else None; self.vox = self._tomo_vox or self._seg_vox
         self.tomo_version = new_version() if arr is not None else None
         if arr is None:
-            self.tomo = None; self._lev = {}; self.tomo_name = ""
+            self.tomo = None; self._lev = {}; self.tomo_name = ""; self.missing = 0
             return
         # 3.6: whole numbers (8-, 16-, 32-bit) and float32 are kept as they are; only the slice drawn is converted.
         # An 8-bit 1.5 GB tomogram took 6 GB as float32.
         keep = (arr.dtype.kind in "iu" and arr.dtype.itemsize <= 4) or arr.dtype == np.float32
         self.tomo = arr if keep else np.asarray(arr, dtype=np.float32)
-        self._lev = {}; self.tomo_name = name
+        self._lev = {}; self.tomo_name = name; self.missing = missing_voxels(self.tomo)
 
     def has_seg(self):
         return bool(self.classes)
@@ -376,7 +503,7 @@ class Dataset:
         for src in sources:
             if src.get("version") is None:
                 src["version"] = new_version()
-            data = (src["version"], self.flip)
+            data = (src["version"], self.flip) + ((self.stretch,) if self.stretch else ())
             if src["kind"] == "model":  # PLAN-3.7 14: one structure, drawn from its own mesh, a cropped mask for the rest
                 if src.get("mask") is None:
                     continue
@@ -613,7 +740,9 @@ class Dataset:
         key = (float(p_lo), float(p_hi))
         if key not in self._lev:
             sub = self.tomo[::max(1, self.tomo.shape[0] // 32), ::4, ::4]
-            lo, hi = np.percentile(sub, key)
+            if self.missing:
+                sub = sub[np.isfinite(sub)]
+            lo, hi = np.percentile(sub, key) if sub.size else (0.0, 1.0)
             self._lev[key] = (float(lo), float(hi) if hi > lo else float(lo) + 1e-6)
         return self._lev[key]
 

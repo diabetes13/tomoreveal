@@ -81,7 +81,7 @@ class Block:
     def draw(self, img, x, y, fill, align="left", box_w=None, stroke=0, stroke_fill=None, shadow=None):
         """Draw onto the RGBA image img with the block's top left at (x, y); box_w: the width to align within.
         shadow: None or (opacity 0..1, blur px): a soft dark shadow under the text."""
-        from PIL import Image, ImageDraw, ImageFilter
+        from PIL import Image, ImageFilter
         if shadow:
             sh = Image.new("RGBA", img.size, (0, 0, 0, 0))
             off = max(1.0, self.px * 0.08)
@@ -124,4 +124,6 @@ class Block:
         ImageDraw.Draw(sub).text((pad, by), p["text"], font=p["font"], fill=fill, anchor="ls", **kw)
         sub = sub.transform(sub.size, Image.AFFINE, (1, k, -k * by, 0, 1, 0), resample=Image.BICUBIC)
         X, Y = int(math.floor(x - pad)), int(math.floor(base - by))
+        if -X >= w or -Y >= h:  # (wholly off the left or the top: nothing to draw, and Pillow raised an error)
+            return
         img.alpha_composite(sub, dest=(max(0, X), max(0, Y)), source=(max(0, -X), max(0, -Y)))

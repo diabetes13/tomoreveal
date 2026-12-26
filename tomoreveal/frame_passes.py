@@ -2,7 +2,7 @@
 depth range of the depth fade and the opacity of structures in single parts."""
 import numpy as np
 
-from .parts import chains_hidden_in, focus_box, goes_on, opacity_in, step_of
+from .parts import focus_box, goes_on, opacity_in, step_of
 
 
 OVERVIEW = "(overview)"  # the owner of the depth range after the flight back: the overview of the whole movie
@@ -41,13 +41,29 @@ def taken_back(frames):
     return out
 
 
+# what the passes over the frames add for a part: the frames a dissolve took back get it from the last one that stayed
+PASSES = ("vis", "near", "pop", "swq", "mch", "mfx", "mor", "mpl", "cuts", "cutq", "th", "crop", "om", "om2", "vgo", "ovp",
+          "ovpfrom", "ovpq")
+
+
+def dress_taken_back(frames):
+    """2026-12-24: a dissolve that overlaps the part before blends its last frames away; the passes see only the frames of the
+    movie, so hidden structures, cuts, objects gone ... were back in that picture."""
+    for run, stayed in taken_back(frames):
+        for f in run if stayed is not None else ():
+            for k in PASSES:
+                if k in stayed and k not in f:
+                    f[k] = stayed[k]
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # Effects in some parts only (3.5): part["look"] = {setting: value} overrides the Look step in that part. Missing (or
 # no part with one) = the Look step everywhere, as before. A change between parts is blended over LOOK_BLEND seconds.
 # ---------------------------------------------------------------------------------------------------------------
 def _part_styles():
-    from .look import LOOKS
-    return (("as in the Look step", None),) + tuple((t, d) for t, d in LOOKS if d != "tomogram")
+    """Every look a part may have; the old ones at the end (the window offers those only where they are in use)."""
+    from .look import LOOKS, OLD_LOOKS
+    return (("as in the Look step", None),) + tuple((t, d) for t, d in LOOKS + OLD_LOOKS if d != "tomogram")
 
 
 PART_LOOK = {  # setting -> choices (the first is "as in the Look step", stored by leaving the setting out)
@@ -245,7 +261,8 @@ def _range_of(fr, p, lo_, hi_):
     dvec = np.asarray(p["c"], float) - cpos; dvec /= np.linalg.norm(dvec) or 1.0
     corners = np.array([[x, y, z] for x in (lo_[0], hi_[0]) for y in (lo_[1], hi_[1]) for z in (lo_[2], hi_[2])])
     dd = (corners - cpos) @ dvec
-    return (float(max(1e-3, dd.min())), float(max(dd.max(), dd.min() + 1)))
+    near = max(1e-3, dd.min())  # (everything behind the camera: a range all the same, 2026-12-24)
+    return (float(near), float(max(dd.max(), dd.min() + 1, near)))
 
 
 def _between(ra, rb, q):
@@ -268,6 +285,33 @@ def ramp(target, n):
     return (c[lo + n] - c[lo]) / n
 
 
+def keep_side_slice(frames):
+    """After a slide along X, Y or an angle, a slice that fades out stays where it stood until it is gone. (25 Dec 2026:
+    it jumped to the flat slice for the fade, a flash across the whole picture.) A slice that stays shown is the next
+    part's own, as before."""
+    for i in range(1, len(frames)):
+        last, f = frames[i - 1], frames[i]
+        if not last.get("ax") or f.get("ax") or f.get("card") or last.get("card") or f.get("blend"):
+            continue
+        j = i; shown = float(last.get("slice", 0) or 0)
+        while j < len(frames) and not frames[j].get("ax") and not frames[j].get("card") and not frames[j].get("blend") \
+                and frames[j].get("cut") == "all" and 0.0 < float(frames[j].get("slice", 0) or 0) <= shown + 1e-9:
+            shown = float(frames[j]["slice"]); j += 1
+        if j > i and j < len(frames) and float(frames[j].get("slice", 0) or 0) == 0.0:
+            for g in frames[i:j]:
+                g.update({q: last[q] for q in ("ax", "ak", "an") if last.get(q) is not None})
+
+
+def ramp_apart(target, n, frames):
+    """`ramp`, but never across the start of a dissolve or a fade through black or white: those show two whole pictures,
+    and each keeps what it shows (25 Dec 2026: on the way out of a zoomed-in model the hidden segmentation came up
+    round the model, in the picture that was leaving)."""
+    starts = [i for i, f in enumerate(frames) if i and f.get("blend") and not frames[i - 1].get("blend")]
+    if not starts:
+        return ramp(target, n)
+    return np.concatenate([ramp(t, n) for t in np.split(target, starts) if len(t)])
+
+
 def part_opacity(spec, frames, fps, fade):
     """2026-12-13: frames get "pop" = {structure key: 0..1}, the share of a structure's opacity in the movie that it
     has in this frame, when some part sets one (`part["opacity"]`). It changes over `fade` seconds around a part
@@ -285,7 +329,7 @@ def part_opacity(spec, frames, fps, fade):
             o = own.get(f.get("part"), {})
             target[i] = [o.get(k, 1.0) for k in keys]
         prev = target[i]
-    target = ramp(target, max(1, int(round(fade * fps))))
+    target = ramp_apart(target, max(1, int(round(fade * fps))), frames)
     for f, row in zip(frames, target):
         v = {k: round(float(q), 4) for k, q in zip(keys, row) if q < 0.9999}
         if v:

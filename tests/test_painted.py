@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 import tomoreveal as tr
-from tomoreveal import look as lk, paint, shading as sh
+from tomoreveal import colour_families as cf, look as lk, paint, shading as sh
 from tomoreveal.common import hex2rgb
 from test_surface_styles import _frame, _ids, _keys
 
@@ -48,11 +48,11 @@ def test_painted_is_a_look_made_only_of_settings():
 
 def test_watercolour_keeps_the_hue_and_softens_the_colour():
     for c in ((0.9, 0.1, 0.1), (0.1, 0.6, 0.2), (0.2, 0.3, 0.9), (0.05, 0.05, 0.3), (0.95, 0.9, 0.3)):
-        w = lk.watercolour(c)
+        w = cf.watercolour(c)
         h0, l0, s0 = colorsys.rgb_to_hls(*c); h1, l1, s1 = colorsys.rgb_to_hls(*w)
         assert min(abs(h0 - h1), 1 - abs(h0 - h1)) < 0.01
         assert 0.5 <= s1 <= 0.72 and 0.58 <= l1 <= 0.82, (c, w)
-    g = lk.watercolour((0.5, 0.5, 0.5)); assert colorsys.rgb_to_hls(*g)[2] < 0.05  # grey stays grey
+    g = cf.watercolour((0.5, 0.5, 0.5)); assert colorsys.rgb_to_hls(*g)[2] < 0.05  # grey stays grey
 
 
 def test_shadows_are_cooler_with_a_shadow_colour(studio):
@@ -120,15 +120,15 @@ def test_flickering_paint_follows_the_renderers_clock(studio):
 def test_group_automatically_and_by_hand(studio):
     ds = studio.ds; keys = _keys(ds)
     spec = tr.default_spec(ds); lk.apply_look(spec, "painted")
-    lk.group_families(spec, ds)
-    fam = lk.family_of(spec, keys["membrane"]); assert fam == "membranes"
-    assert lk.family_of(spec, keys["filaments"]) == "filaments"
-    assert lk.family_of(spec, keys["vesicles"]) == "vesicles and organelles"
-    lk.set_family(spec, keys["vesicles"], "filaments")  # by hand
-    lk.group_families(spec, ds)
-    assert lk.family_of(spec, keys["vesicles"]) == "filaments"
-    lk.set_family(spec, keys["filaments"], None)
-    assert lk.family_of(spec, keys["filaments"]) is None
+    cf.group_families(spec, ds)
+    fam = cf.family_of(spec, keys["membrane"]); assert fam == "membranes"
+    assert cf.family_of(spec, keys["filaments"]) == "filaments"
+    assert cf.family_of(spec, keys["vesicles"]) == "vesicles and organelles"
+    cf.set_family(spec, keys["vesicles"], "filaments")  # by hand
+    cf.group_families(spec, ds)
+    assert cf.family_of(spec, keys["vesicles"]) == "filaments"
+    cf.set_family(spec, keys["filaments"], None)
+    assert cf.family_of(spec, keys["filaments"]) is None
     L = lk.style35(spec)  # a structure in a family is pulled towards the family's hue
     ids = _ids(ds); hue = L["families"]["membranes"]["hue"] / 360.0
     c = lk.look_appearance(spec, ds, L, ids["membrane"])[0]; own = hex2rgb(ds.classes[ids["membrane"]]["color"])

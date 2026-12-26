@@ -10,6 +10,7 @@ from tomoreveal import models as M, orient, render_markers as RM
 from tomoreveal import storyboard as sb
 from test_models import pdb, studio_with_model, write_pdb  # noqa: F401 (fixtures)
 from test_tidy_panels import pump, window  # noqa: F401 (fixture)
+from waiting import wait_for_job
 
 pytest.importorskip("gemmi")
 
@@ -77,7 +78,7 @@ def test_the_marker_row_and_put_it_where_i_click(window, pdb, monkeypatch):
 
     def wait():
         if win.worker is not None and win.worker.isRunning():
-            loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit); loop.exec()
+            wait_for_job(win.worker)
         pump(app, 30)
     win.show_step(win.STEP_MOVIE); pump(app)
     win.models_box.add_btn.click(); wait()

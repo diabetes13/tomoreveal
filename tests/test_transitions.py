@@ -5,6 +5,7 @@ import pytest
 import tomoreveal as tr
 from tomoreveal import storyboard as sb
 from tomoreveal import transitions
+from waiting import wait_for_job
 
 
 def campos(p, fr):
@@ -133,7 +134,7 @@ def test_drag_the_end_of_a_transition_on_the_timeline(tmp_path, demo, needs_3d):
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True)); win.resize(1400, 900)
     errs = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errs.append(v)
     try:
-        loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+        win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
         for _ in range(30):
             app.processEvents()
         win.spec["shots"].append(sb.new_part("focus", target={"class": win.st.ds.key_of(2)}, caption="v"))

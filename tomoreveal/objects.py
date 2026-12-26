@@ -7,7 +7,8 @@ part["object_move"] = {"items": [{"structure": key, "component": int or None}],
                        "cut": None or {"normal": [x, y, z]} (a plane through the centre, fixed to the objects; what lies
                               on the side the normal points to stays), "ease": "gentle" / "steady"}
 Frames of that part (and, after a Turn, the frames that follow until another part moves the same objects) get
-"om" = {"items": [[key, component]], "R": 3x3 rotation, "c": centre, "cut": normal or None}.
+"om" = {"items": [[key, component]], "R": 3x3 rotation, "c": centre, "cut": normal or None}. When objects of earlier parts
+are still held while others move, "om2" lists their moves (2026-12-24; `moves_in` gives them all).
 
 After PLAN-3.7 (11.5): kind "lift" (the objects rise by "height" × their own height, turn by "angle" about Z while up,
 and come down again when "back"; "shadow": a soft shadow on the slice below them) adds "t" = [0, 0, dz] and "shadow"
@@ -21,7 +22,6 @@ unless "back" (default off for a fade).
 part["go"] = "fade" (missing: as always) / "shrink" / "sink" / "pop": how the structures the part hides go (and come
 back); frames get "vgo" = {key: style} where a structure is on its way, only when some part chooses other than fade.
 """
-import math
 
 import numpy as np
 
@@ -76,7 +76,9 @@ def lift_explode(om, u):
     if om["back"]:
         out *= 1.0 - smooth01(min(1.0, max(0.0, (u - (1.0 - go)) / go)))
         turn = smooth01(min(1.0, max(0.0, (u - go) / max(1e-9, 1.0 - 2 * go))))
-    else:
+        if abs((float(om["angle"]) + 180.0) % 360.0 - 180.0) > 0.5:  # not whole turns: it turns back on its way down
+            turn *= 1.0 - smooth01(min(1.0, max(0.0, (u - (1.0 - go)) / go)))  # (25 Dec 2026: it landed turned, then
+    else:                                                                      # jumped to how it stood)
         turn = smooth01(min(1.0, max(0.0, (u - go) / max(1e-9, 1.0 - go))))
     return out, turn
 
@@ -150,7 +152,8 @@ def frame_moves(spec, ds, frames):
     where = {}
     for i, f in enumerate(frames):
         where.setdefault(f.get("part"), []).append(i)
-    for pid, om in moves:
+    own, held = {}, [(0, [])]  # frame -> the move of its own part; (from this frame on, the ended moves that stay)
+    for pid, om in sorted(moves, key=lambda m: (where.get(m[0]) or [len(frames)])[0]):
         idx = where.get(pid) or []
         m = [i for i in idx if frames[i].get("phase") == "main"]
         if not m:
@@ -169,10 +172,8 @@ def frame_moves(spec, ds, frames):
             lo, hi = ds.targets_box({"items": [{"structure": k, "component": comp} for k, comp in om["items"]]}, pad=False)
             rise = om["height"] * (float(hi[2]) - float(lo[2]) + 1.0)
 
-        def put(i, u):
-            R = rot(u)
-            f = frames[i]["om"] = {"items": items, "R": np.round(R, 6).tolist(), "c": [round(float(v), 3) for v in c],
-                                   "cut": cut}
+        def at(u):
+            f = {"items": items, "R": np.round(rot(u), 6).tolist(), "c": [round(float(v), 3) for v in c], "cut": cut}
             if kind == "lift":
                 up = lift_explode(om, u)[0]
                 f["t"] = [0.0, 0.0, round(rise * up, 3)]
@@ -182,30 +183,51 @@ def frame_moves(spec, ds, frames):
                 f["ex"] = {"a": round(lift_explode(om, u)[0], 5), "far": om["far"]}
             elif kind == "fade":
                 f["fade"] = round(faded(om, u), 5)
+            return f
         part, L = by_id[pid], len(m)  # (a piece of a split part plays its stretch of the move, review 2026-12-09)
         u0, u1 = span_u(part, 0, L), span_u(part, L - 1, L)
         for i in idx:
-            put(i, u0 if i < a else u1 if i >= b else span_u(part, m.index(i), L))
-        if stays(om):  # it stays turned (up, apart) until another part moves the same objects
-            keys = {(k, comp) for k, comp in om["items"]}
-            for i in range(idx[-1] + 1, len(frames)):
-                o = frames[i].get("om")
-                if o is not None and keys & {(k, comp) for k, comp in o["items"]}:
-                    break
-                if o is None:
-                    put(i, u1)
+            own[i] = at(u0 if i < a else u1 if i >= b else span_u(part, i - a, L))
+        rest = _still_held(held[-1][1], om["items"])
+        held.append((idx[0], rest))
+        held.append((idx[-1] + 1, rest + ([at(u1)] if stays(om) else [])))  # it stays turned (up, apart, gone)
+    j = 0
+    for i, f in enumerate(frames):
+        while j + 1 < len(held) and held[j + 1][0] <= i:
+            j += 1
+        oms = held[j][1] + ([own[i]] if i in own else [])
+        if oms:
+            f["om"] = oms[-1]
+            if len(oms) > 1:
+                f["om2"] = oms[:-1]
+
+
+def _still_held(held, items):
+    """The ended moves that go on being held while a part moves `items` (2026-12-24: every other object used to jump back):
+    a move without the objects that move now. One that is gone stays gone when its whole structure moves."""
+    now = set(items); whole = {k for k, comp in items if comp is None}; out = []
+    for om in held:
+        left = [[k, comp] for k, comp in om["items"] if (k, comp) not in now and (k not in whole or float(om.get("fade") or 0) > 0)]
+        if left:
+            out.append(om if len(left) == len(om["items"]) else dict(om, items=left))
+    return out
+
+
+def moves_in(s):
+    """Every object move of frame s: the ended ones that are held ("om2"), then the newest ("om")."""
+    return [om for om in list((s or {}).get("om2") or []) + [(s or {}).get("om")] if om]
 
 
 def moved_point(s, anc, xyz):
     """11.3: where a point pinned to an object is in frame s (the object may be turning); anc: {"structure",
     "component"}."""
-    om = (s or {}).get("om")
-    if not om or xyz is None or not isinstance(anc, dict) or anc.get("structure") is None:
+    if xyz is None or not isinstance(anc, dict) or anc.get("structure") is None:
         return xyz
-    for k, comp in om["items"]:
-        if k == anc["structure"] and (comp is None or comp == anc.get("component")):
-            R, c = np.asarray(om["R"], float), np.asarray(om["c"], float)
-            return [float(v) for v in R @ (np.asarray(xyz, float) - c) + c + np.asarray(om.get("t") or [0, 0, 0], float)]
+    for om in reversed(moves_in(s)):  # (the newest first)
+        for k, comp in om["items"]:
+            if k == anc["structure"] and (comp is None or comp == anc.get("component")):
+                R, c = np.asarray(om["R"], float), np.asarray(om["c"], float)
+                return [float(v) for v in R @ (np.asarray(xyz, float) - c) + c + np.asarray(om.get("t") or [0, 0, 0], float)]
     return xyz
 
 

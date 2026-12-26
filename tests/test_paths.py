@@ -8,6 +8,7 @@ import tomoreveal as tr
 from tomoreveal import paths
 from tomoreveal import storyboard as sb
 from tomoreveal.volumes import Dataset
+from waiting import wait_for_job
 
 
 @pytest.fixture(scope="module")
@@ -108,9 +109,9 @@ def test_window_path_parts(tmp_path, demo):
     def settle():
         for _ in range(3):
             if win.worker is not None and win.worker.isRunning():
-                loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit); loop.exec()
+                wait_for_job(win.worker)
             if win._path_worker is not None and win._path_worker.isRunning():
-                loop = QtCore.QEventLoop(); win._path_worker.finished.connect(loop.quit); loop.exec()
+                wait_for_job(win._path_worker)
             for _ in range(30):
                 app.processEvents()
     try:

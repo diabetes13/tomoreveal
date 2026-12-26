@@ -14,14 +14,13 @@ chooses the data, opening the Look step the look).
 
 The pages are made once. A page's body is filled by its owner (PartsPanel fills the part form, the structures grid
 fills the structure box) and updated in place on a commit, as before (no rebuild on every edit)."""
-from PySide6 import QtCore as QtC
 from PySide6 import QtWidgets as QtW
 
 from .gui_theme import DIM
 
 
 def _scrolled(w):
-    s = QtW.QScrollArea(); s.setWidgetResizable(True); s.setFrameShape(QtW.QFrame.NoFrame); s.setWidget(w)
+    s = QtW.QScrollArea(); s.setWidgetResizable(True); s.setFrameShape(QtW.QFrame.NoFrame); s.setWidget(w); w.setAutoFillBackground(False)
     return s
 
 
@@ -32,18 +31,18 @@ class Inspector(QtW.QStackedWidget):
         super().__init__(); self.win = win; self.setObjectName("inspector"); self.pages = {}
         self.setVisible(False)
         for key in self.PAGES:
-            page = QtW.QWidget(); v = QtW.QVBoxLayout(page); v.setContentsMargins(6, 6, 6, 6); v.setSpacing(6)
+            page = QtW.QWidget(); v = QtW.QVBoxLayout(page); v.setContentsMargins(10, 12, 6, 12); v.setSpacing(6)
             head = QtW.QLabel(""); head.setObjectName("inspector_title"); head.setWordWrap(True)
-            f = head.font(); f.setBold(True); f.setPointSizeF(f.pointSizeF() * 1.1); head.setFont(f)
+            f = head.font(); f.setBold(True); f.setPointSizeF(f.pointSizeF() * 1.25); head.setFont(f)
             sub = QtW.QLabel(""); sub.setStyleSheet(DIM); sub.setWordWrap(True)
             body = QtW.QWidget(); bl = QtW.QVBoxLayout(body); bl.setContentsMargins(0, 0, 0, 0)
-            v.addWidget(head); v.addWidget(sub); v.addWidget(body); v.addStretch(1)
+            v.addWidget(head); v.addWidget(sub); v.addWidget(body); v.addWidget(win.levels.note(key)); v.addStretch(1)
             self.addWidget(_scrolled(page)); self.pages[key] = dict(page=page, head=head, sub=sub, body=body, lay=bl)
         self.pages["data"]["head"].setText("The data")
         self.pages["data"]["sub"].setText("For the tomogram and the segmentation together. Your files are never changed.")
         self.pages["look"]["head"].setText("The look")
         self.pages["look"]["sub"].setText("For the whole movie. A part can have a look of its own: select it, then "
-                                          "Look and effects in this part.")
+                                          "Look and effects in this part (Advanced).")
         self.pages["make"]["head"].setText("Make movie")
         self.pages["make"]["sub"].setText("Check the list, then press Make movie. The window stays usable while it is made.")
         self.pages["clip"]["head"].setText("✂ Whole movie (clip box)")
@@ -71,10 +70,10 @@ class Inspector(QtW.QStackedWidget):
         """Show the page of what is selected now, or hide the pane. The inspector takes its width from the picture,
         never from the left panel."""
         w = self.win
-        if w.spec is not None and w.slices_shown():
+        if w.spec is not None and w.steps.currentIndex() == w.STEP_MAKE:  # the Make movie button is always there (2026-12-23:
+            key = "make"                                                  # also while the slices are shown)
+        elif w.spec is not None and w.slices_shown():
             key = "slices"
-        elif w.spec is not None and w.steps.currentIndex() == w.STEP_MAKE:  # the Make movie button is always there
-            key = "make"
         else:  # a part, a structure and a file may all be selected: the one chosen last
             data = w.steps.currentIndex() == w.STEP_DATA
             have = [k for k, on in (("file", data and getattr(w, "selected_file", None) is not None),
@@ -87,6 +86,8 @@ class Inspector(QtW.QStackedWidget):
                                     ("label", w.steps.currentIndex() == w.STEP_LABELS and getattr(w, "selected_label", None) is not None)) if on and w.spec is not None]  # something selected before the step's page
             key = getattr(w, "_insp_last", "part") if getattr(w, "_insp_last", "part") in have else (have[0] if have else None)
         was = self.current()
+        if key is not None:
+            w.levels.sync_note(key)  # (another part, structure or label on the same page)
         if key == was:
             return
         sizes = w.hsplit.sizes()

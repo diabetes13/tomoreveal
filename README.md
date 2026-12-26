@@ -142,6 +142,7 @@ The window leads from your files to a finished movie in six steps, but it never 
 - **The settings** of what you selected are on the right: a part, a structure, a file, a label, the look, or Make movie. When nothing is selected, the picture takes the room.
 - **The timeline** runs along the bottom.
 - Messages appear for a moment at the bottom of the picture, some with a button such as **Play**. While a click in the picture chooses something (a structure for a close-up, points of a path), a banner at the top of the picture says so; Esc ends it.
+- **Advanced** at the top right shows every option of the window. Without it you see the options most movies need, and those you changed; a line at the foot of each page says how many more there are. If an option in this guide is not where it says, switch **Advanced** on, or look for it with **Search** (Ctrl+F), which finds it either way.
 - **Edit ▸ Undo** (Ctrl+Z) undoes any change: a part, a structure, the look, a label or the view. **Make movie** at the top right goes to the last step.
 
 The short way: drop your files on the window, press **Play** to see the default movie, then **Make movie**.
@@ -183,7 +184,7 @@ TomoReveal recognises each dropped file by its content. To choose yourself, use 
 
 Large tomograms and sessions can take a minute to load. While they load, the picture shows a turning shape with **Cancel**, and the Data step says what is happening: each file with its size and time, then each surface ("building surfaces 3/15: Capsid"), and a note when a file is on a slow drive. Surfaces are kept on disk in TomoReveal's own folder (up to 5 GB, never next to your data), so opening the same data again is much faster.
 
-**Size: full / half / quarter** (the settings of the data, on the right in the Data step) shows the tomogram and segmentation at half or a quarter size in each direction: about 8 or 64 times lighter and faster, for very large files. Arrows, frames, slice numbers and close-ups move along, and the choice is saved with the project.
+**Size: full / half / quarter** (the settings of the data, on the right in the Data step) shows the tomogram and segmentation at half or a quarter size in each direction: about 8 or 64 times lighter and faster, for very large files. Everything you placed (arrows, frames, cuts, the clip box, models, slice numbers, close-ups) moves along, Undo goes on, and back at full size it is as it was. The choice is saved with the project.
 
 ![The Data step: the files on the left, the settings of the data on the right](docs/images/03-data.png)
 
@@ -209,7 +210,7 @@ A **clip** is a finished piece of video. **Right-click a part on the timeline �
 
 **Parts to reuse in another project.** **Right-click a part ▸ Export parts…** saves that part, or a stretch of parts, to a `.trparts` file with the arrows and text shown in them, their cuts and models, and (if you tick it) the movie's look; card pictures go into a folder beside it. **File ▸ Import parts…** (or drop the file on the window) puts them after the part under the playhead, as one Undo step. When something differs, a dialog asks: which structure here stands for each one in the file (matched by name or colour first; **Leave out** skips it), where positions go (**Same voxels**, **Scale to this tomogram**, or **Relative to the clip box**), and whose look to keep.
 
-**+ Add a part ▸ Video clip…** puts a clip, or any other movie file, into this movie after the part under the playhead.
+**+ Add part ▸ Video clip…** puts a clip, or any other movie file, into this movie after the part under the playhead.
 - It plays at its own speed. **Use from / to** (or drag the yellow ends of its block on the timeline) plays a stretch of it; Split cuts it in two.
 - **Fit** shows the whole clip, with bands in the background colour when its shape differs; **fill** leaves no bands and cuts off its edges.
 - **Labels**: this movie's legend, scale bar, slice number and captions are hidden over it (it has its own), unless you choose to show them. Your arrows and text can be put on top.
@@ -220,20 +221,20 @@ A **clip** is a finished piece of video. **Right-click a part on the timeline �
 
 #### Models
 
-**Data step ▸ Models ▸ + Add model…** opens a model file you have: an atomic model (`.pdb`, `.cif`), a density map (`.map`, `.mrc`, `.ccp4`, `.map.gz`, for example from EMDB) or a mesh (`.obj`, `.stl`, `.ply`, `.vtk`, for example a surface saved from ChimeraX). The file can be anywhere on your computer and needs no coordinates: its size is in the file (Å in a PDB or mmCIF file, the pixel size in a map's header), and TomoReveal scales it to the tomogram's voxel size. Then **click the segmented object it belongs to** (a ribosome, a membrane protein): TomoReveal turns and moves the structure until it fills that object best, by shape (Shift-click: its middle just goes to the spot; Esc: it stays in the middle of the volume). Its settings then say how well it matches and whether the sizes differ ("The structure is 180 nm long, the object 92 nm"), and offer **Fit 1 / 2 / 3** (the best different ways it fits: a small or blurry blob can fit two ways round), **End for end**, **Fit again**, and the typed **Position** and **Rotation** and **Turn with the mouse** to move it by hand. When the object is much longer than the structure (a membrane, a long fibre), it is fitted near your click. **Stand on a surface…** (the model's axis along the surface's outward direction, for a membrane protein) and **Lay along a filament…** are other ways to place it. **Put it where I click…** just puts its middle at the spot you click.
+**Movie step ▸ Models ▸ + Add model…** opens a model file you have: an atomic model (`.pdb`, `.cif`), a density map (`.map`, `.mrc`, `.ccp4`, `.map.gz`, for example from EMDB) or a mesh (`.glb`, `.obj`, `.stl`, `.ply`, `.vtk`, for example a scene or surface saved from ChimeraX). The file can be anywhere on your computer and needs no coordinates: its size is in the file (Å in a PDB or mmCIF file, the pixel size in a map's header), and TomoReveal scales it to the tomogram's voxel size. Then **click the segmented object it belongs to** (a ribosome, a membrane protein): TomoReveal turns and moves the structure until it fills that object best, by shape (Shift-click: its middle just goes to the spot; Esc: it stays in the middle of the volume). Its settings then say how well it matches and whether the sizes differ ("The structure is 180 nm long, the object 92 nm"), and offer **Fit 1 / 2 / 3** (the best different ways it fits: a small or blurry blob can fit two ways round), **End for end**, **Fit again**, and the typed **Position** and **Rotation** and **Turn with the mouse** to move it by hand. When the object is much longer than the structure (a membrane, a long fibre), it is fitted near your click. **Stand on a surface…** (the model's axis along the surface's outward direction, for a membrane protein) and **Lay along a filament…** are other ways to place it. **Put it where I click…** just puts its middle at the spot you click.
 
 **Colours** of an atomic model, as in ChimeraX: one colour, by chain, by polymer (chains with the same sequence), a rainbow from each chain's start to its end, by element, by B-factor or by hydrophobicity. **Chains**: tick chains to highlight them (the others are greyed or hidden) and type a name for a chain ("FlaB1"); **List the chains in the legend** then shows a row per chain (or polymer) in its colour with those names. Highlights and colours also apply to the close-up look (cartoon, sticks, fine surface).
 
 **A scene from ChimeraX (`.glb`)**: **Models ▸ From ChimeraX…** shows how, step by step: set the model up in ChimeraX the way you want it (colours, threshold, cartoon or surface, Segger regions), copy the command it offers (`save ~/Desktop/name.glb center false`, or one that first shows a structure as a cartoon or a surface) into ChimeraX's command line, then choose the file it saved. TomoReveal names each piece after its ChimeraX model ("upper arch", "OMCC") and says what it found: how many pieces and how big, and, with a command to copy, when a structure was saved with every atom as a ball (heavy and grainy) or everything is one colour. TomoReveal reads it in Å, as saved, so its size is right; it splits it into **pieces** by colour (a chain, a domain or a region each keeps its own), draws it in the file's colours (or one colour, or a colour per piece), and the Chains table becomes a Pieces table: tick pieces to highlight them, name them, list them in the legend. A heavy file (more than 1.5 million triangles) is drawn from a lighter copy away from its close-up; **Close up ▸ full detail** draws all of it once you come close. **Same place as** puts it where the PDB it shows is (both are lined up by their middles) and says whether their sizes agree ("It is 83 nm long, the other 83 nm: the same size"). Show the PDB in no part, or as a box, and the `.glb` in the close-up.
 
-**Where it is left out** (in the model's settings, under **In which parts of the movie**): in the parts the model is not in, **a box** its size and turn (see-through, edges drawn, in the model's colour), **the box's edges**, **a dot** at its middle (for a model much smaller than the picture) or **nothing** marks where it is, so the segmentation gives the whole cell and the box says where the model sits until the camera flies in (+ Add a part ▸ Close-up ▸ zoom in to the model). The marker fades as the model fades in. New models start with a box; models in older projects with nothing.
+**Where it is left out** (in the model's settings, under **In which parts of the movie**): in the parts the model is not in, **a box** its size and turn (see-through, edges drawn, in the model's colour), **the box's edges**, **a dot** at its middle (for a model much smaller than the picture) or **nothing** marks where it is, so the segmentation gives the whole cell and the box says where the model sits until the camera flies in (+ Add part ▸ Close-up ▸ zoom in to the model). The marker fades as the model fades in. New models start with a box; models in older projects with nothing.
 
 In the close-up that zooms in to a model, **How** (under **Turns into**) chooses how the segmentation under it turns into the model: **Cross-fade** (one fades out as the other fades in), **Sharpen** (the segmentation becomes the model blurred to the tomogram's detail, which then sharpens) or **Ghost** (the segmentation stays around the model, see-through).
 
 - A model is shown like a structure: a row in the Structures step and the legend, an eye per part, close-ups, arrows, cuts, turning objects and the surface styles all work with it.
 - It is drawn from its own surface, made at its own resolution in Å and scaled with the tomogram's voxel size, so its detail is kept even when the tomogram has 10–20 Å voxels.
 - **Shown in** (in its Model settings) chooses the parts of the movie it is in: untick a part to leave it out there (the same as its eye in that part).
-- Its settings (Structures step, select it ▸ **Model**): **Draw as** a molecular surface at a resolution (8 Å by default; 15–20 Å looks like a tomogram's density), a backbone tube or atoms as balls (atomic models); **Contour** (maps); **Colours**: one colour or by chain; **Place by a click…** with the axis that points up and a turn about it; **Position** (voxels) and **Rotation** (degrees) typed.
+- Its settings (click it in the Models list or in the Structures step): **Draw as** a molecular surface at a resolution (2 Å for a new model, drawn that finely where the camera is close; 15–20 Å looks like a tomogram's density), a backbone tube or atoms as balls (atomic models); **Contour** (maps); **Colours**: one colour or by chain; **Place by a click…** with the axis that points up and a turn about it; **Position** (voxels) and **Rotation** (degrees) typed.
 - **Flip** and **Open at** (Data step) move the model with the tomogram. A flip mirrors where it is, never the model itself, so a protein keeps its hand.
 - The project keeps the model's path, not its data; a moved file is found again like the data files. The methods file names the model file and how it was drawn and placed.
 
@@ -256,7 +257,7 @@ The **Structures** step lists the structures with the names and colours that are
   - **Surface**: **Smoother surface**: off, a little, more or much takes away the bumps a segmentation leaves (**Smoothing steps**, folded under it, sets how round it is; 0 shows the raw voxel steps). **Flat sheet, even thickness** draws a membrane as a smooth sheet of the thickness measured in the segmentation (or one you type), with holes and breaks up to the **Fill gaps** size bridged. It is a model of the membrane, not the segmentation as it is: use the other levels to show what was segmented. A flat sheet takes a while on large membranes: the settings show its progress, the time so far and **Cancel**, and you can keep working meanwhile. If it may need more memory than your computer has free, TomoReveal offers to make it at half size first. **Flatness: less** keeps membranes that run 2 to 4 voxels apart as two sheets. **Remove specks smaller than** a number of voxels leaves out small separate bits of a noisy segmentation. **Detail**: full, or half (about 4 times fewer triangles, so large structures draw much faster).
   - **Style**: Normal, Outlined (flat colour with dark outlines; called Cartoon in earlier versions), Dots, Glossy (shiny, metallic or glass), the mesh styles, or **Shiny material** (its own plastic, jelly, pearl or metal, with the Shiny look). **Apply to all** gives every structure this style.
     - **Mesh** draws the surface's triangles as lines, so you see what is inside; **Mesh over surface** puts the lines over a see-through surface; **Square mesh** draws lines where the surface crosses evenly spaced planes along X, Y and Z. Set the line width, the line colour and the spacing (**auto** is about a twelfth of a typical object). Lines on the far side, and on the inner wall of hollow objects such as vesicles, are left out, so a mesh still reads as a solid shape. Mesh styles have no soft shadows and no outline.
-    - **Colour by** a measurement: **height** (Z), **distance to** another structure (within a number of nm, measured to its nearest surface), **curvature**, or the **size of each object** (diameter or volume). Choose the colour ramp (viridis, cividis or magma) and reverse it if you like. A **colour key** (Labels step) shows what the colours mean, with units, and the methods file says it too.
+    - **Colour by** a measurement: **height** (Z), **distance to** another structure (within a number of nm, measured to its nearest surface), **curvature**, or the **size of each object** (its length along its own long axis, or its segmented volume: for a hollow vesicle, its wall). Choose the colour ramp (viridis, cividis or magma) and reverse it if you like. A **colour key** (Labels step) shows what the colours mean, with units, and the methods file says it too.
     - A part can give a structure a style of its own (a part's settings ▸ **Look and effects in this part** ▸ **Style of**), for example a mesh in one close-up only; it blends in at the part's start.
   - **In the look**: **Treat as membrane** (see-through with the glass looks), and whether it has soft shadows and an outline.
 - Right-click a row for Settings, Add close-up and Choose colour, and:
@@ -276,7 +277,7 @@ Structures that are hidden in Dragonfly, and the background, are listed in grey 
 
 #### Cuts
 
-Under the structures, **Cuts** lists what cuts the picture. The first line is **The whole tomogram (clip box)**, the clip box of the Data step (click it to go there). **+ Add cut** adds a **box**, a **plane**, a **slab** (a thick plane) or a **wedge**; click a cut for its settings on the right:
+In the **Movie** step, under the parts, **Cuts** lists what cuts the picture. The first line is **Whole movie (clip box)**; click it for its settings on the right. **+ Add cut** adds a **Box**, **Half: cut away one side**, a **Thin slab** or a **Wedge: cut open a corner**; click a cut for its settings on the right (the plane and slab rows below are for cuts from older projects):
 
 - **Cuts**: **Everything (all structures and the slice)**, or tick the structures it cuts (and **the slice**); the others stay whole. So the outer membrane can be cut open while the proteins inside stay whole.
 - **Keep**: what stays: inside the box or outside it (a hole); the side a plane faces or the other side; inside a slab or outside it; everything but the wedge (cut away) or only the wedge.
@@ -286,34 +287,33 @@ Under the structures, **Cuts** lists what cuts the picture. The first line is **
 - **Show its frame in the preview**: a dashed outline while you work, never in the movie.
 - Boxes (and planes across X, Y or Z) are drawn as quickly as the clip box. The other cuts are worked out once on the processor and kept; the slice is cut by boxes only.
 
-Cuts apply to the whole movie. In a part's settings, **Cuts in this part** switches each one on or off for that part. Each change is one Undo step.
+A cut added while a part is selected cuts in that part only. In a part's settings, **Cuts in this part** switches each cut on or off for that part; a cut's own **In the movie** row chooses every part or some parts. Each change is one Undo step.
 
-A cut can also **move** during a part: in the part's settings, **Moves** says how (**Grows from nothing**, **Closes in from the edges**, **Sweeps in from the edge**, or **From a start you set**: press **Start = as it is now**, then change the cut), **gently** or **steadily**. The cut ends where its own settings put it; before that part it waits at its start, and afterwards it stays where it ended.
+A cut can also **move** during a part: in the part's settings, **Moves** says how (**Grows from nothing**, **Closes in from the edges** or **Sweeps in from the edge**), **gently** or **steadily**. The cut ends where its own settings put it; before that part it waits at its start, and afterwards it stays where it ended.
 
 #### Reveals
 
-**+ Add a part ▸ Reveal** offers:
+**+ Add part ▸ Reveal** offers:
 
 - **Slide back, revealing the segmentation**: the slice slides down through the tomogram and the structures appear above it (as always).
 - **A wall sweeps along X** / **along Y**: a side section of the tomogram sweeps across, and the structures appear behind it. Any slide can do this: **Slide along** Z, X or Y in its settings; its slice numbers then count along that axis (the label reads "x 120/256"). **Any angle**: a plane tilted as you choose (**tilt** from flat, **turn** around Z, or **Use the camera's direction**) sweeps through the tomogram, with the tomogram resampled on it (the label reads "plane 40/301"). These sections are drawn in the movie preview and the movie; the **Slices** view stays on Z and says so.
 - **Walls close in**: a new box cut closes in from the edges of the volume to the middle half.
 - **A box opens**: a new box cut opens a hole in the middle, growing from nothing.
 
-Change the new cut in **Structures ▸ Cuts** to choose where the walls stop or how big the hole gets.
+Change the new cut in the **Cuts** list to choose where the walls stop or how big the hole gets.
 
 #### Reveal the inside
 
 ![A quarter cut out of a vesicle with its pale inside, a wall sweeping along X, and a slice crop dimmed outside with a 5-slice average (demo data)](docs/images/32-cuts-reveals.png)
 
-- **+ Add a part ▸ Close-up ▸ Cut it open…**: choose a structure (for example the outer membrane) and what to cut away: **a quarter** (a wedge on the side facing the camera), **the top quarter** (an eighth), or **the near half** (a plane). It opens **while the part plays** (and stays open afterwards) or is **already open** (only in that part). Only that structure is cut, and only around it; everything inside stays whole.
-- A close-up's settings have a **Cut it open…** button too: it opens just the objects in focus (one vesicle, one organelle), and the same structure elsewhere stays whole.
-- **+ Add a part ▸ Close-up ▸ Peel away…**: a still part in which a structure fades away slowly over the whole part, leaving what is inside.
+- **+ Add cut** (Movie step) with a close-up selected: **Wedge: cut open a corner** or **Half: cut away one side** opens it in that part. In the cut's settings, tick the structures it cuts (for example only the outer membrane), so what is inside stays whole. Under **Cuts in this part**, **Moves** lets it open while the part plays.
+- **+ Add part ▸ Peel away…**: a still part in which a structure fades away slowly over the whole part, leaving what is inside.
 
-The cut is an ordinary cut in **Structures ▸ Cuts**, so its angle, where it faces and how it moves can be changed there and in the part's **Moves**.
+Projects that used **Cut it open…** (no longer offered) play as before; their cuts are in the **Cuts** list.
 
 #### A region of the slice
 
-- **+ Add a part ▸ One slice, zoomed in**: draw a frame on the slice, shown alone from the top on a fresh view (it was Close-up ▸ a region of the slice I draw…). The camera flies in and that region fills the picture, seen from the top, with the structures hidden and a scale bar. In its settings: the **Slice**, the **Region** (typed in voxels, or **Draw it again…**), **Show the whole slice**, the structures, and the view (tilt, turn, zoom).
+- **+ Add part ▸ One slice, zoomed in**: draw a frame on the slice, shown alone from the top on a fresh view (it was Close-up ▸ a region of the slice I draw…). The camera flies in and that region fills the picture, seen from the top, with the structures hidden and a scale bar. In its settings: the **Slice**, the **Region** (typed in voxels, or **Draw it again…**), **Show the whole slice**, the structures, and the view (tilt, turn, zoom).
 - **Slice crop** in any part's settings: draw a frame on the slice; outside it the slice is **hidden**, **dimmed** (how much shows) or **blurred**, with no outline or a white, amber or black one. The camera does not move. **Inset**: a zoomed-in picture of the crop in a corner box (which corner, how wide), with **Lines** from the crop to it; each frame is drawn twice while it shows.
 
 #### Slice thickness
@@ -327,7 +327,7 @@ The cut is an ordinary cut in **Structures ▸ Cuts**, so its angle, where it fa
 - **Move an object**, in a close-up's, overview's or hold's settings: **Pick objects…**, then click the objects in the preview (click one again to take it out; Shift-click takes the whole structure; Esc when done). They **turn** (and stay turned in the parts after it), **spin**, **rock** or **wobble** around Z, X or Y through their middle, gently or steadily, while the camera and everything else stay still.
 - **Cut in half, facing the camera**: a plane fixed to the objects, so the cut piece turns with its pale inside showing.
 - **Lift out**: the objects rise out of the tomogram (**× their height**), turn around Z while up (**° turn**), and come back (**Go back at the end**; off: they stay up in the parts after it), with a soft **Shadow on the slice** below them. **Explode**: each object of the picked structures moves away from the middle of them all (**× its distance**), and back.
-- **+ Add a part ▸ Close-up ▸ Turn an object…**: click an object; a close-up in which it turns once.
+- **+ Add part ▸ Close-up ▸ Turn an object…**: click an object; a close-up in which it turns once.
 - Arrows and text pinned to a moving object go with it. Moving objects are drawn without soft shadows.
 - **Hidden ones go by**, in any part that hides structures (the eye): **fade** (as always), **shrink**, **sink into the slice**, or **pop**. Coming back after the part is the same backwards.
 
@@ -347,7 +347,9 @@ Three buttons pass what you found to the movie: **Start the slice sweep here**, 
 
 ### Step 3: Movie
 
-The **Movie** step's **+ Add a part** button opens a menu of the kinds of part, each with a small picture: **Slide up**, **Reveal**, **Overview**, **Close-up**, **Close-up of what I click**, **View from here**, **One slice, zoomed in**, **Camera path**, **Hold** and **Card**. Choosing one adds that part after the part under the playhead and selects it; a kind that can't be used now is greyed out and says why (for example "Needs a segmentation"). Close-up, Camera path and Card have a submenu. Under them, **Parts of the movie** lists the parts in order, one line each with its colour, number, name, length and a switch; click a line for its settings on the right, right-click it to duplicate, move or delete it. **Return to the overview at the end** and the eyes of the selected part follow.
+The **Movie** step's **+ Add part** button opens a menu of the kinds of part, each with a small picture: **Slide up**, **Reveal**, **Overview**, **Close-up**, **Close-up of what I click**, **View from here**, **One slice, zoomed in**, **Camera path**, **Hold** and **Card**. Choosing one adds that part after the part under the playhead and selects it; a kind that can't be used now is greyed out and says why (for example "Needs a segmentation"). Close-up, Camera path and Card have a submenu. Under them, **Parts of the movie** lists the parts in order, one line each with its colour, number, name, length and a switch; click a line for its settings on the right, right-click it to duplicate, move or delete it. **Return to the overview at the end** and the eyes of the selected part follow.
+
+To show a structure in one part only, select the part and click the structure's closed eye there, or right-click an open eye ▸ **Show only in this part**.
 
 #### The view
 **Main view**, folded at the foot of the Movie step, sets the main view: click a view button, or use the **Tilt**, **Rotate** and **Zoom** bars. Or move around in the preview with the mouse:
@@ -358,11 +360,11 @@ The **Movie** step's **+ Add a part** button opens a menu of the kinds of part, 
 | Left drag near the edge of the picture | Rolls the picture (a ring shows while you roll) |
 | Hold X, Y or Z while dragging | Turns only around the tomogram's X, Y or Z axis (R: roll only; Ctrl: 15° steps) |
 | Right drag (or middle drag, or Shift + left drag) | Moves the view sideways and up and down; the spot under the mouse stays under it |
-| Mouse wheel | Zooms towards the spot under the mouse (in a close-up it says to set the close-up's zoom in its settings instead) |
+| Mouse wheel | Zooms towards the spot under the mouse (in a close-up it changes that close-up's own zoom) |
 | Ctrl + right drag up or down | Zooms smoothly |
 | Double-click a structure | The view turns around that spot from now on; **C**, or the **Back to the middle** button that shows beside the view cube, goes back to the middle of the segmentation (Alt + double-click: a point on the slice) |
 | Right click (without moving) | A menu: centre here, look from above / the side / the front, fit everything, fit the clip box, zoom to / hide / show only / close-up of the structure under the mouse, add an arrow or text here, use this view for the selected part, undo or redo |
-| Arrow keys, Shift + arrow keys, Ctrl + Shift + ← → | Move, turn 15°, roll 15° (click the preview first) |
+| Arrow keys, Shift + arrow keys, Ctrl + Shift + ← → | Move, turn 15°, roll 15° (click the preview first). On a step or a close-up the keys and the right-click menu change its own view, not the movie's main view |
 | + and −, F, Home | Zoom in and out, fit everything, back to the main view |
 | 1, 3, 7 | Front, side, top view; with Ctrl: back, other side, bottom; 5: from the other side |
 
@@ -376,7 +378,7 @@ Every bar has a number box beside it: type 30 for Tilt and press Enter (Esc canc
 
 The **?** in the corner of the preview lists these. **View ▸ Moving around in the preview** can swap the left and right buttons or turn the mouse wheel the other way.
 
-Moving around changes the view you see: in a part with a view of its own, that part's view (the preview says "Changing the view of part 4"), else the main view. Where the main view is not on screen (a close-up, a camera path, a card), turning or moving changes the main view and shows the overview; zooming in a close-up does nothing and says where the close-up's zoom is set. **Edit ▸ Undo** takes back view changes too: there is one history for every change.
+Moving around changes the view you see: in a part with a view of its own, that part's view (the preview says "Changing the view of part 4"), else the main view. In a close-up, turning, moving and zooming change that close-up (not when its view is locked). Where neither is on screen (a camera path, a card), they change the main view and show the overview. **Edit ▸ Undo** takes back view changes too: there is one history for every change.
 
 Some buttons wait for a click in the preview (a banner at the top of the picture says what for): a structure for a close-up, objects, path points, a region, a spot for an arrow. Only one waits at a time. Esc or the same button ends it, and so do another one, New, Open, loading data and Make movie; one that belongs to a part or an arrow also ends when you select another part.
 
@@ -398,9 +400,10 @@ The strip under the preview is the **timeline**. Each part of the movie is a col
 
 The default movie has three parts: **Slide up through the slices**, **Slide back, revealing the segmentation**, and **Overview**. You can change all of it:
 
-- **Add a part** with the **+ Add a part** menu of the Movie step, **+ Add part** under the timeline, or the small **+** on the playhead. The new part goes directly after the part under the playhead. Choose from: Slide up through the slices, Slide back revealing the segmentation, Overview, View from here, **Close-up of** a structure (or of "an object I click in the preview"), Hold (a pause), **Camera path along** a structure or **through points**, and **Title card**, **End card** or **Blank card**.
-- **Remove a part** with **Delete** (or the Delete key). Any part can be removed, also the default ones. **Undo** brings it back. **Reset to the default movie** (the ⋮ beside **Add a part**, Movie step) starts again from the three default parts.
-- **Make a part longer or shorter**: drag the right edge of its block.
+- **Add a part** with **+ Add part** in the Movie step or under the timeline (the same menu), or the small **+** on the playhead. The new part goes directly after the part under the playhead.
+- **Start from a ready-made movie**: the ⋮ beside **+ Add part** ▸ **Ready-made movies** makes the parts for your data: a tour of every structure, a short teaser, or a loop for a slide. It replaces the parts you have; Undo brings them back.
+- **Remove a part** with **Delete** (or the Delete key). Any part can be removed, also the default ones. **Undo** brings it back. **Reset to the default movie** (the ⋮ beside **+ Add part**, Movie step) starts again from the three default parts.
+- **Make a part longer or shorter**: drag the right edge of its block. **Movie length**, above the list of parts, makes all parts longer or shorter together (flights, cards, clips, split and locked parts keep theirs); arrows and text keep their moment of the motion.
 - **Move a part**: drag its block to another place.
 - **Split** cuts the part under the playhead in two: slides, holds, overviews (still, rocking or spinning) and close-ups (orbit, rock, wiggle, push in, effects). The two pieces play exactly as the whole part did: the second carries on from the first, with no flight or pause between them, and the arrows and text go on in it. Then **+ Add part** puts something between them, for example a hold to stop a spin in the middle, or a close-up. A piece can be made longer or shorter (its stretch plays slower or faster). Changing how a piece moves (camera movement, angle, zoom, wiggle ...) asks first: **Change both halves**, or **Make this a part of its own** (it then plays its movement from the start over its own length). Right-click ▸ **Join with the next part** makes two pieces one part again. During a camera flight the playhead first moves to the nearest end of the flight. Camera paths and cards can't be split yet.
 - **Split an arrow's or text box's bar**: right-click the bar ▸ **Split here** (at the playhead): it ends there and a copy goes on.
@@ -468,8 +471,8 @@ Slides, spins, turns and orbits also have **Slow down at the end**.
 
 #### Close-ups
 
-- Click a structure in the **Structures** step and press **Add close-up** on the right, or use **+ Add a part ▸ Close-up** (or **+ Add part > Close-up of** under the timeline), to add a close-up of all of that structure.
-- Choose **+ Add a part ▸ Close-up of what I click** (or choose "an object I click in the preview"), then click one object (one vesicle, one filament) to add a close-up of that object only.
+- Click a structure in the **Structures** step and press **Add close-up** on the right, or use **+ Add part ▸ Close-up** (or **+ Add part > Close-up of** under the timeline), to add a close-up of all of that structure.
+- Choose **+ Add part ▸ Close-up of what I click** (or choose "an object I click in the preview"), then click one object (one vesicle, one filament) to add a close-up of that object only.
 - To change what a close-up shows, open it and choose another **Structure** or **Object** from the lists. The caption follows the structure unless you typed your own.
 - A close-up of a structure that you switched off in the Data step stays in the list, marked "structure not loaded", and is left out of the movie until the structure is back.
 - **Several objects together**: open the close-up, tick whole structures under **Structures in focus**, or click **+ Click objects in the preview** and click objects one by one (click again to take one out, Shift-click for the whole structure, Esc when done). The camera frames all of them; each keeps its colour. **Make a close-up for each** (right-click the part in the outline) turns them into one close-up each, a quick tour.
@@ -535,7 +538,7 @@ Each part of the movie has its own **Tomogram** choice in its settings:
 
 #### Title and end cards
 
-**+ Add a part ▸ Card** (or **+ Add part > Title card**) puts a card with the tomogram's name at the start; **End card (thank you)** puts one at the end; **Blank card** puts one at the playhead. Select the card (its settings are on the right) to set its **background** (a colour, a gradient, a picture, or see-through), its **blocks** of text (with line breaks, size, colour, bold) and pictures (logos with their transparency), and its **fades**: fade in from black, fade out, or dissolve into the next part. Drag the blocks in the preview to place them. Cards hide the legend, slice number and scale bar unless you switch them on for the card.
+**+ Add part ▸ Card** (or **+ Add part > Title card**) puts a card with the tomogram's name at the start; **End card (thank you)** puts one at the end; **Blank card** puts one at the playhead. Select the card (its settings are on the right) to set its **background** (a colour, a gradient, a picture, or see-through), its **blocks** of text (with line breaks, size, colour, bold) and pictures (logos with their transparency), and its **fades**: fade in from black, fade out, or dissolve into the next part. Drag the blocks in the preview to place them. Cards hide the legend, slice number and scale bar unless you switch them on for the card.
 
 ### Step 4: Look
 
@@ -543,9 +546,11 @@ In the **Look** step, click one of the pictures: each is a look, drawn from your
 
 The looks come in three groups:
 
-- **Lit**: **Soft** (white background, soft shadows in creases, thin outlines, far things paler; new projects start with Soft), **Soft on black**, **Ceramic** (matte, like porcelain), **Ceramic and glass**, **Glass membranes** (pale, see-through membranes), **Clay with colour**, **Shiny**, **Warm–cool** and **Wax**.
-- **Drawn**: **Illustration** (thick black outlines), **Cel shading**, **Cartoon**, **Pastel poster** and **Painted**.
-- **Classic**: **On the tomogram** (the structures over the grey slice) and **Classic** (as in earlier versions).
+- **Lit**: **Soft** (white background, soft shadows in creases, thin outlines, far things paler; new projects start with Soft), **Soft on black**, **Ceramic** (matte, like porcelain; **Membranes ▸ Show as ▸ see-through** shows what is inside), **Glass membranes** (pale, see-through membranes), **Clay with colour**, **Shiny**, **Warm–cool** and **Wax**.
+- **Drawn**: **Cel shading**, **Cartoon**, **Pastel poster** and **Painted**.
+- **Classic**: **Classic** (as in earlier versions).
+
+**Illustration**, **On the tomogram** and **Ceramic with see-through membranes** are no longer offered: they were nearly the same as Glass membranes, Soft and Ceramic. Projects that use them are drawn as before.
 
 The five newest:
 
@@ -573,9 +578,9 @@ Three settings make the looks work on real segmentations, where the slice fills 
 
 ![Soft, Warm–cool and Wax on the demo data](docs/images/43-warmcool-wax.png)
 
-**Painted cross-section** (Movie step ▸ + Add a part ▸ **Painted cross-section**) shows a thin slab of the volume face on and nearly flat: cut faces a little lighter than each structure, membranes cut as bands, and only **Depth behind the cut** shown, fading into the paper.
+**Painted cross-section** (Movie step ▸ + Add part ▸ **Painted cross-section**) shows a thin slab of the volume face on and nearly flat: cut faces a little lighter than each structure, membranes cut as bands, and only **Depth behind the cut** shown, fading into the paper.
 
-**Fills** (Structures step ▸ **Fills** ▸ **+ Add fill**) paint the empty space inside or between structures in a flat colour, for illustration: **Fill the inside of...** (vesicles, ER and other closed or nearly closed objects, counted before they are filled; **Show how each was filled** names the way used for each object), **Fill from a click** seen from above (Shift-click adds more, a line drawn across an opening closes it, and a space that is not closed is marked instead of filled), **Fill between two objects**, a **region drawn** from above or the **whole segmented area**. A fill never covers a structure, is not part of the segmentation and never changes your files. It shows where the volume is cut open (the slice, a cut with faces, a cross-section), in its structure's colour made paler or your own; give it a legend name if you want a legend row ("(illustration)" is added). The methods text says what was filled.
+**Fills** (Structures step ▸ **Fills** ▸ **+ Add fill**) paint the empty space inside or between structures in a flat colour, for illustration: **Fill inside** on a structure's own menu, or **Inside structures…** (vesicles, ER, and open shapes such as a cell wall that runs out of the picture, closed where the segmentation ends; counted before they are filled; **Show how each was filled** names the way used for each object), **Click where to fill**, seen from above (Shift-click adds more; an open space ends where the segmentation ends, or at a line you draw across it), **Between two objects**, **Draw a region** or **Everything segmented**. A fill never covers a structure, is not part of the segmentation and never changes your files. It shows where the volume is cut open (the slice, a cut with faces, a cross-section), in its structure's colour made paler or your own; give it a legend name if you want a legend row ("(illustration)" is added). The methods text says what was filled.
 
 ![A painted cross-section of the demo data with the vesicles' insides filled](docs/images/42-cross-section-fills.png)
 
@@ -590,7 +595,7 @@ The settings of the look are on the right, in sections: **Membranes**, **Shadows
 - You can change **Soft shadows** (strength and reach; they are part of the surfaces, so they never flicker in movies), **Outlines** (thin, medium, thick; dark, black or a darker shade; also between touching structures), **See-through membranes** (which structures count as membranes: **Treat as membrane** in a structure's settings, Structures step), **Depth fade**, **Richer colours on white backgrounds** and **Matte lighting**. The look is then your own: **Save this look...** keeps it under **My looks**, for every project. **Background**, the row of swatches under the looks, offers black, white, light grey, dark grey, a gradient, the tomogram slice, sky blue, cream paper or warm grey.
 - **Opacity** of a structure (Structures step) makes it see-through, and its outline fades with it.
 
-![The five looks](docs/images/21-looks.png)
+![Classic, Soft and Glass membranes](docs/images/21-looks.png)
 
 - **Lighting** (its own section): the choice **Lighting**: Default is the lighting of earlier versions. Simple uses one light; Soft adds soft shadows in creases (ambient occlusion; it works on the whole picture); Full adds slice shadows; Flat shows colours only. Set the **direction** with the sliders or by dragging on the ball, and **Brightness**, **Fill light**, **Ambient** and **Shininess**. **Light moves with the camera** keeps the light where the viewer is; without it, the light stays in place and highlights move when the camera turns.
 - **Shadows**: **Structures cast shadows on the tomogram slice**, with **Strength** and **Softness**, lit from the direction above. **Shadows between structures** needs a graphics card and is offered only where TomoReveal's test of the graphics card passes.
@@ -656,7 +661,7 @@ On the right:
 
 **A methods paragraph comes with every movie.** Next to `name.mp4` TomoReveal writes `name_methods.txt`, a paragraph for the methods section of a paper, and `name_settings.json`, every setting of the project with the TomoReveal version and the input files (name, size and a checksum). For the demo:
 
-> Movies were made with TomoReveal 3.12.0. The tomogram (256 × 320 × 48 voxels, 10.0 Å per voxel) was shown as a single opaque slice moving through the volume. Surfaces were made from demo_labels.mrc by marching cubes, with 15 smoothing steps and softening level 0. Movies were rendered at 1920 × 1080 pixels and 30 frames per second and encoded as H.264 (MP4).
+> Movies were made with TomoReveal 3.15.0. The tomogram (256 × 320 × 48 voxels, 10.0 Å per voxel) was shown as a single opaque slice moving through the volume. Surfaces were made from demo_labels.mrc by marching cubes, with 15 Taubin smoothing steps. Movies were rendered at 1920 × 1080 pixels and 30 frames per second and encoded as H.264 (MP4).
 
 Every value comes from your project. A value TomoReveal doesn't know (a voxel size that was never set, for example) is left as a blank `____` for you to fill in, never guessed; structures with their own smoothing are named, and flat membranes get their thickness. Read it before you use it.
 
@@ -668,13 +673,21 @@ Save the movies in a folder that is not your data folder.
 
 ![The finished movie](docs/images/09-movie-saved.png)
 
+### Blender
+
+**File ▸ Send to Blender...** writes a folder with the whole movie as a Blender scene: the surfaces with their colours, the tomogram slice, the reveal and the camera, moving frame by frame as they do here, at their true size (1 Blender unit is 100 nm). It opens Blender when it is on the computer; otherwise open `open_in_blender.py` in Blender's **Scripting** tab and press **Run**. Text, the legend, the scale bar, cards, cuts, fills and moving objects are not taken along (the folder's `READ_ME.txt` says what your movie leaves behind).
+
+In Blender's 3D view press **N** and choose the **TomoReveal** tab. Its buttons send your work back: **Render the movie and send it**, **Send the camera** (its flight becomes a part here) and **Send the selected objects** (they become models here, at the same place and size). TomoReveal offers to add what you sent while its window is open; **File ▸ Bring back from Blender...** adds it by hand, and also takes any movie or numbered PNG pictures made in Blender.
+
+This was made without Blender at hand and has not been tried in Blender itself yet.
+
 ## Save your work
 
-- **File > Save** (Ctrl+S) saves a project file (`.tomoreveal`). It records where your data files are, which tomogram and segmentations are switched on, and every setting of the movie. It does not copy the data. **File > Open project** (or dropping the project file on the window) brings everything back. The window title shows the project's name, with a * when there are unsaved changes; opening another project, starting over or quitting asks whether to save first. **File > Revert to saved** takes back every change since the last save.
+- **File > Save** (Ctrl+S) saves a project file (`.tomoreveal`). It records where your data files are, which tomogram and segmentations are switched on, and every setting of the movie. It does not copy the data. **File > Open project** (or dropping the project file on the window) brings everything back. The window title shows the project's name, with a * when there are unsaved changes; opening another project, starting over or quitting asks whether to save first. **File > Revert to saved** takes back every change since the last save, and **File > Go back to the version before...** opens the project as it was before it was last saved.
 - If you move the data and the project together, the project still finds the files. If a file is missing or has changed, one dialog lists them: **Locate...**, **Skip**, or **Use it anyway**. Skipped files are left out; their structures and close-ups come back when you locate the file later.
 - **If TomoReveal crashes**: your tomograms, sessions and segmentation files are only ever read, so a crash cannot damage them. Your settings are autosaved a few seconds after each change and just before a movie starts; when you start TomoReveal again, it offers to **Restore** your work. Restored work counts as not saved until you save it.
 - **If a movie is interrupted** (a crash, a power cut, an error), start TomoReveal if needed, restore or open your project, and press **Make movie** with the same name: it offers to **continue** the movie from where it stopped (in whole steps of 300 frames), as long as the settings, the data and the program are the same. A movie is renamed to its final name only when it is complete, so a half-written file never looks like a finished movie.
-- **Make again only what changed** (off at first): tick **Edit ▸ Preferences ▸ Making movies ▸ Reuse unchanged parts of a movie**. TomoReveal then keeps each part of a movie as a finished piece, and after you change something it makes only the changed parts again (and the transitions next to them), then joins the pieces without encoding them again. The Make movie page says which parts are reused, and at the end how many frames were made and how many reused. A piece is reused only when everything that changes its pictures is the same: its parts' settings, the movie's look, the size, frame rate and format, the data, and the versions of TomoReveal, VTK and FFmpeg. **Pieces kept** sets the disk space (20 GB unless you change it; the pieces used longest ago go first) and **Folder** where they are kept; **File ▸ Clear the movie cache…** removes them all (your movies are not touched). With this on, a stopped movie also goes on from its finished pieces.
+- **Make again only what changed** (off at first): tick **Edit ▸ Preferences ▸ Making movies ▸ Reuse unchanged parts of a movie**. TomoReveal then keeps each part of a movie as a finished piece, and after you change something it makes only the changed parts again (and the transitions next to them), then joins the pieces without encoding them again. The Make movie page says which parts are reused, and at the end how many frames were made and how many reused. A piece is reused only when everything that changes its pictures is the same: its parts' settings, the movie's look, the size, frame rate and format, the data, and the versions of TomoReveal, VTK and FFmpeg. **Pieces kept** sets the disk space (20 GB unless you change it; the pieces used longest ago go first) and **Folder** where they are kept; **File ▸ Remove kept movie pieces...** removes them all (your movies are not touched). With this on, a stopped movie also goes on from its finished pieces.
 - **Help > Show log folder** opens the folder with error logs, useful when reporting a problem.
 
 ## Dark mode
@@ -691,10 +704,10 @@ The button at the top right switches between a light and a dark window. **View �
 | Dragonfly session | `.ORSSession` | Multi-ROIs, ROIs and the saved images |
 | Label volume | `.mrc` `.tif` with whole numbers | One number for each structure. Put a `.json` file with the same name next to it to give names and colours: `{"1": {"name": "membrane", "color": "#d7566e"}}` |
 | easymode or Ais output | `name__feature.mrc` | One file for each structure. Scores as int8 (0 to 127), uint16 (0 to 255) or float32 (0 to 1). |
-| Video clip | `.mp4` `.mov` `.m4v` `.avi` `.mkv` `.webm` `.mpg` | Movie step ▸ **+ Add a part ▸ Video clip…**: a part of the movie that plays the file. |
-| Model | `.pdb` `.cif` `.mmcif` (atomic models), `.map` `.mrc` `.ccp4` `.map.gz` (density maps), `.obj` `.stl` `.ply` `.vtk` (meshes) | Data step ▸ **+ Add model…**. Coordinates in Å; placed on the tomogram's grid with its voxel size. |
+| Video clip | `.mp4` `.mov` `.m4v` `.avi` `.mkv` `.webm` `.mpg` | Movie step ▸ **+ Add part ▸ Video clip…**: a part of the movie that plays the file. |
+| Model | `.pdb` `.cif` `.mmcif` (atomic models), `.map` `.mrc` `.ccp4` `.map.gz` (density maps), `.glb` `.obj` `.stl` `.ply` `.vtk` (meshes) | Movie step ▸ **+ Add model…**. Coordinates in Å; placed on the tomogram's grid with its voxel size. |
 
-The tomogram and the segmentation must show the same volume, and so must several segmentations that are switched on together. A segmentation at a different binning of the same volume is resampled. For Dragonfly sessions, see [Choose the tomogram and the segmentations](#2-choose-the-tomogram-and-the-segmentations).
+The tomogram and the segmentation must show the same volume, and so must several segmentations that are switched on together. Score files (easymode, Ais) at a different binning of the same volume are resampled; a label file must have the tomogram's own size, else it is listed in grey. For Dragonfly sessions, see [The tomogram and the segmentations](#the-tomogram-and-the-segmentations).
 
 These files are not supported: Dragonfly `.ORSObject` files, Amira `.am`, IMOD `.mod`, and particle coordinate files such as `.star` (models are placed one at a time).
 
@@ -854,6 +867,7 @@ The source code is in the `tomoreveal` folder:
 | `overlays.py`, `gui_overlays.py` | Legend, slice number, scale bar, title and caption; dragging them in the preview |
 | `cards.py`, `gui_cards.py` | Title and end cards |
 | `look.py`, `gui_look.py` | Lighting, shadows, anti-aliasing, vignette, surface styles |
+| `looks_table.py`, `colour_families.py` | What each look sets and the lists of choices; watercolour colours and colour families |
 | `paths.py`, `gui_paths.py` | Camera paths along structures and through points |
 | `names.py`, `help_texts.py` | Short file names; every tooltip |
 | `cli.py`, `webapp.py`, `demo.py` | Commands, browser interface, demo data |

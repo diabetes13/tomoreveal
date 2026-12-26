@@ -11,6 +11,7 @@ from PySide6 import QtTest  # noqa: E402
 from tomoreveal import annotations as an  # noqa: E402
 from tomoreveal import gui_clicks as clk  # noqa: E402
 from tomoreveal import storyboard as sb  # noqa: E402
+from waiting import wait_for_job
 
 
 def pump(app, n=20):
@@ -20,7 +21,7 @@ def pump(app, n=20):
 
 def wait_load(app, win):
     if win.worker is not None and win.worker.isRunning():
-        loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit); loop.exec()
+        wait_for_job(win.worker)
     pump(app, 40)
 
 

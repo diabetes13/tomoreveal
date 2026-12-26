@@ -40,6 +40,26 @@ TOMOGRAM_MODES = ("default", "shown", "faded", "hidden")
 
 
 # ---- close-up targets and the other structures ----
+def object_structures(spec):
+    """Keys of the structures of which the settings name single objects (close-ups, arrows, moves, fills): what has to be
+    taken apart into objects before the movie can be planned."""
+    out = set()
+
+    def walk(v):
+        if isinstance(v, dict):
+            if v.get("component") is not None:
+                out.update(v[k] for k in ("structure", "class") if isinstance(v.get(k), str))
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                walk(x)
+            if len(v) == 2 and isinstance(v[0], str) and isinstance(v[1], int) and "#" in v[0]:  # (a fill's [key, object])
+                out.add(v[0])
+    walk([(spec or {}).get(k) for k in ("shots", "annotations", "fills")])
+    return out
+
+
 def target_items(tgt):
     """[(structure key, component or None)] of a close-up target: {"items": [{"structure", "component"}, ...]} (3.4),
     or the older single {"class", "component"}."""
@@ -59,9 +79,6 @@ def part_region(part):
         return None
     lo, hi = np.asarray(r["lo"], float), np.asarray(r["hi"], float)
     return np.minimum(lo, hi), np.maximum(np.maximum(lo, hi), np.minimum(lo, hi) + 1.0)
-
-
-SLICE_AXES = ("z", "x", "y")
 
 
 def span_u(part, j, n):
@@ -146,9 +163,6 @@ def slice_region(p):
     return (x0, y0), (x1, y1)
 
 
-THICKNESSES = (1, 3, 5, 7, 9)  # PLAN-3.7 10.6: slices averaged
-
-
 def thickness_of(spec, part=None):
     """How many neighbouring slices the slice shows the mean of (10.6): the part's own choice, else the movie's (1)."""
     def ok(v):
@@ -229,6 +243,8 @@ def flip_spec(spec, shape, axes):
             for key in ("point", "pos", "focal"):
                 if isinstance(w, dict) and w.get(key) is not None:
                     w[key] = pt(w[key])
+        if isinstance(p.get("track"), list):  # 2026-12-24: a camera from Blender: the same places, never mirrored
+            p["track"] = [[*pt(r[:3]), *pt(r[3:6]), *offset(r[6:9]), *r[9:]] for r in p["track"]]
         if isinstance(p.get("centre"), list) and len(p["centre"]) == 3:  # Phase 9: a clicked turning centre
             p["centre"] = pt(p["centre"])
         om = p.get("object_move")  # Phase 11: a moving object's centre, own axis and cut plane go with it
@@ -331,6 +347,8 @@ def rescale_spec(spec, to_point, to_length, to_index, shape=None):
             for key in ("point", "pos", "focal"):
                 if isinstance(w, dict) and w.get(key) is not None:
                     w[key] = pt(w[key])
+        if isinstance(p.get("track"), list):  # 2026-12-24: a camera from Blender
+            p["track"] = [[*pt(r[:3]), *pt(r[3:6]), *r[6:10], to_length(r[10])] for r in p["track"]]
         if isinstance(p.get("centre"), list) and len(p["centre"]) == 3:  # Phase 9 (a direction of its own stays)
             p["centre"] = pt(p["centre"])
         om = p.get("object_move")  # Phase 11 (its axis and cut direction stay)
@@ -380,6 +398,14 @@ def rescale_spec(spec, to_point, to_length, to_index, shape=None):
     styles = [(cl or {}).get("style") for cl in (spec.get("classes") or {}).values() if isinstance(cl, dict)]
     styles += [v for p in spec.get("shots") or [] if isinstance(p, dict)
                for v in (((p.get("look") or {}).get("styles") or {}).values() if isinstance(p.get("look"), dict) else ())]
+    from .flat_membrane import GAPS
+    for cl in (spec.get("classes") or {}).values():  # 2026-12-24: a flat sheet's typed thickness, the same in nm
+        flat = cl.get("flat") if isinstance(cl, dict) else None
+        if isinstance(flat, dict):
+            if flat.get("thickness"):
+                flat["thickness"] = to_length(flat["thickness"])
+            if flat.get("gaps"):  # (one of the sizes offered)
+                flat["gaps"] = min((v for _t, v in GAPS), key=lambda v: abs(v - to_length(flat["gaps"])))
     for st in styles:  # PLAN-3.7 12: mesh lines the same distance apart in nm
         if isinstance(st, dict) and st.get("spacing"):
             st["spacing"] = max(0.5, to_length(st["spacing"]))
@@ -467,11 +493,21 @@ def chains_hidden_in(part):
 def closeup_others(part):
     """The others setting a close-up's frames carry. Without per-structure choices it is the part's own setting
     (old projects draw exactly as before); with them, a dict that also holds "each"."""
-    m = part.get("others", "grey"); each = each_of(part)
-    if not each:
+    m = part.get("others", "grey"); each = each_of(part); w = part.get("swap"); stay = []
+    if isinstance(w, dict) and isinstance(m, dict) and others_of(m) != ("keep", 1.0):
+        # 2026-12-23: the structures that turn into the model are not among the others that fade (they go in the swap)
+        stay = [k for k in w.get("out") or [] if isinstance(k, str)]
+    soft = bool(part.get("soft_others")) and isinstance(m, dict)
+    if not each and not stay and not soft:
         return m
-    c, o = others_choice(m)
-    return dict(colour=c, opacity=o, each=each)
+    c, o = others_choice(m); out = dict(colour=c, opacity=o)
+    if soft:
+        out["lines"] = "fade"
+    if each:
+        out["each"] = each
+    if stay:
+        out["stay"] = stay
+    return out
 
 
 def closeup_caption(items, name_of):
@@ -554,10 +590,6 @@ def tomo_change(spec, plan, pid, has_tomo=True):
 # Never address a part by its position in the list: use its id.
 # ---------------------------------------------------------------------------------------------------------------
 PART_TYPES = ("slide", "overview", "focus", "hold", "card", "path", "clip")
-PRESETS = ("slide_up", "reveal", "overview", "view", "focus", "hold", "title_card", "end_card", "card", "path")
-CARD_TRANSITIONS = ("fade", "dissolve", "cut")
-
-
 def text_block(text, role="text", size=1.2, x=0.5, y=0.5, anchor="middle-center", color="#ffffff", bold=False, align="center"):
     return dict(kind="text", text=text, role=role, size=size, x=x, y=y, anchor=anchor, color=color, bold=bold, align=align)
 
@@ -720,12 +752,19 @@ def new_step(base, camera):
     return p
 
 
+WINDOW_OTHERS = 0.25  # how much of the other structures a new close-up made in the window leaves
+
+
 def window_part_defaults(part, has_tomogram):
     """What a part added in the window starts with (the user's choice, 2026-12-10): a close-up, overview, hold or path
     shows only the segmentation, so its tomogram starts hidden. A part that asks for the slice itself (mode "shown",
     the close-up of a slice) keeps it; the command line and old movies are not touched."""
     if has_tomogram and part.get("type") in WINDOW_TOMOGRAM_PARTS and shot_tomogram(part).get("mode", "default") == "default":
         part["tomogram"] = tomogram_setting("hidden")
+    if part.get("type") == "focus" and part.get("others") == "grey":
+        part["soft_others"] = True  # (their outlines fade with them: at full strength a busy cell stayed as busy)
+        part["others"] = {"colour": "grey", "opacity": WINDOW_OTHERS}  # 2026-12-24: at 100 % the dark grey outweighed the
+        # structure in focus, most of all on white (the same settings with another opacity; its box is in the part's settings)
     if part.get("type") == "focus" and part.get("motion") == "orbit" and "move" not in part:
         part["motion"] = "none"  # 2026-12-17, the user: every new part holds still (no orbit or wiggle) until asked
     if part.get("type") == "path" and (part.get("source") or {}).get("kind") == "points" and not part.get("waypoints") \
@@ -830,6 +869,7 @@ def default_spec(ds):
                    tomogram=dict(show=True, opacity=1.0)),
         shots=default_parts(),
         return_to_overview=True, z_range=None, clip=None, **({"flip": list(ds.flip)} if ds.flip else {}),
+        **({"equal_voxels": list(ds.stretch)} if ds.stretch else {}),  # (z, y, x) drawn out: every place in here is on that grid
         output=dict(size=[1920, 1080], fps=30, aa=True, formats=["mp4"], codec="h264", file_size="balanced"))
 
 
@@ -846,6 +886,10 @@ def merge_settings(spec, new, same_grid=True):
     for k, v in old.items():  # settings of structures that are not loaded now are kept, for when they come back
         spec["classes"].setdefault(k, v)
     migrate_spec(spec)
+    if new.get("equal_voxels"):
+        spec["equal_voxels"] = new["equal_voxels"]
+    else:
+        spec.pop("equal_voxels", None)
     if not same_grid:  # the slice range and the clip box belonged to the old grid
         spec["clip"] = None; spec["z_range"] = None
         for mo in spec.get("models") or []:  # PLAN-3.7 14: so did a model's place (it starts in the middle again)
@@ -866,6 +910,7 @@ def merge_settings(spec, new, same_grid=True):
                 p["object_move"]["centre"] = None
             p.pop("slice_region", None)  # 10.5: so did a region or a crop of the slice (the part shows the whole slice)
             p.pop("slice_crop", None)
+            p.pop("model_place", None)  # (as the models' own places above)
     return spec
 
 
@@ -929,6 +974,8 @@ def part_name(p, spec=None, ds=None):
         return "Cross-section" if isinstance(p.get("section"), dict) and p["section"].get("on", True) else "Hold"
     if t == "path":
         src = p.get("source") or {}
+        if src.get("kind") == "track":
+            return "Camera from Blender"
         if src.get("kind") == "points":
             n = len(p.get("waypoints") or [])
             return f"Camera path through {n} point{'s' if n != 1 else ''}"

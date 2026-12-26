@@ -45,7 +45,7 @@ def test_the_same_frames_as_the_window(window, tmp_path, monkeypatch, capsys):
     real = gui_render.movie_frames
     monkeypatch.setattr(gui_render, "movie_frames", lambda *a, **k: real(*a, frames_dir=str(tmp_path / "fw"), **k))
     from PySide6 import QtWidgets
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.Yes)
+    monkeypatch.setattr("tomoreveal.gui_widgets.question", lambda *a, **k: QtWidgets.QMessageBox.Yes)
     win.folder_le.setText(str(tmp_path / "w")); win.name_le.setText("w")
     from test_movie_output import make
     make(app, win)

@@ -13,15 +13,18 @@ from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 from . import fills as F
 from .gui_clicks import Mode
 from .gui_theme import DIM
-from .gui_widgets import flow_row
+from .gui_widgets import flow_row, when_set
 
 HOW = (("auto", "Automatic"), ("closed", "Closed shapes (in 3D)"), ("slices", "Holes in each slice"),
-       ("bridge", "Small gaps bridged"), ("surrounded", "Mostly surrounded"))
+       ("bridge", "Small gaps bridged"), ("surrounded", "Mostly surrounded"),
+       ("ends", "Open: closed where it ends"))
 HOW_TIPS = ("Automatic: for each object, the first way that works, in the order of this list.\n"
             "Closed shapes: the inside of objects closed all round in 3D.\n"
             "Holes in each slice: holes closed in each slice (a vesicle cut open at the top and bottom of the lamella).\n"
             "Small gaps bridged: as each slice, after closing gaps up to the size below.\n"
-            "Mostly surrounded: space with the object round it in almost every direction (open C-shapes).")
+            "Mostly surrounded: space with the object round it in almost every direction (open C-shapes).\n"
+            "Open: closed where it ends: a wall that runs out of the picture (a cell's membrane), closed by straight lines "
+            "where the segmentation ends.")
 IN_3D = (("cloud", "Soft cloud"), ("cut", "Only where cut open"), ("always", "Always"))
 CLOUD_TIP = ("Soft cloud: a see-through cloud in 3D, denser where there is more of it; the structures inside it stay "
              "readable.")
@@ -30,6 +33,7 @@ CUT_TIP = ("Only where cut open: the fill shows as a flat face where the slice, 
            "crosses it; never as a solid shape.")
 # the key of "Show how each was filled": design tokens, never structure colours (and each method named in the key)
 METHOD_TOKENS = {"closed": "part-slide", "slices": "part-overview", "bridge": "part-path", "surrounded": "part-closeup",
+                 "ends": "part-card",
                  None: "outline-variant"}
 LEAK_GAP_NM = 30.0  # "Close gaps up to 30 nm" after a leak
 BETWEEN_MSG = "Click the first of the two objects to fill between."
@@ -81,7 +85,11 @@ def run(win, work, then, msg=None):
         win._fill_thread = None; win._fill_cancel = None
         if msg and win.msg_lbl.text() == msg:  # the work message goes with the work ("then" may say more)
             win.say("")
-        then(res)
+        then(res); waiting = getattr(win, "_fill_next", None)
+        if waiting and win._fill_thread is None:
+            ds, go_on = waiting.pop(0)
+            if win.spec is not None and win.st.ds is ds:
+                go_on()
     job.done.connect(finished)
     if msg:
         win.say(msg, None, ("Cancel", lambda: cancel.__setitem__("on", True)))
@@ -124,7 +132,7 @@ def make_pending(win):
             except F.UserError as exc:
                 out[key] = (None, None if cancelled() else str(exc))
             except MemoryError:
-                out[key] = (None, "The computer ran out of memory. Close other programs, or open the data smaller (Data step).")
+                out[key] = (None, "The computer ran out of memory. Close other programs, or set 'Open at' to half size (Data step).")
             except Exception as exc:  # noqa: BLE001 (this fill is left out; the others go on)
                 traceback.print_exc()
                 out[key] = (None, f"Something unexpected went wrong ({type(exc).__name__}). Delete it and add it again.")
@@ -154,8 +162,25 @@ def make_pending(win):
 def compute_now(win, f, then, msg):
     """Compute fill f (a copy of the settings) in the thread; then(mask, report) or then(None, exception)."""
     spec = json.loads(json.dumps(win.spec)); ds = win.st.ds
-    run(win, lambda cancelled: F.compute(spec, ds, f, cancelled),
-        lambda res: then(None, res) if isinstance(res, Exception) else then(*res), msg)
+
+    def done(res):
+        if win.spec is None or win.st.ds is not ds:  # (2026-12-24: File ▸ New or another project meanwhile)
+            return
+        if isinstance(res, Exception):
+            then(None, res); return
+        if win.st.ren is not None and win.st.ds is ds and res[0] is not None:  # (the picture need not make it again,
+            win.st.ren.put_fill(F.key_of(spec, ds, f), res[0])                  # which wiped the message about it)
+        then(*res)
+    if not run(win, lambda cancelled: F.compute(spec, ds, f, cancelled), done, msg):  # one at a time: this one next
+        win.__dict__.setdefault("_fill_next", []).append((ds, lambda: compute_now(win, f, then, msg)))
+        win.say("Another fill is being worked out: this one is made next.")
+
+
+def forget_jobs(win):
+    """The project is left: the fill being worked out stops, the ones waiting are dropped."""
+    win._fill_next = []
+    if getattr(win, "_fill_cancel", None) is not None:
+        win._fill_cancel["on"] = True
 
 
 # ---- adding
@@ -178,7 +203,7 @@ def add_inside(win):
         w.say("Load a segmentation first (Data step).", "err"); return
     choices = [(c["key"], w.spec["classes"].get(c["key"], {}).get("name", c["name"])) for c in w.st.ds.classes.values()
                if not c.get("background") and c.get("kind") != "model" and c["key"] not in (w.spec.get("removed") or [])]
-    start = [k for k, n in choices if F.vesicle_like(n)]
+    start = [k for k, n in choices if F.vesicle_like(n)] or [k for k, _n in choices if k == getattr(w, "selected_structure", None)]
     got = ask_inside(w, choices, start)
     if not got or not got.get("keys"):
         return
@@ -188,8 +213,33 @@ def add_inside(win):
                                method=got.get("method", "auto"), bridge_nm=float(got.get("bridge_nm", 16.0))))
     w.spec.setdefault("fills", []).extend(made); w.editor.commit(); select_fill(w, made[-1]["id"])
     n = got.get("count")
-    w.say((f"Filled {n}." if n else "Filling ...") + " Each is a soft see-through cloud; its strength, colour and how it shows "
+    w.say((f"Filled {n}." if n else "Filling ...") + " Each is a soft see-through cloud; its opacity, colour and how it shows "
           "are in its settings.", "ok")
+
+
+def add_one(win, key):
+    """Fill inside, on a structure's own menu and page: no questions; how it was filled is said when it is done."""
+    if win.spec is None or win.st.ds is None or key not in (win.spec.get("classes") or {}):
+        return
+
+    def filled():
+        return next((f for f in F.fills_of(win.spec) if f["source"].get("kind") == "inside" and f["source"].get("structures") == [key]), None)
+    old = filled()
+    if old is not None:
+        select_fill(win, old["id"]); win.say("The inside of this structure is filled already: here are its settings.", "ok"); return
+    name = win.spec["classes"][key].get("name", key)
+    f = F.new_fill({"kind": "inside", "structures": [key], "objects": "all"}, name=f"Inside {name}")
+
+    def then(mask, rep):
+        if isinstance(rep, Exception):
+            win.say(str(rep) if isinstance(rep, F.UserError) else f"The fill could not be made: {rep}", "err"); return
+        if filled() is not None:  # (asked for twice while another one was made)
+            select_fill(win, filled()["id"]); return
+        if mask is None or not mask.any():
+            win.say(f"No inside was found in {name}: it has no closed or enclosing shape. Click in the space you want "
+                    "filled instead.", "err", ("Click where to fill", lambda: win.clicks.start(FillClick()))); return
+        _commit_new(win, f, f"{F.summary(rep)}. Its colour and strength are in its settings.")
+    compute_now(win, f, then, f"Filling the inside of {name} ...")
 
 
 def add_whole(win):
@@ -214,7 +264,7 @@ def add_around(win):
     frm = f["source"]["from"]
     where = (f"from the label \"{(w.spec['classes'].get(frm) or {}).get('name', frm)}\"" if frm
              else "from the space no structure takes")
-    _commit_new(w, f, f"Added the space around the structures {where}, as a soft cloud. Its strength and colour are in "
+    _commit_new(w, f, f"Added the space around the structures {where}, as a soft cloud. Its opacity and colour are in "
                       "its settings.")
 
 
@@ -226,7 +276,8 @@ class InsideDialog(QtW.QDialog):
         self.setWindowTitle("Fill the inside of ...")
         v = QtW.QVBoxLayout(self)
         intro = QtW.QLabel("Fills are an illustration: a soft see-through colour in the space inside each object, "
-                           "never on a structure. They are not part of the segmentation.")
+                           "never on a structure. They are not part of the segmentation. An open shape, such as a cell "
+                           "wall that runs out of the picture, is closed where the segmentation ends.")
         intro.setWordWrap(True); intro.setStyleSheet(DIM); v.addWidget(intro)
         self.ticks = {}
         box = QtW.QWidget(); bl = QtW.QVBoxLayout(box); bl.setContentsMargins(0, 0, 0, 0)
@@ -234,7 +285,9 @@ class InsideDialog(QtW.QDialog):
             cb = QtW.QCheckBox(name); cb.setChecked(k in start); cb.setToolTip(f"Fill the inside of each object of {name}")
             cb.toggled.connect(self.recount); bl.addWidget(cb); self.ticks[k] = cb
         sc = QtW.QScrollArea(); sc.setWidgetResizable(True); sc.setWidget(box); sc.setMaximumHeight(260); v.addWidget(sc)
-        f = QtW.QFormLayout(); v.addLayout(f)
+        from .gui_fold import Fold
+        self.more = Fold("More settings", "fills/inside", tip="How each object is filled (Automatic suits most)")
+        v.addWidget(self.more); f = self.more.form
         self.how = QtW.QComboBox(); self.how.setToolTip(HOW_TIPS)
         for val, text in HOW:
             self.how.addItem(text, val)
@@ -273,7 +326,7 @@ class InsideDialog(QtW.QDialog):
             rep = {}
             for f in fs:
                 _, r = F.compute(spec, ds, f, cancelled)
-                for m in list(F.METHODS) + ["none"]:
+                for m in list(F.METHODS) + ["none", "whole"]:
                     rep[m] = rep.get(m, 0) + int(r.get(m, 0))
             return rep
 
@@ -283,7 +336,12 @@ class InsideDialog(QtW.QDialog):
             if isinstance(res, Exception):
                 self.summary.setText(str(res)); return
             n = sum(res.get(m, 0) for m in F.METHODS); none = res.get("none", 0)
-            self.summary.setText(f"{n} object{'s' if n != 1 else ''} can be filled, {none} cannot."
+            whole = res.get("whole", 0)
+            if whole:  # (the many specks of a cell wall that "cannot be filled" say nothing)
+                self.summary.setText(f"{whole} open shape{'s' if whole != 1 else ''} can be filled, closed where the segmentation "
+                                     f"ends" + (f", and {n - whole} closed object{'s' if n - whole != 1 else ''}." if n > whole else "."))
+            else:
+                self.summary.setText(f"{n} object{'s' if n != 1 else ''} can be filled, {none} cannot."
                                  + ("" if not n else "  " + ", ".join(f"{F.METHOD_WORDS[m]}: {res[m]}" for m in F.METHODS if res.get(m))))
             self.ok.setText(f"Fill {n} object{'s' if n != 1 else ''}"); self.ok.setEnabled(n > 0)
             self._count_n = n
@@ -325,13 +383,17 @@ def show_leak(win, region, fill):
 def _flood_and_keep(win, f, new):
     """Compute clicked fill f; keep it (new, or replacing the one with its id) when it closes; else the leak mark."""
     def then(mask, rep):
+        if isinstance(rep, F.Leak) and rep.outside:
+            win._fill_leak = None; win.prev.update(); win.say(str(rep), "err"); return
         if isinstance(rep, F.Leak):
             show_leak(win, rep.region, f); return
         if isinstance(rep, Exception):
             win.say(str(rep) if isinstance(rep, F.UserError) else f"The fill could not be made: {rep}", "err"); return
         win._fill_leak = None
         if new:
-            _commit_new(win, f, "Filled. Shift-click to add more space to this fill; drag across an opening to close it.")
+            _commit_new(win, f, "Filled up to where the segmentation ends (this space is open). Drag a line to end it somewhere "
+                                "else; Shift-click adds more space." if (rep or {}).get("open") else
+                        "Filled. Shift-click to add more space to this fill; drag across an opening to close it.")
         else:
             old = fill_of(win, f["id"])
             if old is not None:
@@ -500,12 +562,18 @@ class FillsPanel(QtW.QWidget):
         self.add_btn.setToolTip("Fill the space inside or between structures with a soft see-through colour, for illustration. A fill "
                                 "never covers a structure and is not part of the segmentation.")
         menu = QtW.QMenu(self.add_btn); self.actions = {}
-        self.actions["inside"] = menu.addAction("Fill the inside of...", lambda: add_inside(self.win))
-        self.actions["click"] = menu.addAction("Fill from a click (seen from above)", lambda: self.win.clicks.start(FillClick()))
-        self.actions["between"] = menu.addAction("Fill between two objects", lambda: self.win.clicks.start(FillBetween()))
-        self.actions["region"] = menu.addAction("Draw a region (seen from above)", lambda: self.win.clicks.start(FillRegion()))
-        self.actions["whole"] = menu.addAction("Whole segmented area", lambda: add_whole(self.win))
-        self.actions["around"] = menu.addAction("Space around the structures", lambda: add_around(self.win))
+        menu.setToolTipsVisible(True)
+        for key, text, tip, fn in (
+                ("click", "Click where to fill", "Seen from above: click in an empty space and it is filled up to the walls round "
+                 "it, or up to where the segmentation ends", lambda: self.win.clicks.start(FillClick())),
+                ("inside", "Inside structures…", "The inside of every object of the structures you tick (vesicles, a cell wall)",
+                 lambda: add_inside(self.win)),
+                ("between", "Between two objects", "Click two objects: the space between them",
+                 lambda: self.win.clicks.start(FillBetween())),
+                ("region", "Draw a region", "Seen from above: draw round the space to fill", lambda: self.win.clicks.start(FillRegion())),
+                ("whole", "Everything segmented", "The whole area with structures in it", lambda: add_whole(self.win)),
+                ("around", "Space around the structures", "", lambda: add_around(self.win))):
+            a = self.actions[key] = menu.addAction(text, fn); a.setToolTip(tip)
         self.actions["around"].setToolTip("The space around the structures, as a see-through cloud in 3D; the insides "
                                              "of vesicles and organelles left out")
         self.add_btn.setMenu(menu); head.addWidget(self.add_btn); v.addLayout(head)
@@ -612,12 +680,12 @@ class FillSettings(QtW.QWidget):
         same.clicked.connect(lambda: self.change(lambda f: f.__setitem__("colour", None), now=True))
         self.form.addRow("Colour", flow_row(col, same))
         op = QtW.QSpinBox(); op.setRange(0, 100); op.setSuffix(" %"); op.setValue(int(round(100 * float(f.get("opacity", 1.0)))))
-        op.setToolTip("How solid the fill is: 100 % hides the paper behind it")
+        op.setToolTip("How solid the fill is: 100 % hides what is behind it")
         op.valueChanged.connect(lambda v: self.change(lambda f: f.__setitem__("opacity", v / 100.0)))
         tex = QtW.QSpinBox(); tex.setRange(0, 100); tex.setSuffix(" %"); tex.setValue(int(round(100 * float(f.get("texture", 0.0) or 0.0))))
         tex.setToolTip("Paint texture: an uneven, painted surface instead of a flat colour")
         tex.valueChanged.connect(lambda v: self.change(lambda f: f.__setitem__("texture", v / 100.0)))
-        self.form.addRow("Opacity", flow_row(op, QtW.QLabel("Paint texture"), tex))
+        self.form.addRow("Opacity", op); self.form.addRow("Paint texture", tex)
         leg = QtW.QLineEdit(f.get("legend") or ""); leg.setPlaceholderText("No row in the legend")
         leg.setToolTip("Type a name to give the fill a row in the legend, under its structure. It ends in "
                        "\"(illustration)\".")
@@ -639,14 +707,17 @@ class FillSettings(QtW.QWidget):
             how.setCurrentIndex(max(0, how.findData(f.get("method", "auto"))))
             how.activated.connect(lambda i: self.change(lambda f: f.__setitem__("method", how.itemData(i)), now=True))
             self.form.addRow("How to fill", how)
+            ves = QtW.QCheckBox("Leave out the vesicles inside it"); ves.setChecked(bool(f.get("vesicles_out")))
+            ves.setToolTip("The inside of closed things within it, such as the small vesicles of a multivesicular body, stays empty")
+            ves.toggled.connect(lambda on: self.change(lambda f: f.__setitem__("vesicles_out", bool(on)), now=True)); self.form.addRow("", ves)
         if kind in ("inside", "points"):
             gap = QtW.QDoubleSpinBox(); gap.setRange(0, 200); gap.setSuffix(" nm"); gap.setValue(float(f.get("bridge_nm", 16.0)))
             gap.setToolTip("Gaps in a wall up to this size are closed before filling")
-            gap.editingFinished.connect(lambda: self.change(lambda f: f.__setitem__("bridge_nm", float(gap.value())), now=True))
+            when_set(gap, lambda: self.change(lambda f: f.__setitem__("bridge_nm", float(gap.value())), now=True))
             self.form.addRow("Close gaps up to", gap)
         if kind == "points":
             n = len(f["source"].get("points") or []); m = len(f["source"].get("lines") or [])
-            edit = QtW.QPushButton("Add or close with the Fill tool"); edit.setToolTip(FillClick.message)
+            edit = QtW.QPushButton("Click or draw in the picture"); edit.setToolTip(FillClick.message)
             edit.clicked.connect(lambda: (w.clicks.start(FillClick(f["id"]))))
             last = QtW.QPushButton("Remove the last point"); last.setEnabled(n > 1)
             last.setToolTip("Take away the space filled from the last point clicked")
@@ -656,6 +727,10 @@ class FillSettings(QtW.QWidget):
             lines.clicked.connect(lambda: self._drop(f["id"], "lines"))
             self.form.addRow(QtW.QLabel(f"{n} point{'s' if n != 1 else ''} clicked, {m} closing line{'s' if m != 1 else ''}."))
             self.form.addRow(flow_row(edit, last, lines))
+            rep = self._report()
+            if rep is not None and rep.get("open"):
+                op_ = QtW.QLabel("This space is open, so it ends where the segmentation ends. Press the button above, then drag a line "
+                                 "to end it somewhere else."); op_.setWordWrap(True); op_.setStyleSheet(DIM); self.form.addRow(op_)
         if kind == "around":
             self.summary = QtW.QLabel(""); self.summary.setWordWrap(True); self.form.addRow(self.summary)
             rep = self._report()
@@ -664,7 +739,7 @@ class FillSettings(QtW.QWidget):
             self.summary = QtW.QLabel(""); self.summary.setWordWrap(True); self.form.addRow(self.summary)
             rep = self._report()
             if rep is not None:
-                self.summary.setText(F.summary(rep) + ".")
+                self.summary.setText(F.summary(rep) + ("." if F.summary(rep) else ""))
             mapb = QtW.QPushButton("Show how each was filled")
             mapb.setToolTip("A view from above with each object coloured by the way it was filled; click an object to "
                             "switch its fill on or off")

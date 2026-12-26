@@ -48,7 +48,7 @@ def draw_state(win, spec, frames, i, size):
             s.pop("dr", None)  # (the depth fade's range: this view's own)
             return s, dict(spec, style=dict(spec.get("style") or {}, ortho=True))
         i = js[0]
-    s = dict(frames[i], blend=None, lkfrom=None, card=None, e=0.0, target=None)
+    s = dict(frames[i], blend=None, lkfrom=None, hand=None, card=None, e=0.0, target=None)
     s["pose"] = top_pose(win, spec, size); s.pop("ann", None); s.pop("dr", None)  # (the depth fade's range: this view's own)
     dspec = dict(spec, style=dict(spec.get("style") or {}, ortho=True))
     return s, dspec
@@ -127,6 +127,11 @@ def paint_inset(p, prev, win):
     a, b = prev.to_widget(0, 0), prev.to_widget(1, 1); W = b.x() - a.x()
     w = W * INSET; h = w * img.height() / max(1, img.width()); m = 10
     r = QtC.QRectF(a.x() + m, b.y() - m - h, w, h)
+    marks = ((win.st.ren.shown_path or {}).get("marks") or []) if win.st.ren is not None else []
+    pts = [prev.to_widget(q["look"][0], q["look"][1]) for q in marks]
+    if any(r.adjusted(-14, -30, 14, 14).contains(q) for q in pts):  # (a point under it: the upper left corner, when free)
+        up = QtC.QRectF(a.x() + m, a.y() + m + 30, w, h)
+        r = r if any(up.adjusted(-14, -30, 14, 14).contains(q) for q in pts) else up
     p.drawImage(r, img)
     p.setPen(QtG.QPen(QtG.QColor("#ffd23f"), 2)); p.setBrush(QtC.Qt.NoBrush); p.drawRect(r)
     text = f"What the camera sees at point {i + 1}"
@@ -181,17 +186,20 @@ def start(win, pid):
         win.parts_panel.fill_details(pid)
     strip(win).show(); strip(win).update()
     win.req = {"at": {"part": pid, "u": 0.0}}; win.schedule(0)
-    win.say("Seen from above. Click to add points (each on the top surface under the mouse), drag a point to move it, "
+    win.say("Seen from above. Click to add points (" + ("on a flat plane" if on_plane(part) else "each on the top "
+            "surface under the mouse") + "), drag a point to move it, "
             "or press 'Draw the path' and draw it. Esc or 'Edit from above' again goes back.", "ok")
 
 
 def stop(win):
     if getattr(win, "top_edit", None) is None:
         return
-    pid = win.top_edit["pid"]; win.top_edit = None; win._cam_inset = None
+    pid = win.top_edit["pid"]; win.top_edit = None; win._cam_inset = None; part = win.parts_panel.part(pid)
+    if part is not None and win.selected_part == pid and win.req is None and len(part.get("waypoints") or []) > 1:
+        win.req = {"at": {"part": pid, "u": 0.0}}  # (the path just laid out, not the end of the movie)
     if getattr(win, "_top_strip", None) is not None:
         win._top_strip.hide()
-    if win.parts_panel.open_id == pid:
+    if part is not None and win.parts_panel.open_id == pid:  # (2026-12-24: not one that was just deleted)
         win.parts_panel.fill_details(pid)
     win.schedule(0)
 
@@ -214,7 +222,7 @@ def click(win, f):
         return True
     ws = list(part.get("waypoints") or []); at = (win.path_point[1] + 1) if win.path_point and win.path_point[0] == pid else len(ws)
     ws.insert(at, dict(point=q, pause=0.0)); part["waypoints"] = ws
-    win.editor.commit(select=pid); win.path_point = (pid, at)
+    win.path_point = (pid, at); win.editor.commit(select=pid)  # (first: the table of points marks the new one)
     win.say(f"Point {at + 1} added.", "ok")
     return True
 
@@ -308,8 +316,10 @@ class HeightStrip(QtW.QWidget):
             p.setPen(dim); p.drawText(QtC.QRectF(0, y - 7, x0 - 8, 14), QtC.Qt.AlignRight | QtC.Qt.AlignVCenter, f"z {int(round(z))}")
         p.setPen(dim)
         unit = f", {top * vox / 10:.0f} nm thick" if vox else ""
-        p.drawText(QtC.QRectF(x0, y1 + 1, x1 - x0, 14), QtC.Qt.AlignLeft, "height of each point, in slices (drag up or down)")
-        p.drawText(QtC.QRectF(x0, y1 + 1, x1 - x0, 14), QtC.Qt.AlignRight, f"bottom 0, top {int(top)}{unit}")
+        left, right = "height of each point, in slices (drag up or down)", f"bottom 0, top {int(top)}{unit}"
+        p.drawText(QtC.QRectF(x0, y1 + 1, x1 - x0, 14), QtC.Qt.AlignLeft, left)
+        if p.fontMetrics().horizontalAdvance(left + "   " + right) <= x1 - x0:  # (in a narrow window they lay over each other)
+            p.drawText(QtC.QRectF(x0, y1 + 1, x1 - x0, 14), QtC.Qt.AlignRight, right)
         if not n:
             p.end(); return
         pts = [self._xy(i, n, z) for i, z in enumerate(zs)]

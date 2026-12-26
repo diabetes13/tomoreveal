@@ -35,6 +35,12 @@ def from_matrix(R):
     return normalise(q)
 
 
+def cross3(a, b):
+    """np.cross of two 3-vectors, the same numbers without its overhead (a movie's plan needs thousands)."""
+    a0, a1, a2 = (float(v) for v in a); b0, b1, b2 = (float(v) for v in b)
+    return np.array([a1 * b2 - a2 * b1, a2 * b0 - a0 * b2, a0 * b1 - a1 * b0])
+
+
 def from_axes(back, up):
     """The orientation of a camera looking along -back with this up (up is made square to back)."""
     b = np.asarray(back, float); b = b / (np.linalg.norm(b) or 1.0)
@@ -42,7 +48,7 @@ def from_axes(back, up):
     if n < 1e-9:  # up along the view: any square direction will do
         u = np.cross(b, [1.0, 0, 0] if abs(b[0]) < 0.9 else [0, 1.0, 0]); n = float(np.linalg.norm(u))
     u = u / n
-    return from_matrix(np.column_stack([np.cross(u, b), u, b]))
+    return from_matrix(np.array([cross3(u, b), u, b]).T)
 
 
 def axes(q):
@@ -142,6 +148,19 @@ def upright(back, up, z=(0.0, 0.0, 1.0)):
     """The up nearest to the volume's Z that is square to back (the roll taken out); up itself looking along Z."""
     b = np.asarray(back, float); zz = np.asarray(z, float) - b * float(np.dot(z, b)); n = float(np.linalg.norm(zz))
     return zz / n if n > 1e-6 else np.asarray(up, float)
+
+
+def up_from(back, old_back, old_up):
+    """The up of a view from direction back, chosen on a view cube: the tomogram's Z up; from the top or the bottom the
+    turn the picture had is kept, and coming from the side it tips over (what was in front ends at the lower edge)."""
+    b = np.asarray(back, float); b = b / (np.linalg.norm(b) or 1.0)
+    if abs(b[2]) <= 0.99:
+        return upright(b, [0.0, 0.0, 1.0])
+    for u in (np.asarray(old_up, float), -np.asarray(old_back, float) * np.sign(b[2])):
+        w = u - b * float(u @ b); n = float(np.linalg.norm(w))
+        if n > 1e-3:
+            return w / n
+    return axes(from_axes(b, [0.0, 1.0, 0.0]))[1]
 
 
 def view_axes(fr, view, tilt=42.0, az=0.0):

@@ -11,7 +11,7 @@ class _Edit(QtW.QTextEdit):
     done = QtC.Signal()
 
     def __init__(self, single):
-        super().__init__(); self.single = single
+        super().__init__(); self.single = single; self.setObjectName("words")  # (its edge: gui_theme)
         self.setAcceptRichText(False); self.setTabChangesFocus(True)
         if single:
             self.setLineWrapMode(QtW.QTextEdit.NoWrap)
@@ -32,8 +32,9 @@ class _Edit(QtW.QTextEdit):
     def focusOutEvent(self, e):  # noqa: N802
         super().focusOutEvent(e); self.done.emit()
 
-    def insertFromMimeData(self, src):  # noqa: N802  (pasted text arrives plain)
-        self.insertPlainText(src.text())
+    def insertFromMimeData(self, src):  # noqa: N802  (pasted text arrives plain; 2026-12-24: on one line in a one-line
+        t = src.text()  # field: a spreadsheet cell ends with a line break, which stopped every picture and the movie)
+        self.insertPlainText(" ".join(t.split()) if self.single and "\n" in t else t)
 
 
 class RichText(QtW.QWidget):
@@ -50,7 +51,7 @@ class RichText(QtW.QWidget):
         for key, label, t in (("b", "B", "Bold: the selected words (Ctrl+B)"), ("i", "I", "Italic: the selected words, "
                               "for example a species name (Ctrl+I)"), ("sup", "x²", "Superscript: the selected characters, "
                               "for example the 2 of nm²"), ("sub", "x₂", "Subscript: the selected characters, for example the 2 of CO₂")):
-            b = QtW.QToolButton(); b.setText(label); b.setCheckable(True); b.setToolTip(t); b.setAutoRaise(True); b.setFixedSize(26, 22)
+            b = QtW.QToolButton(); b.setText(label); b.setCheckable(True); b.setToolTip(t); b.setAutoRaise(True); b.setFixedSize(28, 26)
             fnt = b.font(); fnt.setBold(key == "b"); fnt.setItalic(key == "i"); b.setFont(fnt)
             b.clicked.connect(lambda _c=False, key=key: self.toggle(key)); bar.addWidget(b); self.btn[key] = b
         bar.addStretch(1); v.addLayout(bar)

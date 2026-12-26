@@ -67,8 +67,9 @@ class Fold(QtW.QWidget):
     def __init__(self, text, key=None, open=False, tip=None, header=None):
         super().__init__()
         lay = QtW.QVBoxLayout(self); lay.setContentsMargins(0, 2, 0, 0); lay.setSpacing(2)
-        top = QtW.QHBoxLayout(); top.setContentsMargins(0, 0, 0, 0); top.setSpacing(4)
+        top = QtW.QHBoxLayout(); top.setContentsMargins(0, 0, 0, 0); top.setSpacing(0)
         self.button = QtW.QToolButton(); self.button.setAutoRaise(True); self.button.setCheckable(True)
+        self.button.setStyleSheet("QToolButton { padding: 2px 4px 2px 0px } QToolButton:checked { background: transparent }")
         self.button.setToolButtonStyle(QtC.Qt.ToolButtonTextBesideIcon)
         self.button.setToolTip(tip or "Show or hide these settings")
         self._text, self.key = text, key

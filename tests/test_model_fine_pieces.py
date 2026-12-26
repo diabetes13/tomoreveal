@@ -45,6 +45,26 @@ def test_pieces_are_made_only_where_the_camera_is_close(long_pdb):
         assert np.all(np.min(frac, axis=1) < 1e-3)
 
 
+def test_a_large_model_is_evenly_fine(long_pdb, monkeypatch):
+    """24 Dec 2026, a flagellum of 677 586 atoms: the nearest pieces were fine and the rest coarse, a patch on the model."""
+    mf = M.read(long_pdb); look = {"resolution": 2.0}
+    mid = np.median(mf.atoms, 0); d = np.array([0.0, -1.0, 0.0]); up = np.array([0.0, 0.0, 1.0])
+    seen = lambda: D.seen_tiles(mf, look, mid - 500 * d, d, up, 60.0, None, 1080)
+    res, tiles = seen(); n = len(tiles); assert res == 2.0 and n > 4
+    monkeypatch.setattr(D, "MAX_TILES", int(n / 1.5)); res, tiles = seen()
+    assert res == 2.5 and abs(len(tiles) - n) <= 0.2 * n  # (every piece in view, all a little coarser)
+    monkeypatch.setattr(D, "MOST_TILES", 2); assert seen() is None
+
+
+def test_a_turning_model_keeps_its_pieces(long_pdb):
+    """24 Dec 2026: seen whole and turned, a few pieces crossed the limit in every frame and the surface was built again."""
+    mf = M.read(long_pdb); look = {"resolution": 2.0}; mid = (mf.atoms.min(0) + mf.atoms.max(0)) / 2; up = np.array([0.0, 0.0, 1.0])
+    size = float(np.linalg.norm(np.ptp(mf.atoms, 0))); sets = set()
+    for a in np.radians(range(0, 360, 15)):
+        d = np.array([np.cos(a), np.sin(a), 0.0]); sets.add(D.seen_tiles(mf, look, mid - 1.15 * size * d, d, up, 60.0, None, 1080))
+    assert len(sets) == 1 and len(next(iter(sets))[1]) == len(D._bins(mf, 2.0))
+
+
 def test_the_renderer_swaps_in_the_pieces_near_its_camera(demo, long_pdb, needs_3d):
     import tomoreveal as tr
     from tomoreveal import storyboard as sb

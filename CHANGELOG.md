@@ -11,6 +11,203 @@ that. Movie pieces kept for reuse are made again once: balls, sticks and ribbons
 before. Projects that use steps, part groups, a model's own place or form per part, or turns about a model's own axis
 need this version or later.
 
+### The window looks like its design
+
+- The left panel, the settings on the right and the timeline are panes of their own, with round corners on the tinted window. The picture lies on a neutral grey, so a white picture has visible edges.
+- The step's name stands at the top of the left panel. The timeline's buttons, **Play**, the time and the zoom are one bar above the parts (there were two rows under them).
+- The window's greys are neutral and its one accent is amber, so nothing beside the picture tints the colours of your structures. Corners are small, lines thin, the step's name large and light, and times stand in digits of one width. **Make movie** is the only solid button.
+- Fields are a little higher, and the text of a number box no longer touches its edge.
+- Fixed: the preview cut 6 pixels off each side of the picture (movies and saved pictures were never cut).
+
+### The review of 25 December 2026
+
+Twelve reviewers looked at the newest parts; the twenty points that mattered most are fixed.
+
+**What older projects notice:** *Colour by size* measures each object along its own long axis (a filament along X read half
+its length, and another size when it lay across a corner). A structure coloured by a measurement has a piece of its colour
+ramp in the legend, and its colour key goes when the structure is hidden. In looks that replace grey, no two structures get
+the same colour. Kept movie pieces are made again once.
+
+- **Methods text:** only structures and models that show in the movie are described; a flip (a mirror image, or a turn),
+  objects and models moved for the movie, and the glow of a part's look are said; a voxel size nobody set stays a blank
+  at half size too; long models are given the resolution they are drawn at.
+- **Flip** says when models no longer fit the mirrored volume.
+- **A file that says 1 Å per voxel** is doubted in the check list and the Data step, not called known.
+- **Objects from Blender** have their true size, also when the voxel size was set or corrected after sending.
+- **Movie length** takes arrows, text and labels along; automatic labels also follow a part made longer or shorter.
+- **Treat the voxels as cubes** moves everything along (arrows, cuts, clip box, slice numbers, camera points), and Undo goes on.
+- **A loop for a slide** no longer flashes the slice at every repeat.
+- **Cut structures** are smooth again, and so are structures with an object moved out.
+- **The rest of a split part** whose first piece is gone begins where it is: the camera flew to the old start and jumped.
+- **Many labels** no longer hold up the window after every change.
+- **A damaged .ply model** is refused in words; it closed the program.
+- **Advanced options** stay when a choice makes the rows again; a changed Motion or Points go stays in view.
+- **Undo beside a message** stays as long as the message. **Search** finds the Advanced commands and opens a part's options.
+
+**The smaller points of that review.** *What older projects notice:* a close-up that spins with **Push in** only comes closer
+now (it went in and out). Fills **between** two objects are worked out again: when one lies in the other, the gap round it
+is filled. Everything else keeps its settings; the new choices below are for new structures and fills.
+
+- **Names:** lysosomes, autophagosomes, phagophores, multivesicular bodies and other organelles, also in the plural, are known as
+  membranes; "membrane protein" and "membrane-bound ribosomes" are not. A names file may be as short as `{"1": "phagophore"}`.
+- **Fills:** the gap of a double membrane fills with a click in it, or with *Between* its two membranes. *Leave out the vesicles
+  inside it* keeps the inside of the vesicles in a multivesicular body empty.
+- **Labels:** up to 8 structures are named, and the message says which are not. Automatic labels stay automatic in a duplicated
+  or split part, take a structure's new name, and go with their part. The check list names a part without labels.
+- **Looks** are never pictured on a title card. The check list says when two structures have nearly the same colour, and *Give all
+  clear colours* says that only the first 9 are easy to tell apart. New projects: a thin edge round the slice number and title.
+- **Blender:** the dialog lists what this movie leaves behind; the offer to add what comes back stays; the menu entries stay in
+  view once Blender was used; an object that comes back offers to hide the original; damaged files are refused in words.
+- **File ▸ New** and Open let go of the old volume before the next is read.
+- **Files from others:** Export parts copies only pictures; a compressed map is measured unpacked before it is read; a far too large
+  card picture, a damaged record of a stopped movie and a part of many hours no longer stop the program.
+- **Window:** Enter in Preferences clears nothing; text fields have an edge in the dark window; Esc after + Add model brings the picture
+  back; the upper Make movie button rests in the last step; larger eyes and colour squares, with names for screen readers.
+- **Splitting** a part leaves the dissolve of its cut as it was. Many messages say more plainly what to do.
+
+### The last open points of the 3.15.0 review (findings 4 and 7)
+
+**What older projects notice:** in the Painted look the thick and thin stretches of the ink lines lie in other places. Wide and
+wobbly outlines have the right colour out to their edge. A fill drawn with *Paint* on the slice follows its opacity.
+
+- **Painted, ink wobble:** the thick and thin stretches stay on the structures while the camera turns, and go along with
+  objects and models that move; they stood still on the screen while the outlines turned under them. They keep about the same
+  length on the screen at any zoom.
+- **Outlines** wider than a pixel were nearly black in places (dashes along membranes) in looks that colour their lines.
+- **Fills on the slice** are drawn again only when something about them changes (35-75 ms less a picture on a slice of
+  1000 x 1300), and a slide no longer keeps a hidden face for every slice in memory. The opacity of a fill with *Paint* did
+  nothing on the slice.
+- For developers: the table of looks is `looks_table.py`, the Painted look's colours and families `colour_families.py`.
+
+### The review of 24 December 2026
+
+Eleven reviewers (movie logic, drawing, the window's code, files, design, wording, first use, promises, speed, redundant
+code, and a scientist's movies from real sessions) went through the whole program; what they found is fixed.
+
+**What older projects notice**
+
+- **Normal and advanced options:** the window shows the options most movies need. **Advanced** at the top right (also View ▸
+  Show advanced options, and the line at the foot of each page that says how many more there are) shows all the others;
+  the choice is remembered. An advanced option you have changed always stays in view, so nothing works on the movie out
+  of sight, and Search (Ctrl+F) finds them all. Movies and projects are not changed by it.
+- **Labels ▸ Label automatically:** an arrow with its name to every structure a part, or the whole movie, shows. The tips
+  point at where each structure is seen, the words stand where the picture is empty; while the view turns, the labels
+  change with it, and the proteins or chains of a model get their names. They are ordinary arrows: those you change stay
+  when you press it again, the others are made anew. One Undo step.
+- **Models put together or taken apart:** a model coloured by chain or polymer stopped the movie as soon as two of its
+  chains moved at once. Models with hundreds of chains no longer cut every chain out again in each frame.
+- **Dissolves and fades through black or white:** a structure hidden or faint in one of the two parts no longer comes up in
+  the picture of the other (the segmentation appeared round a model on the way out of it).
+- **Objects lifted out of the tomogram:** an object that turns by less than a whole turn now turns back on its way down; it
+  came down half turned and jumped to how it stood in the next part.
+- **Clay with colour:** the legend shows a structure in colour while a close-up shows it in colour.
+- **Zooming into a model is quicker:** while many structures fade at once, their soft shadows were worked out again in every
+  frame (4.6 s a frame on a large session, now 0.6 s; the pictures are the same).
+- **After a reveal from the side** (along X, Y or an angle) the slice fades out where it stands; it jumped flat across the
+  picture for the fade.
+- **Labels no longer flicker.** An arrow whose tip goes behind something fades out and in gently (one pixel decided it, and
+  on rough or turning structures the label blinked). Labels that meet glide apart instead of jumping.
+- **Models, by polymer:** copies of one protein have one colour and one row in the legend also when some residues could not
+  be built in a copy (a flagellum's sheath protein had four colours).
+- A movie ends on its end card (a close-up no longer comes back after it). Close-up, card, overview is about 1.3 s shorter.
+- A cut made for one part is on in that part even where its own list lacked it.
+- A close-up that zooms *and* pushes in keeps its zoom.
+- Groups of parts with stops on a camera path keep to the group's speed there too.
+- Fill clouds, see-through movies, scale bars during flights, and binned score maps change: they were drawn wrongly.
+- Movie pieces kept for reuse are made again once.
+
+**Reading files**
+
+- **MRC files stored in another axis order** are read the right way round; a density map used as a model came out as its mirror image.
+- **Bytes of older IMOD files** are read as 0 to 255, as IMOD wrote them; the grey values were scrambled.
+- **Voxels that are not the same size in every direction** (10 × 10 × 30 Å, MRC files and Dragonfly sessions) are drawn in their true shape, with a note. *Treat the voxels as cubes* (Data step, Size) is for a file whose header is wrong. Tilt series and projects made before stay as they were.
+
+**Movies**
+
+- Splitting or duplicating a part takes its cuts along, and Duplicate its arrows and text; a copied cross-section has a cut of its own.
+- Objects you turn, lift or peel away stay so while you move others, and after a split.
+- After a trimmed part the movie goes on from its last picture (the camera jumped by up to 180°).
+- A dissolve over the end of a part no longer brings hidden structures back. A cut of one part dissolves in and out.
+- Spins around X, Y or the screen's line start and stop smoothly; the first Overview keeps one size when it spins.
+- **New close-ups fade the other structures** to 25 %, as one faint layer with their outlines, however many lie behind each other. They stay faint from one close-up to the next and shade what is in focus only as much as they show.
+- Fills shown as clouds are right with smooth edges (they showed through the slice and the structures). "Fill the inside" fills a vesicle in every slice.
+- **The scale bar is true in every frame**: it fades when its length has to change, and a typed length that can't fit is left out and said in the check list. It can have a thin edge.
+- Transparent movies show see-through structures at full strength.
+- **+ Next step** after the zoom into a model keeps the model (it was gone in the new step).
+- **See-through structures in movies with smooth edges (Best) are right.** What was listed last showed through every wall; the preview was right, the movie was not. Fades into a model and glass membranes change most.
+- No more flash of one frame where a close-up's other structures are almost faded in or out.
+- A large model close up is evenly fine; the nearest part was fine and the rest coarse, a patch on its surface.
+- A large model that turns close up is drawn about 10 times faster (its surface was put together again in every frame).
+- The zoom into a model avoids other filaments; its outlines and legend rows change smoothly.
+- Structures that run out of the tomogram are no longer nearly black along its edge (soft shadows).
+- The methods text says how a model was fitted, how masks were smoothed, and what the slice, clips and thresholds really were.
+
+**Your work is safer**
+
+- Two windows can't make a movie of the same name at once, and a movie with missing frames is never called finished.
+- A project that can't be used no longer opens as a new movie under its name. **File ▸ Go back to the version before...** opens the version before the last save.
+- Save asks first when the project was changed outside the window. Save as, Save picture and Export parts ask before replacing. A movie is never saved over a clip in it; a full disk no longer destroys an old picture.
+- **Open at half size and back keeps** the clip box, cuts, model places, slice range and Undo (they were lost). A flip keeps Undo too.
+- A clip recorded again in ChimeraX is used at once. A file you skip when opening a project stays in it.
+- Files and models larger than the free memory get a plain message. Moving cuts, and opening one project after another, no longer fill the memory.
+- TomoReveal no longer closes by itself now and then while a model is placed, seen close up or morphed, and no longer stands still for good with a fill seen exactly from above in orthographic view.
+- A name or caption pasted with a line break no longer stops the picture and the movie.
+- A project is never saved while it is still being opened.
+
+**Easier to use**
+
+- **The picture stays on the part you edit**: after a new length, a drag or Undo it showed another part.
+- **Movie length** above the list of parts: type it, and the parts get longer or shorter together.
+- **A structure in one part only**: click its closed eye in that part, or right-click the eye.
+- A close-up of what you click keeps the angle you turned to. **Zoom into it** on a model's page makes its zoom-in, and its offer stays until you use it.
+- New arrows show at once, their words are kept when you go to another step, and photos have them in full.
+- A camera path seen from above shows its points numbered and joined.
+- A part you select is shown with its fades done, also in photos. Ctrl+Z works from inside a number box.
+- Search knows everyday words (duration, crop, transparent, reorder). A double-click on a structure types its name.
+- **View ▸ Side panel** (F9) gives the picture more room. Play is beside the time. Both Add part menus are the same, in groups.
+- Drop-downs, number boxes and scroll bars have the design's look; names on the timeline can be read; nothing is cut off in Make movie and Preferences.
+- About 80 texts are clearer: right step names, a model is called a model, errors say what to do, buttons say what they do.
+- New projects know OM, IM, S-layer and similar names as membranes. Long titles stay on their card.
+
+**Faster**: turning the view in a long movie (139 to 14 ms per picture with 15 parts), HD movies with soft shadows (about 2.5 times), soft shadows after opening a large session (4 s to 0.6 s), moving a cut through a large surface (1.5 s to 0.25 s), the first picture of a close-up, the Look step, adding a part to a long movie, scrubbing.
+
+### Additions to try (24 December 2026)
+
+- **Ready-made movies** (Movie step, ⋮, or the button on the tip card): a **tour** of every structure (title, slices, the
+  segmentation revealed, a close-up of each structure with its name, the whole again), a **short teaser**, and a **loop**
+  for a slide. They are made for the data that are open; every part can be changed, and Undo brings your own parts back.
+- **File ▸ Save contact sheet...**: one page with a numbered picture of every part, its name and time, for a supplementary figure.
+- **Give all clear colours** (right-click a structure): colours that are easy to tell apart, also for colour-blind readers.
+- **File ▸ Send to Blender...** writes the movie as a Blender scene (surfaces, slices, colours, the reveal and the camera, frame by frame). A TomoReveal tab in Blender sends a rendered movie, the camera or objects back; **Bring back from Blender...** adds them by hand. Not tried in Blender itself yet.
+- **Remove specks everywhere...** (right-click a structure): one size for all structures, with a suggestion; the files are not changed.
+- The check list of Make movie names a part that would show nothing.
+
+### Earlier in December
+
+- **Zooming into a model fades the other structures too (2026-12-23)**: only the structure under the model went. New zoom-ins fade the rest to 12 % (**Other structures** in the part's settings says how much); what turns into the model keeps its own fade, and the space around the structures fades with them. Zoom-ins made before keep their setting.
+- **The view cube on a model (2026-12-23)**: dragging it on a step turned the movie's main view; Top after Front broke a step's camera; in a camera flight, and in a close-up that spins, a click missed the face clicked; and a turn went around whatever stood in front of the model, which swung it out of the picture. Turns now go around the model (or the objects in focus) once zoomed in, and the cube keeps clear of a zoom-in's scale bar.
+- **Continue in ChimeraX, reworked (2026-12-23)**: one dialog says what comes along (models, segmentation, tomogram slice, cut as in the picture) and opens ChimeraX. The scene is the picture as drawn: colours, cuts, the slice, outlines, light, a model's form in that part and its chain colours. In ChimeraX a **TomoReveal** panel has buttons to record, turn, rock and go back to TomoReveal's view; the clip is saved beside the files and TomoReveal offers to add it after the part it came from. A model not placed yet was not in ChimeraX's view.
+- **Fills close open shapes (2026-12-23)**: a cell wall or membrane that runs out of the picture is filled up to where the segmentation ends, followed through the slices also where the wall was not segmented; so is a clicked space that is open (it was refused). Walls named OM, IM, PG or S-layer count as walls. **Fill inside** is on a structure's menu and page, without a dialog, and the menu and dialog are simpler. Fills made before are unchanged.
+- **Every button pressed (2026-12-23)**: a test of every button, menu and choice of the window; what it found is fixed.
+  - Two crashes: **Search** followed by clicks on the timeline, and the colour buttons of a title or blank card.
+  - On a step or a close-up the arrow keys, 1 / 3 / 7, 5, F, Home, double-click and the right-click menu (Look from,
+    Centre here, Straighten, Fit) change that part's own view; they changed the movie's main view. **Use this view for the
+    selected part** no longer throws away the angle of a close-up you turned.
+  - Parts: + Add a part works right after a part was deleted (also with the slices open, or while playing: an edit now
+    stops playback); the settings of a part that is gone close; Undo leaves the settings you are using on screen.
+  - **Make movie** is there while the slices are shown, and a tool that asks for a click on the picture switches to it.
+  - Models: the **turn** box works; the arrows of every number box count a moment after the click, without Return.
+  - Settings that did nothing are gone: a step's transition kind, seconds and overlap (**Change takes** sets them), and
+    Other structures and speed of a path through points. The Steadiness slider takes clicks on its bar and arrow keys.
+  - Next step and Duplicate leave the view from above. A slide's "a slice number" starts at the slice it is at.
+  - Photo mode: no Undo steps left behind, pictures go to the movie folder, File ▸ New ends it, its bar is drawn properly.
+  - Save takes the words still being typed in a text box; + Add text no longer closes by itself.
+  - Window: typed sizes are exact (2 gave 1.96), "100 %" and "unchanged colour" are not cut off, a changed look is no
+    longer ticked as Soft, it fits 1200 px with a text box selected, and small pictures are not covered by the view cube.
+- **Three looks fewer (2026-12-23)**: Illustration, On the tomogram and Ceramic with see-through membranes are no
+  longer offered; they were nearly the same as Glass membranes, Soft and Ceramic. Projects, parts and saved looks that use
+  them open and are drawn as before.
+- **Every look on white and on black (2026-12-23)**: colours that would hardly show are made just dark or light enough, see-through membranes show on both, outlines on black are light instead of eating into the objects, and Clay's floor no longer turns grey under a crowded tomogram. **Suit colours to the background** (Look step) switches it off. Classic and looks chosen before are unchanged: choose the look again, or tick the box.
 - **Fixes from the review (2026-12-23)**, all in what is new since 3.15.0 unless said otherwise:
   - Groups: **Split** cuts at the playhead in a faster or slower group, both pieces stay in the group and the join no
     longer hitches; arrows and text keep their place in a part when its group plays faster or slower (their times are the

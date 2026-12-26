@@ -5,6 +5,7 @@ import base64
 import io
 import os
 
+from PySide6 import QtCore as QtC
 from PySide6 import QtWidgets as QtW
 
 FORMATS = (("PNG picture (.png)", "png"), ("TIFF picture (.tif), for journals", "tif"),
@@ -53,16 +54,23 @@ def ask_still(win):
     if d.exec() != QtW.QDialog.Accepted:
         return None
     ext = fmt.currentData()
-    folder = getattr(win, "outdir", None) or os.path.expanduser("~")
-    name = (win.name_le.text().strip() if hasattr(win, "name_le") else "") or "tomoreveal"
+    from .gui_photo import default_folder
+    folder = default_folder(win)
+    name = picture_name(win)
     path, _ = QtW.QFileDialog.getSaveFileName(win, "Save picture", os.path.join(folder, f"{name}_picture.{ext}"),
                                               f"{fmt.currentText()} (*.{ext})")
+    from .gui_project import with_ending
+    path = with_ending(win, path, "." + ext, (".tiff",) if ext == "tif" else ())
     if not path:
         return None
-    if not path.lower().endswith("." + ext) and not (ext == "tif" and path.lower().endswith(".tiff")):
-        path += "." + ext
     want = (int(width.value()), None) if size.currentData() == "custom" else size.currentData()
     return path, ext, want, clear.isChecked(), int(dpi.currentData())
+
+
+def picture_name(win):
+    """The movie's name as a file name ("tomoreveal" without one): no slashes, not too long (2026-12-24)."""
+    typed = win.name_le.text().strip() if hasattr(win, "name_le") else ""
+    return os.path.splitext(win.movie_name())[0] if typed else "tomoreveal"
 
 
 def picture_size(win, spec, want):
@@ -91,24 +99,27 @@ def smoothing(size):
 
 
 def write(img, path, ext, transparent, dpi=DPI):
-    """Write the picture (an RGB or RGBA array). Only the chosen file is written."""
+    """Write the picture (an RGB or RGBA array). Only the chosen file is written, and an old one of that name stays until
+    the new one is whole (2026-12-24: a full disk destroyed it)."""
     import numpy as np
     from PIL import Image
+
+    from .common import replace_file
+    buf = io.BytesIO()
     a = np.ascontiguousarray(img[..., :4] if transparent and img.shape[-1] == 4 else img[..., :3]).astype(np.uint8)
     pic = Image.fromarray(a)
     if ext == "png":
-        pic.save(path, dpi=(dpi, dpi))
+        pic.save(buf, format="PNG", dpi=(dpi, dpi)); replace_file(path, buf.getbuffer())
     elif ext == "tif":
-        pic.save(path, dpi=(dpi, dpi), compression="tiff_lzw")
+        pic.save(buf, format="TIFF", dpi=(dpi, dpi), compression="tiff_lzw"); replace_file(path, buf.getbuffer())
     else:
-        buf = io.BytesIO(); pic.save(buf, format="PNG")
+        pic.save(buf, format="PNG")
         w, h = pic.size; data = base64.b64encode(buf.getvalue()).decode("ascii")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(f'<?xml version="1.0" encoding="UTF-8"?>\n'
+        replace_file(path, (f'<?xml version="1.0" encoding="UTF-8"?>\n'
                     f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
                     f'width="{w * 72.0 / dpi:.2f}pt" height="{h * 72.0 / dpi:.2f}pt" viewBox="0 0 {w} {h}">\n'
                     f'  <title>TomoReveal picture</title>\n'
-                    f'  <image width="{w}" height="{h}" xlink:href="data:image/png;base64,{data}"/>\n</svg>\n')
+                    f'  <image width="{w}" height="{h}" xlink:href="data:image/png;base64,{data}"/>\n</svg>\n').encode("utf-8"))
 
 
 def save_picture(win):
@@ -123,13 +134,14 @@ def save_picture(win):
     if got is None:
         return None
     path, ext, want, transparent, *more = got; dpi = int(more[0]) if more else DPI
-    spec = win.spec_for(); plan, i = win.st.plan_frame(spec, {"t": win.frame / max(1, win.total - 1)})
+    spec = win.spec_for(); plan, i = win.st.plan_frame(spec, win.here_req())
+    from .gui_photo import with_arrows
     size = picture_size(win, spec, want); ren = win.st.ren
     win.say("Drawing the picture ...")
     try:
         ren.reset_frame_state(); old = ren.text_ref_h; ren.text_ref_h = None
         try:
-            img = ren.draw(plan.frames[i], spec, size, aa=smoothing(size), transparent=transparent)  # (best, whatever the movie)
+            img = ren.draw(with_arrows(plan.frames[i], spec), spec, size, aa=smoothing(size), transparent=transparent)  # (best, whatever the movie)
         finally:
             ren.text_ref_h = old; ren.reset_frame_state()
         write(img, path, ext, transparent, dpi)
@@ -140,4 +152,52 @@ def save_picture(win):
     finally:
         win.schedule()
     win.say(f"Picture saved: {os.path.basename(path)} ({size[0]} × {size[1]}, {dpi} dpi)", "ok")
+    return path
+
+
+def ask_sheet(win):
+    """Where to save the contact sheet (.png), or None. Tests replace this."""
+    from .gui_photo import default_folder
+    name = (win.name_le.text().strip() if hasattr(win, "name_le") else "") or "tomoreveal"
+    path, _ = QtW.QFileDialog.getSaveFileName(win, "Save contact sheet", os.path.join(default_folder(win), f"{name}_contact_sheet.png"),
+                                              "PNG picture (*.png)")
+    if path and not path.lower().endswith(".png"):
+        path += ".png"
+        if os.path.exists(path):  # (the file dialog asked about the name without its ending)
+            from . import gui_widgets as gw
+            if gw.question(win, "Save contact sheet", f"{os.path.basename(path)} already exists. Replace it?", "Replace") != QtW.QMessageBox.Yes:
+                return None
+    return path or None
+
+
+def save_sheet(win):
+    """File ▸ Save contact sheet...: a picture of every part on one page."""
+    import tomoreveal.gui_still as me
+    from . import contact_sheet as cs
+    from .common import UserError
+    if win.spec is None or win.st.ren is None or not win.st.can_show:
+        win.say("Load data first: the sheet shows the parts of the movie.", "err"); return None
+    if win.gen is not None:
+        win.say("A movie is being made: save the sheet when it is finished.", "err"); return None
+    path = me.ask_sheet(win)
+    if not path:
+        return None
+    win.stop_play(); spec = win.spec_for(); plan = win.st.plan_frame(spec, win.here_req())[0]; ren = win.st.ren
+    d = QtW.QProgressDialog("Drawing the parts ...", "Cancel", 0, 100, win); d.setWindowTitle("Contact sheet")
+    d.setWindowModality(QtC.Qt.WindowModal); d.setMinimumDuration(500)
+
+    def step(i, n):
+        d.setMaximum(n); d.setValue(i); d.setLabelText(f"Drawing part {i + 1} of {n} ...")
+        if d.wasCanceled():
+            raise UserError("Cancelled: no contact sheet was saved.")
+    old = ren.text_ref_h; ren.text_ref_h = None
+    try:
+        img = cs.draw(ren, spec, plan, win.st.ds, step=step); write(img, path, "png", False)
+    except OSError as exc:
+        win.say(f"The contact sheet could not be saved: {exc.strerror or exc}", "err"); return None
+    except UserError as exc:
+        win.say(str(exc), None if d.wasCanceled() else "err"); return None
+    finally:
+        ren.text_ref_h = old; d.reset(); d.deleteLater(); win.schedule(0)
+    win.say(f"Contact sheet saved: {path}", "ok")
     return path

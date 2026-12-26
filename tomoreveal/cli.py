@@ -96,6 +96,10 @@ def cli_spec(st, args):
         c = args.clip; spec["clip"] = dict(x=c[0:2], y=c[2:4], z=c[4:6], fit=True)
     if st.match_note:
         print("  " + st.match_note)
+    if st.shape_note:
+        print("  " + st.shape_note)
+    if st.data_note:
+        print("  " + st.data_note)
     spec["output"].update(size=list(args.size), aa=not args.no_aa)
     several = len({c["source"] for c in ds.classes.values()}) > 1
     for k in sorted(ds.classes):
@@ -418,19 +422,19 @@ def cmd_extract(args):
     else:
         name = args.roi[0] if args.roi else guess_roi(ses.objects())
         objs = [o for o in ses.objects() if o["kind"] == "ROI"] if name == "__all_rois__" else [ses.find(name)]
-    lab, classes = ses.read_selection(objs); vox = objs[0]["voxel"]
+    lab, classes = ses.read_selection(objs); vox, sizes = objs[0]["voxel"], objs[0]["sizes"]
     print(f"segmentation: {', '.join(o['title'] for o in objs)}  grid {lab.shape[::-1]}  {vox:.3f} A/voxel")
     os.makedirs(args.out, exist_ok=True)
     if lab.dtype.itemsize > 2:  # MRC has no 32-bit integer mode
         print("  note: label numbers above 32767 are written as float32 (whole numbers)")
-    write_mrc(os.path.join(args.out, "labels.mrc"), lab.astype(np.float32) if lab.dtype.itemsize > 2 else lab, vox)
+    write_mrc(os.path.join(args.out, "labels.mrc"), lab.astype(np.float32) if lab.dtype.itemsize > 2 else lab, sizes)
     json.dump({str(k): v for k, v in classes.items()}, open(os.path.join(args.out, "classes.json"), "w"), indent=2)
     cnt = np.bincount(lab.ravel().astype(np.int64), minlength=max(classes, default=0) + 1)
     for k, c in classes.items():
         print(f"  {k:>3}  {c['color']}  {cnt[k]:>12,} voxels  {c['name']}")
         if args.masks and cnt[k]:
             safe = re.sub(r"[^\w\-]+", "_", c["name"]).strip("_") or f"class{k}"
-            write_mrc(os.path.join(args.out, f"mask_{k:02d}_{safe}.mrc"), (lab == k).astype(np.int8), vox)
+            write_mrc(os.path.join(args.out, f"mask_{k:02d}_{safe}.mrc"), (lab == k).astype(np.int8), sizes)
     print(f"wrote {args.out}/labels.mrc and classes.json" + (" and per-class masks" if args.masks else ""))
 
 

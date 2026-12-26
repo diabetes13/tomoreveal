@@ -12,7 +12,7 @@ def test_add_a_part_menu_adds_parts_after_the_playhead(window):
     page = win.steps.widget(win.STEP_MOVIE); g = win.gallery
     assert page.isAncestorOf(g.button) and g.button.menu() is g.menu  # one button with a drop-down menu (user's wish)
     assert [a.name for a in g.entries.values()] == [n for _, n, _ in PART_TILES]
-    assert [a.text().split("  (")[0] for a in g.menu.actions()] == [n for _, n, _ in PART_TILES]
+    assert [a.text().split("  (")[0] for a in g.menu.actions() if not a.isSeparator()][:-1] == [n for _, n, _ in PART_TILES]  # (the last: a whole movie)
     g.sync()  # the demo has a tomogram and a segmentation; no model yet (2026-12-16: Zoom into a model waits for one)
     assert all(a.isEnabled() for k, a in g.entries.items() if k != "model") and not g.entries["model"].isEnabled()
     assert page.minimumSizeHint().width() <= 360

@@ -2,6 +2,7 @@
 Parts are always found by their id, never by their position in the list."""
 import copy
 
+from . import cuts
 from .common import UserError
 from .parts import span_of
 from .storyboard import build_plan, main_range, make_target, merge_settings, migrate_spec, new_id, target_items
@@ -210,10 +211,109 @@ def remove_part(spec, part_id):
 
 
 def duplicate_part(spec, part_id):
+    """A copy of a part right after it, with the cuts, arrows and text made for it (2026-12-24: they stayed behind)."""
     i = _index(spec, part_id)
     p = copy.deepcopy(spec["shots"][i]); p["id"] = new_id(); p.pop("lock", None); p.pop("split_from", None)  # the copy can be changed
+    section_was = (p.get("section") or {}).get("cut") if isinstance(p.get("section"), dict) else None
+    own = _own_section_cut(spec, p)
+    same_things(spec, part_id, p["id"])
+    if own is not None:  # (only its own copy of the cross-section's cut is on in it)
+        was = cuts.find(spec, section_was); was["only_in"] = [x for x in cuts.parts_of(was) or [part_id] if x != p["id"]]; spec["cuts"].append(own)
     spec["shots"].insert(i + 1, p)
     return spec
+
+
+def same_things(spec, pid, new):
+    """Part `new`, made from part `pid`, has the cuts, arrows and text made for that one."""
+    cuts.also_in(spec, pid, new); _duplicate_annotations(spec, pid, new)
+
+
+def _own_section_cut(spec, p):
+    """The cut of a copied cross-section p, copied for it alone (its depth and place change without the original's), or None."""
+    from .section import section_of
+    s = section_of(p); c = cuts.find(spec, s.get("cut")) if s else None
+    if c is None:
+        return None
+    c = copy.deepcopy(c); was, c["id"], c["only_in"] = c["id"], new_id(), [p["id"]]; c.pop("lock", None)
+    names = {x.get("name") for x in cuts.cuts_of(spec)}; n = len(cuts.cuts_of(spec)) + 1
+    while f"Cut {n} (cross-section)" in names:
+        n += 1
+    c["name"] = f"Cut {n} (cross-section)"
+    s["cut"] = c["id"]; mine = p.get("cuts")
+    if isinstance(mine, dict):
+        if isinstance(mine.get("on"), list):
+            mine["on"] = [c["id"] if x == was else x for x in mine["on"]]
+        if isinstance(mine.get("move"), dict):
+            mine["move"] = {c["id"] if k == was else k: v for k, v in mine["move"].items()}
+    return c
+
+
+def _clock(part, was):
+    """The function from a moment of a part's clock (pause, main, pause) when it was `was` seconds long to now."""
+    pb, now = float(part.get("pause_before") or 0), float(part.get("seconds") or 0)
+
+    def at(t):
+        return t if t <= pb else pb + (t - pb) * now / was if t <= pb + was else t + now - was
+    return at
+
+
+def stretch_times(spec, was, only=None):
+    """Arrows and text keep their moment of the motion when parts get another length. was: {part id: seconds before};
+    only: these items (default: all). An item in several parts follows when they all changed alike; else it stays."""
+    from . import annotations as an
+    from .auto_labels import _digest, untouched
+    parts = {p["id"]: p for p in spec.get("shots") or [] if isinstance(p, dict) and p.get("id")}
+    share = {i: float(parts[i].get("seconds") or 0) / s for i, s in was.items() if i in parts and s > 0}
+    for a in an.items(spec):
+        sh = a.get("show") or {}
+        if (only is not None and a["id"] not in only) or (sh.get("start") is None and sh.get("end") is None):
+            continue
+        every = sh.get("parts", "all") == "all"; ids = list(share) if every else [i for i in sh["parts"] if i in parts]
+        if not ids or any(i not in share for i in ids) or max(share[i] for i in ids) > 1.02 * min(share[i] for i in ids) \
+                or abs(share[ids[0]] - 1.0) < 1e-9:
+            continue
+        at = _clock(parts[ids[0]], was[ids[0]]); mine = untouched(a)
+        for k in ("start", "end"):
+            if sh.get(k) is not None:
+                sh[k] = round(at(float(sh[k])), 3)
+        if mine:
+            a["auto"] = _digest(a)
+
+
+def follow_lengths(old, spec):
+    """After a change of the settings (old: those before): the automatic labels nobody has touched follow a part that was
+    made longer or shorter. Those whose times were changed with it (Movie length, Split) are left."""
+    from .auto_labels import untouched
+    def parts(s):
+        return {p.get("id"): p for p in s.get("shots") or [] if isinstance(p, dict)}
+    a, b = parts(old), parts(spec)
+    if list(a) != list(b):
+        return
+    was = {i: float(a[i].get("seconds") or 0) for i in b if a[i].get("span") == b[i].get("span")
+           and float(a[i].get("seconds") or 0) != float(b[i].get("seconds") or 0)}
+    if was:
+        before = {x.get("id"): x.get("show") for x in old.get("annotations") or [] if isinstance(x, dict)}
+        stretch_times(spec, was, {x["id"] for x in spec.get("annotations") or [] if untouched(x) and before.get(x["id"]) == x.get("show")})
+
+
+def _duplicate_annotations(spec, pid, new):
+    """The arrows and text of a duplicated part: those shown only in it are copied for its copy; those shown in several parts
+    show in the copy too (locked ones are left as they are: the copy gets one of its own)."""
+    from .auto_labels import renew, was_untouched
+    out = []
+    for a in spec.get("annotations") or []:
+        out.append(a); parts = _parts_of(a) if isinstance(a, dict) else []
+        if pid not in parts:
+            continue
+        if len(parts) > 1 and not ann_locked(spec, a):
+            a["show"]["parts"] = parts[:parts.index(pid) + 1] + [new] + parts[parts.index(pid) + 1:]
+            continue
+        b = copy.deepcopy(a); b["id"] = new_id(); b.pop("lock", None); b["show"]["parts"] = [new]
+        if was_untouched(a):  # (the copy is as automatic as the label: 25 Dec 2026)
+            renew(b)
+        out.append(b)
+    if spec.get("annotations"):
+        spec["annotations"] = out
 
 
 def move_part(spec, part_id, new_index):
@@ -232,6 +332,7 @@ def set_part(spec, part_id, **fields):
     return spec
 
 
+TOO_CLOSE = "Too close to the end of the part to split it there. Move the playhead a little further in."
 SPLITTABLE = ("slide", "hold", "overview", "focus", "clip")
 
 
@@ -240,6 +341,19 @@ def piece_of(part):
     if not part or not (part.get("split_from") or isinstance(part.get("span"), dict)):
         return None
     return part.get("split_from") or part.get("id")
+
+
+def about(part):
+    """The structure keys a close-up is about: its target, and what a swap or a morph turns into."""
+    if (part or {}).get("type") != "focus":
+        return set()
+    from .parts import target_items
+    keys = {k for k, _c in target_items(part.get("target"))}
+    for w in (part.get("swap"), part.get("morph")):
+        if isinstance(w, dict):
+            keys |= set(w.get("in") or []) if isinstance(w.get("in"), (list, tuple)) else set()
+            keys |= {w[x] for x in ("from", "to") if isinstance(w.get(x), str)}
+    return keys
 
 
 def split_part(spec, ds, part_id, frame):
@@ -269,14 +383,17 @@ def split_part(spec, ds, part_id, frame):
         first, second = split_at(p, j / plan.fps)
         second["id"] = new_id(); second["split_from"] = p.get("split_from") or p["id"]
         replaced(spec, part_id, [part_id, second["id"]])
-        spec["shots"][i:i + 1] = [first, second]
+        spec["shots"][i:i + 1] = [first, second]; cuts.also_in(spec, part_id, second["id"])
         _split_annotations(spec, part_id, second["id"], plan.frames[frame].get("tp"))
         return spec
+    least = max(1, round(plan.fps * 0.1))
     first, second = copy.deepcopy(p), copy.deepcopy(p)
     second["id"] = new_id(); second["split_from"] = p.get("split_from") or p["id"]
     first["pause_after"] = 0.0; second["pause_before"] = 0.0; second["transition"] = 0
     if p["type"] == "hold":  # the camera holds still: the length is shared; the span is kept for what moves in it (objects
         # turning, structures peeling: review 2026-12-09), the plan's camera ignores it
+        if j < least or m - j < least:  # (a shorter piece is stretched to 0.1 s: the movie would grow)
+            raise UserError(TOO_CLOSE)
         f = j / m; first["seconds"] = secs * f; second["seconds"] = secs * (1 - f)
         of, i0, i1 = span_of(p, m)
         cut = min(i1, max(i0 + 1, int(round(i0 + j * (i1 - i0) / max(1, m - 1)))))
@@ -289,12 +406,12 @@ def split_part(spec, ds, part_id, frame):
         whole = i1 - i0 + 1
         # whole frames that add up to the part's own (review 2026-12-09: lengths in seconds could round one frame off,
         # and a piece under 0.1 s was stretched to 3 frames)
-        n1 = int(round(m * (cut - i0) / whole)); n2 = m - n1; least = max(1, round(plan.fps * 0.1))
+        n1 = int(round(m * (cut - i0) / whole)); n2 = m - n1
         if n1 < least or n2 < least:
-            raise UserError("Too close to the end of the part to split it there. Move the playhead a little further in.")
+            raise UserError(TOO_CLOSE)
         first["seconds"] = n1 / plan.fps; second["seconds"] = n2 / plan.fps
     replaced(spec, part_id, [part_id, second["id"]])
-    spec["shots"][i:i + 1] = [first, second]
+    spec["shots"][i:i + 1] = [first, second]; cuts.also_in(spec, part_id, second["id"])
     _split_annotations(spec, part_id, second["id"], plan.frames[frame].get("tp"))
     return spec
 
@@ -331,7 +448,7 @@ def join_parts(spec, part_id):
             p.pop("span")  # the whole part again
     if not p.get("span") and not any(x.get("split_from") == (p.get("split_from") or p["id"]) for x in spec["shots"] if x is not q):
         p.pop("split_from", None)
-    del spec["shots"][i + 1]
+    del spec["shots"][i + 1]; cuts.not_in(spec, q["id"])
     _join_annotations(spec, p["id"], q["id"], T)
     return spec
 
@@ -339,6 +456,7 @@ def join_parts(spec, part_id):
 def _join_annotations(spec, pid, qid, T):
     """The arrows and text of the second piece go back into the first, their times later by T; a copy made by the split
     (the same item in both) is dropped."""
+    from .auto_labels import renew, was_untouched
     out = []
     for a in spec.get("annotations") or []:
         sh = a.get("show") or {}; parts = sh.get("parts", "all")
@@ -349,11 +467,15 @@ def _join_annotations(spec, pid, qid, T):
                 for key in ("start", "end"):
                     if b["show"].get(key) is not None:
                         b["show"][key] = round(float(b["show"][key]) + T, 4)
+                if was_untouched(a):
+                    renew(b)
                 twin = [x for x in out if pid in ((x.get("show") or {}).get("parts") or []) and _same_but_show(x, b)]
                 if twin:  # the copy of an item that went on across the join
                     for t in twin:
                         if t["show"].get("end") is not None and b["show"].get("end") is None:
-                            t["show"]["end"] = None
+                            auto = was_untouched(t); t["show"]["end"] = None
+                            if auto:
+                                renew(t)
                     continue
                 out.append(b); continue
             a = copy.deepcopy(a); a["show"]["parts"] = parts
@@ -362,7 +484,7 @@ def _join_annotations(spec, pid, qid, T):
 
 
 def _same_but_show(a, b):
-    strip = lambda x: {k: v for k, v in x.items() if k not in ("id", "show")}
+    strip = lambda x: {k: v for k, v in x.items() if k not in ("id", "show", "auto")}
     return strip(a) == strip(b)
 
 
@@ -386,6 +508,7 @@ def _split_annotations(spec, pid, new, T):
     so that a fade or growth simply goes on. Items in all parts keep "all" when they have no times; with times, their
     list of parts is written out (the times now belong to these parts)."""
     from . import annotations as an
+    from .auto_labels import renew, was_untouched
     if T is None:
         return
     ids = [p.get("id") for p in spec["shots"] if p.get("id") != new]
@@ -394,7 +517,7 @@ def _split_annotations(spec, pid, new, T):
         out.append(a)
         if id(a) not in its or not an.shown_in(a, pid):
             continue
-        sh = a.setdefault("show", {}); s0, s1 = an.show_times(a)
+        auto = was_untouched(a); sh = a.setdefault("show", {}); s0, s1 = an.show_times(a)
         if sh.get("parts", "all") == "all":
             if sh.get("start") is None and sh.get("end") is None:
                 continue
@@ -403,6 +526,8 @@ def _split_annotations(spec, pid, new, T):
             continue
         b = copy.deepcopy(a); b["id"] = new_id()
         b["show"].update(parts=[new], start=s0 - T, end=None if s1 is None else s1 - T)
+        if auto:
+            renew(b)
         if s0 >= T:  # only in the second half
             sh["parts"] = [q for q in sh["parts"] if q != pid]
             if not sh["parts"]:
@@ -424,6 +549,25 @@ def whole_structure(spec, key):
             if any(k == key and c is not None for k, c in items):
                 p["target"] = make_target(list(dict.fromkeys((k, None if k == key else c) for k, c in items))); n += 1
     return n
+
+
+def put_back_size(now, then, was):
+    """The settings `now` with everything that did not change since `then` put back as it is in `was`: back at a size the
+    volume was shown at before (Open smaller), `then` = the settings of that time moved along through every size since."""
+    if now == then:
+        return copy.deepcopy(was)
+    if isinstance(now, dict) and isinstance(then, dict) and isinstance(was, dict):
+        out = {k: put_back_size(v, then[k], was[k]) if k in then and k in was else v for k, v in now.items()
+               if k not in then or k in was or v != then[k]}  # (what only the other size had, like "bin", goes)
+        out.update({k: copy.deepcopy(v) for k, v in was.items() if k not in now and k not in then})
+        return out
+    if isinstance(now, list) and isinstance(then, list) and isinstance(was, list):
+        if all(isinstance(v, dict) and v.get("id") for v in now + then + was):
+            t, w = ({v["id"]: v for v in q} for q in (then, was))
+            return [put_back_size(v, t[v["id"]], w[v["id"]]) if v["id"] in t and v["id"] in w else v for v in now]
+        if len(now) == len(then) == len(was):
+            return [put_back_size(*q) for q in zip(now, then, was)]
+    return now
 
 
 class History:
@@ -449,6 +593,13 @@ class History:
         """The state shown now differs from the stored one (locked parts kept their settings over an undo): store that."""
         if self.pos >= 0:
             self.states[self.pos] = copy.deepcopy(spec)
+
+    def called_off(self, spec):
+        """The newest change was taken back because its job was cancelled or failed: spec is what holds now, and a step
+        that then changes nothing goes."""
+        self.replace_current(spec)
+        if self.pos > 0 and self.states[self.pos - 1] == self.states[self.pos]:
+            del self.states[self.pos]; self.pos -= 1
 
     @property
     def current(self):

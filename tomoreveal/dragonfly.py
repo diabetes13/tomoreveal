@@ -190,7 +190,8 @@ class OrsSession:
     def _grid(el):
         ob = el.find("orientationBox").attrib
         dims = [int(round(float(ob[f"direction{i}Size"]) / float(ob[f"direction{i}Spacing"]))) for i in range(3)]
-        return tuple(dims), float(ob["direction0Spacing"]) * 1e10  # (nx, ny, nz), voxel size in angstrom
+        sizes = tuple(float(ob[f"direction{i}Spacing"]) * 1e10 for i in range(3))
+        return tuple(dims), sizes  # (nx, ny, nz), voxel sizes along x, y, z in angstrom
 
     def images(self):
         """Image volumes stored in the session: float32 (DataType 6) or 16-bit unsigned (DataType 2, Dragonfly 2025)."""
@@ -202,12 +203,12 @@ class OrsSession:
             off = el.findtext("DataOffset")
             if off is None:
                 continue
-            dims, vox = self._grid(el)
+            dims, sizes = self._grid(el)
             f.seek(int(off)); size = struct.unpack("<Q", f.read(8))[0]; n = dims[0] * dims[1] * dims[2]
             kind = (el.findtext("DataType") or "").strip()
             dtype = "<f4" if size == 4 * n and kind in ("6", "") else "<u2" if size == 2 * n and kind == "2" else None
             if dtype:
-                res.append(dict(title=el.findtext("title") or "image", off=int(off), dims=dims, voxel=vox, dtype=dtype))
+                res.append(dict(title=el.findtext("title") or "image", off=int(off), dims=dims, voxel=sizes[0], sizes=sizes, dtype=dtype))
         return res
 
     @_checked
@@ -227,8 +228,8 @@ class OrsSession:
                     continue
                 if kind == "ROI" and el.findtext("RecordOffset") is None:
                     continue
-                dims, vox = self._grid(el)
-                res.append(dict(kind=kind, title=title, el=el, dims=dims, voxel=vox,
+                dims, sizes = self._grid(el)
+                res.append(dict(kind=kind, title=title, el=el, dims=dims, voxel=sizes[0], sizes=sizes,
                                 voxels=int(el.attrib.get("TotalLabelSize", -1))))
         return res
 

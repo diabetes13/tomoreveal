@@ -8,6 +8,7 @@ import tomoreveal as tr
 from tomoreveal import project as pj
 from tomoreveal import storyboard as sb
 from tomoreveal import edits
+from waiting import wait_for_job
 
 
 def with_cards(ds):
@@ -100,6 +101,8 @@ def test_each_dissolve_frame_mixes_the_card_and_the_next_frame_as_it_is_now(stud
         card = ren.draw(dict(s, dissolve=0.0), spec, size, aa=aa, transparent=transparent).astype(float)
         nxt = ren.draw(s["dissolve_to"], spec, size, aa=aa, transparent=transparent).astype(float)
         assert got.shape == card.shape == nxt.shape
+        if transparent:  # (mixed as it is seen: an empty pixel has no colour to give, 24 Dec 2026)
+            got, card, nxt = (np.dstack([p[..., :3] * p[..., 3:] / 255, p[..., 3:]]) for p in (got, card, nxt))
         assert np.abs(got - ((1 - q) * card + q * nxt)).max() <= 2
         return got
     for s in cf[::max(1, len(cf) // 3)]:
@@ -140,7 +143,7 @@ def test_window_adds_cards(tmp_path, demo):
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     errs = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errs.append(v)
     try:
-        loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+        win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
         for _ in range(40):
             app.processEvents()
         if win.st.ren is None:

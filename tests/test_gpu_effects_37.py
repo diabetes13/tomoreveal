@@ -11,6 +11,7 @@ import tomoreveal as tr
 from tomoreveal import gpu_effects
 from tomoreveal import look as lk
 from tomoreveal import storyboard as sb
+from waiting import wait_for_job
 
 SIZE = (320, 180)
 
@@ -76,11 +77,12 @@ def test_a_movie_never_uses_the_card(own, monkeypatch):
 def test_the_card_gives_the_same_pictures(own, needs_cuda):
     ren = own.ren; worst = 0
     try:
-        for _, name in lk.LOOKS:
+        for _, name in lk.LOOKS + lk.OLD_LOOKS:
             spec, frames = frames_of(own, name)
             for f in frames:
                 ren.effects_on = "cpu"; a = ren.show(f, spec, SIZE, preview=True)
                 ren.effects_on = "gpu"; b = ren.show(f, spec, SIZE, preview=True)
+                assert gpu_effects.ready(), f"{name}: the card gave up and the processor drew it"
                 worst = max(worst, int(np.abs(a.astype(int) - b.astype(int)).max()))
     finally:
         ren.effects_on = "cpu"
@@ -129,7 +131,7 @@ def win(tmp_path, demo, needs_3d, monkeypatch):
     from PySide6 import QtCore
     from tomoreveal.gui import build_gui
     app, w = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
-    loop = QtCore.QEventLoop(); w.load(paths=[demo["tomogram"], demo["labels"]]); w.worker.finished.connect(loop.quit); loop.exec()
+    w.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(w.worker)
     for _ in range(30):
         app.processEvents()
     w.prev_timer.stop()

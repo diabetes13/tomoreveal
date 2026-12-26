@@ -7,6 +7,7 @@ import pytest
 from scipy import ndimage
 
 import tomoreveal as tr
+from waiting import wait_for_job
 
 
 def overview(st, spec):
@@ -97,7 +98,7 @@ def test_settings_are_saved_in_the_project(demo, tmp_path):
     def wait(app, win, start):
         start()
         if win.worker is not None and win.worker.isRunning():
-            loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit); loop.exec()
+            wait_for_job(win.worker)
         for _ in range(40):
             app.processEvents()
     try:
@@ -137,9 +138,7 @@ def surfaces_made(app, win):
             win.param_timer.stop(); win.apply_params()
         wk = win._surf_worker
         if wk is not None and wk.isRunning():
-            loop = QtCore.QEventLoop(); wk.finished.connect(loop.quit)
-            if wk.isRunning():
-                loop.exec()
+            wait_for_job(wk)
         for _ in range(20):
             app.processEvents()
 
@@ -222,4 +221,4 @@ def test_asking_for_surfaces_comes_to_an_end(window, monkeypatch, tmp_path):
 def wait_for(win, start):
     start()
     if win.worker is not None and win.worker.isRunning():
-        loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit); loop.exec()
+        wait_for_job(win.worker)

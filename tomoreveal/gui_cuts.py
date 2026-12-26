@@ -78,7 +78,7 @@ class CutsPanel(QtW.QWidget):
         v.addWidget(self.box); self.rows = {}
 
     def _row(self, text, tip):
-        b = QtW.QPushButton(text); b.setFlat(True); b.setCheckable(True); b.setToolTip(tip)
+        b = ShortButton(text, tip); b.setFlat(True); b.setCheckable(True)
         b.setStyleSheet("text-align: left; padding: 3px 6px;"); return b
 
     def open_clip(self):
@@ -97,6 +97,8 @@ class CutsPanel(QtW.QWidget):
         if pid is not None:  # 2026-12-13: a cut is for a moment of the movie; the clip box is for all of it
             c["only_in"] = [pid]
         w.spec.setdefault("cuts", []).append(c)
+        if pid is None:
+            cm.on_everywhere(w.spec, c["id"])
         w.editor.commit(); select_cut(w, c["id"])
         where = f"on in {where_words(w, c)} only" if pid is not None else "on in every part (no part was selected)"
         w.say(f"Added {c['name']}, {where}. Choose what it cuts and where on the right.", "ok")
@@ -117,6 +119,8 @@ class CutsPanel(QtW.QWidget):
         if pid is not None:
             c["only_in"] = [pid]
         w.spec.setdefault("cuts", []).append(c)
+        if pid is None:
+            cm.on_everywhere(w.spec, c["id"])
         w.editor.commit(); w.show_step(w.STEP_MOVIE); select_cut(w, c["id"])
         return c
 
@@ -186,7 +190,8 @@ class CutSettings(QtW.QWidget):
     # -- the form
     def fill(self, cid, force=False):
         self.cid = cid; c = self.cut(); w = self.win
-        sig = json.dumps([c, sorted((w.spec or {}).get("classes", {})), (w.st.ds.shape if w.st.ds is not None else None)],
+        sig = json.dumps([c, sorted((w.spec or {}).get("classes", {})), (w.st.ds.shape if w.st.ds is not None else None),
+                          [p.get("id") for p in (w.spec or {}).get("shots") or []]],
                          default=str)
         if not force and sig == self._sig:
             return
@@ -300,7 +305,7 @@ class CutSettings(QtW.QWidget):
 
         def chosen(c):
             if every.isChecked():
-                c.pop("only_in", None)
+                c.pop("only_in", None); cm.on_everywhere(w.spec, c["id"])
             else:
                 c["only_in"] = [b.property("pid") for b in boxes if b.isChecked()]
         every.toggled.connect(lambda on: ([b.setEnabled(not on) for b in boxes], self.change(chosen)))
@@ -388,6 +393,31 @@ class CutSettings(QtW.QWidget):
             self.form.addRow("Faces", d); self.form.addRow("", flow_row(*vs))
 
 
+class ShortButton(QtW.QPushButton):
+    """A row's button that shortens a long name with "..." and never makes the panel wider (2026-12-24: a cut named after a
+    long structure pushed the switches of the parts out of the panel). `text()` is the whole text."""
+
+    def __init__(self, text, tip):
+        super().__init__(); self._full, self._tip = text, tip
+        self.setSizePolicy(QtW.QSizePolicy.Ignored, QtW.QSizePolicy.Fixed); self._fit()
+
+    def text(self):
+        return self._full
+
+    def setText(self, text):  # noqa: N802
+        self._full = text; self._fit()
+
+    def minimumSizeHint(self):  # noqa: N802
+        return QtC.QSize(0, super().minimumSizeHint().height())
+
+    def resizeEvent(self, e):  # noqa: N802
+        super().resizeEvent(e); self._fit()
+
+    def _fit(self):
+        short = self.fontMetrics().elidedText(self._full, QtC.Qt.ElideRight, max(0, self.width() - 16))
+        super().setText(short); self.setToolTip(self._tip if short == self._full else f"{self._full}\n{self._tip}")
+
+
 def part_rows(panel, pid, p, form):
     """'Cuts in this part' in a part's settings (only when the movie has cuts), and how each moves over the part
     (10.2.2): stays still, grows from nothing, closes in, sweeps in, or from a start set by hand; gently or steadily."""
@@ -405,7 +435,7 @@ def part_rows(panel, pid, p, form):
         return copy.deepcopy(cur.get("cuts")) if isinstance(cur.get("cuts"), dict) else {}
 
     def store(d):
-        d = {k: v for k, v in d.items() if v}
+        d = {k: v for k, v in d.items() if v or k == "on"}  # ("on": [] = no cut here; left out it means every cut)
         panel.set(pid, "cuts", d or None)
 
     def put(on, b):  # 2026-12-13: a cut limited to some parts gains or loses this part there
@@ -421,7 +451,7 @@ def part_rows(panel, pid, p, form):
     for b in boxes:
         b.toggled.connect(lambda on, b=b: put(on, b))
     form.addRow("Cuts in this part", flow_row(*boxes))
-    mv = cm.moves_of(p)
+    mv = cm.moves_of(p); first = next((c for c in cs if c["id"] in on), None)
     for c in cs:
         if c["id"] not in on:
             continue
@@ -436,9 +466,13 @@ def part_rows(panel, pid, p, form):
         combo.setToolTip(f"How {name} moves during this part. It ends where its own settings put it; before this part it "
                          "waits at its start, and afterwards it stays where it ended.")
         ease = QtW.QComboBox(); ease.addItem("Gently", "gentle"); ease.addItem("Steadily", "steady")
-        ease.setCurrentIndex(1 if m.get("ease") == "steady" else 0); ease.setEnabled(m["kind"] != "none")
+        ease.setCurrentIndex(1 if m.get("ease") == "steady" else 0)
+        if m["kind"] == "none":  # (never setVisible(True) here: without a parent yet it would open as a window)
+            ease.hide()
         ease.setToolTip("Gently: the cut starts and stops slowly. Steadily: the same speed from start to end.")
-        here = QtW.QPushButton("Start = as it is now"); here.setVisible(m["kind"] == "custom")
+        here = QtW.QPushButton("Start = as it is now")
+        if m["kind"] != "custom":
+            here.hide()
         here.setToolTip(f"Remember where {name} is now as the start of the move. Then change the cut itself: that is "
                         "where the move ends.")
 
@@ -460,7 +494,7 @@ def part_rows(panel, pid, p, form):
             panel.win.say("Start remembered. Now change the cut (select it in the Movie step's Cuts list): that is where it ends.", "ok")
         combo.currentIndexChanged.connect(changed); ease.currentIndexChanged.connect(changed); here.clicked.connect(set_here)
         lab = QtW.QLabel(name); lab.setToolTip(f"How {name} moves during this part")
-        form.addRow("Moves", flow_row(lab, combo, ease, here))
+        form.addRow("Cut moves" if c is first else "", flow_row(lab, combo, ease, here))
 
 
 def frame_edges(c, grid):

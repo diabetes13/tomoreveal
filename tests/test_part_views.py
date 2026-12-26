@@ -12,6 +12,7 @@ from tomoreveal.volumes import SOFTEN_SIGMA, _keep_thin, surface
 from test_part_effects import two_parts
 from test_structure_settings import surfaces_made
 from test_tidy_panels import pump, window  # noqa: F401 (fixture)
+from waiting import wait_for_job
 
 
 def test_smoothing_keeps_thin_parts_and_small_objects():
@@ -163,17 +164,13 @@ def test_locked_parts_keep_their_view_and_the_window_finds_flipped_objects(windo
     f = sb.new_part("focus", target={"class": key, "component": 1}); win.editor.insert(f, "start"); pump(app)
     lo, hi = ds.target_box({"class": key, "component": 1}, pad=False); nz, ny, nx = ds.shape
     from PySide6 import QtCore
-    loop = QtCore.QEventLoop(); win.flip_volume(("x",)); win.worker.finished.connect(loop.quit)
-    if win.worker.isRunning():
-        loop.exec()
+    win.flip_volume(("x",)); wait_for_job(win.worker)
     pump(app, 40)
     g = win.parts_panel.part(f["id"]); ds = win.st.ds
     lo2, hi2 = ds.target_box({"class": key, "component": g["target"]["component"]}, pad=False)
     assert np.allclose(lo2[0], nx - 1 - hi[0], atol=1) and np.allclose(lo2[1:], lo[1:], atol=1)
     assert win.spec["flip"] == ["x"] and win.data.flip_cb["x"].isChecked()
-    loop = QtCore.QEventLoop(); win.flip_volume(()); win.worker.finished.connect(loop.quit)
-    if win.worker.isRunning():
-        loop.exec()
+    win.flip_volume(()); wait_for_job(win.worker)
     pump(app, 40)
     assert "flip" not in win.spec and not errs, errs
 
@@ -258,15 +255,18 @@ def test_a_failed_flip_changes_nothing(window, monkeypatch):
     assert (r["lo"][0], r["hi"][0]) == (nx - 1 - 20, nx - 1 - 10) and not errs, errs
 
 
-def test_history_after_a_flip_starts_with_the_new_object_numbers(window):
+def test_history_after_a_flip_has_the_new_object_numbers(window):
+    """(2026-12-24: the Undo steps move along with the flip; before, they were thrown away.)"""
     from test_structure_settings import run_for, wait_for
     app, win, errs = window; pid = one_particle(win); run_for(app, 1.0)
-    changed = 0
+    changed = 0; n = len(win.editor.history.states); assert n > 1
     for axes in (("z",), ("y", "z"), ("x",)):
         was = win.parts_panel.part(pid)["target"]["component"]
         wait_for(win, lambda: win.flip_volume(axes)); run_for(app, 1.2)
         changed += win.parts_panel.part(pid)["target"]["component"] != was
-        assert not win.editor.history.can_undo and len(win.editor.history.states) == 1
+        now = win.parts_panel.part(pid)["target"]["component"]; steps = win.editor.history.states
+        assert win.editor.history.can_undo and len(steps) == n
+        assert all(p["target"]["component"] == now for s in steps for p in s["shots"] if p["id"] == pid)
     assert changed and not errs, errs
 
 

@@ -3,8 +3,11 @@ import math
 
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
+from .gui_widgets import swatch_css
+
 from .gui_numbers import NumberEdit
 from . import look as lk
+from .colour_families import group_families
 from .gui_fold import Section
 from .gui_theme import DIM
 from .gui_models import PartsChecks
@@ -56,7 +59,7 @@ class LightBall(QtW.QWidget):
 
 def _slider(lo, hi, fmt, fn):
     w = QtW.QWidget(); h = QtW.QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
-    s = QtW.QSlider(QtC.Qt.Horizontal); s.setRange(lo, hi); lab = NumberEdit(s, fmt, 44)  # type a value (3.6)
+    s = QtW.QSlider(QtC.Qt.Horizontal); s.setRange(lo, hi); lab = NumberEdit(s, fmt, 52)  # type a value (3.6)
     s.valueChanged.connect(lambda v: (lab.show_value(v), fn(v))); h.addWidget(s, 1); h.addWidget(lab)
     w.s, w.lab, w.fmt = s, lab, fmt
     return w
@@ -103,7 +106,7 @@ class LookControls(QtC.QObject):
         self.preset = QtW.QComboBox()
         for t, d in lk.PRESETS:
             self.preset.addItem(t, d)
-        self.preset_tip = ("Default: as in earlier versions. Simple: one light. Soft: soft shadows in creases (ambient "
+        self.preset_tip = ("Default: fixed lights that can't be adjusted. Simple: one light. Soft: soft shadows in creases (ambient "
                            "occlusion, for the whole picture). Full: soft plus slice shadows. Flat: colours only, no shading.")
         self.preset.setToolTip(self.preset_tip)
         self.preset.activated.connect(lambda j: self.set_preset(self.preset.itemData(j)))
@@ -137,7 +140,7 @@ class LookControls(QtC.QObject):
         self.ssao.setToolTip("How far the soft shadows of the Soft and Full lighting reach"); f.addRow("Soft shadow size", self.ssao)
         subhead(f, "On the tomogram slice")
         self.slice_sh = QtW.QCheckBox("Structures cast shadows on the tomogram slice")
-        self.slice_sh.setToolTip("Soft shadows on the slice, as if lit from the direction above")
+        self.slice_sh.setToolTip("Soft shadows on the slice, as if lit from the direction set under Lighting")
         self.slice_sh.toggled.connect(lambda v: self.set_shadow("slice", on=bool(v))); f.addRow(self.slice_sh)
         self.sh_strength = _slider(0, 100, lambda v: f"{v} %", lambda v: self.set_shadow("slice", strength=v / 100))
         self.sh_soft = _slider(0, 20, lambda v: f"{v}", lambda v: self.set_shadow("slice", softness=float(v)))
@@ -240,8 +243,8 @@ class LookControls(QtC.QObject):
             w.setEnabled(not default and li["preset"] != "flat")
         self.ssao.setEnabled(li["preset"] in ("soft", "full"))
         self.light_note.setVisible(False)  # (3.5: shown as the preset's tooltip)
-        self.preset.setToolTip((self.preset_tip + "\n\n" + ("Default lighting is the one of earlier versions; choose another preset to change the "
-                                "direction and amounts. The direction also sets where slice shadows fall." if default else
+        self.preset.setToolTip((self.preset_tip + "\n\n" + ("To change the direction and amounts, choose another lighting than Default. "
+                                "The direction also sets where slice shadows fall." if default else
                                 "Soft shadows in creases (ambient occlusion) work on the whole picture, not per structure."
                                 if li["preset"] in ("soft", "full") else "")).strip())
         sh = L["shadows"]
@@ -250,7 +253,7 @@ class LookControls(QtC.QObject):
         has_t = bool((self.win.info or {}).get("has_tomogram"))
         for w in (self.slice_sh, self.sh_strength, self.sh_soft):
             w.setEnabled(has_t)
-        self.slice_sh.setToolTip("Soft shadows on the slice, as if lit from the direction above" if has_t else "Needs a tomogram")
+        self.slice_sh.setToolTip("Soft shadows on the slice, as if lit from the direction set under Lighting" if has_t else "Needs a tomogram")
         ok, why = self.win.st.real_shadows_ok, self.win.st.real_shadows_note
         _quiet(self.real_sh, lambda: self.real_sh.setChecked(bool(sh["real"]["on"]) and ok))
         self.real_sh.setEnabled(ok and not default); self.real_strength.setEnabled(ok and not default)
@@ -274,11 +277,10 @@ def style_rows(win, form, key):
     for t, d in lk.STYLES:
         kind.addItem(t, d)
     kind.setCurrentIndex(max(0, kind.findData(st["kind"])))
-    kind.setToolTip("Normal: as before. Outlined: flat colour with dark outlines. Dots: the surface drawn as dots. "
-                    "Glossy: shiny plastic, metal or glass. Mesh: the surface's triangles as lines (you see what is inside). "
-                    "Mesh over surface: a see-through surface with its mesh on top. Square mesh: lines where the surface "
-                    "crosses evenly spaced planes along X, Y and Z. Mesh styles have no soft shadows and no outline. "
-                    "Shiny material: plastic, jelly, pearl or metal for this structure, with the Shiny look's light.")
+    kind.setToolTip("Normal: smooth and lit. Outlined: flat colour, dark outlines. Dots: the surface as dots. Glossy: plastic, "
+                    "metal or glass. Mesh: lines only, so you see inside. Mesh over surface: lines on a see-through surface. "
+                    "Square mesh: evenly spaced lines along X, Y and Z. Shiny material: plastic, jelly, pearl or metal (needs "
+                    "the Shiny look). Mesh styles have no soft shadows and no outline.")
     opts = QtW.QWidget(); h = FlowLayoutOf(opts)  # one flow per row (a flow inside a flow does not wrap): its first
     cbw = QtW.QWidget(); ch = FlowLayoutOf(cbw)   # item is the row's own combo, the rest are its options
 
@@ -304,7 +306,7 @@ def style_rows(win, form, key):
         while lay.count() > 1:
             w = lay.takeAt(1).widget()
             if w is not None:
-                w.setParent(None); w.deleteLater()
+                w.hide(); w.setParent(None); w.deleteLater()
 
     def fill():
         clear(h)
@@ -361,7 +363,7 @@ def style_rows(win, form, key):
         while pl.count():
             w = pl.takeAt(0).widget()
             if w is not None:
-                w.setParent(None); w.deleteLater()
+                w.hide(); w.setParent(None); w.deleteLater()
         on = ss.colour_of(lk.style_of(win.spec, key)) is not None and bool(win.spec.get("shots"))
         if on:
             pl.addWidget(ColourParts(win, key))
@@ -385,10 +387,12 @@ def style_rows(win, form, key):
             wi.valueChanged.connect(lambda v: put_cb(within=float(v))); ch.addWidget(wi)
         elif cb["by"] == "size":
             ch.addWidget(combo(ss.SIZES, cb.get("size", "diameter"), lambda d: put_cb(size=d),
-                               "Diameter: the mean of each object's two largest widths. Volume: its voxels. Each object "
-                               "gets one colour; the biggest the top colour of the ramp.", 7))
+                               "Length: how long each object is along its own long axis (a round object: its diameter; a filament: its "
+                               "length, end to end). Segmented volume: its voxels (a hollow vesicle: only its "
+                               "wall). Each object gets one colour; the biggest the top colour of the ramp.", 7))
         ch.addWidget(combo(ss.RAMPS, cb.get("ramp", "viridis"), lambda d: put_cb(ramp=d),
-                           "The colours from low to high values; all three read well for colour-blind viewers and in grey", 6))
+                           "The colours from low to high values; all three read well for colour-blind viewers and in grey. To read values off the "
+                           "picture use the look Ceramic, or switch shadows and depth fade off: they change the colours", 6))
         rv = QtW.QCheckBox("reversed"); rv.setChecked(ss.reversed_ramp(cb))
         rv.setToolTip("Run the colours the other way (distance: near is bright unless this is unticked)")
         rv.toggled.connect(lambda v: put_cb(reverse=bool(v))); ch.addWidget(rv)
@@ -534,11 +538,16 @@ class Look35Controls(QtC.QObject):
         self.richer = QtW.QCheckBox("Richer colours on white backgrounds")
         self.richer.setToolTip("Colours from Dragonfly can look washed out on white: a little more saturated and darker")
         self.richer.toggled.connect(lambda v: self.set(richer=bool(v)))
+        self.fit_bg = QtW.QCheckBox("Suit colours to the background")  # 2026-12-23
+        self.fit_bg.setToolTip("Colours that would hardly show on the background are made just dark enough (on white) or "
+                               "light enough (on black), and so are see-through membranes and outlines. Off: the colours "
+                               "exactly as chosen.")
+        self.fit_bg.toggled.connect(lambda v: self.set(fit_background=bool(v)))
         self.matte = QtW.QCheckBox("Matte lighting")
         self.matte.setToolTip("A light from the viewer and a soft fill light from the upper left, with little shine "
                               "(with the Default lighting)")
         self.matte.toggled.connect(lambda v: self.set(lighting=bool(v)))
-        for cb in (self.pastel, self.richer, self.matte):
+        for cb in (self.pastel, self.richer, self.fit_bg, self.matte):
             f.addRow(cb)
         # 2026-12-13: the structures' colours lighter / darker, stronger / greyer (for the whole movie)
         self.bright = _slider(int(100 * lk.BRIGHTNESS[0]), int(100 * lk.BRIGHTNESS[1]), lambda v: f"{v} %",
@@ -576,7 +585,7 @@ class Look35Controls(QtC.QObject):
         lk.apply_look(w.spec, name)
         L = lk.style35(w.spec); ds = getattr(w.st, "ds", None)
         if float(L.get("family_pull") or 0) > 0 and not L.get("families") and ds is not None:
-            lk.group_families(w.spec, ds)  # (PLAN-looks 8: a look that draws families together starts grouped)
+            group_families(w.spec, ds)  # (PLAN-looks 8: a look that draws families together starts grouped)
         w.build_controls(); w.schedule()
 
     def set(self, **kw):
@@ -619,7 +628,7 @@ class Look35Controls(QtC.QObject):
                       (self.ocol, L["outline_colour"]), (self.fade, L["depth_fade"]),
                       (self.membranes, lk.membrane_look(L)), (self.glass_line, L["glass_outline"]), (self.material, L["material"])):
             _quiet(cb, lambda cb=cb, v=v: cb.setCurrentIndex(max(0, cb.findData(v))))
-        for cb, v in ((self.outline_small, L.get("outline_small", False)), (self.between, L["between"]), (self.pastel, L["pastel"]), (self.richer, L["richer"]), (self.matte, L["lighting"])):
+        for cb, v in ((self.outline_small, L.get("outline_small", False)), (self.between, L["between"]), (self.pastel, L["pastel"]), (self.richer, L["richer"]), (self.fit_bg, L.get("fit_background", False)), (self.matte, L["lighting"])):
             _quiet(cb, lambda cb=cb, v=v: cb.setChecked(bool(v)))
         _quiet(self.shadow_steps, lambda: self.shadow_steps.setChecked(int(L.get("shadow_steps", 0)) >= 2))
         self.shadow_steps.setEnabled(L["shadow"] != "none"); self.shading.sync(L); self.paint.sync(L)
@@ -631,10 +640,12 @@ class Look35Controls(QtC.QObject):
         _setv(self.bright, 100 * float(L.get("brightness", 1.0))); _setv(self.strength, 100 * float(L.get("colour_strength", 1.0)))
         mode = lk.membrane_look(L); self.mem_col.setVisible(mode != "own")
         col = L["glass_colour"] if mode == "glass" else (L["membrane_colour"] or lk.solid_colour(w.spec))
-        self.mem_col.setStyleSheet(f"background:{col}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px")
+        self.mem_col.setStyleSheet(swatch_css(col))
         self.mem_form.setRowVisible(self.glass_line, bool(L["glass"]))
         self.reach.setEnabled(L["shadow"] != "none"); self.ocol.setEnabled(L["outline"] != "off"); self.between.setEnabled(L["outline"] != "off")
         self.outline_small.setEnabled(L["outline"] != "off")
+        if getattr(w, "levels", None) is not None:
+            w.levels.apply("look")  # (an advanced setting that was changed shows)
 
 
 def _row(*ws):
@@ -648,7 +659,7 @@ def _row(*ws):
 def membrane_row(win, form, key, name, label="In the look"):
     """'Treat as membrane' of one structure (Structures step): see-through with the Glass looks."""
     cb = QtW.QCheckBox("Treat as membrane"); cb.setChecked(lk.is_membrane(win.spec, key, name))
-    cb.setToolTip("With 'See-through membranes' (Look step), this structure is drawn pale and see-through")
+    cb.setToolTip("Tick it for a membrane: the Look step's Membranes settings (see-through, cream, smoother) then apply to this structure")
 
     def put(on):
         win.spec["classes"].setdefault(key, {})["membrane"] = bool(on); win.schedule()

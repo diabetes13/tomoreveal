@@ -13,7 +13,7 @@ def add(editor, after=None):
     part, cut = sec.new_section(editor.spec, ds.shape)
     editor.insert(part, after)
     w.say("Added a painted cross-section: the volume cut across and seen from above, with "
-          f"{sec.DEPTH:.0f} voxels behind the cut fading into the background. Its cut ({cut['name']}) is in the Cuts "
+          f"{sec.DEPTH:.0f} voxels behind the cut fading into the background. Its cut, {cut['name']}, is in the Cuts "
           "list, where it can be moved or set to sweep through.", "ok")
 
 

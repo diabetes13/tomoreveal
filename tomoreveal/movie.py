@@ -60,19 +60,14 @@ def _opaque(img):
 def motion_blurred(ren, s, nxt, spec, size, aa, transparent, split=False):
     """The average of BLUR_SAMPLES pictures with the camera between this frame and the next (3.5); split: as layers."""
     from .storyboard import Framer
-    acc = None; style = spec.get("style", {}); imgs = []
+    style = spec.get("style", {}); imgs = []
     fr = Framer(ren.ds.shape, size[0] / size[1], float(style.get("fov", 30)), bool(style.get("ortho", False)))
     for k in range(BLUR_SAMPLES):
         u = BLUR_SHUTTER * k / BLUR_SAMPLES
         pose = lerp_camera(fr, s["pose"], nxt["pose"], u)  # (cameras of their own turn, as in a flight)
-        if split:
-            imgs.append(ren.draw_layers(dict(s, pose=pose), spec, size, aa=aa, transparent=transparent)); continue
-        img = ren.draw(dict(s, pose=pose), spec, size, aa=aa, transparent=transparent).astype(np.float32)
-        acc = img if acc is None else acc + img
-    if split:
-        from .layers import average
-        return average(imgs)
-    return np.clip(np.round(acc / BLUR_SAMPLES), 0, 255).astype(np.uint8)
+        imgs.append((ren.draw_layers if split else ren.draw)(dict(s, pose=pose), spec, size, aa=aa, transparent=transparent))
+    from .layers import average
+    return average(imgs)
 
 
 @contextlib.contextmanager
@@ -109,6 +104,7 @@ class MovieJob:
 
     def _start(self, ren, spec, out, frames_dir, transparent, poster, resume, chunk_frames, plan):
         from . import encode
+        encode.refuse_in_use(out)
         self.ren, self.spec, self.out, self.frames_dir, self.transparent = ren, spec, out, frames_dir, transparent
         ren.reset_frame_state()  # nothing from the preview or other pictures carries into the movie (3.7 1.1, R24)
         for items in missing_paths(spec, ren.ds):  # (the window's plans leave a part out until its path is there)
@@ -135,6 +131,8 @@ class MovieJob:
         for n in self.layers:
             formats[lay.FORMAT_OF[n]] = encode.video_args("mov-transparent")
         self.paths = encode.output_paths(out, formats)
+        from .clips import refuse_over_clip
+        refuse_over_clip(spec, self.paths.values(), on_only=True)
         self.settings = encode.settings_hash(spec, ren.ds)
         chunk = int(chunk_frames or encode.CHUNK_FRAMES); start_chunk = 0
         old = encode.read_partial(out)
@@ -182,9 +180,9 @@ class MovieJob:
             raise StopIteration
         # an error leaves the files as they are: the caller closes the job, and decides whether the chunks stay
         i, s = self.i, self.frames[self.i]
-        key = (state_key(s), s.get("part"), s.get("bar_nm"), s.get("card"), round(float(s.get("card_fade", 1)), 4),
+        key = (state_key(s), s.get("part"), s.get("bar_nm"), s.get("bar_a"), s.get("card"), round(float(s.get("card_fade", 1)), 4),
                round(float(s.get("dissolve", 0) or 0), 4)) + ((s["clip_t"],) if s.get("clip_t") is not None else ())  # overlays may differ per part
-        self.ren.clock = i / float(self.fps)  # PLAN-looks 8: paint that flickers is painted afresh on the movie's clock
+        self.ren.in_run = True; self.ren.clock = i / float(self.fps)  # PLAN-looks 8: paint that flickers is painted afresh on the movie's clock
         key += (self._paint_seed(),)
         tr = (self.alpha and not self.keep_bg) or (self.transparent and bool(self.frames_dir))
         nxt = self.frames[i + 1] if (self.blur and i + 1 < len(self.frames)) else None
@@ -221,7 +219,7 @@ class MovieJob:
         not where they were asked for (see ChunkedWriter.close)."""
         from .encode import free_new_name
         asked = next(iter(self.paths.values())); self.writer.close(); self.finished = self.closed = True
-        self.ren.clock = None  # (the poster and the window's next pictures: the texture at the start)
+        self.ren.in_run = False; self.ren.clock = None  # (the poster and the window's next pictures: the texture at the start)
         self.paths = dict(self.writer.paths); notes = list(self.writer.notes); pp = poster_partial(self.out)
         first = next(iter(self.paths.values()))
         if self.layers:  # 3.6: the layer movies and how they go together
@@ -253,6 +251,7 @@ class MovieJob:
     def close(self, keep=False):
         """Stop. Unless the movie is finished, its partial files are deleted; with keep, its complete chunks and the new
         poster stay, as a crash leaves them, so that it can be continued (resume=True). Returns how many frames are kept."""
+        self.ren.in_run = False
         if self.closed:
             return 0
         self.ren.clock = None
@@ -280,7 +279,7 @@ class _Pieces:
     def __init__(self, job, formats, bg):
         from . import encode, pieces as P
         self.job, self.formats, self.bg = job, dict(formats), np.asarray(bg, np.float32)
-        self.total, self.paths, self.notes = len(job.frames), dict(job.paths), []
+        self.out, self.total, self.paths, self.notes = job.out, len(job.frames), dict(job.paths), []
         self.base = job.reuse.get("dir"); self.limit = job.reuse.get("limit_gb", P.DEFAULT_GB)
         self.layout = P.layout(job.frames)
         ctx = P.context(job.spec, job.ren.ds, sorted(self.formats), job.size, job.fps, job.alpha, job.frames_dir, job.ren)
@@ -291,6 +290,9 @@ class _Pieces:
         self.k = 0; self.pipes = None; self.tmp = None; self.n_in = 0
         self.reused_parts = sorted({job.frames[a].get("part") for (a, b), kept in zip(self.layout, self.kept) if kept} - {None}, key=str)
         self._encode = encode
+        # (the name is taken while it is made, as with ChunkedWriter; no chunks: there is nothing to continue by name)
+        encode.save_record(job.out, dict(who=encode.this_process(), total=self.total, formats=list(self.formats), chunks_done=0))
+        encode._WRITING[encode._name_key(job.out)] = self
 
     def frames_kept(self):
         return sum(b - a for (a, b), kept in zip(self.layout, self.kept) if kept)
@@ -366,12 +368,19 @@ class _Pieces:
                 except enc.EncoderError:
                     enc.join_encoded(files, tmps[f], self.formats[f])
                     self.notes.append("The pieces could not be joined as they are, so the movie was encoded again.")
+                why = enc.missing_frames(tmps[f], self.total)
+                if why:
+                    for k, file, (a, b) in zip(self.keys, files, self.layout):  # the pieces at fault are made again
+                        if enc.missing_frames(file, b - a):
+                            P.discard(P.piece_dir(self.base, k))
+                    raise UserError(why)
             for f in list(self.paths):
                 self.paths[f] = enc.ChunkedWriter._put(self, tmps[f], self.paths[f])
         finally:
             for t in tmps.values():
                 if os.path.exists(t):
                     os.remove(t)
+        enc.remove_partial(self.job.out, list(self.formats)); enc.ChunkedWriter._let_go(self)
         try:
             P.prune(self.base, self.limit, keep=set(self.keys))
         except OSError:
@@ -388,6 +397,8 @@ class _Pieces:
         self.kill()
         if self.tmp is not None:
             P.discard(self.tmp); self.tmp = None
+        if self._encode.ChunkedWriter._let_go(self):
+            self._encode.remove_partial(self.job.out, list(self.formats))
 
 
 def render_movie(ren, spec, out, frames_dir=None, transparent=False, progress=None, cancelled=None, poster=True, resume=False,

@@ -6,6 +6,8 @@ import numpy as np
 
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
+from .gui_widgets import swatch_css
+
 from . import annotations as an, edits
 from .gui_theme import DIM
 
@@ -29,7 +31,8 @@ def _hrow(*ws):
 
 def exec_menu(menu, pos):
     """Show a menu (tests replace this so nothing waits for a click)."""
-    menu.exec(pos)
+    from .gui_widgets import run_menu
+    run_menu(menu, pos)
 
 
 def _exec_menu(menu, pos):
@@ -112,17 +115,6 @@ class AnnotationMouse:
             return None
         (tx, ty), front = ren.project(a["anchor"]["xyz"])
         return (tx, ty) if front else None
-
-    def put_tip(self, a, f):
-        """Move an arrow's tip to f: on the picture (2D), or onto the 3D spot under f (3D; nothing there: unchanged)."""
-        w = self.win
-        if an.is_2d(a):
-            a["tip2d"] = [round(min(1.0, max(0.0, f[0])), 4), round(min(1.0, max(0.0, f[1])), 4)]; return True
-        anc = pick_anchor(w, f)
-        if anc is None:
-            return False
-        a["anchor"] = anc
-        return True
 
     def _follow(self, a, f):
         """During a drag the tip follows the mouse on the picture (2D); it is pinned again on release (3.6, R16)."""
@@ -342,7 +334,7 @@ def repin(win, a, say=True):
             win.say("Nothing under the tip to pin it to: it now stays where it is on the picture. Drag it onto a structure "
                     "or the slice to pin it again.", "err")
         return False
-    a["anchor"] = anc; a["place"] = "3d"
+    a["anchor"] = anc; a["place"] = "3d"; a.pop("auto", None)  # (a tip moved by hand: the user's own label now)
     if a["kind"] == "arrow":
         a.pop("tip2d", None)
     return True
@@ -635,6 +627,13 @@ class LabelEditor(QtW.QLineEdit):
         super().keyPressEvent(e); e.accept()
 
 
+def end_label(win):
+    """Keep what was typed in the line over the picture and close it (another step, the slices, photo mode)."""
+    le = getattr(win, "label_editor", None)
+    if le is not None:
+        le.finish()
+
+
 def edit_label(win, aid):
     """A line to type in, over the preview at the item (Enter keeps it, Esc cancels)."""
     a = an.find(win.spec, aid)
@@ -642,21 +641,26 @@ def edit_label(win, aid):
         return
     cur = (a.get("label") or {}).get("text", "") if a["kind"] != "text" else a.get("text", "")
     le = LabelEditor(win.prev); le.setText(cur); le.setPlaceholderText("type the label"); le.setMinimumWidth(200)
+    end_label(win)
+    if win.prev_timer.isActive() and win.st.ren is not None:  # its place on screen comes from the picture with it in it
+        win.prev_timer.stop(); win.do_preview()
     od = win.prev.overlay; r = od.rects().get(f"anntail:{aid}") or od.rects().get(f"ann:{aid}") if od is not None else None
     pt = win.prev.to_widget(r[0][0], r[0][1]).toPoint() if r and win.prev.image_px() else QtC.QPoint(40, 40)
     le.move(max(4, min(pt.x(), win.prev.width() - 210)), max(4, min(pt.y(), win.prev.height() - 30))); le.show(); le.setFocus(); le.selectAll()
     win.label_editor = le
 
     def done():
-        b = an.find(win.spec, aid) if win.spec else None
-        if b is not None and le.isVisible() and not le.cancelled:
+        if getattr(win, "label_editor", None) is not le:
+            return
+        win.label_editor = None; b = an.find(win.spec, aid) if win.spec else None
+        if b is not None and not le.isHidden() and not le.cancelled:
             tgt = b.setdefault("label", {}) if b["kind"] != "text" else b
             if tgt.get("text", "") != le.text():  # 13.2: a plain field: styled words of an older text are dropped
                 tgt.pop("runs", None)
             tgt["text"] = le.text()
             commit(win)
-        le.hide(); le.deleteLater(); win.label_editor = None
-    le.returnPressed.connect(done); le.editingFinished.connect(done)
+        le.hide(); le.deleteLater()
+    le.finish = done; le.returnPressed.connect(done); le.editingFinished.connect(done)
 
 
 def part_on_screen(win):
@@ -668,6 +672,23 @@ def part_on_screen(win):
     if part is not None and part["type"] == "card":
         win.say("A card shows no arrows or text. Move the playhead to another part first.", "err"); return False, None
     return True, (part["id"] if part else None)
+
+
+def to_where_it_shows(win, aid):
+    """The playhead to the first frame that shows a new arrow or text in full: at its part's first frame it is only
+    beginning to fade in, so nothing seemed to happen (2026-12-24)."""
+    plan = win.timeline.canvas.plan; a = an.find(win.spec, aid)
+    if plan is None or a is None or not 0 <= win.frame < len(plan.frames):
+        return
+    pid = plan.frames[win.frame].get("part"); tp = plan.frames[win.frame].get("tp"); fade = float((a.get("show") or {}).get("fade") or 0.0)
+    if tp is None or tp >= fade:
+        return
+    for i in range(win.frame + 1, len(plan.frames)):
+        g = plan.frames[i]
+        if g.get("part") != pid or g.get("tp") is None:
+            return
+        if g["tp"] >= fade:
+            win.timeline.set_frame(i); win.req = {"frame": i}; win._settle = pid; win.schedule(0); return
 
 
 def add_arrow_at(win, f):
@@ -690,7 +711,7 @@ def add_arrow_at(win, f):
     win.spec.setdefault("annotations", []).append(a); commit(win, select=pid)  # its part is selected: it is in the list
     if hasattr(win, "select_label"):  # 3.7: its settings in the inspector
         win.select_label(("ann", a["id"]))
-    QtC.QTimer.singleShot(0, win, lambda: edit_label(win, a["id"]))
+    to_where_it_shows(win, a["id"]); QtC.QTimer.singleShot(0, win, lambda: edit_label(win, a["id"]))
     win.say("Arrow added. Type its label, drag its tail to turn it, or right-click it for more.", "ok")
     return a
 
@@ -703,7 +724,7 @@ def add_text_at(win, f):
     win.spec.setdefault("annotations", []).append(a); commit(win, select=pid)
     if hasattr(win, "select_label"):  # 3.7: its settings in the inspector
         win.select_label(("ann", a["id"]))
-    QtC.QTimer.singleShot(0, win, lambda: edit_label(win, a["id"]))
+    to_where_it_shows(win, a["id"]); QtC.QTimer.singleShot(0, win, lambda: edit_label(win, a["id"]))
     return a
 
 
@@ -776,11 +797,13 @@ class AnnotationPanel(QtC.QObject):
         self.add_text = QtW.QPushButton("+ Add text"); self.add_text.setToolTip("A text box; drag it in the preview to place it")
         self.add_text.clicked.connect(lambda: add_text_at(win, None))
         h.addWidget(self.add_arrow); h.addWidget(self.add_text); h.addStretch(1)
+        from .gui_auto_labels import button  # 25 Dec 2026: labels that place themselves
+        self.auto_btn = button(win); h2 = QtW.QHBoxLayout(); h2.addWidget(self.auto_btn); h2.addStretch(1); v.addLayout(h2)
         self.only_part = QtW.QCheckBox("Only those of the selected part"); self.only_part.setChecked(True)
         self.only_part.setToolTip("List only the arrows and text of the part selected on the timeline")
         self.only_part.toggled.connect(lambda _: self.rebuild()); v.addWidget(self.only_part)
         self.rows = QtW.QVBoxLayout(); self.rows.setSpacing(2); v.addLayout(self.rows)
-        self.note = QtW.QLabel("None yet. Add one, or draw one with the Draw tools over the picture."); self.note.setStyleSheet(DIM)
+        self.note = QtW.QLabel(""); self.note.setStyleSheet(DIM)
         self.note.setWordWrap(True); v.addWidget(self.note)
         # the settings of the selected one (in the inspector)
         self.det_box = QtW.QWidget(); self.det_lay = QtW.QVBoxLayout(self.det_box); self.det_lay.setContentsMargins(0, 0, 0, 0)
@@ -788,6 +811,12 @@ class AnnotationPanel(QtC.QObject):
             insp.addWidget(self.det_box)
         self.details = None; self.det_id = None; self._det_snap = None
         self._shown = None; self._row_w = {}
+
+    def sync_note(self):
+        """The line of an empty list: how to add the first one, or where the others are."""
+        w = self.win; n = len(an.items(w.spec)) if w.spec is not None else 0
+        self.note.setText(f"None in the selected part; {n} in other parts." if n else "None yet. Add one, or use Label automatically."
+                          + (" The Draw tools are over the picture." if w.levels.on else ""))
 
     @staticmethod
     def _snap(a):
@@ -821,7 +850,7 @@ class AnnotationPanel(QtC.QObject):
             clear_layout(self.rows); self._shown = {}; self._row_w = {}; self._spec_id = id(w.spec)
             for a in want:
                 r = self._row(a); self.rows.addWidget(r); self._row_w[a["id"]] = r; self._shown[a["id"]] = True
-        self.note.setVisible(not want)
+        self.note.setVisible(not want); self.sync_note()
         aid = self.selected()
         if aid is not None and an.find(w.spec, aid) is None:  # deleted, or gone with an undo
             w.select_label(None); return
@@ -864,14 +893,14 @@ class AnnotationPanel(QtC.QObject):
             r.mark(k == aid)
         if a is None:
             if self.details is not None:
-                self.details.setParent(None); self.details.deleteLater(); self.details = None
+                self.details.hide(); self.details.setParent(None); self.details.deleteLater(); self.details = None
             self.det_id = self._det_snap = None; return
         snap = self._snap(a)
         if aid == self.det_id and snap == self._det_snap and self.details is not None:
             return
         old = self.details; self.details = self._details(a); self.det_lay.addWidget(self.details)
         if old is not None:
-            old.setParent(None); old.deleteLater()
+            old.hide(); old.setParent(None); old.deleteLater()
         self.det_id, self._det_snap = aid, snap
 
     def refresh_details(self, aid):
@@ -981,13 +1010,13 @@ class AnnotationPanel(QtC.QObject):
             wd.valueChanged.connect(lambda x: put("outline_width", None if abs(x - 1.0) < 1e-9 else float(x)))
             return flow_row(ec, ew, wd)
         head = combo(an.HEAD_SHAPES, st.get("head_shape") or "triangle", "head_shape",
-                     "The shape of the arrowheads: triangle (as before), open V, concave (swept back), round dot or bar")
+                     "The shape of the arrowheads: triangle, open V, concave (swept back), round dot or bar")
         if drawn:
             if a["kind"] in ("curve", "freehand", "line"):
                 f.addRow("Heads", flow_row(combo(HEADS_SHORT, st.get("heads", "end"), "heads", "Arrowheads at the ends of the line"), head))
             if a["kind"] in ("curve", "freehand"):
                 f.addRow("Body", combo(an.BODIES, st.get("body", "line"), "body",
-                                       "A line (as before), or one filled shape that widens from the tail to a big head"))
+                                       "A line, or one filled shape that widens from the tail to a big head"))
                 if st.get("body") == "filled":
                     f.addRow("Edge", edge_row())
             if a["kind"] in ("ellipse", "rect"):  # 13.1: a fill under the line
@@ -995,7 +1024,7 @@ class AnnotationPanel(QtC.QObject):
                 fc.setCurrentIndex(1 if st.get("shape_fill") not in (None, "none") else 0); fc.setToolTip("Fill the shape with a colour")
                 fw = QtW.QToolButton(); fw.setFixedSize(26, 22); fw.setToolTip("Choose the fill colour from a colour wheel")
                 if st.get("shape_fill") not in (None, "none"):
-                    fw.setStyleSheet(f"background:{st['shape_fill']}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px")
+                    fw.setStyleSheet(swatch_css(st['shape_fill']))
                 else:
                     from .gui_icons import set_icon
                     set_icon(fw, "palette", 16)
@@ -1014,6 +1043,9 @@ class AnnotationPanel(QtC.QObject):
                 f.addRow("Head", head)
             if st.get("shape") == "block":
                 f.addRow("Edge", edge_row())
+            lb = QtW.QCheckBox("Plate behind the label"); lb.setChecked(bool(st.get("label_box")))
+            lb.setToolTip("A see-through plate behind the arrow's words, so they can be read over any structure")
+            lb.toggled.connect(lambda on: put("label_box", bool(on) or None)); f.addRow("", lb)
         else:
             f.addRow("Box", combo(an.BOXES, st.get("box", "dark"), "box", "Box behind the text"))
         col = combo(COLOURS, st.get("color", "auto"), "color", "Colour"); col.setMinimumContentsLength(16)
@@ -1021,7 +1053,7 @@ class AnnotationPanel(QtC.QObject):
             col.addItem("own colour", st["color"]); col.setCurrentIndex(col.count() - 1)
         wheel = QtW.QToolButton(); wheel.setFixedSize(26, 22)
         shown = st.get("fill") if not arrow and st.get("box") == "fill" else (st.get("color") if st.get("color", "auto") != "auto" else None)
-        wheel.setStyleSheet(f"background:{shown}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px" if shown else "")
+        wheel.setStyleSheet(swatch_css(shown) if shown else "")
         if not shown:  # 3.7: an icon, no emoji
             from .gui_icons import set_icon
             set_icon(wheel, "palette", 16)
@@ -1058,7 +1090,7 @@ class AnnotationPanel(QtC.QObject):
         dd = QtW.QMenu(menu); dd.aboutToShow.connect(lambda: item_menu(w, aid, None, into=dd)); menu.setMenu(dd)
         self.more_menu = dd  # (tests)
         dele = QtW.QPushButton("Delete"); dele.setToolTip("Delete this item (Undo brings it back)"); dele.clicked.connect(lambda: delete(w, aid))
-        f.addRow("", _hrow(menu, dele))
+        f.addRow("", _hrow(menu, dele)); w.levels.arrow_rows(f, a, fine, whole[0].parentWidget(), None if not arrow or an.is_drawn(a) else lb)
         return box
 
     def delete_clicked(self):

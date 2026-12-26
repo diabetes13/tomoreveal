@@ -9,6 +9,7 @@ import re
 from PySide6 import QtCore as QtC
 from PySide6 import QtGui as QtG
 from PySide6 import QtWidgets as QtW
+from shiboken6 import isValid
 
 MAX = 40
 INTERACTIVE = (QtW.QAbstractButton, QtW.QComboBox, QtW.QAbstractSpinBox, QtW.QAbstractSlider, QtW.QLineEdit)
@@ -24,9 +25,27 @@ class Hit:
 
     def score(self, terms):
         t = self.title.lower()
-        if not all(x in self.words for x in terms):
+        if not all(_hits(x, self.words) for x in terms):
             return None
-        return (0 if t.startswith(terms[0]) else 1 if all(x in t for x in terms) else 2, len(t))
+        exact = all(x in self.words for x in terms); near = all(_hits(x, t) for x in terms)
+        return (0 if t.startswith(terms[0]) else 1 if all(x in t for x in terms) else 2 if near else 3 if exact else 4, len(t))
+
+
+# everyday words -> the words the window uses (any of them counts)
+WORDS = {"duration": ("length", "seconds", "how long"), "length": ("duration", "seconds"), "longer": ("length", "duration"),
+         "shorter": ("length", "duration"), "faster": ("speed", "duration", "length"), "slower": ("speed", "duration", "length"),
+         "speed": ("duration", "length"), "rename": ("name",), "reorder": ("move up", "move down", "order"), "sort": ("order",),
+         "color": ("colour",), "recolor": ("colour",), "recolour": ("colour",), "transparent": ("opacity", "see-through"),
+         "transparency": ("opacity", "see-through"), "fade": ("opacity", "see-through", "transition"), "others": ("other structures",),
+         "zoom": ("close-up",), "fly": ("camera path", "fly-through"), "path": ("camera path",), "rotate": ("turn", "spin"),
+         "spin": ("turn", "camera movement"), "export": ("save", "make movie"), "render": ("make movie",), "photo": ("picture",),
+         "screenshot": ("picture", "photo"), "image": ("picture",), "background": ("behind",), "pdb": ("model",), "protein": ("model",),
+         "text": ("label", "title", "caption"), "legend": ("names",), "crop": ("clip box", "cut"), "slice": ("tomogram",),
+         "resolution": ("size", "4k", "hd"), "quality": ("make movie", "size"), "hide": ("show", "eye", "hidden")}
+
+
+def _hits(term, words):
+    return term in words or any(w in words for w in WORDS.get(term, ()))
 
 
 def _clean(text):
@@ -48,12 +67,31 @@ def _things(win):
         out.append(Hit("Structure", nm, "its settings: colour, opacity, smoothing, outline",
                        lambda k=c["key"]: (win.show_step(win.STEP_STRUCTURES), win.select_structure(k))))
     from . import cuts as cm
-    from .gui_cuts import CLIP, select_cut
+    from .gui_cuts import select_cut
     out.append(Hit("Cut", "Whole movie (clip box)", "keep only a part of the tomogram in every part",
                    lambda: win.cuts_panel.open_clip(), "clip crop keep only a part"))
     for c in cm.cuts_of(sp):
         out.append(Hit("Cut", c.get("name") or "Cut", f"a {c['shape']} cut",
                        lambda cid=c["id"]: (win.show_step(win.STEP_MOVIE), select_cut(win, cid))))
+    out.append(Hit("How to", "Change the order of the parts", "Drag a block on the timeline, or right-click a part ▸ Move up",
+                   lambda: (win.show_step(win.STEP_MOVIE), win.say("Drag a block on the timeline to another place, or right-click "
+                            "a part ▸ Move up or Move down.", "ok", stay=True)), "reorder move up move down sort"))
+    first = next(iter(getattr(win, "_grid_rows", None) or {}), None)
+    if first is not None:
+        def rename():
+            from .gui_structures import row_renamed
+            win.show_step(win.STEP_STRUCTURES); row_renamed(win, win.selected_structure or first)
+        out.append(Hit("How to", "Rename a structure", "Double-click it in the Structures step", lambda: (rename(), win.say(
+            "Double-click any structure in the list to type its name.", "ok")), "rename name structure"))
+    from .gui_gallery import PART_TILES, PartGallery, add_kind, why_not, SUBMENUS
+    for kind, name, line in PART_TILES:  # the kinds of part to add
+        why = why_not(win, kind)
+        out.append(Hit("Add a part", _clean(name), line + (f" ({why})" if why else ""),
+                       (lambda: (win.show_step(win.STEP_MOVIE), win.gallery.button.showMenu())) if kind in SUBMENUS else
+                       (lambda kind=kind, why=why: win.say(f"Not now: {why}.", "err") if why else (win.show_step(win.STEP_MOVIE), add_kind(win, kind))), "add part " + PartGallery.TIPS[kind], off=bool(why)))
+    from .ready_made import KINDS
+    for kind, name, tip in KINDS:
+        out.append(Hit("A whole movie", name, tip, lambda kind=kind: win.editor.ready_made(kind), "ready-made movie tour template"))
     for a in sp.get("annotations") or []:
         text = _clean(a.get("text") or (a.get("label") or {}).get("text") or "")
         out.append(Hit("Label", text or a.get("kind", "arrow").capitalize(), f"{a.get('kind', 'arrow')} in the picture",
@@ -75,6 +113,9 @@ def _commands(win):
             if a.menu() is not None:
                 walk(a.menu(), path + [name]); continue
             if not a.isVisible():
+                if any(a is x for x in win.levels.actions):  # 25 Dec 2026: "blender" found nothing while Advanced was off
+                    out.append(Hit("Command", name, " ▸ ".join([*path, "Advanced"]), lambda a=a: (win.levels.set_on(True), a.trigger()),
+                                   _clean(a.toolTip())))
                 continue
             out.append(Hit("Command", name, " ▸ ".join(path), lambda a=a: a.trigger(), _clean(a.toolTip())))
     for a in win.menuBar().actions():
@@ -122,7 +163,8 @@ def _settings(win):
     out, seen = [], set()
     for page, i, opener in _places(win):
         for w in page.findChildren(QtW.QWidget):
-            if not isinstance(w, INTERACTIVE) or isinstance(w.parentWidget(), QtW.QAbstractSpinBox) or w.isHidden():
+            if not isinstance(w, INTERACTIVE) or isinstance(w.parentWidget(), QtW.QAbstractSpinBox) or (
+                    w.isHidden() and win.levels.entry_of(w) is None):  # (the advanced options are found too)
                 continue
             lab, own = _label_of(w)
             title = " – ".join(x for x in (lab, own) if x) or _clean(w.toolTip()).split(". ")[0][:60]
@@ -135,7 +177,7 @@ def _settings(win):
             seen.add(key)
             off = not w.isEnabled()  # (greyed out now: listed after the ones that can be changed, and said so)
             out.append(Hit("Setting", title, where + (" (greyed out now)" if off else ""),
-                           lambda w=w, opener=opener: show_widget(win, w, opener), _clean(w.toolTip()), off=off))
+                           lambda w=w, opener=opener, page=page: show_widget(win, w, opener, page), _clean(w.toolTip()), off=off))
     return out
 
 
@@ -156,10 +198,15 @@ def results(win, text):
 
 
 # ---- going there
-def show_widget(win, w, opener):
+def show_widget(win, w, opener, page=None):
     """Open the place of a setting, unfold its groups, scroll to it, give it the focus and highlight it for a moment."""
     from .gui_fold import Fold, Section
-    opener()
+    was = (type(w), _label_of(w)); opener()
+    if page is not None and not (isValid(w) and page.isAncestorOf(w)):  # (25 Dec 2026: opening a part makes its rows again)
+        w = next((x for x in page.findChildren(was[0]) if _label_of(x) == was[1]), None)
+        if w is None:
+            return
+    win.levels.reveal(w)
     p = w.parentWidget()
     while p is not None:
         if isinstance(p, Section) and not p.is_open():
@@ -225,7 +272,8 @@ class SearchBox(QtW.QLineEdit):
             return
         h = self.hits[row]; self.list.hide(); self.clear()
         h.go()
-        self.win.say(f"{h.kind}: {h.title}", "ok")
+        if h.kind not in ("How to", "Add a part", "A whole movie"):  # (those say something themselves)
+            self.win.say(f"{h.kind}: {h.title}", "ok")
 
     def keyPressEvent(self, e):
         k = e.key()
@@ -239,7 +287,7 @@ class SearchBox(QtW.QLineEdit):
         super().keyPressEvent(e)
 
     def focusOutEvent(self, e):
-        QtC.QTimer.singleShot(200, lambda: (None if self.list.underMouse() else self.list.hide()))
+        QtC.QTimer.singleShot(200, self, lambda: (None if self.list.underMouse() else self.list.hide()))
         super().focusOutEvent(e)
 
     def open(self):

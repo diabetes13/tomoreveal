@@ -16,12 +16,14 @@ def _record(buf, data):
 def write_session(path, dims=(6, 5, 4), runs=((0, 9, 1), (20, 29, 2), (60, 61, 3)),
                   names=("ER", "Membrane", "background"), colors=(0x0000FF, 0x00FF00, 0xFF0000),
                   visible=(1, 1, 0), title="Segmentation SegWiz test", data_types=(4, 4, 9, 5, 5, 8, 4), image=None, labels=None,
-                  extra_title=None, slot0=None, slots_override=None, layout=2022, spare=0, image_dtype="<f4", freed=0, name_labels=None):
+                  extra_title=None, slot0=None, slots_override=None, layout=2022, spare=0, image_dtype="<f4", freed=0, name_labels=None,
+                  spacing=(1, 1, 1)):
     """image: optional (nz, ny, nx) array stored as the session's image (image_dtype "<f4" or "<u2").
     labels: optional int (nz, ny, nx) array; its runs replace `runs`. extra_title: also store a copy titled this.
     layout 2025: Dragonfly 2025 'CAIFZ' file. spare: unused tree nodes after the runs, holding junk, with
     LastFree="0" and a junk free stack (as Dragonfly 2025 writes them). freed: junk nodes mixed in among the runs (in
-    reverse order), only half of them on the free stack, and the runs linked Head -> Next -> Tail (3.6.1)."""
+    reverse order), only half of them on the free stack, and the runs linked Head -> Next -> Tail (3.6.1).
+    spacing: the voxel sizes along x, y and z in nm."""
     buf = bytearray(b"ORSZ" + b"\0" * 8)
     nx, ny, nz = dims
     if labels is not None:
@@ -57,7 +59,7 @@ def write_session(path, dims=(6, 5, 4), runs=((0, 9, 1), (20, 29, 2), (60, 61, 3
                        for i, (g, d, s) in enumerate(slots))
     types_off = _record(buf, np.array(data_types, "<u2").tobytes())  # stored like Dragonfly 2022.2: 2 bytes per entry
     total = sum(e - b + 1 for b, e, _ in runs)
-    box = "".join(f' direction{i}Size="{d * 1e-9}" direction{i}Spacing="1e-9"' for i, d in enumerate(dims))
+    box = "".join(f' direction{i}Size="{d * v * 1e-9}" direction{i}Spacing="{v}e-9"' for i, (d, v) in enumerate(zip(dims, spacing)))
     ld = "".join(f"<{k}><RecordOffset>{o}</RecordOffset><size>{len(lab)}</size></{k}>" for k, o in offs.items())
     tree = f'ElementCount="{len(lab)}" IntervalCount="{len(runs)}"'
     if freed:

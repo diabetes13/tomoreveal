@@ -263,8 +263,11 @@ def _one(mf, how, look):
 # ---- 2026-12-18 (the user: "2 Å by default, only rendered where it is seen"): the molecular surface in pieces
 TILE = 48.0               # Å: the side of one piece (about; a whole number of grid steps)
 FINE_PX = 6.0             # the far surface looks coarse once its resolution spans this many pixels: pieces there
-MAX_TILES = 240           # pieces made for one picture at most (nearest first)
-_TILES = {}; _TILE_KEEP = 800
+MAX_TILES = 240           # pieces made for one picture at the resolution set; with more in view, all of them are coarser
+MOST_TILES = 1200         # (a piece costs 1 / resolution³: more pieces, the same work); beyond this: the far surface
+MOSTLY = 0.4              # share of the pieces in view that need it for all of them to be fine
+COARSER = (1.0, 1.25, 1.5, 2.0, 2.5, 3.0)
+_TILES = {}; _TILE_KEEP = 1600
 
 
 def _lattice(mf, res):
@@ -359,12 +362,24 @@ def seen_tiles(mf, look, pos, d, up, angle, scale, H, fine=False):
     res = M.wanted_resolution(look); far = M.far_resolution(mf, look)  # (the resolution set; fine: the close-up's
     if fine:                                                            # "fine surface", at most FINE_RESOLUTION)
         res = min(FINE_RESOLUTION, res)
-    if far <= res + 0.25:
-        return None
+    # 2026-12-24: with more than MAX_TILES in view the nearest were fine and the rest coarse, a patch in the middle of a
+    # large model: the whole surface in view is now even, at the finest level that is no more work
+    for f in COARSER:
+        r = res * f
+        if far <= r + 0.25:
+            return None
+        got = _pieces_seen(mf, r, far, pos, d, scale, angle, H)
+        if len(got) <= min(MAX_TILES * f ** 3, MOST_TILES):
+            return (r, tuple(sorted(got))) if got else None
+    return None
+
+
+def _pieces_seen(mf, res, far, pos, d, scale, angle, H):
+    """The pieces (at resolution res) in view where the far surface, of resolution far, would look coarse."""
     lo0, _step, _k, side = _lattice(mf, res); r = side * np.sqrt(3) / 2
     idx = np.array(list(_bins(mf, res)), np.int64)
     if not len(idx):
-        return None
+        return []
     cen = lo0 + (idx + 0.5) * side; v = cen - np.asarray(pos, float); z = v @ np.asarray(d, float)
     lat = np.linalg.norm(v - z[:, None] * np.asarray(d, float), axis=1)
     if scale is not None:
@@ -374,11 +389,9 @@ def seen_tiles(mf, look, pos, d, up, angle, scale, H, fine=False):
         t = np.tan(np.radians(float(angle)) / 2); zn = np.maximum(z - r, 1e-3)
         vis = (z > -r) & (lat < (np.maximum(z, 0) + r) * t * 2.0 + r)  # (2.0: wide pictures and a margin)
         need = vis & (far * H / (2.0 * zn * t) > FINE_PX)
-    pick = np.flatnonzero(need)
-    if not len(pick):
-        return None
-    pick = pick[np.argsort(z[pick])][:MAX_TILES]
-    return res, tuple(sorted(tuple(int(x) for x in idx[i]) for i in pick))
+    if need.sum() > MOSTLY * vis.sum():  # (most of what is in view: all of it, so the set stays the same while a model turns;
+        need = vis                       # it was put together again in every frame, seconds each for a large one)
+    return [tuple(int(x) for x in idx[i]) for i in np.flatnonzero(need)]
 
 
 def with_tiles(mf, look, res, tiles):
@@ -414,7 +427,7 @@ _KEPT = {}; _LOCK = threading.Lock()
 def key_of(m, vox, how):
     import os
     st = os.stat(m["path"]); look = {k: v for k, v in (m.get("look") or {}).items() if k != "close"}
-    return (m["path"], st.st_size, st.st_mtime, how, look.get("colour"), look.get("resolution"), repr(m.get("place")), float(vox),
+    return (m["path"], st.st_size, st.st_mtime, how, look.get("draw"), look.get("colour"), look.get("resolution"), repr(m.get("place")), float(vox),
             repr(look.get("chains")), look.get("others"),  # (2026-12-15: highlighted chains)
             repr(sorted((look.get("chain_draw") or {}).items())), repr(look.get("sticks_for")))  # (2026-12-16)
 

@@ -151,6 +151,20 @@ def frame_steps(ren, state, spec, size, aa=None):
 _THREADS = None
 
 
+def plain_filters():
+    """VTK's own filters instead of the "accelerated" Viskores ones that VTK 9.6 puts in their place where it was built
+    with them (contours, thresholds, clips). The triangles a Viskores contour gives are turned into ordinary ones by the
+    first thread that reads them; the next filter (smoothing, normals) reads them with 24 threads at once, and one of
+    them found the array half made: "pure virtual method called", and the whole program was gone (exit 134, or a segmentation fault, 139; now and
+    then, for weeks, until 24 Dec 2026; benchmarks/vtk_abort.py). True when they were there and are off now."""
+    try:
+        from vtkmodules.vtkAcceleratorsVTKmFilters import vtkmFilterOverrides
+    except ImportError:  # (a VTK without them)
+        return False
+    vtkmFilterOverrides.EnabledOff()
+    return True
+
+
 def use_threads():
     """VTK's filters on all cores (3.7 2.3, R26): the VTK builds from pip and conda-forge start "Sequential". STDThread
     needs no extra library. Returns (backend, threads). Called where VTK is first used (a surface, a renderer), so
@@ -162,6 +176,7 @@ def use_threads():
         import vtk
     except ImportError:
         return None, 0
+    plain_filters()
     s = vtk.vtkSMPTools()
     if s.GetBackend() == "Sequential" and not os.environ.get("VTK_SMP_BACKEND_IN_USE"):  # the user's own choice wins
         s.SetBackend("STDThread")

@@ -21,7 +21,7 @@ def st(demo):
 
 DEMO = ("Movies were made with TomoReveal {v}. The tomogram (256 × 320 × 48 voxels, 10.0 Å per voxel) was shown as a "
         "single opaque slice moving through the volume. Surfaces were made from demo_labels.mrc by marching cubes, with 15 "
-        "smoothing steps and softening level 0. Movies were rendered at 1920 × 1080 pixels and 30 frames per second and "
+        "Taubin smoothing steps. Movies were rendered at 1920 × 1080 pixels and 30 frames per second and "
         "encoded as H.264 (MP4).")
 
 
@@ -59,7 +59,7 @@ def test_structures_that_differ_are_named_and_flat_sheets_get_their_thickness(st
     real = ds.param
     monkeypatch.setattr(ds, "param", lambda k, name: own.get(k, {}).get(name, real(k, name)))
     t = methods.paragraph(spec, ds, methods.sources(st))
-    assert f"with 15 smoothing steps and softening level 0 ({na}: 30 steps, softening level 2); {nb} was drawn as flat sheets ____ nm thick." in t
+    assert f"with 15 Taubin smoothing steps ({na}: 30 steps, the mask first blurred (Gaussian, σ = 1 voxel) and 60 more smoothing steps); {nb} was drawn as flat sheets ____ nm thick." in t
     class Mesh:  # a flat sheet carries its thickness in voxels
         field_data = {"thickness": np.array([4.0])}
     monkeypatch.setitem(ds.meshes, b, Mesh())

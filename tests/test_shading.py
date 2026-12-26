@@ -135,7 +135,7 @@ def test_the_id_picture_is_the_same_in_every_look_and_with_every_shading(studio,
     ds, ren = studio.ds, studio.ren
     spec, f = plain(ds)
     ren.draw(f, spec, SIZE); ref = ren._id_pass(SIZE)[0].copy()
-    tries = [dict(look=n) for _, n in lk.LOOKS] + [dict(shading=k, highlight=h) for k in ("bands", "flat", "matcap")
+    tries = [dict(look=n) for _, n in lk.LOOKS + lk.OLD_LOOKS] + [dict(shading=k, highlight=h) for k in ("bands", "flat", "matcap")
                                                   for h in ("none", "spot", "rim")]
     for t in tries:
         sp = copy.deepcopy(spec)
@@ -276,7 +276,7 @@ REF_KINDS = {"bands": {"shading": "bands"}, "flat": {"shading": "flat"},
 def reference_pictures(st):
     """One frame of the demo in Ceramic (no screen-space shadows), outlines off, in each shading kind, at 320 x 180."""
     import copy
-    spec = tr.default_spec(st.ds); lk.apply_look(spec, "ceramic")
+    spec = tr.default_spec(st.ds); lk.apply_look(spec, "ceramic"); lk.set_look(spec, fit_background=False)
     frames, _ = tr.build_timeline(spec, st.ds); fr = frames[len(frames) // 2]
     out = {}
     for name, kw in REF_KINDS.items():

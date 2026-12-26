@@ -1,8 +1,9 @@
 """Settings of a title / end / blank card in the Movie step: background, text and picture blocks, fades."""
-import copy
 import os
 
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
+
+from .gui_widgets import swatch_css
 from .gui_icons import set_icon
 
 from . import storyboard as sb
@@ -16,12 +17,14 @@ PICTURES = "Pictures (*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG)"
 
 def _colour_button(hexc, on_pick, title="Colour"):
     b = QtW.QPushButton(); b.setFixedSize(30, 22); b.setToolTip(f"Choose the {title.lower()}")
-    b.setStyleSheet(f"background:{hexc}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px")
+    b.setStyleSheet(swatch_css(hexc))
 
     def pick():
-        c = QtW.QColorDialog.getColor(QtG.QColor(hexc), b, title)
+        # (the window, not the button: a dialog inherits its parent's style sheet, and Qt's own colour dialog crashed with
+        # this button's zero sizes)
+        c = QtW.QColorDialog.getColor(QtG.QColor(hexc), b.window(), title)
         if c.isValid():
-            b.setStyleSheet(f"background:{c.name()}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px"); on_pick(c.name())
+            b.setStyleSheet(swatch_css(c.name())); on_pick(c.name())
     b.clicked.connect(pick)
     return b
 
@@ -99,7 +102,7 @@ def card_rows(panel, pid, p, form):
             from .gui_richtext import FontBox, RichText
             rt = RichText(b.get("text", ""), b.get("runs"), single=False, placeholder="text (line breaks are kept)",
                           tip="The text of this block. The preview follows as you type. Select words and use B, I, x² or x₂ "
-                              "to style them (13.2)")
+                              "to style them")
             ed = rt.edit
             timer = QtC.QTimer(ed); timer.setSingleShot(True); timer.setInterval(300)
 
@@ -177,5 +180,3 @@ def card_rows(panel, pid, p, form):
     form.addRow("Fades", _row(fi, fo, then))
 
 
-def copy_blocks(p):
-    return copy.deepcopy(p.get("blocks", []))

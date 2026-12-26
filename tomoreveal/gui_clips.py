@@ -8,6 +8,7 @@ from PySide6 import QtWidgets as QtW
 from . import clips as C
 from .common import UserError
 from .gui_theme import DIM
+from .gui_widgets import when_set
 
 
 def ask_file(win, title="Add a video clip"):
@@ -92,7 +93,7 @@ def clip_rows(panel, pid, p, form):
         if q is None:
             return
         a = C.start_of(q); panel.set_many(pid, {"seconds": round(max(0.1, float(v) - a), 4)})
-    fr.editingFinished.connect(lambda: set_from(fr.value())); to.editingFinished.connect(lambda: set_to(to.value()))
+    when_set(fr, lambda: set_from(fr.value())); when_set(to, lambda: set_to(to.value()))
     form.addRow("Use", flow_row(fr, to))
 
     fit = _combo(C.FITS, p.get("fit", "fit"), lambda v: panel.set(pid, "fit", v))
@@ -140,7 +141,7 @@ def ask_export(win, pid):
     folder = os.path.abspath(os.path.expanduser(win.folder_le.text().strip() or win.st.outdir))
     base = os.path.splitext(win.movie_name())[0] + "_clip.mp4"
     path = QtW.QLineEdit(os.path.join(folder, base)); path.setToolTip("Where the clip is saved (an MP4 file)")
-    pick = QtW.QPushButton("Choose…"); pick.setToolTip("Choose the file")
+    pick = QtW.QPushButton("Choose..."); pick.setToolTip("Choose the file")
 
     def choose():
         f, _ = QtW.QFileDialog.getSaveFileName(d, "Export as a clip", path.text(), "MP4 movie (*.mp4)")
@@ -149,7 +150,7 @@ def ask_export(win, pid):
     pick.clicked.connect(choose)
     form.addRow("File", _pair(path, pick))
     qual = QtW.QComboBox(); qual.addItem("as Make movie", "movie"); qual.addItem("draft (fast)", "draft")
-    qual.setToolTip("As Make movie: the size and anti-aliasing chosen there. Draft: half size, quick to make.")
+    qual.setToolTip("As Make movie: the size and smooth edges chosen there. Draft: half size, quick to make.")
     form.addRow("Quality", qual)
     labels = QtW.QCheckBox("With the labels (legend, scale bar, captions)"); labels.setChecked(True)
     labels.setToolTip("Off: the picture only, with your arrows and text")
@@ -199,12 +200,12 @@ def export(win, pid=None):
     if not any(q.get("on", True) for q in parts):
         win.say("Those parts are switched off: switch one on to export it.", "err"); return
     path = got["path"]
-    if os.path.exists(path) and not win.ask_left_out(f"{os.path.basename(path)} already exists. Replace it?"):
+    if os.path.exists(path) and not win.ask_left_out(f"{os.path.basename(path)} already exists. Replace it?", "Replace"):
         return
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
     except OSError as exc:
-        win.say(f"Cannot use that folder: {exc}", "err"); return
+        win.say(f"TomoReveal can't use the folder {os.path.dirname(path)} ({exc.strerror or exc}). Choose another folder.", "err"); return
     from .common import __version__
     from .overlays import voxel_size
     from .parts import part_name
@@ -212,12 +213,17 @@ def export(win, pid=None):
                 parts=[part_name(q) for q in parts], size=list(spec["output"]["size"]), fps=spec["output"].get("fps"),
                 voxel_size_A=voxel_size(spec, win.st.ds), labels=bool(got.get("labels", True)))
 
+    made = win.saved_movie_spec
+
+    def saved():  # (a clip is not the movie: Make movie is not done, 2026-12-24)
+        win.saved_movie_spec = made; win.sync_guide(); win.done_title.setText("Your clip is saved")
+        win.say(f"Clip saved: {os.path.basename(path)}. To use it in another movie, open that one and choose + Add part ▸ Video clip… (Advanced).", "ok")
+
     def steps():
         yield from movie_steps(win, spec, path)
         if win.job is not None:
             C.write_note(path, info)
-            QtC.QTimer.singleShot(0, lambda: win.say(f"Clip saved: {os.path.basename(path)}. Add it to another movie with "
-                                                     "+ Add part ▸ Video clip…", "ok"))
+            QtC.QTimer.singleShot(0, win, saved)
     win.stop_play(); win.project.autosave_now(); win.export.stop(); win.show_done(False)
     win.show_step(win.STEP_MAKE)
     win.job = None; win.gen = steps(); win._rendering(True)

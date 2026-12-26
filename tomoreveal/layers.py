@@ -7,7 +7,6 @@ they are written as straight (not premultiplied) RGBA, which is what FFmpeg's ov
 """
 import json
 import os
-import subprocess
 
 import numpy as np
 
@@ -34,6 +33,28 @@ def over(top, bottom):
     return top + bottom * (1.0 - top[..., 3:4] / 255.0)
 
 
+def unmixed(img, bg):
+    """A see-through picture as VTK gives it (its colours already mixed with the background bg, 0..1: one colour, or one
+    per row) as straight RGBA: laid over bg again it is the ordinary picture. Before 24 Dec 2026 the mixed colours
+    were taken as straight ones: see-through structures were far too faint, and smooth edges had a rim of the background."""
+    al = img[..., 3]; part = (al > 0) & (al < 255)
+    if not part.any():
+        return img
+    out = img.copy(); a = al[part].astype(np.float32)[:, None] / 255.0
+    b = np.broadcast_to(np.asarray(bg, np.float32) * 255.0, img.shape[:2] + (3,))[part]
+    out[part, :3] = np.clip(np.round((img[part, :3] - b * (1.0 - a)) / a), 0, 255).astype(np.uint8)
+    return out
+
+
+def _seen(img):
+    """What pictures are mixed by: RGBA premultiplied (an empty pixel has no colour to give), RGB as it is."""
+    return premul(img) if img.ndim == 3 and img.shape[2] == 4 else np.asarray(img, np.float32)
+
+
+def _as_picture(m):
+    return straight(m) if m.ndim == 3 and m.shape[2] == 4 else np.clip(np.round(m), 0, 255).astype(np.uint8)
+
+
 def _mix(a, b, q, via, opaque_tone):
     if via in ("black", "white"):
         if opaque_tone:
@@ -53,11 +74,12 @@ def blend(a, b, q, via="dissolve", transparent=False):
         out = {}
         for k in a:
             if k == "base":
-                out[k] = np.clip(np.round(_mix(a[k].astype(np.float32), b[k].astype(np.float32), q, via, True)), 0, 255).astype(np.uint8)
+                out[k] = _as_picture(_mix(_seen(a[k]), _seen(b[k]), q, via, True))
             else:
                 out[k] = _mix(a[k], b[k], q, via, False)
         return out
-    return np.clip(np.round(_mix(a.astype(np.float32), b.astype(np.float32), q, via, True)), 0, 255).astype(np.uint8)
+    from .look import bands, in_threads  # (in bands of rows, in threads: the same numbers)
+    return np.concatenate(in_threads(lambda r: _as_picture(_mix(_seen(a[r[0]:r[1]]), _seen(b[r[0]:r[1]]), q, via, True)), bands(a.shape[0])))
 
 
 def composite(base, layers):
@@ -74,11 +96,10 @@ def average(imgs):
     if isinstance(imgs[0], dict):
         out = {}
         for k in imgs[0]:
-            acc = sum(np.asarray(i[k], np.float32) if k == "base" else premul(i[k]) for i in imgs) / len(imgs)
-            out[k] = np.clip(np.round(acc), 0, 255).astype(np.uint8) if k == "base" else straight(acc)
+            acc = sum(_seen(i[k]) if k == "base" else premul(i[k]) for i in imgs) / len(imgs)
+            out[k] = _as_picture(acc) if k == "base" else straight(acc)
         return out
-    acc = sum(i.astype(np.float32) for i in imgs)
-    return np.clip(np.round(acc / len(imgs)), 0, 255).astype(np.uint8)
+    return _as_picture(sum(_seen(i) for i in imgs) / len(imgs))
 
 
 def wanted(spec):

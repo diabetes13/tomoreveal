@@ -71,17 +71,17 @@ def test_loading_shape_while_files_are_read(window):
 def test_the_pressed_corner(window):
     app, win, errs = window
     win.show_step(win.STEP_MAKE); win.resize(1400, 900); win.show(); pump(app)
-    b = win.go_btn; c = b._corner; assert c.rest == 26 and c.pressed == 8
+    b = win.go_btn; c = b._corner; assert c.rest == 6 and c.pressed == 3  # (2026-12-26: small corners)
     win.less_motion_act.setChecked(True)  # instant: easy to check
     try:
         ev = QtGui.QMouseEvent(QtCore.QEvent.MouseButtonPress, QtCore.QPointF(5, 5), QtCore.QPointF(5, 5), QtCore.Qt.LeftButton,
                                QtCore.Qt.LeftButton, QtCore.Qt.NoModifier)
-        c.eventFilter(b, ev); assert c.radius == 8 and "8px" in b.styleSheet()
+        c.eventFilter(b, ev); assert c.radius == 3 and "3px" in b.styleSheet()
         ev = QtGui.QMouseEvent(QtCore.QEvent.MouseButtonRelease, QtCore.QPointF(5, 5), QtCore.QPointF(5, 5), QtCore.Qt.LeftButton,
                                QtCore.Qt.NoButton, QtCore.Qt.NoModifier)
-        c.eventFilter(b, ev); assert c.radius == 26
+        c.eventFilter(b, ev); assert c.radius == 6
     finally:
         win.less_motion_act.setChecked(False)
-    c._go(8); wait(app, 0.4); assert c.radius == 8  # with motion: it gets there over the fast duration
-    c._go(26); wait(app, 0.4); assert c.radius == 26
+    c._go(3); wait(app, 0.4); assert c.radius == 3  # with motion: it gets there over the fast duration
+    c._go(6); wait(app, 0.4); assert c.radius == 6
     assert not errs, errs

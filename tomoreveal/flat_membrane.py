@@ -85,12 +85,6 @@ def offsets(m, sigma, region, flip=None):
     return d, valid, lam, nn
 
 
-def smooth_vector(d, valid, sigma=1.0):
-    """The vector field smoothed with a Gaussian, weighted by where it is valid (never the length on its own)."""
-    w = valid.astype(np.float32); ws = ndimage.gaussian_filter(w, sigma)
-    return [np.where(ws > 1e-3, ndimage.gaussian_filter(c * w, sigma) / np.maximum(ws, 1e-3), 0.0).astype(np.float32) for c in d]
-
-
 def measure_thickness(mask, dist, nn, valid):
     """Median thickness (voxels) across the sheet: from voxels near its middle, the mask is followed along +n and -n
     in 0.25-voxel steps until it drops below 0.5."""

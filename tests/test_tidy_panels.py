@@ -5,6 +5,7 @@ import sys
 import pytest
 
 from tomoreveal import storyboard as sb
+from waiting import wait_for_job
 
 
 def test_new_overviews_are_still_but_the_default_movie_keeps_its_rock():
@@ -19,7 +20,7 @@ def window(tmp_path, demo, needs_3d):
     from tomoreveal.gui import build_gui
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True)); win.resize(1400, 900)
     errs = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errs.append(v)
-    loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
     for _ in range(30):
         app.processEvents()
     yield app, win, errs
@@ -63,7 +64,7 @@ def test_new_overview_in_the_window_is_still_and_parts_fold(window):
     more = next(f for f in folds if f._text == "More settings")
     labels = [more.form.itemAt(i, QFormLayout.LabelRole).widget().text() for i in range(more.form.rowCount())
               if more.form.itemAt(i, QFormLayout.LabelRole) is not None]
-    assert "Caption" in labels and "Highlight" in labels
+    assert "Caption" not in labels and "Highlight" in labels  # (26 Dec 2026: the caption is always in view)
     more.button.setChecked(True); pump(app)
     assert not more.body.isHidden()
     panel.fill_details(part["id"]); pump(app)  # rebuilt: still open

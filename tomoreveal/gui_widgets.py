@@ -13,12 +13,72 @@ def to_qimage(a):
     return QtG.QImage(a.tobytes(), w, h, ch * w, fmt).copy()
 
 
+def question(parent, title, text, yes="Yes", no="Cancel"):
+    """A question whose buttons say what they do; QMessageBox.Yes or .No (also for Esc). (Tests replace this.)"""
+    box = QtW.QMessageBox(QtW.QMessageBox.Question, title, text, QtW.QMessageBox.NoButton, parent)
+    b = box.addButton(yes, QtW.QMessageBox.AcceptRole); c = box.addButton(no, QtW.QMessageBox.RejectRole)
+    box.setDefaultButton(c); box.setEscapeButton(c); box.exec()
+    return QtW.QMessageBox.Yes if box.clickedButton() is b else QtW.QMessageBox.No
+
+
+def swatch_css(colour):
+    """The style of a small button showing a colour; the zeros undo the application's least sizes, which cut it off."""
+    return f"background:{colour}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px"
+
+
 def fmt_time(t):
     t = int(round(t))
     return f"{t // 60} min {t % 60:02d} s" if t >= 90 else f"{t} s"
 
 
+def run_menu(menu, pos):
+    """Show a menu made for this one click, and delete it afterwards (2026-12-24: every right-click left its menu in the
+    window)."""
+    menu.exec(pos); menu.deleteLater()
+
+
+SETTLE = 350  # ms after the last click on a number box's arrows before it counts
+
+
+def when_set(box, fn):
+    """fn() when the number in a spin box was changed: at Return or on leaving the box, and (2026-12-23) a moment after its
+    arrows were clicked; they used to change the number and nothing else until Return. For changes too heavy for every
+    single step of the arrows."""
+    box.setKeyboardTracking(False); seen = box.seen = [box.value()]  # (box.seen: whoever sets the box itself says so there)
+    timer = QtC.QTimer(box); timer.setSingleShot(True); timer.setInterval(SETTLE)
+
+    def go():
+        if QtW.QApplication.mouseButtons() != QtC.Qt.NoButton:  # (an arrow still held)
+            timer.start(); return
+        timer.stop()
+        if box.value() != seen[0]:
+            seen[0] = box.value(); fn()
+    box.valueChanged.connect(lambda _v: timer.start()); timer.timeout.connect(go); box.editingFinished.connect(go)
+
+
+def when_slid(slider, fn):
+    """fn() when a slider was moved: at the release of a drag, and (2026-12-23) a moment after a click on its bar or an
+    arrow key, which moved it and nothing else."""
+    timer = QtC.QTimer(slider); timer.setSingleShot(True); timer.setInterval(SETTLE); timer.timeout.connect(fn)
+    slider.valueChanged.connect(lambda _v: None if slider.isSliderDown() else timer.start())
+    slider.sliderReleased.connect(lambda: (timer.stop(), fn()))
+
+
 WHEEL_PROOF = (QtW.QComboBox, QtW.QAbstractSpinBox, QtW.QAbstractSlider)
+
+
+def _number_keys(box, t, e):
+    """2026-12-24: Ctrl+Z (and Redo) in a number box undoes the movie's last change once the number was given with Return;
+    the box kept the keys to itself and nothing seemed to happen. While a number is being typed they are the box's own."""
+    if t == QtC.QEvent.KeyPress:
+        if e.key() in (QtC.Qt.Key_Return, QtC.Qt.Key_Enter):
+            box.setProperty("tomoreveal_given", True)
+        elif e.text() and not e.modifiers() & (QtC.Qt.ControlModifier | QtC.Qt.MetaModifier):
+            box.setProperty("tomoreveal_given", False)
+        return False
+    if box.property("tomoreveal_given") and (e.matches(QtG.QKeySequence.Undo) or e.matches(QtG.QKeySequence.Redo)):
+        e.ignore(); return True  # (the window's own Undo takes it)
+    return False
 
 
 class TipFilter(QtC.QObject):
@@ -28,6 +88,10 @@ class TipFilter(QtC.QObject):
         t = e.type()
         if t == QtC.QEvent.Wheel:
             return wheel_to_panel(obj, e)
+        if t == QtC.QEvent.Show and isinstance(obj, QtW.QAbstractSpinBox) and not obj.lineEdit().textMargins().left():
+            obj.lineEdit().setTextMargins(6, 0, 0, 0)  # room before the number (Qt ignores a style sheet's padding here)
+        if t in (QtC.QEvent.KeyPress, QtC.QEvent.ShortcutOverride) and isinstance(obj, QtW.QAbstractSpinBox):
+            return _number_keys(obj, t, e)
         return t == QtC.QEvent.ToolTip and QtW.QApplication.instance().property("tomoreveal_tips") is False
 
 
@@ -114,7 +178,7 @@ class FlowLayout(QtW.QLayout):
         text needs, up to the whole line (2026-12-17: "as in the Structures step" showed as "as in the Struc")."""
         hint = it.sizeHint(); w = it.widget()
         if isinstance(w, QtW.QComboBox) and w.sizeAdjustPolicy() == QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon:
-            need = w.fontMetrics().horizontalAdvance(w.currentText()) + 32
+            need = w.fontMetrics().horizontalAdvance(w.currentText()) + 40
             if not w.itemIcon(w.currentIndex()).isNull():
                 need += w.iconSize().width() + 4
             hint = QtC.QSize(max(hint.width(), min(need, room)), hint.height())
@@ -122,16 +186,23 @@ class FlowLayout(QtW.QLayout):
 
     def _place(self, rect, move):
         m = self.contentsMargins(); r = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())
-        x, y, line = r.x(), r.y(), 0
+        x, y, line = r.x(), r.y(), 0; row = []
+
+        def put():  # everything on a line around its middle (labels sat above the boxes beside them)
+            for it, x0, hint in row if move else ():
+                it.setGeometry(QtC.QRect(QtC.QPoint(x0, y + (line - hint.height()) // 2), hint))
+            row.clear()
         for it in self._items:
             if it.isEmpty():
                 continue
             hint = self._hint(it, r.width())
+            if hint.width() > r.width() > 0:  # (never past the panel's edge)
+                hint = QtC.QSize(max(r.width(), it.minimumSize().width() if it.widget() is None else 0), hint.height())
             if x > r.x() and x + hint.width() > r.right() + 1:  # no room left on this line: start the next one
-                x = r.x(); y += line + self._gap; line = 0
-            if move:
-                it.setGeometry(QtC.QRect(QtC.QPoint(x, y), hint))
+                put(); x = r.x(); y += line + self._gap; line = 0
+            row.append((it, x, hint))
             x += hint.width() + self._gap; line = max(line, hint.height())
+        put()
         return y + line - r.y() + m.top() + m.bottom()
 
 
@@ -151,12 +222,13 @@ class Worker(QtC.QThread):
         super().__init__(); self.fn = fn; self.error = None
 
     def run(self):
+        fn, self.fn = self.fn, None  # (a finished job let go of nothing: the old volume stayed in memory after File > New)
         try:
-            self.done.emit(self.fn(self.log.emit))
+            got = fn(self.log.emit); del fn; self.done.emit(got)
         except UserError as exc:
             self.error = exc; self.failed.emit(str(exc))
         except Exception as exc:
-            self.error = exc; traceback.print_exc(); self.failed.emit(f"{type(exc).__name__}: {exc}")
+            self.error = exc; traceback.print_exc(); self.failed.emit(f"Something unexpected went wrong ({type(exc).__name__}: {exc}). The details are in the log (Help ▸ Show log folder).")
 
     def let_go(self):
         """Nothing hears its signals any more (the window closes). Only those with something connected: PySide warns
@@ -186,7 +258,7 @@ class Preview(QtW.QLabel):
     def __init__(self):
         super().__init__(); self.setAlignment(QtC.Qt.AlignCenter); self.setWordWrap(True)
         self.setMinimumSize(320, 180); self.setSizePolicy(QtW.QSizePolicy.Ignored, QtW.QSizePolicy.Ignored)
-        self.setStyleSheet("background: palette(base); color: palette(placeholder-text); border-radius:8px; padding:6px")
+        # (its ground is the design's neutral "stage" grey, from the application style sheet: never a tint beside the picture)
         self._img = None; self._press = None; self._moved = False; self.overlay = None; self._ov = False
         self.box_mode = False; self._box = None  # drawing a frame for a close-up of a region
         self.stroke = []
@@ -206,7 +278,7 @@ class Preview(QtW.QLabel):
     def set_note(self, text):
         """A line in the preview corner, e.g. which part's view dragging changes."""
         photo = getattr(getattr(self.nav, "win", None), "photo", None) if self.nav is not None else None
-        self.note.setText(text or ""); self.note.adjustSize(); self.note.setVisible(bool(text) and not getattr(photo, "on", False))
+        self.note.setText(text or ""); self._fit_note(); self.note.setVisible(bool(text) and not getattr(photo, "on", False))
 
     def set_image(self, qimg):
         self._img = qimg; self._rescale()
@@ -229,7 +301,15 @@ class Preview(QtW.QLabel):
             self.cube.place()
 
     def resizeEvent(self, e):
-        super().resizeEvent(e); self._rescale(); self.help_btn.move(self.width() - 30, 8)
+        super().resizeEvent(e); self._rescale(); self.help_btn.adjustSize()
+        self.help_btn.move(self.width() - self.help_btn.width() - 8, 8); self._fit_note()
+
+    def _fit_note(self):
+        """The line in the corner in as many lines as it needs, left of the "?"."""
+        room = max(120, self.help_btn.x() - 20); self.note.setWordWrap(False); self.note.setMaximumWidth(16777215); self.note.adjustSize()
+        if self.note.width() > room:
+            self.note.setWordWrap(True); self.note.setFixedWidth(room); self.note.adjustSize()
+            self.note.setMinimumWidth(0)
 
     def show_help(self):
         from .gui_navigate import HELP
@@ -274,6 +354,8 @@ class Preview(QtW.QLabel):
             for col, dash in ((QtG.QColor(0, 0, 0), QtC.Qt.SolidLine), (QtG.QColor(255, 210, 63), QtC.Qt.DashLine)):
                 pen = QtG.QPen(col, 2 if dash == QtC.Qt.SolidLine else 1.5, dash); p.setPen(pen); p.drawRect(r)
             p.end()
+        if self.nav is not None and self.image_px() and getattr(self.nav.win, "gen", None) is not None:
+            return  # a movie is being made: its own picture, without the path, cut frames and handles of the selected part
         if self.nav is not None and self.image_px():
             w = self.nav.win; ren = w.st.ren
             from .gui_topview import paint_plane  # 2026-12-15: the plane new path points go on, under the path
@@ -285,7 +367,7 @@ class Preview(QtW.QLabel):
                 hov = int(hn.split(":")[1]) if hn and hn.startswith("marker:") else None
                 from .gui_points import selected as _psel
                 more = [i for i in _psel(w, w.parts_panel.part(w.selected_part)) if i != sel] if hasattr(w, "_path_more") else []
-                p = QtG.QPainter(self); paint_path(p, self, ren.shown_path, sel, hov, more=more, insert_at=getattr(w, "_line_hover", None)); p.end()
+                p = QtG.QPainter(self); paint_path(p, self, ren.shown_path, sel, hov, more=more, insert_at=getattr(w, "_line_hover", None), above=getattr(w, "top_edit", None) is not None); p.end()
             from .gui_topview import paint_inset  # 2026-12-15: the camera's picture while editing a path from above
             p = QtG.QPainter(self); paint_inset(p, self, w); p.end()
             from .gui_annotations import paint_selection
@@ -436,18 +518,18 @@ class RangeSlider(QtW.QWidget):
         return int(round(self.mn + (self.mx - self.mn) * min(1.0, max(0.0, (x - 9) / max(1, self.width() - 18)))))
 
     def paintEvent(self, e):
-        from . import gui_tokens as tk  # 3.7 (design Slider): track 12 high, two 4 x 32 handles, the kept part in primary
+        from . import gui_tokens as tk  # a thin track with two handles, as the sliders of the style sheet
         from .gui_theme import is_dark
         t = tk.theme(is_dark()); C = QtG.QColor; en = self.isEnabled()
         p = QtG.QPainter(self); p.setRenderHint(QtG.QPainter.Antialiasing); h = self.height(); cy = h / 2
         p.setPen(QtC.Qt.NoPen); p.setBrush(C(t["secondary-container"] if en else t["disabled-container"]))
-        p.drawRoundedRect(QtC.QRectF(9, cy - 6, self.width() - 18, 12), 6, 6)
+        p.drawRoundedRect(QtC.QRectF(9, cy - 2, self.width() - 18, 4), 2, 2)
         x0, x1 = self._x(self.lo), self._x(self.hi)
         if x1 - x0 > 8:
-            p.setBrush(C(t["primary"] if en else t["disabled-content"])); p.drawRoundedRect(QtC.QRectF(x0 + 4, cy - 6, x1 - x0 - 8, 12), 2, 2)
+            p.setBrush(C(t["secondary"] if en else t["disabled-content"])); p.drawRoundedRect(QtC.QRectF(x0 + 4, cy - 2, x1 - x0 - 8, 4), 2, 2)
         p.setBrush(C(t["primary"] if en else t["disabled-content"]))
         for x in (x0, x1):
-            p.drawRoundedRect(QtC.QRectF(x - 2, cy - 16, 4, 32), 2, 2)
+            p.drawRoundedRect(QtC.QRectF(x - 3, cy - 9, 6, 18), 3, 3)
 
     def mousePressEvent(self, e):
         x = e.position().x(); dl, dh = abs(x - self._x(self.lo)), abs(x - self._x(self.hi))

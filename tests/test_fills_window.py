@@ -84,8 +84,16 @@ def test_the_fill_tool_seen_from_above(window, monkeypatch, tmp_path):
     (fx, fy), ok = win.st.ren.project(np.array([x, y, z], float)); assert ok
     n0 = win.editor.history.pos
     win.clicks.click(fx, fy); gf.wait(win); pump(app)
-    assert not F.fills_of(win.spec) and win.editor.history.pos == n0, "a fill that runs out is not kept"
-    assert win._fill_leak is not None and win._fill_leak.any() and "isn't closed" in win.msg_lbl.text()
+    # 2026-12-23 (the user): an open space ends where the segmentation ends (it was refused)
+    assert len(F.fills_of(win.spec)) == 1 and win.editor.history.pos == n0 + 1 and "where the segmentation ends" in win.msg_lbl.text()
+    win.editor.undo(); pump(app); assert not F.fills_of(win.spec)
+    from scipy import ndimage as nd
+    d = nd.distance_transform_edt(~F._hull(walls)); far = np.clip(np.unravel_index(int(d.argmax()), d.shape), 2, np.array(d.shape) - 3); assert d.max() > 3
+    (ox, oy), _ = win.st.ren.project(np.array([*far[::-1], z], float))
+    win.clicks.click(ox, oy); gf.wait(win); pump(app)
+    assert not F.fills_of(win.spec) and "no walls round" in win.msg_lbl.text() and win._fill_leak is None
+    gf.show_leak(win, np.ones(ds.shape[1:], bool), F.new_fill({"kind": "points", "points": [[x, y, z]]})); pump(app)
+    assert win._fill_leak.any() and "isn't closed" in win.msg_lbl.text()  # (a project's older fill that runs out)
     # a closing line before the first click waits for it
     (ax, ay), _ = win.st.ren.project(np.array([x - 5, y - 3, z], float)); (bx, by), _ = win.st.ren.project(np.array([x + 5, y - 3, z], float))
     win.prev.stroke = [(ax, ay), (bx, by)]; win.clicks.lined(ax, ay, bx, by); pump(app)
@@ -101,5 +109,4 @@ def test_the_fill_tool_seen_from_above(window, monkeypatch, tmp_path):
     fl = F.fills_of(win.spec)
     assert len(fl) == 1 and fl[0]["source"]["kind"] == "drawn" and len(fl[0]["source"]["polygon"]) >= 4
     assert win.clicks.mode is None and win.inspector.current() == "fill"
-    assert win.editor.history.pos == n0 + 1
     assert not errors, errors

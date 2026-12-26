@@ -10,7 +10,9 @@ the user types one, and never changes the segmentation files. It is kept in the 
              | {"kind": "between", "a": [key, object], "b": [key, object]}
              | {"kind": "drawn", "polygon": [[x, y], ...] | "all", "z": [z0, z1]},
      "method": "auto" | "closed" | "slices" | "bridge" | "surrounded",
-     "bridge_nm": 16, "surrounded_dirs": 7, "gap": 1,
+     "bridge_nm": 16, "surrounded_dirs": 7, "gap": 1, "open": True (2026-12-23: "auto" and clicks also close open
+     shapes where the segmentation ends; missing = they are left out, as before),
+     "even": True (2026-12-24: also the slices the chosen way misses, see _evened; missing = as before),
      "colour": None | "#rrggbb", "opacity": 1.0, "texture": 0..1, "legend": None | "text", "in_3d": "cut" | "always"}
 
 Positions are voxels on the shown grid (x, y, z for points; x, y for lines and polygons); arrays here are (z, y, x).
@@ -24,9 +26,9 @@ import numpy as np
 
 from .common import UserError
 
-METHODS = ("closed", "slices", "bridge", "surrounded")
+METHODS = ("closed", "slices", "bridge", "surrounded", "ends")
 METHOD_WORDS = {"closed": "closed in 3D", "slices": "closed in each slice", "bridge": "small gaps bridged",
-                "surrounded": "mostly surrounded", None: "not filled"}
+                "surrounded": "mostly surrounded", "ends": "closed where it ends", None: "not filled"}
 MIN_VOXELS = 20          # a fill must have more than this many voxels to count
 PAD = 8                  # voxels round an object's box
 REACH = 60               # voxels: how far "mostly surrounded" looks (or the object's size, if smaller)
@@ -43,15 +45,16 @@ OBJECT_GONE = "one of the two objects it lies between is no longer there"
 class Leak(UserError):
     """A clicked fill ran out to the edge of the box. region: (y, x) bool where it ran, for the "look here" mark."""
 
-    def __init__(self, region=None):
-        super().__init__("This space isn't closed: the fill runs out to the edge of the box. Draw a line across the "
-                         "opening, or close bigger gaps.")
-        self.region = region
+    def __init__(self, region=None, outside=False):
+        super().__init__("There are no walls round this spot, not even open ones. Click between the walls of a cell or in "
+                         "a vesicle, or use Draw a region." if outside else "This space isn't closed: the fill runs out to the edge of the box. Draw a line across the "
+                         "opening, or raise 'Close gaps up to' in its settings.")
+        self.region = region; self.outside = outside
 
 
 def new_fill(source, name=None, **kw):
     f = {"id": secrets.token_hex(4), "name": name or "Fill", "on": True, "source": source, "method": "auto",
-         "bridge_nm": 16.0, "surrounded_dirs": 7, "gap": 1, "colour": None, "opacity": CLOUD_DEFAULT, "blend": "tint",
+         "bridge_nm": 16.0, "surrounded_dirs": 7, "gap": 1, "colour": None, "opacity": CLOUD_DEFAULT, "open": True, "even": True, "vesicles_out": True, "blend": "tint",
          "texture": 0.0, "legend": None, "in_3d": "cloud"}  # (2026-12-21, the user: every fill a soft cloud)
     f.update(kw)
     return f
@@ -63,12 +66,26 @@ INSIDE_WORDS = ("er", "endoplasmic", "golgi", "nucleus", "nuclear", "mitochondri
                 "endosome", "vacuole")
 
 
+WALL_WORDS = ("om", "im", "pm", "cm", "pg", "slayer", "layer", "wall", "walls", "sheath", "envelope", "outer", "inner",
+              "peptidoglycan", "capsid", "tonoplast", "plasmalemma")  # what cell walls are called in segmentations
+FILAMENT_WORDS = ("mt", "mts", "fila", "fil", "fibre", "fibres", "fiber", "fibers", "pili", "pilus", "dna", "rna", "ribosome", "ribosomes", "ribo")
+
+
+def wall_like(name):
+    """Whether a structure is called what cell walls and membranes are called ("OM", "S-layer", "cell wall")."""
+    import re
+    return any(w in WALL_WORDS for w in re.findall(r"[a-z]+", str(name).lower()))
+
+
 def leaves_inside(name):
     """Structures whose inside is not part of the space around: vesicles and organelles, the ER, the Golgi,
     mitochondria, nuclei."""
     import re
+    from . import naming
+    if naming.particle(name):  # ("mitochondrial ribosomes")
+        return False
     words = re.findall(r"[a-z]+", str(name).lower())
-    return vesicle_like(name) or any(w in INSIDE_WORDS or w.startswith(("mito", "endopl")) for w in words)
+    return naming.encloses(name) or vesicle_like(name) or any(w in INSIDE_WORDS or w.startswith(("mitoch", "endopl")) for w in words)
 
 
 def new_around(spec, ds, **kw):
@@ -208,11 +225,43 @@ def _surrounded(obj, dirs):
     return out
 
 
-def inside_object(obj, free, vox_nm, bridge_nm=16.0, surrounded=False, method="auto", dirs=7):
+EVEN_IN = 0.6      # a space found another way counts when this share of it lies where the object is filled in other slices
+EVEN_GAP = 4       # slices: an empty stretch up to twice this long between two filled ones is filled too
+
+
+def _evened(f, obj, free, vox_nm, bridge_nm, surrounded, dirs):
+    """The fill f of an object with the slices it misses (2026-12-24): a ring is often closed in some slices only, and the
+    fill then flashed on and off from slice to slice. Other ways count only where the object is filled in other slices,
+    so the space between two touching vesicles stays free."""
+    from scipy import ndimage as nd
+
+    def add(f, g):
+        foot = f.any(0); out = f.copy()
+        for z in np.nonzero(g.any((1, 2)))[0]:
+            lab, n = nd.label(g[z])
+            if n:
+                share = nd.mean(foot, lab, np.arange(1, n + 1)); out[z] |= np.isin(lab, 1 + np.nonzero(share >= EVEN_IN)[0])
+        return out
+    f = add(f, _bridge(obj, vox_nm, bridge_nm) & free)
+    if surrounded:
+        f = add(f, _surrounded(obj, dirs) & free & f.any(0))
+    p = np.pad(f, ((EVEN_GAP, EVEN_GAP), (0, 0), (0, 0)))
+    return f | (nd.binary_closing(p, np.ones((2 * EVEN_GAP + 1, 1, 1), bool))[EVEN_GAP:-EVEN_GAP] & free)
+
+
+def _in_part(m, obj):
+    """Whether a fill reaches fewer than half of the slices its object is in (specks of it do not count)."""
+    n = m.sum((1, 2)); return int((n > 0.25 * n.max()).sum()) * 2 < int(obj.any((1, 2)).sum())
+
+
+def inside_object(obj, free, vox_nm, bridge_nm=16.0, surrounded=False, method="auto", dirs=7, ends=False, even=False):
     """(fill, method) of one object (bool, its box): the first way that fills more than MIN_VOXELS free voxels,
     in the order closed in 3D, closed in each slice, small gaps bridged, mostly surrounded (only when `surrounded`, or
-    chosen by name); (empty, None) when none does. free: voxels no structure occupies, same box."""
-    tries = [method] if method in METHODS else [m for m in METHODS if m != "surrounded" or surrounded]
+    chosen by name); (empty, None) when none does. free: voxels no structure occupies, same box. even: with "auto", also
+    the slices that way misses (_evened)."""
+    tries = [method] if method in METHODS else [m for m in METHODS if surrounded or m not in ("surrounded", "ends")]
+    if method not in METHODS and not ends:
+        tries = [m for m in tries if m != "ends"]
     for m in tries:
         if m == "closed":
             f = _closed(obj)
@@ -220,18 +269,234 @@ def inside_object(obj, free, vox_nm, bridge_nm=16.0, surrounded=False, method="a
             f = _slices(obj)
         elif m == "bridge":
             f = _bridge(obj, vox_nm, bridge_nm)
-        else:
+        elif m == "surrounded":
             f = _surrounded(obj, int(dirs))
+        else:
+            f = open_ends(obj, vox_nm, bridge_nm)
         f &= free
         if int(f.sum()) > MIN_VOXELS:
+            if even and method not in METHODS and m in ("closed", "slices", "bridge"):
+                f = _evened(f, obj, free, vox_nm, bridge_nm, surrounded, int(dirs))
             return f, m
     return np.zeros_like(obj), None
+
+
+# ---- 2026-12-23 (the user: "if it's not a closed segmentation, assume the ends of the entire model is where you would
+# finish it"): open shapes closed where the segmentation itself ends
+ENDS_GAP_NM = 40.0   # gaps in a wall up to this size are closed first (a membrane in many pieces)
+ENDS_WINDOW = 0.04   # share of the slices above and below that a slice takes its walls from (pieces missing in one slice)
+ENDS_DEEP = 0.06     # the space must be this deep (its largest circle's radius) as a share of the shape's length:
+ENDS_SLIVER = 0.35   # spaces that score less than this beside the best one (depth, and how much of their edge is wall)
+                     # are left out: the slivers outside a bent wall are not its inside
+ENDS_LOOKS = 15      # so many slices are looked at for the one with the best closed inside; the others follow it
+ENDS_ALONG = 0.15    # the inside ends in the last slice where this share of its edge still lies along a wall
+ENDS_STEP = 3        # voxels the edge may follow a wall from one slice to the next
+ENDS_PIECE = 0.02    # pieces smaller than this share of the largest one are specks, not ends of the shape
+ENDS_REACH = 0.3     # ... and the largest reaches along this share of it (else it is many objects: ribosomes)
+ENDS_ENOUGH = 0.5    # a structure is filled as a whole when its objects' own insides are less than this share of its size
+
+
+def _hull(s):
+    """The convex outline of a slice's walls, filled (y, x bool): straight lines from end to end; None for a line."""
+    from PIL import Image, ImageDraw
+    from scipy.spatial import ConvexHull, QhullError
+    rows = np.flatnonzero(s.any(1))
+    if len(rows) < 3:
+        return None
+    a = s[rows].argmax(1); b = s.shape[1] - 1 - s[rows][:, ::-1].argmax(1)
+    P = np.r_[np.c_[a, rows], np.c_[b, rows]].astype(float)
+    try:
+        v = P[ConvexHull(P).vertices]
+    except (QhullError, ValueError):
+        return None
+    img = Image.new("1", (s.shape[1], s.shape[0]), 0); ImageDraw.Draw(img).polygon([tuple(p) for p in v], fill=1, outline=1)
+    return np.array(img, bool)
+
+
+def _spaces(wall, r):
+    """(labels (y, x), number of spaces, hull) of the spaces between walls, closed by the hull and by gaps up to 2 r."""
+    from scipy import ndimage as nd
+    hull = _hull(wall)
+    if hull is None:
+        return None, 0, None
+    thick = nd.distance_transform_edt(~wall) <= r if r > 0 else wall
+    lab, n = nd.label(hull & ~thick)
+    return lab, n, hull
+
+
+def _best_spaces(wall, r):
+    """(the spaces that are the inside (y, x bool), how much of their edge lies along a wall, 0..1) of one slice; or
+    None when no space is deep enough."""
+    from scipy import ndimage as nd
+    lab, n, hull = _spaces(wall, r)
+    if not n:
+        return None
+    ids = np.arange(1, n + 1); near = nd.distance_transform_edt(~wall)
+    deep = nd.maximum(nd.distance_transform_edt(np.pad(lab > 0, 1))[1:-1, 1:-1], lab, ids) + r
+    edge = (lab > 0) & ~nd.binary_erosion(lab > 0)
+    walled = nd.sum(edge & (near <= 2 * r + 2), lab, ids) / np.maximum(1, nd.sum(edge, lab, ids))
+    ys, xs = np.nonzero(hull); length = float(np.hypot(np.ptp(ys) + 1, np.ptp(xs) + 1))
+    score = np.where(deep >= ENDS_DEEP * length + r, deep * walled ** 2, 0.0); best = int(np.argmax(score))
+    if score[best] <= 0:
+        return None
+    region = np.isin(lab, ids[score >= ENDS_SLIVER * score[best]])
+    return nd.binary_dilation(region, iterations=r + 1, mask=hull & ~wall & ~((lab > 0) & ~region)), float(walled[best])
+
+
+def _followed(region, wall, r):
+    """The inside in the next slice: the same shape, cut and stretched to that slice's walls; where it has none (a
+    membrane that was not segmented there) the edge stays where it was."""
+    from scipy import ndimage as nd
+    near = nd.distance_transform_edt(~wall) if wall.any() else np.full(wall.shape, 1e9)
+    lab, n = nd.label(region & (near > r))
+    if n == 0:
+        return region & ~wall
+    size = np.bincount(lab.ravel(), minlength=n + 1); size[0] = 0
+    core = np.isin(lab, np.flatnonzero(size >= 0.2 * size.max()))
+    out = nd.binary_dilation(core, iterations=r + 1, mask=region & ~wall)  # (the walls' own thickening taken back)
+    out |= nd.binary_dilation(out, iterations=ENDS_STEP, mask=~wall & (near <= r + ENDS_STEP))
+    q = 2.0 * r + ENDS_STEP  # rounded off: nothing narrower than the thickened walls (it would creep round their ends)
+    inner = nd.distance_transform_edt(np.pad(out, 1))[1:-1, 1:-1] > q
+    return out & (nd.distance_transform_edt(~inner) <= q) if inner.any() else out
+
+
+def _along(region, wall, r):
+    """The share of a space's edge that lies along a wall."""
+    from scipy import ndimage as nd
+    edge = region & ~nd.binary_erosion(region); n = int(edge.sum())
+    return float((edge & nd.binary_dilation(wall, iterations=r + 2)).sum()) / n if n else 0.0
+
+
+def open_ends(walls, vox_nm, gap_nm=ENDS_GAP_NM, cancelled=None):
+    """The inside of an open shape (z, y, x bool), in the slices from its first to its last: in the slice with the best
+    closed inside, the deep spaces between its walls, closed by straight lines where the walls end; from there that
+    inside is followed through the other slices."""
+    from scipy import ndimage as nd
+    out = np.zeros(walls.shape, bool); zs = np.flatnonzero(walls.any((1, 2)))
+    if not len(zs):
+        return out
+    z0, z1 = int(zs[0]), int(zs[-1]) + 1; w = int(round(ENDS_WINDOW * (z1 - z0)))
+    W = nd.maximum_filter1d(walls[z0:z1].astype(np.uint8), 2 * w + 1, axis=0).astype(bool) if w else walls[z0:z1]
+    r = max(1, int(round(gap_nm / max(1e-6, vox_nm) / 2.0)))
+    looks = {}
+    for i in sorted({int(round(q)) for q in np.linspace(0, z1 - z0 - 1, ENDS_LOOKS + 2)[1 if z1 - z0 > 2 else 0:]}):
+        got = _best_spaces(W[i], r)
+        if got is not None:
+            looks[i] = got
+    if not looks:
+        return out
+    area = {i: int(g[0].sum()) for i, g in looks.items()}; usual = float(np.median(list(area.values())))
+    start = max(looks, key=lambda i: looks[i][1] * min(1.0, area[i] / usual, usual / area[i]))
+    out[z0:z1] = _follow_slices(looks[start][0], start, W, r, cancelled)
+    return _calm(out, z0, z1, w)
+
+
+def _follow_slices(region, start, W, r, cancelled=None):
+    """The inside `region` of slice `start` followed through all the slices of the walls W, both ways, as far as some of
+    its edge still lies along a wall."""
+    out = np.zeros(W.shape, bool); out[start] = region
+    for step, end in ((1, len(W)), (-1, -1)):
+        now = region; last = start
+        for i in range(start + step, end, step):
+            if cancelled is not None and cancelled():
+                raise UserError("Cancelled.")
+            now = _followed(now, W[i], r); out[i] = now
+            if _along(now, W[i], r) >= ENDS_ALONG:
+                last = i
+        if step > 0:
+            out[last + 1:] = False
+        else:
+            out[:last] = False
+    return out
+
+
+def _calm(out, z0, z1, w):
+    """The edge evened out over a few slices."""
+    from scipy import ndimage as nd
+    if w:
+        out[z0:z1] = nd.uniform_filter1d(out[z0:z1].astype(np.float32), 2 * w + 1, axis=0) > 0.5
+    return out
+
+
+def whole_shape(ds, k):
+    """(the pieces of structure k that make its shape, without specks (z, y, x bool), or None when it is not one shape:
+    many small objects, none of them reaching along a good part of it)."""
+    lbl, objs, _ = ds.components(k); n = np.bincount(lbl.ravel()); n[0] = 0
+    if n.max() == 0:
+        return None
+    b = objs[int(n.argmax()) - 1]; most = max(b[1].stop - b[1].start, b[2].stop - b[2].start)
+    keep = n >= ENDS_PIECE * n.max(); m = keep[lbl]
+    ys, xs = np.nonzero(m.any(0))
+    if most < ENDS_REACH * max(np.ptp(ys) + 1, np.ptp(xs) + 1):
+        return None
+    out = np.zeros(ds.shape, bool); out[ds.bbox[k]] = m
+    return out
+
+
+def _no_specks(ds, walls_of):
+    """The walls of the structures in walls_of without their specks (ENDS_PIECE): a stray voxel at the edge of the
+    tomogram is not where a cell ends."""
+    out = np.zeros(ds.shape, bool)
+    for k in walls_of:
+        lbl, _objs, _ = ds.components(k); n = np.bincount(lbl.ravel()); n[0] = 0
+        out[ds.bbox[k]] |= (n >= ENDS_PIECE * n.max())[lbl] & (lbl > 0)
+    return out
+
+
+def flood_slices(walls, occupied, seed, lines=None):
+    """A clicked space that is closed in its own slice, seen from above or not (the gap between two membranes): the
+    region round the click there, followed up and down while it stays closed. None when it is open in its slice."""
+    from scipy import ndimage as nd
+    x, y, z = (int(round(float(v))) for v in seed); nz, H, W = walls.shape; ln = _line_mask((H, W), lines)
+
+    def spaces(k):
+        lab, n = nd.label(~(walls[k] | ln)); ok = np.zeros(n + 1, bool)
+        if n:
+            ok[1:] = True  # (closed all round: any size)
+            ok[np.unique(np.r_[lab[0], lab[-1], lab[:, 0], lab[:, -1]])] = False
+        return lab, ok
+    lab, ok = spaces(z)
+    if not ok[lab[y, x]]:
+        return None
+    out = np.zeros(walls.shape, bool); out[z] = lab == lab[y, x]
+    for step in (1, -1):
+        last, k = out[z], z + step
+        while 0 <= k < nz and last.any():
+            lab, ok = spaces(k); share = np.bincount(lab[last], minlength=len(ok)) / np.maximum(1, np.bincount(lab.ravel(), minlength=len(ok)))
+            keep = np.flatnonzero(ok & (share > 0.5)); now = np.isin(lab, keep) if len(keep) else np.zeros_like(last)
+            if now.sum() < 0.5 * last.sum():  # (it ends, or opens, here)
+                break
+            out[k] = last = now; k += step
+    return out & ~occupied
+
+
+def flood_open(walls, occupied, seed, vox_nm, gap_nm=ENDS_GAP_NM, lines=None, cancelled=None):
+    """A clicked space that is not closed: closed by straight lines where the walls end, then followed through the
+    slices. Raises Leak when the click is outside the walls altogether."""
+    from scipy import ndimage as nd
+    x, y, z = (int(round(float(v))) for v in seed)
+    zs = np.flatnonzero(walls.any((1, 2)))
+    if not len(zs):
+        raise Leak(outside=True)
+    z0, z1 = int(zs[0]), int(zs[-1]) + 1; w = int(round(ENDS_WINDOW * (z1 - z0))); at = min(max(z, z0), z1 - 1) - z0
+    W = nd.maximum_filter1d(walls[z0:z1].astype(np.uint8), 2 * w + 1, axis=0).astype(bool) if w else walls[z0:z1].copy()
+    W |= _line_mask(walls.shape[1:], lines)
+    for r in range(max(1, int(round(gap_nm / max(1e-6, vox_nm) / 2.0))), 0, -1):
+        lab, n, hull = _spaces(W[at], r)
+        if not n or not hull[y, x]:
+            raise Leak(outside=True)
+        if lab[y, x]:
+            region = lab == lab[y, x]
+            region = nd.binary_dilation(region, iterations=r + 1, mask=hull & ~W[at] & ~((lab > 0) & ~region))
+            out = np.zeros(walls.shape, bool); out[z0:z1] = _follow_slices(region, at, W, r, cancelled)
+            return _calm(out, z0, z1, w) & ~occupied
+    raise Leak()
 
 
 def vesicle_like(name):
     """Vesicles, granules and organelles (by name): "mostly surrounded" is tried for these by default."""
     import re
-    from .look import ORGANELLE_WORDS
+    from .colour_families import ORGANELLE_WORDS
     words = re.findall(r"[a-z]+", str(name).lower())
     return any(w in ORGANELLE_WORDS or w.startswith(("vesc", "vesic", "granul")) for w in words)
 
@@ -266,6 +531,14 @@ def _one(comp, cid, box, occ, vox_nm, bridge_nm, surr, method, dirs, out):
     return m, how
 
 
+def enclosed_within(m, obj, occ):
+    """The part of the filled inside m that lies inside other closed things in it (the vesicles in a multivesicular body, in
+    a cell): their inside is not the space around them. obj: the object that was filled; occ: every structure."""
+    from scipy import ndimage as nd
+    within = nd.binary_fill_holes(m | obj) & occ & ~obj
+    return nd.binary_fill_holes(within) & m if within.any() else np.zeros_like(m)
+
+
 def with_gap(mask, occupied, gap):
     """The fill shrunk `gap` voxels away from every structure (a surface touching a wall would flicker)."""
     from scipy import ndimage as nd
@@ -280,6 +553,9 @@ def between(a, b, free):
     """The free space between objects a and b as seen from above: rows along their main direction (PCA of both),
     filled between the two objects' centre lines, in the slices where both exist; the edge smoothed (Gaussian 2 px)."""
     from scipy import ndimage as nd
+    ring = _ring(a, b)
+    if ring is not None:
+        return ring & free
     out = np.zeros(a.shape, bool)
     pa, pb = np.argwhere(a.any(0)), np.argwhere(b.any(0))
     if not len(pa) or not len(pb):
@@ -304,6 +580,18 @@ def between(a, b, free):
             s[(rows == r) & (vv > lo_) & (vv < hi_)] = 1.0
         out[z] = nd.gaussian_filter(s, 2.0) > 0.5
     return out & free
+
+
+def _ring(a, b):
+    """One object inside the other (the two membranes of an autophagosome or a nucleus): the space between them, slice by
+    slice; None when neither lies in the other. (25 Dec 2026: rows between their centre lines mean nothing for rings.)"""
+    from scipy import ndimage as nd
+    fa, fb = (np.stack([nd.binary_fill_holes(q) if q.any() else q for q in x]) for x in (a, b))
+    for outer, whole, inner, full in ((a, fa, b, fb), (b, fb, a, fa)):
+        both = inner.any((1, 2)) & outer.any((1, 2)); n = int(inner[both].sum())
+        if n and int((inner & whole & ~outer)[both].sum()) > RING_IN * n and int(whole.sum()) > int(outer.sum()):
+            return whole & ~full
+    return None
 
 
 def _row_means(rows, vv, m):
@@ -340,6 +628,8 @@ def flood(walls, occupied, seed, vox_nm, bridge_nm=16.0, lines=None, box=None):
         raise UserError("That point is on a structure. Click in the empty space you want filled.")
     w2 = walls.any(0) | _line_mask((H, W), lines)
     if w2[y, x]:
+        if not _line_mask((H, W), lines)[y, x]:
+            raise Leak()  # (free here, under or over a wall in other slices: 2026-12-23)
         raise UserError("That point is on a structure. Click in the empty space you want filled.")
     gmax = int(np.floor(float(bridge_nm) / max(1e-6, float(vox_nm))))
     region = None
@@ -393,12 +683,13 @@ def _through(occupied, m2, zr):
 
 
 # ---- settings that need a new computation, and the disk cache
-COMPUTE_KEYS = ("source", "method", "bridge_nm", "surrounded_dirs", "gap")
+COMPUTE_KEYS = ("source", "method", "bridge_nm", "surrounded_dirs", "gap", "open", "even", "vesicles_out")
+RING_IN = 0.8  # of an object lies inside the other one: the space between is a ring
 
 
 def compute_key(f, data_fp):
     h = hashlib.blake2b(CACHE_VERSION, digest_size=16)
-    h.update(json.dumps([data_fp, {k: f.get(k) for k in COMPUTE_KEYS}], sort_keys=True, default=str).encode())
+    h.update(json.dumps([data_fp, {k: f.get(k) for k in COMPUTE_KEYS if k not in ("open", "even", "vesicles_out") or f.get(k)}], sort_keys=True, default=str).encode())
     return h.hexdigest()
 
 
@@ -412,6 +703,8 @@ def key_of(spec, ds, f):
         facts.append(round(_vox_nm(spec, ds), 6))
     if kind in ("inside", "around"):
         facts.append({k: vesicle_like(_name_of(spec, ds, k)) for k in src.get("structures" if kind == "inside" else "leave_out") or []})
+    if kind == "between" or kind == "points" and f.get("open"):
+        facts.append("rings")  # (25 Dec 2026: made in another way since then)
     if kind == "points" and src.get("walls", "membranes") == "membranes":
         facts.append(sorted(ds.classes[k]["key"] for k in _walls_of(spec, ds, "membranes")))
     return compute_key(f, facts)
@@ -438,6 +731,7 @@ def cache_path(key):
 
 
 def load_cached(key, shape):
+    from .surface_cache import DAMAGED
     p = cache_path(key)
     try:
         with np.load(p) as z:
@@ -445,7 +739,7 @@ def load_cached(key, shape):
                 return None
             m = np.unpackbits(z["bits"])[:int(np.prod(shape))].reshape(shape).astype(bool)
             return m, json.loads(str(z["report"]))
-    except (OSError, KeyError, ValueError):
+    except DAMAGED:
         return None
 
 
@@ -462,7 +756,8 @@ def save_cached(key, mask, report):
 
 def rescale(spec, to_point, to_length, to_index):
     """Positions of every fill moved (parts.rescale_spec and flips): points, lines, polygons and slice ranges (kept in
-    order). Objects switched off by hand are switched on again: the objects are numbered afresh on the new grid."""
+    order). Objects chosen by hand are numbered afresh on the new grid: the window finds them again (`object_refs`);
+    without it every object is filled."""
     for f in fills_of(spec):
         s = f["source"]
         if s.get("points"):
@@ -475,6 +770,38 @@ def rescale(spec, to_point, to_length, to_index):
             s["z"] = sorted(to_index(v, "z") for v in s["z"])
         if isinstance(s.get("objects"), list):
             s["objects"] = "all"
+
+
+def object_refs(spec):
+    """[(ref, "structure")] of every object a fill names by its number (the two of a "between" fill, the ones chosen by
+    hand of an inside fill), for the window to find again after a flip or Open smaller; `put_refs` writes them back."""
+    out = []
+    for f in fills_of(spec):
+        s = f["source"]
+        for side in ("a", "b"):
+            if s.get("kind") == "between" and isinstance(s.get(side), (list, tuple)) and len(s[side]) == 2:
+                out.append(({"structure": s[side][0], "component": s[side][1], "fill": f, "side": side}, "structure"))
+        if s.get("kind") == "inside" and isinstance(s.get("objects"), list) and len(s.get("structures") or []) == 1:
+            out += [({"structure": s["structures"][0], "component": c, "fill": f, "side": "objects"}, "structure")
+                    for c in s["objects"]]
+    return out
+
+
+def put_refs(refs):
+    """Write the objects found again (`object_refs`, "lost" ones left out) into their fills."""
+    lists = {}
+    for r in refs:
+        if r.get("fill") is None:
+            continue
+        s = r["fill"]["source"]
+        if r["side"] == "objects":
+            got = lists.setdefault(id(s), (s, []))[1]
+            if not r.get("lost"):
+                got.append(int(r["component"]))
+        elif not r.get("lost"):
+            s[r["side"]] = [r["structure"], int(r["component"])]
+    for s, ids in lists.values():
+        s["objects"] = sorted(set(ids)) or "all"
 
 
 def _xy(to_point, q):
@@ -537,11 +864,14 @@ def _walls_of(spec, ds, walls):
             continue
         name = _name_of(spec, ds, c["key"])
         if walls == "membranes":
-            ok = is_membrane(spec, c["key"], name) or vesicle_like(name)
+            ok = is_membrane(spec, c["key"], name) or vesicle_like(name) or wall_like(name)
         else:
             ok = c["key"] in (walls or [])
         if ok:
             out.append(k)
+    if not out and walls == "membranes":  # (2026-12-23: walls named "OM" or "S-layer" were no walls at all, and every
+        out = [k for k, c in ds.classes.items() if c.get("kind") != "model" and k not in getattr(ds, "_models", {})  # click leaked)
+               and not c.get("background") and ds.bbox.get(k) is not None]
     return out
 
 
@@ -568,6 +898,15 @@ def _between_ends(ds, s):
     return out
 
 
+def _one_open_shape(name, filled, voxels):
+    """Whether a structure is a wall that is open as a whole: filling its objects one by one gave next to nothing (less
+    than ENDS_ENOUGH of the wall's own size: pinholes), and it is not a filament by name."""
+    import re
+    words = re.findall(r"[a-z]+", str(name).lower())
+    thin = any(w in FILAMENT_WORDS or w.startswith(("actin", "filam", "microtub", "flagell")) for w in words)
+    return not thin and filled < ENDS_ENOUGH * voxels
+
+
 def compute(spec, ds, f, cancelled=None):
     """(mask (z, y, x) bool, report) of fill f on the shown data, or (None, report) when it can't be made now (its
     structures removed). From the disk cache when the same fill was made before on the same data. Raises Leak for a
@@ -588,8 +927,11 @@ def compute(spec, ds, f, cancelled=None):
             k = ds.id_of(skey)
             if k is None:
                 continue
-            _, objs, _ = ds.components(k)
-            surr = vesicle_like(_name_of(spec, ds, skey))
+            _, objs, sizes = ds.components(k)
+            surr = vesicle_like(_name_of(spec, ds, skey)); method = f.get("method", "auto"); got = 0
+            whole = s.get("objects", "all") == "all" and not surr  # (one open shape: the wall of a cell)
+            if method == "ends" and whole:
+                objs = []
             for cid in range(1, len(objs) + 1):
                 if cancelled is not None and cancelled():
                     raise UserError("Cancelled.")
@@ -597,21 +939,39 @@ def compute(spec, ds, f, cancelled=None):
                     continue
                 obj, box = object_mask(ds, k, cid, PAD)
                 m, how = inside_object(obj, ~occ[box], vox, float(f.get("bridge_nm", 16.0)), surr,
-                                       f.get("method", "auto"), int(f.get("surrounded_dirs", 7)))
+                                       method, int(f.get("surrounded_dirs", 7)), bool(f.get("open")), bool(f.get("even")))
                 if how is not None:
-                    out[box] |= m
+                    if f.get("vesicles_out"):
+                        m = m & ~enclosed_within(m, obj, occ[box])
+                    out[box] |= m; got += int(m.sum())
+                    if f.get("even") and _in_part(m, obj):
+                        report["partly"] = report.get("partly", 0) + 1
                 report[how or "none"] = report.get(how or "none", 0) + 1
                 each.append([skey, cid, how])
+            if whole and (method == "ends" or (method == "auto" and f.get("open") and _one_open_shape(_name_of(spec, ds, skey), got, int(sizes[1:].sum())))):
+                shape = whole_shape(ds, k)
+                m = open_ends(shape, vox, max(ENDS_GAP_NM, float(f.get("bridge_nm", 16.0))), cancelled) if shape is not None else None
+                if m is not None and m.any():
+                    out |= m & ~occ; report["ends"] = report.get("ends", 0) + 1; report["whole"] = report.get("whole", 0) + 1
         report["each"] = each
     elif kind == "between":
         ma, bxa = object_mask(ds, *ends[0]); mb, bxb = object_mask(ds, *ends[1])
         A = np.zeros(ds.shape, bool); B = np.zeros(ds.shape, bool); A[bxa] = ma; B[bxb] = mb
         out = between(A, B, ~occ); report = {"filled": int(out.sum())}
     elif kind == "points":
-        walls = wall_mask(spec, ds, s.get("walls", "membranes")); out = np.zeros(ds.shape, bool)
+        walls = wall_mask(spec, ds, s.get("walls", "membranes")); out = np.zeros(ds.shape, bool); ends = 0
         for p in s.get("points") or []:
-            out |= flood(walls, occ, p, vox, float(f.get("bridge_nm", 16.0)), s.get("lines"))
-        report = {"filled": int(out.sum())}
+            try:
+                out |= flood(walls, occ, p, vox, float(f.get("bridge_nm", 16.0)), s.get("lines"))
+            except Leak:
+                if not f.get("open"):
+                    raise
+                near = flood_slices(walls, occ, p, s.get("lines"))
+                if near is not None:
+                    out |= near; continue
+                out |= flood_open(_no_specks(ds, _walls_of(spec, ds, s.get("walls", "membranes"))), occ, p, vox, max(ENDS_GAP_NM, float(f.get("bridge_nm", 16.0))), s.get("lines"), cancelled)
+                ends += 1
+        report = {"filled": int(out.sum()), "open": ends}
     elif kind == "around":
         base = None; bk = ds.id_of(s["from"]) if s.get("from") else None
         if bk is not None and ds.bbox.get(bk) is not None:
@@ -620,10 +980,10 @@ def compute(spec, ds, f, cancelled=None):
         lum = np.zeros(ds.shape, bool)
         if keep:
             lum, _ = compute(spec, ds, new_fill({"kind": "inside", "structures": keep, "objects": "all"},
-                                                bridge_nm=f.get("bridge_nm", 16.0), gap=0), cancelled)  # (no ring left)
+                                                bridge_nm=f.get("bridge_nm", 16.0), gap=0, open=False, even=bool(f.get("even"))), cancelled)  # (no ring left)
             lum = np.zeros(ds.shape, bool) if lum is None else lum
         out = around_mask(base, occ, lum)
-        report = {"filled": int(out.sum()), "from": "label" if base is not None else "free"}
+        report = {"filled": int(out.sum()), "from": "label" if base is not None else "free", "left_out": bool(keep)}
         save_cached(key, out, report)
         return out, report
     elif kind == "drawn":
@@ -641,8 +1001,13 @@ def summary(report):
     """'206 objects filled, 48 not' for the inside of structures; '' otherwise."""
     if report.get("from") in ("label", "free"):
         return ("From the background label" if report["from"] == "label"
-                else "The space no structure takes") + ", without the insides of vesicles and organelles"
-    n = sum(v for k, v in report.items() if k in METHODS); none = int(report.get("none", 0))
+                else "The space no structure takes") + (", without the insides of vesicles and organelles" if report.get("left_out", True) else "")
+    whole = int(report.get("whole", 0))
+    n = sum(v for k, v in report.items() if k in METHODS) - whole; none = int(report.get("none", 0))
+    if whole:
+        return "Filled as one open shape, closed where the segmentation ends" + (
+            f"; {n} closed object{'s' if n != 1 else ''} in it filled too" if n else "")
     if not n and not none:
         return ""
-    return f"{n} object{'s' if n != 1 else ''} filled, {none} not"
+    part = int(report.get("partly", 0))
+    return f"{n} object{'s' if n != 1 else ''} filled{f' ({part} only in part)' if part else ''}, {none} not"

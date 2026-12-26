@@ -87,7 +87,7 @@ def test_turning_with_the_playhead_in_a_rocking_part_keeps_the_centre(window):
     from tomoreveal import storyboard as sb
     app, win, errors = window
     ov = next(p for p in win.spec["shots"] if p["type"] == "overview")
-    ov.update(motion="rock", angle=30); ov.pop("view", None); win.editor.commit(); pump(app)
+    ov.update(motion="rock", angle=30, ease_start="sudden", ease_end="sudden"); ov.pop("view", None); win.editor.commit(); pump(app)
     plan = win.timeline.canvas.plan; a, n = sb.main_range(plan, ov["id"]); win.frame = a + n // 4
     win.req = {"frame": win.frame}; win.prev_timer.stop(); win.do_preview(); pump(app)
     assert abs(plan.frames[win.frame]["pose"]["az"] - win.spec["view"]["az"]) > 20  # the picture is rocked

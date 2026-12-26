@@ -11,23 +11,18 @@ TEXTS = {
     "text:Add tomogram...": "Open a tomogram file (.mrc, .rec, .tif). It is always used as the tomogram, even if it looks like a segmentation.",
     "text:Add segmentation...": "Open a Dragonfly session (.ORSSession), a label volume, or easymode / Ais score files (name__feature.mrc).",
     "text:Try demo data": "Load a small made-up tomogram with membranes, vesicles, filaments and particles, to try the program.",
-    "text:Start over": "Unload everything and begin a new project. Asks first about changes that are not saved. Your files on disk are not touched.",
     "text:Remove": "Unload this file. Your file on disk is not touched. When nothing is left to show, your movie is kept for the next data.",
     "text:Use the file's value": "Forget the voxel size you typed and use the one in the file's header.",
     "label:<b>Voxel size</b>": "Size of one voxel of the tomogram at full size, in nanometres. The scale bar, the depth shown with the slice number and the size of models use it.",
-    "label:From the side": "Where the light comes from, around the scene (in degrees).",
     "label:Height": "How high the light is above the slice: 90\u00b0 is straight from above.",
     "label:Legend": "A title above the legend (optional).",
     "label:Tomogram": "Show the tomogram as set in the Look step, always, faded or hidden during this part.",
     "label:speed": "Even speed along the path, or slower at the start and the end.",
-    "label:Voxel size": "Size of one voxel of the tomogram at full size, in nanometres. The scale bar, the depth shown with the slice number and the size of models use it.",
     # Structures step
     "text:Zoom": "Add a close-up of this structure to the movie.",
-    "text:⚙": "Opacity, threshold, small specks, smoothing and surface style of this structure.",
     "label:Opacity": "How solid the structure looks: 100 % is solid, lower values let you see through it.",
     "label:Threshold": "For easymode / Ais scores: the surface is drawn where the network's score is above this value.",
     "label:Remove specks smaller than": "Leave out separate bits smaller than this many voxels. Helps with noisy segmentations.",
-    "label:Smoothing": "Smoothing steps of the surface. 0 shows the raw voxel steps; more makes it rounder.",
     "label:Style": "Normal, Outlined (flat colour with outlines), Dots, or Glossy (shiny, metallic or glass).",
     "text:Apply to all": "Give every structure this surface style.",
     # Explore tab
@@ -35,8 +30,8 @@ TEXTS = {
     "text:3D at this slice": "Look at the 3D view with the slice at this depth.",
     "text:Previous": "The slice before (Up arrow or Page Up for 10).",
     "text:Next": "The slice after (Down arrow or Page Down for 10).",
-    "text:Start the slice sweep here": "The movie's slide through the slices starts at this slice.",
-    "text:End the slice sweep here": "The movie's slide through the slices ends at this slice.",
+    "text:Start the slide here": "The movie's slide through the slices starts at this slice.",
+    "text:End the slide here": "The movie's slide through the slices ends at this slice.",
     "text:Add a close-up (point at a structure)": "Adds a close-up of the structure you point at to the movie.",
     "label:Overlay opacity": "How strongly the segmentation colours are drawn over the slice.",
     "label:Show": "Draw the segmentation filled, as outlines, or not at all.",
@@ -49,19 +44,16 @@ TEXTS = {
     "text:Fit the view to the kept part": "Frame only the part of the tomogram kept by the clip box.",
     "text:Reset": "Keep the whole tomogram again.",
     "text:Reset to the default movie": "Slide up, slide back revealing the segmentation, overview. Undo brings your parts back.",
-    "text:+ Click a structure in the preview": "Then click a structure in the preview to add a close-up of it. Esc cancels.",
     "text:Return to the overview at the end": "After the last close-up, the camera flies back to the whole view.",
     # Movie step: parts
     "label:Duration": "How long this part lasts, in seconds. You can also drag the right edge of its block on the timeline.",
     "label:Caption": "Text shown at the bottom of the picture while this part plays.",
-    "label:Transition in": "Seconds of camera flight into this part. 0 cuts straight to it; automatic picks a smooth flight.",
     "label:From": "Where the slice starts moving.",
     "label:To": "Where the slice stops.",
     "label:Structures": "Which structures show while the slice moves: none, those above the slice, all, or leave them as they are.",
     "label:Pause before": "Seconds the picture stands still before the slice moves.",
     "label:Pause after": "Seconds the picture stands still after the slice stops.",
     "label:Camera movement": "Orbit around the object, rock from side to side, wiggle slightly, or hold still.",
-    "label:Rock angle": "How far the camera swings to each side.",
     "label:Axis": "The line the camera turns around during this part.",
     "label:Centre": "The point the camera turns around during this part.",
     "label:How far": "How far the camera turns, swings or tilts (degrees).",
@@ -86,7 +78,6 @@ TEXTS = {
     "label:Follow": "What the camera glides along.",
     "text:Reverse direction": "Glide from the other end.",
     "label:Points": "The points the camera moves through, in order. Each can pause.",
-    "text:Add point at the current view": "Stores where the camera is now in the preview.",
     "label:Camera": "Distance from the path, the side the camera looks from, and its height.",
     "label:Looks": "Look at the path or a little ahead, and the speed along it.",
     "text:show the path in the preview": "Draw the camera's path in the preview while this part is selected. It is never in the movie.",
@@ -98,14 +89,10 @@ TEXTS = {
     "text:Show the tomogram slice": "Show the grey tomogram slice in the preview and the movie.",
     "text:Invert contrast": "Swap dark and light in the tomogram.",
     "label:Contrast": "Stretch the grey levels: more contrast makes dark darker and light lighter.",
-    "label:All structures": "Fades all structures together, for a 'ghost' look.",
     "label:Title": "Text shown at the bottom left of the whole movie.",
     "text:Reset position": "Put this item back where it was at first.",
-    "text:automatic length": "Pick a round length (1, 2 or 5 × 10ⁿ nm) that fits the picture.",
     "text:label": "Write the length next to the scale bar.",
     "text:box": "A see-through box behind the legend.",
-    "text:Slice number: also show the depth in nm": "Add the depth of the slice in nanometres to the slice number.",
-    "label:Preset": "Lighting: Default (as before), Simple, Soft, Full (with slice shadows) or Flat (colours only).",
     "label:Direction": "Where the light comes from. Drag on the ball, or use the sliders.",
     "label:Brightness": "Strength of the main light.",
     "label:Fill light": "A second, weaker light from the other side.",
@@ -116,10 +103,8 @@ TEXTS = {
     "text:Structures cast shadows on the tomogram slice": "Soft shadows on the slice, as if lit from the chosen direction.",
     "label:Strength": "How strong the effect is.",
     "label:Softness": "How soft the edges are.",
-    "label:Preview": "Smooth edges in the preview. Off is fastest.",
     "label:Use": "Vignette never, in every close-up, or for the whole movie.",
     "label:Clear centre": "Size of the part in the middle that stays clear.",
-    "label:Colour and shape": "Darken towards black or the background colour; round or following the frame.",
     "text:Blur the background in close-ups": "Blur what is nearer or further away than the objects in focus.",
     # Make the movie
     "label:Quality": "Picture size of the movie. Draft is fast; HD suits talks; 4K is slow.",
@@ -131,7 +116,7 @@ TEXTS = {
     "label:Smooth edges": "Smooth edges in the movie. Best looks cleanest; Off is fastest.",
     "text:Make movie": "Render the movie and save it. It first waits for surfaces, thresholds and camera paths you have just changed. "
                        "You can keep looking at the window while it runs.",
-    "text:Cancel": "Stop making the movie; its unfinished files are deleted.",
+    "text:Cancel": "Close without changing anything.",
     "text:Play movie": "Open the finished movie in your video player.",
     "text:Show folder": "Open the folder with the movie files.",
     # preview and timeline
@@ -154,23 +139,21 @@ def _clean(t):
 
 
 def _containing_layout(lay, w):
-    """The (possibly nested) layout that holds widget w directly."""
+    """The (possibly nested) layout that holds widget w directly.
+
+    2026-12-23: never through QLayout.itemAt here. PySide kept its Python objects for the items after Qt had freed them;
+    walking the window again (Search) while a part's settings were rebuilt then crashed the program."""
+    from PySide6 import QtWidgets as QtW
     if lay is None:
         return None
     if lay.indexOf(w) >= 0:
         return lay
-    for i in range(lay.count()):
-        sub = lay.itemAt(i).layout()
-        if sub is not None:
-            r = _containing_layout(sub, w)
-            if r is not None:
-                return r
-    return None
+    return next((sub for sub in lay.findChildren(QtW.QLayout) if sub.indexOf(w) >= 0), None)
 
 
 def _row_label(w):
     """The label of the form row a control sits in, or the text of a label just before it in the same row."""
-    from PySide6 import QtWidgets as QtW
+    from PySide6 import QtCore, QtWidgets as QtW
     a = w
     for _ in range(4):
         p = a.parentWidget()
@@ -179,34 +162,25 @@ def _row_label(w):
         lay = _containing_layout(p.layout(), a)
         if isinstance(lay, QtW.QFormLayout):
             lab = lay.labelForField(a)
-            if lab is None:  # the control is inside a row layout of the form
-                for r in range(lay.rowCount()):
-                    f = lay.itemAt(r, QtW.QFormLayout.FieldRole)
-                    if f is not None and f.layout() is not None and _containing_layout(f.layout(), a) is not None:
-                        li = lay.itemAt(r, QtW.QFormLayout.LabelRole); lab = li.widget() if li else None
             if isinstance(lab, QtW.QLabel) and _clean(lab.text()):
                 return _clean(lab.text())
-        if isinstance(lay, QtW.QGridLayout):
-            idx = lay.indexOf(a)
-            if idx >= 0:
-                r, c, _, _ = lay.getItemPosition(idx)
-                for cc in range(c - 1, -1, -1):
-                    it = lay.itemAtPosition(r, cc)
-                    lw = it.widget() if it else None
-                    if isinstance(lw, QtW.QLabel) and _clean(lw.text()):
-                        return _clean(lw.text())
         elif lay is not None:
-            prev = None
-            for i in range(lay.count()):
-                it = lay.itemAt(i).widget()
-                if it is a:
-                    if isinstance(prev, QtW.QLabel) and _clean(prev.text()) and len(_clean(prev.text())) < 40:
-                        return _clean(prev.text())
-                    break
-                if it is not None:
-                    prev = it
-        if isinstance(p.layout(), QtW.QFormLayout) or (lay is not None and lay is not p.layout()):
-            pass
+            idx = lay.indexOf(a)
+            beside = [(lay.indexOf(x), x) for x in p.findChildren(QtW.QWidget, options=QtCore.Qt.FindDirectChildrenOnly)]
+            if isinstance(lay, QtW.QGridLayout):
+                r, c, _, _ = lay.getItemPosition(idx); left = []
+                for i, x in beside:
+                    if i >= 0 and isinstance(x, QtW.QLabel) and _clean(x.text()):
+                        rr, cc, rs, cs = lay.getItemPosition(i)
+                        if rr <= r < rr + rs and cc < c:
+                            left.append((cc, x))
+                if left:
+                    return _clean(max(left, key=lambda t: t[0])[1].text())
+            else:
+                before = [t for t in beside if 0 <= t[0] < idx]
+                prev = max(before, key=lambda t: t[0])[1] if before else None
+                if isinstance(prev, QtW.QLabel) and _clean(prev.text()) and len(_clean(prev.text())) < 40:
+                    return _clean(prev.text())
         a = p
     return None
 
@@ -241,8 +215,9 @@ def inner_edit(w):
 def apply(root):
     """Give every interactive control under root a tooltip, status tip and "What's this?" text."""
     from PySide6 import QtWidgets as QtW
+    kinds = tuple(getattr(QtW, c) for c in INTERACTIVE)  # (isinstance: twice as fast as inherits, over 2000 widgets per edit)
     for w in root.findChildren(QtW.QWidget):
-        if not any(w.inherits(c) for c in INTERACTIVE) or w.inherits("QScrollBar") or inner_edit(w):
+        if not isinstance(w, kinds) or isinstance(w, QtW.QScrollBar) or inner_edit(w):
             continue
         tip = w.toolTip()
         if not tip:

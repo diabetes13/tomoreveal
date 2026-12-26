@@ -23,6 +23,7 @@ from .gui_icons import pixmap, set_icon
 from .gui_theme import is_dark, restyle, variant
 
 SNACK_MS, SNACK_ACTION_MS, SNACK_PROBLEM_MS = 4000, 10000, 8000
+SNACK_OFFER_MS = 120000  # an offer that is the natural next step (Zoom into it): it went away before it was read
 
 
 def _bold(label, factor=1.0):
@@ -72,10 +73,10 @@ class Snackbar(_Floating):
         self.more = []  # (2026-12-16: further choices beside the first, e.g. Fade / Fly away / Shrink / Sink)
         self._h = h
 
-    def show_message(self, text, kind=None, action=None):
+    def show_message(self, text, kind=None, action=None, stay=False):
         """text (empty: hide), kind None / "ok" / "err", action (label, function), a list of them, or None."""
         for b in self.more:
-            b.setParent(None); b.deleteLater()
+            b.hide(); b.setParent(None); b.deleteLater()
         self.more = []
         if isinstance(action, list):
             rest = action[1:]; action = action[0] if action else None
@@ -91,7 +92,7 @@ class Snackbar(_Floating):
         else:
             self._fn = None; self.action.hide()
         self.show(); self.place()
-        self.timer.start(SNACK_ACTION_MS if action else SNACK_PROBLEM_MS if kind == "err" else SNACK_MS)
+        self.timer.start(SNACK_OFFER_MS if stay else SNACK_ACTION_MS if action else SNACK_PROBLEM_MS if kind == "err" else SNACK_MS)
         self.setAccessibleName(text)  # read out as a status
 
     def place(self):
@@ -107,6 +108,11 @@ class Snackbar(_Floating):
         w = lw + others; self.resize(w, tall); h.activate()
         y = p.height() - tall - 16 if self.where == "bottom" else self.top_y()
         self.move(max(8, (p.width() - w) // 2), max(4, y)); self.raise_()
+
+    def drop_undo(self):
+        """Another change was made: a message that offers to undo the one before goes."""
+        if not self.isHidden() and any(not b.isHidden() and b.text() == "Undo" for b in [self.action, *self.more]):
+            self.timer.stop(); self.hide()
 
     def _act(self):
         fn, self._fn = self._fn, None; self.hide()
@@ -212,7 +218,7 @@ class EmptyState(QtW.QWidget):
         v = QtW.QVBoxLayout(self); v.addStretch(2)
         box = QtW.QWidget(); box.setMaximumWidth(440); bv = QtW.QVBoxLayout(box); bv.setSpacing(10)
         shapes = QtW.QLabel(""); shapes.setPixmap(self._shapes()); shapes.setAlignment(QtC.Qt.AlignCenter)
-        self.head = QtW.QLabel("Drop your tomogram and segmentation here"); _bold(self.head, 1.6)
+        self.head = QtW.QLabel("Drop your tomogram and segmentation here"); f = self.head.font(); f.setWeight(f.Weight.Light); f.setPointSizeF(f.pointSizeF() * 1.9); self.head.setFont(f)
         self.head.setWordWrap(True); self.head.setAlignment(QtC.Qt.AlignCenter)
         self.text = QtW.QLabel("A tomogram, a segmentation (Dragonfly session, labels or scores), or both. "
                                "Your files are only read, never changed.")
@@ -230,11 +236,11 @@ class EmptyState(QtW.QWidget):
     @staticmethod
     def _shapes():
         dpr = 2; pm = QtG.QPixmap(150 * dpr, 50 * dpr); pm.setDevicePixelRatio(dpr); pm.fill(QtC.Qt.transparent)
-        p = QtG.QPainter(pm); p.setRenderHint(QtG.QPainter.Antialiasing); p.setPen(QtC.Qt.NoPen)
-        p.setBrush(QtG.QColor("#d6e3ff")); p.drawEllipse(QtC.QRectF(8, 6, 38, 38))
-        p.setBrush(QtG.QColor("#dae2f9")); p.drawRoundedRect(QtC.QRectF(56, 6, 38, 38), 10, 10)
-        p.setBrush(QtG.QColor("#f9d8e8"))
-        p.drawPolygon(QtG.QPolygonF([QtC.QPointF(123, 6), QtC.QPointF(143, 44), QtC.QPointF(103, 44)])); p.end()
+        p = QtG.QPainter(pm); p.setRenderHint(QtG.QPainter.Antialiasing)
+        for y, col in ((31, "#8c8c8c"), (22, "#e0a030"), (13, "#8c8c8c"), (4, "#8c8c8c")):  # slices of a tomogram, one marked
+            c = QtG.QColor(col); fill = QtG.QColor(c); fill.setAlpha(40); p.setPen(QtG.QPen(c, 1.5)); p.setBrush(fill)
+            p.drawPolygon(QtG.QPolygonF([QtC.QPointF(56, y), QtC.QPointF(112, y), QtC.QPointF(94, y + 14), QtC.QPointF(38, y + 14)]))
+        p.end()
         return pm
 
     def set_kept(self, kept):
@@ -279,8 +285,8 @@ def voxel_problem(win):
     v = ov.voxel_size(win.spec, win.st.ds)
     if not v:
         return "The voxel size is not known, so there is no scale bar and no depth in nm."
-    if abs(float(v) - 0.1) < 1e-6:
-        return "The file says 1 Å per voxel. The scale bar will be wrong."
+    if ov.voxel_in_doubt(win.spec, win.st.ds):
+        return "The file says 1 Å per voxel, which is probably wrong. Type the real size, or the scale bar will be wrong."
     return None
 
 
@@ -292,7 +298,7 @@ def card_for(win, step_key, closed):
                     actions=[("Set the voxel size", lambda: win.goto_voxel())])
     if step_key in TIPS and f"tip:{step_key}" not in closed:
         title, text = TIPS[step_key]
-        acts = [("Play", win.start_play)] if step_key == "movie" else []
+        acts = [("Play", win.start_play), ("Ready-made movies", lambda: win.show_ready_made())] if step_key == "movie" else []
         return dict(key=f"tip:{step_key}", tone="tip", title=title, text=text, actions=acts)
     return None
 
@@ -308,7 +314,11 @@ def step_badges(win):
     out[win.STEP_MOVIE] = "done" if "movie" in seen else None
     out[win.STEP_LOOK] = "done" if "look" in seen else None
     out[win.STEP_LABELS] = "done" if "labels" in seen else None
-    stops = [r for r in win.preflight.checks() if r[1] == "stop"] if hasattr(win, "preflight") else []
+    try:
+        stops = [r for r in win.preflight.checks() if r[1] == "stop"] if hasattr(win, "preflight") else []
+    except Exception:  # (a badge must never stop what called it, such as a project being opened, 2026-12-24)
+        import traceback
+        traceback.print_exc(); stops = []
     if stops:
         out[win.STEP_MAKE] = len(stops)
     else:

@@ -6,7 +6,7 @@ selected it shows the settings of the data (Scale, Orientation, Size, Keep only 
 `flip_w`, `size_w` and its own rows); a clicked file shows its own page (`file_box`: Rename, Use as ..., Remove)."""
 import os
 
-from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
+from PySide6 import QtCore as QtC, QtWidgets as QtW
 
 from .gui_theme import DIM
 VOLUMES = ("Volumes (*.mrc *.MRC *.rec *.map *.mrcs *.st *.tif *.tiff *.TIF *.TIFF);;All files (*)")
@@ -19,11 +19,13 @@ KINDS = {"file": "Tomogram file", "session": "Dragonfly session", "dragonfly": "
 
 
 def clear_layout(lay):
-    """Remove every row of a layout at once. Each widget is stored before setParent(None): afterwards item.widget() is None."""
+    """Remove every row of a layout at once. Each widget is stored before setParent(None): afterwards item.widget() is None.
+    Hidden first (2026-12-23): a row added a moment ago is shown by Qt a little later, and without its page it opened as a
+    window of its own, which took the focus away (+ Add text closed before anything was typed)."""
     while lay.count():
         item = lay.takeAt(0); w = item.widget(); sub = item.layout()
         if w is not None:
-            w.setParent(None); w.deleteLater()
+            w.hide(); w.setParent(None); w.deleteLater()
         elif sub is not None:
             clear_layout(sub)
 
@@ -37,10 +39,10 @@ def dim(text, wrap=True, indent=0):
 
 class FileRow(QtW.QWidget):
     """One file in the lists: a click selects it (its settings open on the right)."""
-    clicked = QtC.Signal()
+    clicked = QtC.Signal(); renamed = QtC.Signal()  # (renamed: a double-click, to type a new name)
 
     def __init__(self, key):
-        super().__init__(); self.key = key; self.setAttribute(QtC.Qt.WA_StyledBackground)  # (3.7: the selected row's colour)
+        super().__init__(); self.key = key; self._twice = False; self.setAttribute(QtC.Qt.WA_StyledBackground)  # (3.7: the selected row's colour)
         self.setAutoFillBackground(False); self.setCursor(QtC.Qt.PointingHandCursor)
         self.setToolTip("Click to see this file's settings on the right of the picture")
 
@@ -53,8 +55,14 @@ class FileRow(QtW.QWidget):
 
     def mouseReleaseEvent(self, e):
         if e.button() == QtC.Qt.LeftButton and self.rect().contains(e.position().toPoint()):
-            self.clicked.emit()
-        super().mouseReleaseEvent(e)
+            (self.renamed if self._twice else self.clicked).emit()  # (its second release closed what the first click opened)
+        self._twice = False; super().mouseReleaseEvent(e)
+
+    def mousePressEvent(self, e):
+        self._twice = False; super().mousePressEvent(e)
+
+    def mouseDoubleClickEvent(self, e):
+        self._twice = e.button() == QtC.Qt.LeftButton; e.accept()
 
 
 class DataPanel(QtW.QWidget):
@@ -124,7 +132,8 @@ class DataPanel(QtW.QWidget):
         for a, tip in (("x", "left and right"), ("y", "front and back"), ("z", "top and bottom: the slices in the other order")):
             cb = QtW.QCheckBox(a.upper()); cb.setToolTip(f"Show the tomogram and the segmentation flipped in {a.upper()} ({tip}), for "
                                                          "example when it looks mirrored compared with another program. "
-                                                         "Your files are not changed. Arrows, frames and close-ups move along.")
+                                                         "Your files are not changed. Arrows, frames and close-ups move along. "
+                                                         "Models keep their hand: they no longer fit a mirrored volume.")
             cb.clicked.connect(lambda _=False: self.flip_changed()); fl.addWidget(cb); self.flip_cb[a] = cb
         fl.addStretch(1)
         self.size_w = QtW.QWidget(); sv = QtW.QVBoxLayout(self.size_w); sv.setContentsMargins(0, 0, 0, 0)
@@ -139,6 +148,12 @@ class DataPanel(QtW.QWidget):
                                "and close-ups move along.")
         self.bin_cb.activated.connect(lambda j: self.bin_changed(self.bin_cb.itemData(j))); sl.addWidget(self.bin_cb, 1)
         self.size_lbl = dim(""); sv.addWidget(self.size_lbl)
+        self.cubes_cb = QtW.QCheckBox("Treat the voxels as cubes")  # 24 Dec 2026
+        self.cubes_cb.setToolTip("For a file that gives a wrong voxel size in one direction: its voxels are drawn the same size in "
+                                 "every direction. Switched off, the volume is drawn out to the shape the file describes. Your "
+                                 "files are not changed; arrows, cuts, slice numbers and camera points move along.")
+        self.cubes_cb.clicked.connect(self.cubes_changed)
+        sv.addWidget(self.cubes_cb); self.shape_lbl = dim(""); sv.addWidget(self.shape_lbl)
         self.big_note = dim(""); sv.addWidget(self.big_note); self.big_note.setVisible(False)
 
         # ---- the inspector: one file ----
@@ -190,6 +205,13 @@ class DataPanel(QtW.QWidget):
             w.bin_volume(int(b))
         else:
             self.run(lambda log: self.st.set_bin(int(b), log=log, make_renderer=False), "Changing the size ...")
+
+    def cubes_changed(self, on):
+        w = self.window()
+        if hasattr(w, "reshape_volume"):
+            w.reshape_volume(bool(on))
+        else:
+            self.run(lambda log: self.st.set_as_stored(on, log=log, make_renderer=False), "Changing the shape of the voxels ...")
 
     def flip_changed(self):
         axes = tuple(a for a, cb in self.flip_cb.items() if cb.isChecked())
@@ -258,7 +280,8 @@ class DataPanel(QtW.QWidget):
                 m.addAction(f["swap"], lambda: self._swap(key))
             if f.get("removable"):
                 m.addAction("Remove...", lambda: self.ask_and_remove(key))
-            m.exec(widget.mapToGlobal(pos))
+            from .gui_widgets import run_menu
+            run_menu(m, widget.mapToGlobal(pos))
         widget.customContextMenuRequested.connect(show)
 
     def rename(self, key):
@@ -382,6 +405,9 @@ class DataPanel(QtW.QWidget):
             cb.blockSignals(True); cb.setChecked(a in (info.get("flip") or ())); cb.blockSignals(False)
         b = int(info.get("bin") or 1)
         self.bin_cb.blockSignals(True); self.bin_cb.setCurrentIndex(max(0, self.bin_cb.findData(b))); self.bin_cb.blockSignals(False)
+        self.cubes_cb.blockSignals(True); self.cubes_cb.setChecked(bool(info.get("as_stored"))); self.cubes_cb.blockSignals(False)
+        self.cubes_cb.setVisible(bool(info.get("unequal")))
+        self.shape_lbl.setText(info.get("shape_note") or ""); self.shape_lbl.setVisible(bool(info.get("shape_note")))
         if dims and b > 1:
             txt += f" (shown at 1/{b} size)"
         self.dims_lbl.setText(txt); self.dims_lbl.setVisible(bool(txt) and loaded)

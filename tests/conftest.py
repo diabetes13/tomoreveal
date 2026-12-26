@@ -61,6 +61,18 @@ def private_settings(tmp_path_factory):
     # On Windows the native format is the registry, and setPath cannot move it; so tests use INI files instead.
     QtCore.QSettings.setDefaultFormat(QtCore.QSettings.IniFormat)
     QtCore.QSettings.setPath(QtCore.QSettings.IniFormat, QtCore.QSettings.UserScope, str(tmp_path_factory.mktemp("settings")))
+    QtCore.QSettings(QtCore.QSettings.IniFormat, QtCore.QSettings.UserScope, "TomoReveal", "TomoReveal").setValue("ui/advanced", True)  # (26 Dec 2026: every option in view; test_levels.py tests Normal)
+
+
+@pytest.fixture(autouse=True)
+def _clean_settings(private_settings):
+    """Each test starts with the window's first settings (26 Dec 2026: sections one file had folded were folded in the next,
+    whose tests then failed, or not, by the order of the files)."""
+    yield
+    if "PySide6.QtCore" in __import__("sys").modules:
+        from PySide6 import QtCore
+        s = QtCore.QSettings(QtCore.QSettings.IniFormat, QtCore.QSettings.UserScope, "TomoReveal", "TomoReveal")
+        s.clear(); s.setValue("ui/advanced", True); s.sync()
 
 
 @pytest.fixture(autouse=True)
@@ -103,6 +115,7 @@ def private_data_dir(tmp_path_factory):
     ProjectManager.ask_save = lambda self, what: "discard"
     ProjectManager.ask_revert = lambda self: True
     ProjectManager.ask_restore = lambda self, when: "later"
+    ProjectManager.ask_changed = lambda self: "replace"  # 2026-12-24
     ProjectManager.ask_relink = lambda self, problems: True
     ProjectManager.ask_smoother_paths = lambda self, n: False
     ProjectManager.ask_flat_size = lambda self, name, need, free, half: "anyway"
@@ -113,13 +126,17 @@ def private_data_dir(tmp_path_factory):
     gm.exec_menu = lambda menu, pos: None
     gm.ask_group = lambda win, pid: None  # 2026-12-18 (tests set their own answer)
     import tomoreveal.gui_chimerax as gcx
-    gcx.ask_folder = lambda win, start: None  # 2026-12-18 (tests set their own answer)
+    gcx.ask = lambda win, has, start: None; gcx.launch = lambda exe, path: True  # 2026-12-18 (tests set their own answer)
+    import tomoreveal.gui_blender as gbl  # 2026-12-24 (tests set their own answer)
+    gbl.ask = lambda win, start, has_slice: None; gbl.ask_file = lambda win, start: None; gbl.launch = lambda exe, path: True
     import tomoreveal.gui_trparts as gt  # PLAN-3.7 15 (tests set their own answers)
     gt.ask_export = lambda win, pid: None
     gt.ask_import = lambda win, data, mapping: None
     gt.ask_file = lambda win: None
     import tomoreveal.gui_still as gs  # File > Save picture (tests set their own answer)
-    gs.ask_still = lambda win: None
+    gs.ask_still = lambda win: None; gs.ask_sheet = lambda win: None
+    import tomoreveal.gui_structures as gst
+    gst.ask_specks = lambda win, start, note: None
     import tomoreveal.gui_photo as gph  # 2026-12-13: photo mode's settings dialog
     gph.ask_settings = lambda win, cur: None
     import tomoreveal.gui_models as gmo  # 2026-12-16: the order of a model's chains (tests set their own answer)

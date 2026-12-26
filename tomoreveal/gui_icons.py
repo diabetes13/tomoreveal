@@ -37,6 +37,9 @@ def _draw(p, name, col, filled):
     if name == "folder_open":
         p.drawPath(_P((3, 18), (3, 6), (9, 6), (11, 8), (19, 8), (19, 11)))
         p.setBrush(col if filled else QtC.Qt.NoBrush); p.drawPath(_P((3, 18), (6, 11), (22, 11), (19, 18), (3, 18)))
+    elif name == "tune":  # (three sliders)
+        for y, x in ((6, 9), (12, 16), (18, 7)):
+            p.drawLine(QtC.QPointF(3, y), QtC.QPointF(21, y)); p.setBrush(col); p.drawEllipse(QtC.QPointF(x, y), 2.4, 2.4); p.setBrush(QtC.Qt.NoBrush)
     elif name == "folder":
         path = _P((3, 18), (3, 6), (9, 6), (11, 8), (21, 8), (21, 18)); path.closeSubpath(); p.drawPath(path)
     elif name == "category":
@@ -94,6 +97,8 @@ def _draw(p, name, col, filled):
         else:
             p.drawPath(_P((8, 11), (8, 8))); p.drawArc(QtC.QRectF(8, 4, 8, 8), 0, 180 * 16); p.drawPath(_P((16, 8), (16, 9)))
         p.setBrush(col); p.setPen(QtC.Qt.NoPen); p.drawEllipse(QtC.QPointF(12, 16), 1.5, 1.5)
+    elif name == "side_panel":
+        p.drawRoundedRect(QtC.QRectF(4, 5, 16, 14), 2, 2); p.drawLine(QtC.QPointF(10, 5), QtC.QPointF(10, 19))
     elif name == "add":
         p.drawLine(QtC.QPointF(12, 5), QtC.QPointF(12, 19)); p.drawLine(QtC.QPointF(5, 12), QtC.QPointF(19, 12))
     elif name == "check":
@@ -168,6 +173,7 @@ FILLS = ("folder_open", "category", "label")  # icons that read well filled (the
 def set_icon(widget, name, size=20, role="on-surface-variant", filled=False):
     """Give a button an icon that follows the theme."""
     widget.setIcon(icon(name, size, role, filled)); widget.setIconSize(QtC.QSize(size, size))
+    _USERS[:] = [u for u in _USERS if u[0]() is not None and u[0]() is not widget]  # (one entry per button)
     _USERS.append((weakref.ref(widget), name, dict(size=size, role=role, filled=filled)))
 
 

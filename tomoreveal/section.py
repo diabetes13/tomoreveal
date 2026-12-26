@@ -61,25 +61,52 @@ def set_depth(spec, part, depth):
     s["depth"] = depth
 
 
+def _narrowing(frames, parts):
+    """{frame index: 0..1} for the flights into and out of cross-sections: how far the view has narrowed, so that the
+    field of view changes along the flight and not in one frame. (Cuts, dissolves and fades change it at once.)"""
+    out = {}; i = 0
+    while i < len(frames):
+        f = frames[i]; j = i + 1
+        if f.get("phase") != "transition" or f.get("blend") or f.get("card") is not None:
+            i = j; continue
+        while j < len(frames) and frames[j].get("phase") == "transition" and frames[j].get("part") == f.get("part"):
+            j += 1
+        into = f.get("part") in parts; before = frames[i - 1].get("part") in parts if i else into
+        if into != before:
+            for m in range(i, j):
+                u = (m - i + 1) / (j - i + 1); q = u * u * (3.0 - 2.0 * u)
+                out[m] = q if into else 1.0 - q
+        i = j
+    return out
+
+
 def section_frames(spec, ds, frames, fr):
     """The frames of section parts: a narrow field of view (the camera moved back to keep the size) and the depth fade
     over the slab, wherever the (maybe moving) cut is in that frame."""
     from . import cuts as cm
     from .camera import frame_axes
+    from .frame_passes import taken_back
     parts = {p.get("id"): p for p in spec.get("shots") or [] if section_of(p)}
     if not parts:
         return
-    t0 = math.tan(math.radians(fr.fov) / 2.0); t1 = math.tan(math.radians(FOV) / 2.0)
-    for f in frames:
+    t0 = math.tan(math.radians(fr.fov) / 2.0); narrow = _narrowing(frames, parts)
+    back = [(f, stayed) for run, stayed in taken_back(frames) for f in run]  # (what a dissolve out of one blends away)
+    for i, (f, stayed) in enumerate([(f, None) for f in frames] + back):
         p = parts.get(f.get("part"))
-        if p is None or f.get("card") is not None:
+        if stayed is not None and p is not None and "dr" in stayed:
+            f["dr"] = stayed["dr"]
+        if f.get("card") is not None or (p is None and i not in narrow):
             continue
-        pose = dict(f["pose"]); k = t0 / t1
+        pose = dict(f["pose"])
         if not fr.ortho:
-            pose["dist"] = float(pose["dist"]) * k; pose["fov"] = FOV
+            fov = FOV if i not in narrow else fr.fov * (FOV / fr.fov) ** narrow[i]
+            k = t0 / math.tan(math.radians(fov) / 2.0)
+            pose["dist"] = float(pose["dist"]) * k; pose["fov"] = fov
             if pose.get("pos") is not None:
                 c = np.asarray(pose["c"], float); pose["pos"] = c + (np.asarray(pose["pos"], float) - c) * k
         f["pose"] = pose
+        if p is None or stayed is not None:
+            continue
         cut = next((c for c in cm.active(spec, f, ds.shape) if c["id"] == section_of(p).get("cut")), None)
         if cut is None:
             continue

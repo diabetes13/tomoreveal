@@ -46,12 +46,12 @@ def test_menu_buttons_have_one_arrow_and_close_buttons_an_icon():
 
 
 def test_colour_swatches_keep_their_size(window):
-    """The style sheet's minimum height for buttons made the 22 x 16 swatches of the Structures list 30 px high, cut
+    """The style sheet's minimum height for buttons made the small swatches of the Structures list 30 px high, cut
     off by their 36 px rows."""
     app, win, errs = window
     win.show(); win.show_step(win.STEP_STRUCTURES); pump(app)
     sw = [b for b in win.findChildren(QtWidgets.QPushButton) if b.isVisible() and b.toolTip() == "Choose the colour of this structure"]
-    assert sw and all((b.width(), b.height()) == (22, 16) for b in sw)
+    assert sw and all((b.width(), b.height()) == (28, 24) for b in sw)
     for b in sw:
         row = b.parentWidget()
         assert row.rect().contains(b.geometry()), (b.geometry(), row.rect())

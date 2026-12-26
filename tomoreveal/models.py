@@ -20,7 +20,7 @@ import uuid
 
 import numpy as np
 
-from .common import UserError
+from .common import UserError, check_room, free_memory
 
 ATOM_EXTS = (".pdb", ".ent", ".cif", ".mmcif")
 MAP_EXTS = (".map", ".mrc", ".ccp4", ".map.gz", ".mrc.gz", ".ccp4.gz")
@@ -39,11 +39,11 @@ ELEMENT_OTHER = "#ff69b4"
 KYTE_DOOLITTLE = {"ILE": 4.5, "VAL": 4.2, "LEU": 3.8, "PHE": 2.8, "CYS": 2.5, "MET": 1.9, "ALA": 1.8, "GLY": -0.4,
                   "THR": -0.7, "SER": -0.8, "TRP": -0.9, "TYR": -1.3, "PRO": -1.6, "HIS": -3.2, "GLU": -3.5, "GLN": -3.5,
                   "ASP": -3.5, "ASN": -3.5, "LYS": -3.9, "ARG": -4.5}
-AXES = ("z", "x", "y")
 RESOLUTION = 8.0           # Å: the molecular surface of an atomic model (models made before 2026-12-18)
 NEW_RESOLUTION = 2.0       # Å: new models (2026-12-18, the user); from afar the surface is made only as fine as the
 #                            picture can show (far_resolution), and at 2 Å only where it is seen close up (model_detail.tiles)
 FAR_CELLS = 160            # the surface from afar: at most about this many grid steps along the model's longest side
+MOST_CELLS = 600_000_000  # grid cells of that surface at most (2.4 GB): a larger model is made on a coarser grid
 GRID_STEP = 2.0            # Å: the grid the molecular surface is made on (finer for small resolutions)
 MANY_ATOMS = 200_000       # atoms as balls: a warning above this, and every n-th atom drawn
 BIG_MAP = 1 << 30          # bytes: a map larger than this is read at half size (every 2nd voxel)
@@ -109,8 +109,9 @@ def box_of(points, place):
 
 
 def grid_limits(shape):
-    """(lo, hi) of the volume in grid voxels (x y z): where a model's box must stay (2026-12-16, the user)."""
-    return np.zeros(3), np.array(shape[::-1], float) - 1
+    """(lo, hi) of the volume in grid voxels (x y z): where a model's box must stay (2026-12-16, the user). To the outer
+    voxels' own edges (2026-12-24: from middle to middle, a structure that fills the volume did not fit into it)."""
+    return np.full(3, -0.5), np.array(shape[::-1], float) - 0.5
 
 
 def local_box(points, place):
@@ -147,10 +148,10 @@ def kept_inside(place, lo, hi, shape):
     The same dict when it already does."""
     C = corners_at(place, lo, hi); size = C.max(0) - C.min(0); glo, ghi = grid_limits(shape)
     out = dict(place); k = float(np.min(np.where(size > 1e-9, (ghi - glo) / np.maximum(size, 1e-9), np.inf)))
-    if k < 1.0:
+    if k < 0.9999:
         out["scale"] = round(max(SCALE_MIN, scale_of(place) * k * 0.999), 4); C = corners_at(out, lo, hi)
     d = shift_inside(C, shape)
-    if not np.any(np.abs(d) > 1e-6) and k >= 1.0:
+    if not np.any(np.abs(d) > 2e-3) and k >= 0.9999:  # (the centre is kept to 0.001: else it was a hair outside for ever)
         return place
     out["centre"] = [round(float(v), 3) for v in np.asarray(out.get("centre") or (0, 0, 0), float) + d]
     return out
@@ -274,7 +275,7 @@ def _read_atoms(mf):
             if here is not None:
                 cas.append(here); oxs.append(o if o is not None else (np.nan,) * 3); nums.append(res.seqid.num)
         if pts:
-            seqs.append(tuple(res.name for res in chain))
+            seqs.append(tuple((res.seqid.num, res.seqid.icode, res.name) for res in chain))
             xyz += pts; ch += [len(names)] * len(pts); ca.append(np.array(cas, float).reshape(-1, 3)); names.append(chain.name)
             backbone.append(dict(ox=np.array(oxs, float).reshape(-1, 3), num=np.array(nums, int), ss=None))
     if not xyz:
@@ -285,8 +286,30 @@ def _read_atoms(mf):
     mf.element = np.array(els if keep else ["C"] * n); mf.bfac = np.array(bfs if keep else [0.0] * n, np.float32)
     mf.resname = np.array(rns if keep else ["UNK"] * n); mf.resfrac = np.array(fracs if keep else [0.0] * n, np.float32)
     mf.resnum = np.array(rnum if keep else [0] * n, np.int32)  # (2026-12-16: side chains and residue labels)
-    kinds = {}  # a polymer = chains with the same sequence (entities)
-    mf.entity = [kinds.setdefault(q, len(kinds)) for q in seqs]
+    mf.entity = same_proteins(seqs)
+
+
+SAME_PROTEIN = 0.95  # chains are the same protein when this share of the residues they both have is the same ...
+SAME_LEAST = 0.5     # ... and they have at least this share of the shorter one in common
+
+
+def same_proteins(seqs):
+    """The number of the polymer of each chain, from its residues [(number, insertion code, name)]. Copies of one
+    protein count as one also when some residues could not be built in a copy (25 Dec 2026: FlaA in the user's flagellum
+    had four colours "by polymer", because its ends differ from place to place)."""
+    kinds, seen, out = [], {}, []
+    for q in seqs:
+        if q not in seen:
+            mine = {(n, i): name for n, i, name in q}; at = None
+            for j, k in enumerate(kinds):
+                both = [r for r in mine if r in k]
+                if len(both) >= max(1.0, SAME_LEAST * min(len(mine), len(k))) and sum(mine[r] == k[r] for r in both) >= SAME_PROTEIN * len(both):
+                    at = j; k.update({r: v for r, v in mine.items() if r not in k}); break
+            if at is None:
+                at = len(kinds); kinds.append(dict(mine))
+            seen[q] = at
+        out.append(seen[q])
+    return out
 
 
 def _file_ss(s, names):
@@ -307,19 +330,37 @@ def _file_ss(s, names):
     return out
 
 
+def _unpacked(path):
+    """Bytes of the volume in a compressed .mrc, from its header; None when that can't be read."""
+    import gzip
+    try:
+        with gzip.open(path, "rb") as f:
+            h = f.read(1024)
+        n = np.frombuffer(h[:16], "<i4"); n = n if 0 <= n[3] <= 200 else np.frombuffer(h[:16], ">i4")
+        each = {0: 1, 1: 2, 2: 4, 3: 4, 4: 8, 6: 2, 12: 2, 101: 1}.get(int(n[3]), 4)
+        return int(n[0]) * int(n[1]) * int(n[2]) * each if (n[:3] > 0).all() else None
+    except (OSError, EOFError, ValueError, IndexError):
+        return None
+
+
 def _read_map(mf):
     import mrcfile
-    size = os.path.getsize(mf.path); half = size > BIG_MAP and not mf.path.lower().endswith(".gz")
+    from .volumes import mrc_order, mrc_sizes, mrc_voxels
+    size = os.path.getsize(mf.path)
+    if mf.path.lower().endswith(".gz"):  # (25 Dec 2026: 39 MB can unpack to 9 GB)
+        size = _unpacked(mf.path) or size
+    check_room(os.path.basename(mf.path), size, free=free_memory()); half = size > BIG_MAP and not mf.path.lower().endswith(".gz")
     with mrcfile.open(mf.path, permissive=True) as f:  # (mrcfile opens .gz files too)
-        a = f.data
+        a = mrc_voxels(f)  # (z, y, x) in any axis order: read as stored, a map could come out as its mirror image
         if a is None or a.ndim != 3:
             raise UserError(f"{os.path.basename(mf.path)} is not a 3D map")
-        vs = f.voxel_size; st = np.array([float(vs.x), float(vs.y), float(vs.z)])
+        st = np.array(mrc_sizes(f))
         if not np.all(st > 0):
             st = np.ones(3)
         h = f.header; o = np.array([float(h.origin.x), float(h.origin.y), float(h.origin.z)])
         if not np.any(o):  # older maps: the start index times the voxel size
-            o = np.array([float(h.nxstart), float(h.nystart), float(h.nzstart)]) * st
+            first = dict(zip(mrc_order(f), (h.nxstart, h.nystart, h.nzstart)))  # (of the columns, rows and sections)
+            o = np.array([float(first[ax]) for ax in (1, 2, 3)]) * st
         if half:
             a = a[::2, ::2, ::2]; st = st * 2; mf.note = "read at half size (a large map)"
         mf.map = (np.asarray(a, np.float32), o, st)
@@ -479,10 +520,97 @@ def _read_gltf(mf):
     mf.chains = [str(j + 1) for j in range(len(pieces))]; mf.drawings = drawings
 
 
+PLY_TYPES = {"char": "i1", "int8": "i1", "uchar": "u1", "uint8": "u1", "short": "i2", "int16": "i2", "ushort": "u2", "uint16": "u2",
+             "int": "i4", "int32": "i4", "uint": "u4", "uint32": "u4", "float": "f4", "float32": "f4", "double": "f8", "float64": "f8"}
+
+
+def _check_ply(path):
+    """A binary .ply is as long as its header says and names only corners it has: VTK's reader does not look, and a file cut
+    off half-way closed the whole program (25 Dec 2026)."""
+    bad = UserError(f"{os.path.basename(path)} is damaged or was not copied to the end. Copy or save it again.")
+    with open(path, "rb") as f:
+        lines, order, elements = [], None, []
+        while not lines or lines[-1] != "end_header":
+            line = f.readline(4096)
+            if not line or len(lines) > 10_000 or (not lines and line.strip() != b"ply"):
+                raise bad
+            lines.append(line.decode("ascii", "replace").strip())
+        at = f.tell()
+    try:
+        for w in (x.split() for x in lines):
+            if w[:1] == ["format"]:
+                order = {"binary_little_endian": "<", "binary_big_endian": ">"}.get(w[1])
+            elif w[:1] == ["element"]:
+                elements.append((w[1], int(w[2]), []))
+            elif w[:1] == ["property"]:
+                elements[-1][2].append((w[-1], *[PLY_TYPES[t] for t in (w[2:4] if w[1] == "list" else w[1:2])]))
+    except (KeyError, IndexError, ValueError):
+        raise bad from None
+    if order is None:
+        return  # (text: VTK's reader says so itself)
+    size = os.path.getsize(path); data = np.memmap(path, np.uint8, "r") if size else None
+    points = next((n for name, n, _p in elements if name == "vertex"), 0)
+    for name, n, props in elements:
+        if n < 0:
+            raise bad
+        if all(len(p) == 2 for p in props):
+            at += n * sum(np.dtype(p[1]).itemsize for p in props)
+            if at > size:
+                raise bad
+        elif n:
+            at = _check_ply_lists(data, at, n, props, order, points if name == "face" else None)
+            if at is None:
+                raise bad
+
+
+def _check_ply_lists(data, at, n, props, order, points):
+    """The end of n records with lists that begin at `at`, or None when they are not all there or name a corner >= points."""
+    def record(at):  # the fields of the record there: [(offset, type, how many, is a corner list)], its end; None: cut off
+        out = []; o = at
+        for p in props:
+            t = np.dtype(order + p[-1]); many = 1
+            if len(p) == 3:
+                c = np.dtype(order + p[1])
+                if o + c.itemsize > len(data):
+                    return None, o
+                many = int(data[o:o + c.itemsize].view(c)[0]); out.append((o - at, c, 1, False)); o += c.itemsize
+            if many < 0 or o + many * t.itemsize > len(data):
+                return None, o
+            out.append((o - at, t, many, len(p) == 3 and p[0] in ("vertex_indices", "vertex_index"))); o += many * t.itemsize
+        return out, o
+
+    def fits(v):
+        return points is None or not v.size or (int(v.min()) >= 0 and int(v.max()) < points)
+    first, end = record(at)
+    if first is None:
+        return None
+    step = end - at
+    if at + n * step <= len(data):  # (nearly always: every face has as many corners)
+        rows = np.ndarray((n,), np.dtype({"names": [str(i) for i in range(len(first))], "formats": [(t, (m,)) for _o, t, m, _c in first],
+                                          "offsets": [o for o, *_ in first], "itemsize": step}), data, at)
+        same = all((rows[str(i)] == rows[str(i)][0]).all() for i, p in enumerate(first) if i + 1 < len(first) and _is_count(props, i))
+        if same:
+            return at + n * step if all(fits(rows[str(i)]) for i, p in enumerate(first) if p[3]) else None
+    for _ in range(n):
+        rec, end = record(at)
+        if rec is None or not all(fits(data[at + o:at + o + m * t.itemsize].view(t)) for o, t, m, c in rec if c):
+            return None
+        at = end
+    return at
+
+
+def _is_count(props, i):
+    """Whether field i of a record (_check_ply_lists) is the length of a list."""
+    kinds = [k for p in props for k in ((True, False) if len(p) == 3 else (False,))]
+    return kinds[i]
+
+
 def _read_mesh(mf):
     import pyvista as pv
     if mf.path.lower().endswith(GLTF_EXTS):
         _read_gltf(mf); return
+    if mf.path.lower().endswith(".ply"):
+        _check_ply(mf.path)
     m = pv.read(mf.path)
     if not isinstance(m, pv.PolyData):
         m = m.extract_surface()
@@ -514,11 +642,16 @@ def wanted_resolution(look):
 def far_resolution(mf, look):
     """The resolution the whole surface is made at (2026-12-18): the one set, or coarser for a long model (at most
     FAR_CELLS grid steps along it, never coarser than RESOLUTION); the finer detail is made where it is seen."""
-    res = wanted_resolution(look)
-    if mf.kind != "atoms" or not len(mf.atoms):
-        return res
-    ext = float(np.ptp(mf.atoms, 0).max())
-    return max(res, min(RESOLUTION, 3.0 * ext / FAR_CELLS))
+    return _atom_grid(mf, look)[0] if mf.kind == "atoms" and len(mf.atoms) else wanted_resolution(look)
+
+
+def _atom_grid(mf, look):
+    """(resolution, grid step), Å, of an atomic model's whole surface."""
+    size = np.ptp(mf.atoms, 0).astype(float)
+    res = max(wanted_resolution(look), min(RESOLUTION, 3.0 * float(size.max()) / FAR_CELLS)); step = min(GRID_STEP, res / 3.0)
+    while float(np.prod((size + 6 * res) / step + 2)) > MOST_CELLS:  # 2026-12-24: molecules far apart (a scene saved in
+        step *= 1.05; res = max(res, 3 * step)  # the tomogram's coordinates) asked for 15 to 350 GB
+    return res, step
 
 
 def field(mf, look=None):
@@ -534,8 +667,10 @@ def field(mf, look=None):
         return _FIELDS[key][1]
     from scipy import ndimage
     if mf.kind == "atoms":
-        step = min(GRID_STEP, res / 3.0); pad = 3 * res
+        step = _atom_grid(mf, look)[1]; pad = 3 * res
         lo = mf.atoms.min(0) - pad; n = np.ceil((mf.atoms.max(0) + pad - lo) / step).astype(int) + 1
+        check_room(os.path.basename(mf.path), 12.0 * float(np.prod(n.astype(float))), "Close other programs, or use a smaller model.",
+                   free_memory())  # (the grid, and two more while it is blurred)
         g = np.zeros(n[::-1], np.float32); ij = np.rint((mf.atoms - lo) / step).astype(int)
         np.add.at(g, (ij[:, 2], ij[:, 1], ij[:, 0]), 1.0)
         g = ndimage.gaussian_filter(g, res / 2.6 / step)  # (a Gaussian whose width matches the resolution)
@@ -562,6 +697,8 @@ def field(mf, look=None):
 def _contour(g, lo, step, level, edges_fixed=False):
     """The surface at level; edges_fixed: its open edges are not smoothed (pieces that must meet their neighbours)."""
     import pyvista as pv
+    from .diagnose import use_threads
+    use_threads()  # (and VTK's own contour filter: see diagnose.plain_filters)
     img = pv.ImageData(dimensions=g.shape[::-1], spacing=tuple(float(s) for s in step), origin=tuple(float(v) for v in lo))
     img.point_data["d"] = np.ascontiguousarray(g, np.float32).ravel(order="C")
     m = img.contour([float(level)], scalars="d")
@@ -1005,7 +1142,7 @@ def voxel_mask(mf, look, place, vox, shape):
     free = free_memory()
     if free is not None and need > 0.6 * free:  # review 2026-12-09: no check, many GB for a big model on a fine grid
         raise UserError(f"The model covers {int(np.prod(b - a)):,} voxels of the tomogram, too many to place with the "
-                        f"memory free now ({free / 1e9:.1f} GB). Use the Data step's Size: half, or a smaller model.")
+                        f"memory free now ({free / 1e9:.1f} GB). Set 'Open at' to half size in the Data step, or use a smaller model.")
     xs, ys, zs = (np.arange(a[i], b[i]) for i in range(3))
     Z, Y, X = np.meshgrid(zs, ys, xs, indexing="ij")
     pts = np.stack([X.ravel(), Y.ravel(), Z.ravel()], 1).astype(float)

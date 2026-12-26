@@ -3,9 +3,12 @@ resizing items in the preview, and the voxel size in the Data step."""
 import numpy as np
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
+from .gui_widgets import swatch_css
+
 from .gui_numbers import NumberEdit
 from . import edits, overlays as ov
 from .gui_theme import DIM
+from .gui_widgets import run_menu
 
 SNAP = 0.015      # fraction of the frame within which an item snaps to an edge, a corner or a centre line
 MARGIN = 0.02     # the edges an item snaps to sit this far inside the frame
@@ -33,7 +36,7 @@ def label_part(win):
 
 def _slider(lo, hi, value, on_change, fmt):
     w = QtW.QWidget(); h = QtW.QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
-    s = QtW.QSlider(QtC.Qt.Horizontal); s.setRange(lo, hi); s.setValue(int(value)); lab = NumberEdit(s, fmt, 44)  # type a value (3.6)
+    s = QtW.QSlider(QtC.Qt.Horizontal); s.setRange(lo, hi); s.setValue(int(value)); lab = NumberEdit(s, fmt, 52)  # type a value (3.6)
     s.valueChanged.connect(lambda v: (lab.show_value(v), on_change(v)))
     h.addWidget(s, 1); h.addWidget(lab); w.slider, w.label, w.fmt = s, lab, fmt
     w.setToolTip = lambda t, s=s, f=w.setToolTip: (f(t), s.setToolTip(t))  # the tooltip goes to the slider too
@@ -94,7 +97,7 @@ class OverlayControls(QtC.QObject):
             rb = QtW.QPushButton("Reset position"); rb.setToolTip("Put it back where it was at first")
             rb.clicked.connect(lambda _=False, n=n: self.reset(n))
             pl = QtW.QComboBox(); pl.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); pl.setMinimumContentsLength(10)
-            pl.addItem("where I dragged it", None)
+            pl.addItem("its own place", None)
             for a in ov.ANCHORS:
                 pl.addItem(ov.PLACE_NAMES[a], a)
             pl.setToolTip(f"Put the {LONG[n].lower()} in one of nine places (or drag it on the picture)")
@@ -128,6 +131,10 @@ class OverlayControls(QtC.QObject):
         self.depth_cb = QtW.QCheckBox("Also show the depth in nm")
         self.depth_cb.setToolTip("Under the slice number, how deep the slice is in nm (needs the voxel size)")
         self.depth_cb.toggled.connect(lambda val: self.set("slice_label", show_depth=val)); self.pages["slice_label"].addRow("", self.depth_cb)
+        self.edges = {}
+        for n, what in (("slice_label", "the slice number"), ("title", "the title")):  # 25 Dec 2026
+            box = QtW.QCheckBox("Thin edge"); box.setToolTip(f"A thin edge round {what}, dark round light words and light round dark ones, so it can be read over the slice")
+            box.toggled.connect(lambda val, n=n: self.set(n, edge=val)); self.pages[n].addRow("", box); self.edges[n] = box
         # scale bar
         f = self.pages["scale_bar"]
         self.bar_auto = QtW.QCheckBox("Automatic length"); self.bar_auto.toggled.connect(self._bar_length)
@@ -140,7 +147,11 @@ class OverlayControls(QtC.QObject):
         self.bar_mode.activated.connect(lambda j: self.set("scale_bar", mode=self.bar_mode.itemData(j)))
         self.bar_label = QtW.QCheckBox("Show the length"); self.bar_label.toggled.connect(lambda val: self.set("scale_bar", label=val))
         self.bar_label.setToolTip("The length in nm under the bar")
+        self.bar_edge = QtW.QCheckBox("Thin edge"); self.bar_edge.toggled.connect(lambda val: self.set("scale_bar", edge=val))
+        self.bar_edge.setToolTip("A thin edge round the bar and its length, light round dark and dark round light, so they can be read "
+                                 "over the structures")
         f.addRow("", self.bar_auto); f.addRow("Length", self.bar_len); f.addRow("Lies", self.bar_mode); f.addRow("", self.bar_label)
+        f.addRow("", self.bar_edge)
         self.bar_note = QtW.QLabel(""); self.bar_note.setStyleSheet(DIM); self.bar_note.setWordWrap(True); f.addRow(self.bar_note)
         # title: its text (win.title_le) is added by the window
         # captions (3.5): box, colour, bold, fade
@@ -374,12 +385,15 @@ class OverlayControls(QtC.QObject):
         _quiet(self.bar_len, lambda: self.bar_len.setValue(100.0 if auto else float(b["length_nm"]))); self.bar_len.setEnabled(not auto)
         self.bar_mode.setCurrentIndex(1 if b.get("mode") == "slice" else 0)
         _quiet(self.bar_label, lambda: self.bar_label.setChecked(bool(b.get("label", True))))
+        _quiet(self.bar_edge, lambda: self.bar_edge.setChecked(bool(b.get("edge"))))
+        for n, box in self.edges.items():
+            _quiet(box, lambda n=n, box=box: box.setChecked(bool(items[n].get("edge"))))
         c = items["caption"]
         self.cap_box.setCurrentIndex(max(0, self.cap_box.findData(c.get("box", "dark"))))
         self.cap_col.setCurrentIndex(max(0, self.cap_col.findData(c.get("color", "auto"))))
         _quiet(self.cap_bold, lambda: self.cap_bold.setChecked(bool(c.get("bold"))))
         _quiet(self.cap_fade, lambda: self.cap_fade.setChecked(float(c.get("fade") or 0) > 0))
-        self.cap_fill.setStyleSheet(f"background:{c.get('fill') or '#3a6ea5'}; border:1px solid palette(mid); border-radius:3px; min-height: 0px; min-width: 0px; padding: 0px")
+        self.cap_fill.setStyleSheet(swatch_css(c.get('fill') or '#3a6ea5'))
         self._notes(items)
         axi = items["axes"]
         _quiet(self.ax_movie, lambda: self.ax_movie.setChecked(bool(axi.get("in_movie"))))
@@ -393,7 +407,7 @@ class OverlayControls(QtC.QObject):
         self.bar_note.setVisible(not vox)  # (3.5: the explanation is the tooltip of the choice)
         self.bar_mode.setToolTip("Lying on the slice, the bar is exact in every view. Flat on the picture, it is exact "
                                  + ("everywhere (orthographic view)." if ortho else "at the centre of view; things nearer or "
-                                    "further away look bigger or smaller. Switch on Orthographic view for an exact bar everywhere."))
+                                    "further away look bigger or smaller."))
 
 
 class OverlayToolbar(QtW.QWidget):
@@ -763,7 +777,7 @@ class OverlayDrag(QtC.QObject):
 
             def delete():
                 del p["waypoints"][i]; w.editor.commit(select=p["id"])
-            m.addAction(f"Delete point {i + 1}", delete); m.exec(gpos)
+            m.addAction(f"Delete point {i + 1}", delete); run_menu(m, gpos)
             return True
         m = QtW.QMenu(w); item = self.item(name)
 
@@ -775,7 +789,7 @@ class OverlayDrag(QtC.QObject):
             m.addAction("Bigger", lambda: act(lambda: item.update({fld: min(hi, val * 1.2)})))
             m.addAction("Smaller", lambda: act(lambda: item.update({fld: val / 1.2})))
             m.addSeparator(); m.addAction("Delete", lambda: act(lambda: c["blocks"].pop(i)))
-            m.exec(gpos)
+            run_menu(m, gpos)
             if w.parts_panel.open_id == c["id"]:
                 w.parts_panel.fill_details(c["id"])
             return True
@@ -783,7 +797,7 @@ class OverlayDrag(QtC.QObject):
             locked = edits.label_locked(w.spec, name)
             m.addAction("Unlock" if locked else "Lock", lambda: w.editor.set_lock(item=name, on=not locked))
             if locked:
-                m.exec(gpos); return True
+                run_menu(m, gpos); return True
             m.addSeparator()
         pid = label_part(w)  # 5.2: the part's own place, when Changes apply to: this part
         m.addAction("Hide", lambda: act(lambda: ov.set_show(w.spec, name, False)))
@@ -799,7 +813,7 @@ class OverlayDrag(QtC.QObject):
             m.addAction("Two columns", lambda: act(lambda: ov.set_place(w.spec, name, pid, columns=2)))
             m.addAction("Box off" if item.get("box", True) else "Box on",
                         lambda: act(lambda: ov.set_item(w.spec, name, box=not item.get("box", True))))
-        m.exec(gpos)
+        run_menu(m, gpos)
         return True
 
     def double(self, f):
@@ -975,9 +989,10 @@ class VoxelRow(QtW.QWidget):
             txt += f" Shown at {'half' if b == 2 else 'a quarter of the'} size: {val * b:g} nm per voxel on screen."
         odd = z <= min(x, y) and (z < self.THIN_NM or z > self.THICK_NM)
         if odd:
-            txt += " Tomograms are usually 100 to 800 nm thick: check the voxel size and the binning."
+            txt += (" That is thin for a tomogram: right for a crop or a very thin sample, else check the voxel size and the binning." if z < self.THIN_NM
+                    else " Tomograms are usually 100 to 800 nm thick: check the voxel size and the binning.")
         self.size_note.setText(txt); self.size_note.setVisible(True)
-        self.size_note.setStyleSheet(f"color:{message_color('err')}" if odd else DIM)
+        self.size_note.setStyleSheet(f"color:{message_color('err')}" if z > self.THICK_NM and odd else DIM)
 
     def set_binned(self, n):
         f = self.file_nm()

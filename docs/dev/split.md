@@ -21,7 +21,7 @@ A split part plays a stretch of the frames of the part it came from:
 ## How a half plays (build_plan)
 
 - Everything is worked out over the original's whole length: `n` = `span["of"]` for the motion (rock / spin angle,
-  `axis_turn_poses`, `closeup_animation` with wiggle periods and push, steady framing, start and end easing). Then
+  `axis_turner`, `closeup_animation` with wiggle periods and push, steady framing, start and end easing). Then
   `emit_main` emits only frames `i0 … i1`. A half's own length (`seconds`) sets how many frames it shows: equal to
   `i1 − i0 + 1` when split, so the two halves give exactly the original frames. A half made longer or shorter plays its
   stretch slower or faster (the same u values, resampled).
@@ -32,6 +32,11 @@ A split part plays a stretch of the frames of the part it came from:
   - the slice where the original began (slides: its from / to; close-ups: the slice under the close-up) comes from the
     first half, remembered by `split_from` while the plan is built.
 - Arrows and text: `_split_annotations` as now (copies in the second half, times shifted).
+- Its flight, pause and fade are left out only when the piece before it is really the one played before it. On its own (the
+  first piece deleted, or another part between) it uses its own Transition and Tomogram settings again (2026-12-24).
+- A piece that ends before the motion does hands on its last picture: with its next piece deleted (a trimmed part), what
+  comes next goes on from there.
+- Cuts limited to the part (`only_in`) are on in both pieces (`cuts.also_in`); a cut's move plays its stretch (`span_u`).
 - Motion blur takes its neighbours from the frames around it, so it is the same at the join.
 - `split_part` no longer sets `ease_end = "sudden"`.
 

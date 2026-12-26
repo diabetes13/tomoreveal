@@ -10,6 +10,7 @@ from PySide6 import QtCore as QtC, QtWidgets as QtW
 from . import edits
 from . import models as M
 from .gui_icons import set_icon
+from .gui_widgets import when_set, when_slid, swatch_css
 from .common import UserError
 from .gui_clicks import Mode
 
@@ -142,10 +143,13 @@ def keep_inside(win):
 
 
 def _sent(win):
-    models = [{**{k: v for k, v in m.items() if k != "marker"},  # (a marker, names and the legend are drawn, not placed)
-               "look": {k: v for k, v in (m.get("look") or {}).items() if k not in ("chain_names", "legend_chains")}}
-              for m in M.models_of(win.spec)]
-    return json.dumps([models, voxel(win)], sort_keys=True, default=float)
+    return json.dumps([_placed(M.models_of(win.spec)), voxel(win)], sort_keys=True, default=float)
+
+
+def _placed(models):
+    """What placing the models depends on (a marker, names and the legend are drawn, not placed)."""
+    return [{**{k: v for k, v in m.items() if k != "marker"}, "look": {k: v for k, v in (m.get("look") or {}).items() if k not in DRAWN}}
+            for m in models]
 
 
 def orphans(spec):
@@ -219,9 +223,46 @@ def sync(win):
         offer, win._offer_zoom = getattr(win, "_offer_zoom", None), None
         if offer:  # (after the job's own message)
             QtC.QTimer.singleShot(0, win, lambda: offer_zoom(win, *offer))
+        said, win._later_said = getattr(win, "_later_said", None), None
+        if said:
+            QtC.QTimer.singleShot(0, win, lambda: win.say(said, "ok"))
         notes = [f"{(M.find(win.spec, mid) or {}).get('name', 'a model')}: {why}" for mid, why in win.st.model_notes.items()]
-        return "Model not shown: " + "; ".join(notes) if notes else ""
-    win.run_job(lambda log: st.set_models(models, vox, log=log, make_renderer=False), "Placing the model ...", then)
+        mirrored, win._mirrored = getattr(win, "_mirrored", None), None  # (25 Dec 2026: after a flip; this job ends later)
+        return " ".join(t for t in ("Model not shown: " + "; ".join(notes) + "." if notes else "", mirrored) if t)
+    win.run_job(lambda log: st.set_models(models, vox, log=log, make_renderer=False), "Placing the model ...", then,
+                back=lambda: _called_off(win, pending))
+
+
+DRAWN = ("chain_names", "legend_chains")  # (settings of a model's look that need no placing: _sent)
+
+
+def _called_off(win, new):
+    """Placing the models was cancelled or failed (2026-12-24: the model stayed in the settings, never drawn): a new model
+    goes again; a moved or changed one is as it was; else (Undo, a new voxel size) it is placed at the next change."""
+    import copy
+    spec = win.spec; had = {m["id"]: m for m in win.st.models}; now = {m["id"]: m for m in M.models_of(spec)}
+    win._model_place = win._offer_zoom = win._later_said = None
+    if new in now and new not in had:
+        key = f"model:{new}#1"; spec["models"] = [m for m in M.models_of(spec) if m["id"] != new]
+        if not spec["models"]:
+            spec.pop("models")
+        for p in spec.get("shots") or []:
+            if key in (p.get("each") or {}):
+                p["each"] = {k: v for k, v in p["each"].items() if k != key}
+                if not p["each"]:
+                    p.pop("each")
+        win._models_sent = _sent(win); return None
+    if set(had) == set(now) and _placed(list(had.values())) != _placed(list(now.values())):
+        for i, m in now.items():
+            old = copy.deepcopy(had[i]); mine = m.get("look") or {}
+            if isinstance(old.get("look"), dict):
+                old["look"] = {**{k: v for k, v in old["look"].items() if k not in DRAWN}, **{k: mine[k] for k in DRAWN if k in mine}}
+            old.pop("marker", None); old.update({k: m[k] for k in ("marker",) if k in m}); m.clear(); m.update(old)
+        win._models_sent = _sent(win); return None
+    why = "you cancelled placing it; it is placed at your next change"
+    win.st.model_notes = {**{i: why for i in now if i not in had}, **win.st.model_notes}
+    QtC.QTimer.singleShot(0, win, lambda: setattr(win, "_models_sent", None))  # (not at once: Cancel would never end)
+    return "Cancelled. The models are placed at your next change."
 
 
 # ---- bringing a model from ChimeraX (2026-12-15)
@@ -572,7 +613,7 @@ def _structure_name(win, k):
 class FitModel(Mode):
     """Click the object the structure belongs to: it is fitted into that object by its shape (fitting.fit_into).
     Shift-click: its middle just goes there. Esc: it stays where it is."""
-    message = "Click the object this structure belongs to: TomoReveal fits it in. Shift-click: just put it there."
+    message = "Click the object this model belongs to: TomoReveal fits it in. Shift-click: just put it there."
 
     def __init__(self, mid):
         self.mid = mid
@@ -590,10 +631,10 @@ class FitModel(Mode):
             p, _on = ren.point_under(float(fx), float(fy)) if hit is None else (hit[1], True)
             if p is None:
                 win.say("Click on the picture.", "err"); return True
-            m["place"] = M.put_at(p, m.get("place")); win.editor.commit(); win.say("Put the structure there.", "ok")
+            m["place"] = M.put_at(p, m.get("place")); win.editor.commit(); win.say("Put the model there.", "ok")
             return False
         if hit is None:
-            win.say("Click on a structure: the object the structure belongs to.", "err"); return True
+            win.say("Click on a structure: the object the model belongs to.", "err"); return True
         k, pos = hit
         if ds.pick_component(k, pos) is None:
             win.say("No object there: click on a structure.", "err"); return True
@@ -650,7 +691,8 @@ def offer_zoom(win, mid, first):
     shown = [p for p in win.spec.get("shots") or [] if p.get("on", True) and (p.get("each") or {}).get(M.key_of(m)) != "hide"]
     text = (first + " " if first else "") + ("The model itself shows in a zoom-in: add one to see it." if not shown else
                                               "Move or turn it in its settings (Movie step, Models).")
-    win.say(text.strip(), "ok", ("Zoom into it", lambda: win.editor.zoom_to_model(mid, win.editor.anchor())) if not shown else None)
+    win.say(text.strip(), "ok", ("Zoom into it", lambda: win.editor.zoom_to_model(mid, win.editor.anchor())) if not shown else None,
+            stay=not shown)
 
 
 def fit_model(win, mid, structure, point, then=None):
@@ -669,12 +711,14 @@ def fit_model(win, mid, structure, point, then=None):
     except UserError as exc:
         win.say(str(exc), "err"); return
     vox, look, name = voxel(win), m.get("look"), _structure_name(win, k)
-    win.say(f"Fitting {m.get('name') or 'the structure'} into the {name} object you clicked ...")
+    win.say(f"Fitting {m.get('name') or 'the model'} into the {name} object you clicked ...")
     got = {}
     done = _Done(win)
 
     def finished():
         win._fit_thread = None
+        if win.spec is None or win.st.ds is not ds:  # (File ▸ New or another project meanwhile)
+            return
         if "error" in got:
             win.say(got["error"], "err"); return
         mm = M.find(win.spec, mid)
@@ -698,7 +742,7 @@ def fit_model(win, mid, structure, point, then=None):
         except UserError as exc:
             got["error"] = str(exc)
         except Exception as exc:  # noqa: BLE001
-            got["error"] = f"The structure could not be fitted: {exc}"
+            got["error"] = f"The model could not be fitted: {exc}"
         finally:
             done.finished.emit()
     import threading
@@ -713,7 +757,7 @@ def score_of(f, near):
 
 def score_words(f, near):
     pct = round(100 * score_of(f, near))
-    return f"{pct} % of the structure inside it" if near else f"{pct} % match"
+    return f"{pct} % of the model inside it" if near else f"{pct} % match"
 
 
 def fit_rows(win, form, mid, place):
@@ -757,11 +801,11 @@ def fit_rows(win, form, mid, place):
     btns = []
     for i, f in enumerate(fits):
         b = QtW.QPushButton(f"Fit {i + 1}: {round(100 * score_of(f, fit.get('near')))} %"); b.setCheckable(True); b.setChecked(i == ch and not fit.get("moved"))
-        b.setToolTip("Use this fit. The fits are the best different ways the structure fills the object (a blob can "
+        b.setToolTip("Use this fit. The fits are the best different ways the model fills the object (a blob can "
                      "fit two ways round); the number is how well it matches the object's shape, or, for an object much "
-                     "longer than the structure, how much of the structure lies inside it.")
+                     "longer than the model, how much of the model lies inside it.")
         b.clicked.connect(lambda _=False, i=i: choose(i)); btns.append(b)
-    ee = QtW.QPushButton("End for end"); ee.setToolTip("Turn the structure half way round, so its two ends swap "
+    ee = QtW.QPushButton("End for end"); ee.setToolTip("Turn the model half way round, so its two ends swap "
                                                        "(for example when its anchor should sit in the membrane)")
     ee.clicked.connect(lambda _=False: flip())
     again = QtW.QPushButton("Fit again"); again.setToolTip("Fit it into the same object again (for example after a new "
@@ -869,7 +913,7 @@ def model_rows(win, form, key):
         res = QtW.QDoubleSpinBox(); res.setRange(2.0, 40.0); res.setSingleStep(1.0); res.setDecimals(0); res.setSuffix(" Å")
         res.setValue(float(look.get("resolution") or M.RESOLUTION))
         res.setToolTip("The resolution of the molecular surface: 8 Å shows domains; 15–20 Å looks like a tomogram's density")
-        res.editingFinished.connect(lambda: put_look(resolution=float(res.value())))
+        when_set(res, lambda: put_look(resolution=float(res.value())))
         from .gui_paint import PAINTED_RESOLUTION, painted_anywhere
         paint_res = None
         if painted_anywhere(win.spec) and look.get("draw", "surface") == "surface":  # PLAN-looks 8.6
@@ -908,7 +952,7 @@ def model_rows(win, form, key):
         share = QtW.QSpinBox(); share.setRange(5, 100); share.setSuffix(" % of the picture"); share.setPrefix("from ")
         share.setValue(int(round(100 * at))); share.setEnabled(how != "same")
         share.setToolTip("How close: the change happens once the model fills this much of the picture's height")
-        share.editingFinished.connect(lambda: put_look(close_at=share.value() / 100.0))
+        when_set(share, lambda: put_look(close_at=share.value() / 100.0))
         form.addRow("Close up", flow_row(near, share))
     elif m.get("kind") == "mesh":  # 2026-12-15: a .glb's pieces and full detail close up
         try:
@@ -939,7 +983,7 @@ def model_rows(win, form, key):
             share = QtW.QSpinBox(); share.setRange(5, 100); share.setSuffix(" % of the picture"); share.setPrefix("from ")
             share.setValue(int(round(100 * at))); share.setEnabled(how != "same")
             share.setToolTip("How close: the change happens once the model fills this much of the picture's height")
-            share.editingFinished.connect(lambda: put_look(close_at=share.value() / 100.0))
+            when_set(share, lambda: put_look(close_at=share.value() / 100.0))
             form.addRow("Close up", flow_row(near, share))
     elif m.get("kind") == "map":
         try:
@@ -951,13 +995,13 @@ def model_rows(win, form, key):
         sl.setValue(int(round(1000 * (cur - lo) / span))); val = QtW.QLabel(f"{cur:.4g}"); val.setFixedWidth(64)
         sl.setToolTip("The contour level: the surface is drawn where the map is above it. Lower: more is shown")
         sl.valueChanged.connect(lambda x: val.setText(f"{lo + span * x / 1000:.4g}"))
-        sl.sliderReleased.connect(lambda: put_look(contour=round(lo + span * sl.value() / 1000, 6)))
+        when_slid(sl, lambda: put_look(contour=round(lo + span * sl.value() / 1000, 6)))
         form.addRow("Contour", flow_row(sl, val))
     lead = follow_row(win, form, mid)  # 2026-12-15: in the place of another model
     if lead is None:
         place = m.get("place") or {}
         fitb = QtW.QPushButton("Fit into an object…")  # 2026-12-14
-        fitb.setToolTip("Click the segmented object this structure belongs to (a ribosome, a membrane protein): it is "
+        fitb.setToolTip("Click the segmented object this model belongs to (a ribosome, a membrane protein): it is "
                         "turned and moved until it fills that object best. Shift-click: its middle just goes there.")
         fitb.clicked.connect(lambda _=False: win.clicks.start(FitModel(mid)))
         click = QtW.QPushButton("Stand on a surface…")
@@ -991,7 +1035,7 @@ def model_rows(win, form, key):
         ax.activated.connect(lambda j: restand(axis=ax.itemData(j)))
         spin = QtW.QDoubleSpinBox(); spin.setRange(-180, 180); spin.setDecimals(0); spin.setSingleStep(15); spin.setSuffix(" °"); spin.setPrefix("turn ")
         spin.setValue(float(on.get("spin", 0.0))); spin.setToolTip("Turn the model about the axis it stands on")
-        spin.editingFinished.connect(lambda: restand(spin=float(spin.value())))
+        when_set(spin, lambda: restand(spin=float(spin.value())))
         along = QtW.QPushButton("Lay along a filament…")
         along.setToolTip("Click a filament (or any long structure): the model's longest direction lies along it there, its "
                          "middle on the filament's middle line. Turn it with Rotation or Turn with the mouse afterwards.")
@@ -1017,7 +1061,7 @@ def model_rows(win, form, key):
                     p["fit"] = {**p["fit"], "moved": True}
                 put_place(p)
         for s in pos:
-            s.editingFinished.connect(moved)
+            when_set(s, moved)
         form.addRow("Position", flow_row(*pos))
         size = QtW.QDoubleSpinBox(); size.setRange(M.SCALE_MIN, M.SCALE_MAX); size.setDecimals(2); size.setSingleStep(0.1)
         size.setSuffix(" × its real size"); size.setValue(M.scale_of(place)); win._model_size = size
@@ -1035,7 +1079,7 @@ def model_rows(win, form, key):
             if p.get("centre") is None:
                 p["centre"] = [s.value() for s in pos]
             put_place(p)
-        size.editingFinished.connect(resized)
+        when_set(size, resized)
         real = QtW.QPushButton("Real size"); real.setEnabled(abs(M.scale_of(place) - 1.0) > 1e-6)
         real.setToolTip("Back to the model's real size (1 ×)")
         real.clicked.connect(lambda _=False: (size.setValue(1.0), resized()))
@@ -1056,7 +1100,7 @@ def model_rows(win, form, key):
                     p["centre"] = [s.value() for s in pos]
                 put_place(p)
         for s in rot:
-            s.editingFinished.connect(turned)
+            when_set(s, turned)
         mouse = QtW.QPushButton("Turn with the mouse"); mouse.setCheckable(True)
         mouse.setChecked(getattr(win, "model_turn", None) == mid)
         mouse.setToolTip("While this is on, a left drag on the picture turns the model itself (not the view), about its "
@@ -1077,8 +1121,8 @@ def model_rows(win, form, key):
                 except (M.UserError, OSError) as exc:
                     win.say(f"The model could not be turned: {exc}", "err")
         own.clicked.connect(lambda _=False: own_turn()); win._own_turn_btn = own; win._own_turn_by = by
-        spin = QtW.QPushButton("Spin it in this part")
-        spin.setToolTip("The selected part spins the model once about its own long axis (change the move in the "
+        spin_btn = QtW.QPushButton("Spin it in this part")  # (not `spin`: that is the turn box above, which it broke)
+        spin_btn.setToolTip("The selected part spins the model once about its own long axis (change the move in the "
                         "part's settings: turn, rock, how many turns)")
 
         def own_spin():  # 2026-12-19: the part's object move, about the model's own axis
@@ -1089,8 +1133,8 @@ def model_rows(win, form, key):
                 return
             win.parts_panel.set(pid, "object_move", ob.new_move([(key, None)], kind="spin", axis="own"), rebuild=True)
             win.say("This part now spins the model about its own axis. Its settings say how.", "ok")
-        spin.clicked.connect(lambda _=False: own_spin()); win._own_spin_btn = spin
-        form.addRow("Own axis", flow_row(own, by)); form.addRow("", spin); form.addRow("", mouse)
+        spin_btn.clicked.connect(lambda _=False: own_spin()); win._own_spin_btn = spin_btn
+        form.addRow("Own axis", flow_row(own, by)); form.addRow("", spin_btn); form.addRow("", mouse)
     form.addRow(PartsChecks(win, key))  # 3.13: only some parts of the movie (2026-12-13: a list you can see)
     marker_row(win, form, mid)  # 2026-12-15
     rm = QtW.QPushButton("Remove model"); rm.setToolTip("Remove this model from the project (the file is not touched)")
@@ -1101,45 +1145,6 @@ def model_rows(win, form, key):
 def shown_parts(spec, key):
     """The parts (that are on) in which a structure is not hidden by the part's own choice (part["each"])."""
     return [p for p in spec.get("shots") or [] if p.get("on", True) and (p.get("each") or {}).get(key) != "hide"]
-
-
-def parts_text(spec, key):
-    on = [p for p in spec.get("shots") or [] if p.get("on", True)]; ids = [p["id"] for p in spec.get("shots") or []]
-    shown = shown_parts(spec, key)
-    if len(shown) == len(on):
-        return "all parts"
-    if not shown:
-        return "no part"
-    return "part" + ("s " if len(shown) > 1 else " ") + ", ".join(str(ids.index(p["id"]) + 1) for p in shown)
-
-
-def parts_button(win, key):
-    """'Shown in: all parts ▾': a menu of the movie's parts, ticked where the model shows (one Undo step a click).
-    The same as its eye per part in the Structures and Movie steps."""
-    from .gui_theme import part_icon
-    from .gui_visibility import set_hidden
-    from .storyboard import part_name
-    b = QtW.QToolButton(); b.setPopupMode(QtW.QToolButton.InstantPopup); b.setText(parts_text(win.spec, key))
-    b.setToolTip("The parts of the movie this model is in. Untick a part to leave the model out of it (it fades out "
-                 "and in at the part's edges, like a structure hidden with its eye in that part).")
-    m = QtW.QMenu(b); m.setToolTipsVisible(True); b.setMenu(m)
-
-    def fill():
-        m.clear()
-        a = m.addAction("All parts", lambda: (show_everywhere(win, key), _done()))
-        a.setToolTip("Show the model in every part")
-        m.addSeparator()
-        for i, p in enumerate(win.spec.get("shots") or []):
-            if not p.get("on", True):
-                continue
-            act = m.addAction(part_icon(p), f"{i + 1}  {part_name(p, win.spec, win.st.ds)}")
-            act.setCheckable(True); act.setChecked((p.get("each") or {}).get(key) != "hide")
-            act.toggled.connect(lambda on, pid=p["id"]: (set_hidden(win, pid, key, not on), _done()))
-
-    def _done():
-        b.setText(parts_text(win.spec, key))
-    m.aboutToShow.connect(fill); b.fill = fill
-    return b
 
 
 class PartsChecks(QtW.QWidget):
@@ -1240,8 +1245,8 @@ def words(spec, key):
     mk = M.marker_of(M.find(spec, key.split(":", 1)[1].split("#")[0]) if ":" in key else None)  # 2026-12-15
     if not shown:
         mark = {"box": "a box", "outline": "a box's edges", "dot": "a dot"}.get(mk)
-        return (f"The model itself is in no part yet: {mark} marks where it is. Add a zoom-in to show it (+ Add a "
-                "part ▸ Zoom into a model)." if mark else "The model is in no part: it is not in the movie.")
+        return (f"The model itself is in no part yet: {mark} marks where it is. Add a zoom-in to show it (+ Add part "
+                "▸ Zoom into a model)." if mark else "The model is in no part: it is not in the movie.")
     nums = [ids.index(p["id"]) + 1 for p in shown]; runs = []
     for n in nums:
         if runs and n == runs[-1][1] + 1:
@@ -1318,7 +1323,7 @@ def swap_rows(panel, pid, p, form):
             return
         lo, hi = sorted((a.value() / 100.0, b.value() / 100.0))
         win.parts_panel.set(pid, "swap", dict(q["swap"], at=[lo, hi]))
-    a.editingFinished.connect(put); b.editingFinished.connect(put)
+    when_set(a, put); when_set(b, put)
     off = QtW.QPushButton("Keep both"); off.setToolTip("Stop the change: the segmentation and the model both show in this part")
     off.clicked.connect(lambda _=False: win.parts_panel.set(pid, "swap", None, rebuild=True))
     how = QtW.QComboBox(); how.setObjectName("swap_how")
@@ -1358,22 +1363,6 @@ def swap_rows(panel, pid, p, form):
 
 SWAP_HOW = (("Cross-fade", "crossfade"), ("Sharpen", "sharpen"), ("Ghost", "ghost"))
 SWAP_WHEN = (("While zooming in", "together"), ("After the zoom", "first"))
-
-
-def show_everywhere(win, key):
-    """The model in every part again: one Undo step."""
-    changed = False
-    for p in win.spec.get("shots") or []:
-        each = p.get("each") or {}
-        if each.get(key) == "hide":
-            each = {k: v for k, v in each.items() if k != key}; changed = True
-            if each:
-                p["each"] = each
-            else:
-                p.pop("each", None)
-    if changed:
-        win.editor.commit()
-
 
 
 # ---- 2026-12-13: close-up meshes made in a thread, and turning a model with the mouse
@@ -1513,7 +1502,10 @@ def clip_model(win, mid, how):
     pid = win.selected_part if win.parts_panel.part(win.selected_part) is not None else None
     if pid is not None:
         c["only_in"] = [pid]
-    win.spec.setdefault("cuts", []).append(c); win.editor.commit()
+    win.spec.setdefault("cuts", []).append(c)
+    if pid is None:
+        cm.on_everywhere(win.spec, c["id"])
+    win.editor.commit()
     if win.steps.currentIndex() != win.STEP_MOVIE:
         win.show_step(win.STEP_MOVIE)
     select_cut(win, c["id"])
@@ -1831,7 +1823,8 @@ def part_chain_rows(panel, pid, p, form):
             op.lineEdit().setToolTip(op.toolTip())
             op.valueChanged.connect(lambda v, c=c, key=key: set_chain_look(win, pid, key, c, opacity=v / 100.0))
             sw = QtW.QPushButton(""); sw.setFixedSize(22, 22); col = cl.get(c, {}).get("colour")
-            sw.setStyleSheet(f"background:{col}; border:1px solid palette(mid); min-height: 0px; min-width: 0px; padding: 0px" if col else "")
+            sw.setStyleSheet(swatch_css(col) if col else
+                             "min-height: 0px; min-width: 0px; padding: 0px")  # (else the app's own least height cut it off)
             sw.setText("" if col else "…")
             sw.setToolTip(f"A colour of its own for {name} in this part only (right-click: back to its usual colour)")
             sw.clicked.connect(lambda _=False, c=c, key=key: pick_chain_colour(win, pid, key, c))

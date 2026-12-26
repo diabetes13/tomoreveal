@@ -17,10 +17,12 @@ DEFAULTS = {
     "legend": dict(show=True, x=None, y=None, anchor="top-right", size=1.0, box=True, box_opacity=0.47, columns=1, title="",
                    text_color="auto", fixed=False, empty_rows="keep"),  # fixed (3.6, new projects): every row laid out, rows that leave fade
     # empty_rows (3.7 1.3, R16): "close" (new projects): the rows of hidden structures give up their place smoothly
-    "slice_label": dict(show=True, x=None, y=None, anchor="top-left", size=1.0, format="slice {k}/{n}", show_depth=False),
+    "slice_label": dict(show=True, x=None, y=None, anchor="top-left", size=1.0, format="slice {k}/{n}", show_depth=False,
+                        edge=False),  # 25 Dec 2026 (new window projects: True; the title too): white words over a light slice
     "scale_bar": dict(show=False, x=0.97, y=0.95, anchor="bottom-right", size=1.0, length_nm="auto", thickness=1.0, color="auto",
+                      edge=False,  # 24 Dec 2026 (new window projects: True): a thin edge, dark round light and light round dark
                       label=True, mode="screen"),
-    "title": dict(show=True, x=None, y=None, anchor="bottom-left", size=1.0),
+    "title": dict(show=True, x=None, y=None, anchor="bottom-left", size=1.0, edge=False),
     "caption": dict(show=True, x=None, y=None, anchor="bottom-center", size=1.4, box="dark", color="auto", bold=False, fade=0.0,
                     fill="#3a6ea5"),  # fill: colour of a "coloured box" (3.6)
     # 3.6: three arrows showing the tomogram's X, Y and Z as the camera sees them; in the preview only unless in_movie
@@ -60,10 +62,6 @@ def set_show(spec, name, on):
 
 def set_item(spec, name, **kw):
     ensure(spec)[name].update(kw)
-
-
-def reset_position(spec, name):
-    d = DEFAULTS[name]; set_item(spec, name, x=d["x"], y=d["y"], anchor=d["anchor"])
 
 
 def ensure(spec):
@@ -225,6 +223,14 @@ def suspicious_voxel(vox):
     return not vox or abs(float(vox) - 1.0) < 1e-6
 
 
+def voxel_in_doubt(spec, ds):
+    """True when the file's voxel size is missing or the usual placeholder and nobody typed one. (25 Dec 2026: the size as
+    shown was asked, so a placeholder of 1 Å counted as real 2 Å at half size.)"""
+    if (spec.get("data") or {}).get("voxel_size_nm"):
+        return False
+    return suspicious_voxel(float(ds.vox) / shown_bin(spec) if ds.vox else None)
+
+
 def nice_lengths(lo, hi):
     """'Nice' lengths 1, 2, 5 x 10^n between lo and hi (nm), largest last."""
     out = []
@@ -268,7 +274,7 @@ def length_text(nm):
     return f"{nm:g} nm"
 
 
-def add_bar_lengths(frames, spec, ds, w, h, fov, ortho):
+def add_bar_lengths(frames, spec, ds, w, h, fov, ortho, fps=30):
     """Automatic scale bar length (nm) per part, chosen at the start of each part's main phase: frames["bar_nm"]."""
     vox = voxel_size(spec, ds)
     if not vox:
@@ -288,34 +294,78 @@ def add_bar_lengths(frames, spec, ds, w, h, fov, ortho):
             pose = first.get(pid, f["pose"])
             per_part[pid] = auto_length(px_per_voxel(pose, h, fov, ortho) * 10.0 / vox, w) if pid in first or last is None else last
         last = per_part[pid]
-    rechoose = {p["id"] for p in spec.get("shots") or [] if isinstance(p, dict) and zooms_in(p)}
-    own = {}  # 2026-12-16: in a zoom-in the bar keeps fitting the picture: a new length once it leaves 7–35 % of the width
-    for f in frames:  # (its frames after the main phase keep the last length)
-        pid = f.get("part")
-        if pid not in rechoose or not f.get("pose"):
-            continue
-        if f.get("phase") == "main":
-            L = own.get(pid, per_part[pid]); ppn = px_per_voxel(f["pose"], h, fov, ortho) * 10.0 / vox
-            if L is None or not (BAR_LOW * w <= L * ppn <= BAR_HIGH * w):
-                L = auto_length(ppn, w)
-            own[pid] = L
-        if pid in own:
-            f["_bar"] = own[pid]
+    # The bar must be true and readable in every frame (24 Dec 2026): a part keeps its length while the bar takes 7-35 %
+    # of the width; once it leaves that, another length is chosen there and kept in turn. In a flight: the length of the
+    # part it goes to as soon as that fits, before that the one shown last while it fits, between them no bar. A bar whose
+    # length changes fades out and in again ("bar_a"). (A 100 nm bar used to span a picture 30 nm wide.)
     from .frame_passes import each_state
+    owner = {p.get("id"): p.get("split_from") or p.get("id") for p in spec.get("shots") or [] if isinstance(p, dict)}
+    own, shown, seen, held = {}, None, [], {}  # (held: the last length of a split part, for its next piece)
+
+    def fits(L, ppn):
+        return L is not None and BAR_LOW * w <= L * ppn <= BAR_HIGH * w
+    top = {id(f) for f in frames}
     for f in each_state(frames):  # (also the frames a dissolve blends away)
-        L = f.pop("_bar", None)
-        f["bar_nm"] = L if L is not None else per_part[f.get("part")]
+        pid = f.get("part"); ppn = px_per_voxel(f["pose"], h, fov, ortho) * 10.0 / vox if f.get("pose") else None
+        here = f.get("phase") == "main" or pid in own
+        if ppn is None or not ppn > 0:
+            L = f["bar_nm"] = per_part[pid]
+        else:
+            L = next((x for x in (own.get(pid, held.get(owner.get(pid), per_part[pid])), None if here else shown) if fits(x, ppn)), None)
+            f["bar_nm"] = L or auto_length(ppn, w); L = f["bar_nm"] if here else L
+            if here:
+                own[pid] = held[owner.get(pid)] = L
+        if id(f) in top:
+            shown = L or shown; seen.append(L)
+    _fade_changes(frames, seen, max(1, round(BAR_FADE * fps)))
 
 
+def _fade_changes(frames, seen, n):
+    """"bar_a" (0..1) of the frames near a change of the bar's length (seen: per frame, None: no bar) that happens while
+    the camera moves on, n frames to each side; not at a hard cut, where the whole picture changes."""
+    a = [0.0 if L is None else 1.0 for L in seen]
+    for i in range(1, len(seen)):
+        f, g = frames[i - 1], frames[i]
+        if seen[i] == seen[i - 1] or f.get("card") or g.get("card") or \
+                (f.get("part") != g.get("part") and "transition" not in (f.get("phase"), g.get("phase"))):
+            continue
+        for d in range(n):
+            for j in (i + d, i - 1 - d):
+                if 0 <= j < len(a) and (j >= i or seen[j] == seen[i - 1]) and (j < i or seen[j] == seen[i]):
+                    a[j] = min(a[j], (d + 0.5) / n)
+    for f, x in zip(frames, a):
+        if x < 1.0:
+            f["bar_a"] = round(x, 3)
+
+
+BAR_FADE = 0.25  # seconds a bar takes to fade out before its length changes, and in again after
 BAR_LOW, BAR_HIGH = 0.07, 0.35
+BAR_MOST, BAR_LEAST = 0.9, 0.004  # a typed length: drawn while the bar takes between these shares of the picture's width
 
 
-def zooms_in(part):
-    """2026-12-16: a part whose camera comes much closer (a zoom-in to a model, a close-up's push-in): its scale bar
-    is chosen again as it zooms."""
-    if not isinstance(part, dict) or part.get("type") != "focus":
-        return False
-    return bool(part.get("swap")) or bool((part.get("push") or {}).get("on"))
+def bar_fits(px, W):
+    """Whether a bar px pixels long can be drawn true to its label in a picture W wide. (A typed length too long for the
+    picture was cut to its width and still said "200 nm".)"""
+    return BAR_LEAST * W <= px <= BAR_MOST * W
+
+
+def typed_bar_misfits(plan, spec, ds, size):
+    """Ids of the parts, in movie order, in which the scale bar with a typed length is left out of some frames because it
+    is longer than the picture is wide (or a mere speck)."""
+    vox = voxel_size(spec, ds); W, H = size; out = []
+    if not vox:
+        return out
+    style = spec.get("style") or {}; fov, ortho = float(style.get("fov", 30)), bool(style.get("ortho", False)); its = {}
+    for f in plan.frames:
+        pid = f.get("part")
+        if pid in out or f.get("card") or f.get("clip_t") is not None or not f.get("pose"):
+            continue
+        if pid not in its:
+            it = items_for(spec, f)["scale_bar"]; c = part_choice(spec, pid, "scale_bar"); L = it.get("length_nm")
+            its[pid] = float(L) if L not in (None, "auto") and it.get("mode") != "slice" and (it["show"] if c == "default" else c == "show") else None
+        if its[pid] is not None and not bar_fits(px_per_voxel(f["pose"], H, fov, ortho) * its[pid] * 10.0 / vox, W):
+            out.append(pid)
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -352,6 +402,11 @@ def _short(v):
     """A number for the colour key: 3 significant figures, no trailing zeros."""
     v = float(v); a = abs(v)
     return f"{v:.0f}" if a >= 100 else f"{v:.3g}"
+
+
+def one_line(text):
+    """A name on one line: a line break pasted into it can't be measured, and stopped the picture (2026-12-24)."""
+    return " ".join(str(text).split("\n")).strip() if "\n" in str(text or "") else text
 
 
 def _size(item):
@@ -391,10 +446,11 @@ class Painter:
             f = self.font(px); l, t, r, b = self.d.textbbox((0, 0), text or " ", font=f)
         x0, y0 = place(item, r, b, self.W, self.H, default_fn(px))
         if shown and text:
+            e = max(1, round(px * 0.09)) if item.get("edge") else 0; ec = (0, 0, 0, 255) if sum(self.fg[:3]) > 380 else (255, 255, 255, 255)
             if blk is not None:
-                blk.draw(self.layer, x0, y0, self.fg)
+                blk.draw(self.layer, x0, y0, self.fg, **(dict(stroke=e, stroke_fill=ec) if e else {}))
             else:
-                self.d.text((x0, y0), text, fill=self.fg, font=f)
+                self.d.text((x0, y0), text, fill=self.fg, font=f, **(dict(stroke_width=e, stroke_fill=ec) if e else {}))
         self._record(name, x0, y0, r, b, shown and bool(text))
 
     def _block(self, item, text, runs, px):
@@ -408,6 +464,8 @@ class Painter:
         """The part's caption. Options (3.5): box dark (see-through, as before) / light / outline / none, colour, bold;
         alpha < 1 while it fades in or out."""
         s = _size(item); px = self.px * s / 1.4; bold = bool(item.get("bold"))
+        if not (item.get("font") or item.get("italic") or runs):  # (those draw several lines)
+            text = one_line(text)
 
         def font(size):
             try:
@@ -474,6 +532,7 @@ class Painter:
     def legend(self, item, rows, shown):
         """rows: [(name, colour)], [(name, colour, alpha)] (3.6 'fixed': every row keeps its place, leaving rows fade) or
         [(name, colour, alpha, height)] (3.7 1.3: height 0..1 of the row's place; a hidden row's place closes smoothly)."""
+        rows = [(one_line(r[0]), *r[1:]) for r in rows]
         s = _size(item); fixed = bool(item.get("fixed")) or self.exact  # exact: whole-pixel fonts made it 10 % narrower on Windows
         if fixed:
             px = self.px * s; f = self._font_exact(px)
@@ -535,59 +594,89 @@ class Painter:
                 yy = y
                 for (n, c, a), hh in zip(g, hs):
                     if a >= 0.999:
-                        self.d.rectangle([x, yy + px * 0.15, x + px * 0.95, yy + px * 1.1], fill=c,
-                                         outline=None if box else ((0, 0, 0) if light else (255, 255, 255)))
+                        self._swatch(self.d, x, yy, px, c, None if box else ((0, 0, 0) if light else (255, 255, 255)))
                         if n in blocks:
                             blocks[n].draw(self.layer, x + px * 1.5, yy, fg, stroke=kw.get("stroke_width", 0), stroke_fill=kw.get("stroke_fill"))
                         else:
                             self.d.text((x + px * 1.5, yy), n, fill=fg, font=f, **kw)
                     elif a > 0.002:  # fading: drawn on a layer of its own, then blended in
-                        self._faded_row(x, yy, px, n, c, a, fg, f, box, light, kw)
+                        self._faded_row(x, yy, px, n, c, a, fg, f, box, light, kw, blocks.get(n))
                     yy += step * hh
                 x += gw + gap
         self._record("legend", x0, y0, bw, bh, shown and bool(rows))
 
-    def _faded_row(self, x, y, px, name, colour, a, fg, f, box, light, kw):
-        from PIL import Image, ImageColor, ImageDraw
-        c = ImageColor.getrgb(colour)[:3] if isinstance(colour, str) else tuple(colour)[:3]
+    @staticmethod
+    def _swatch(d, x, y, px, colour, edge):
+        """A legend row's square; a list of colours (a structure coloured by a measurement) as a piece of its ramp."""
+        box = [x, y + px * 0.15, x + px * 0.95, y + px * 1.1]
+        if isinstance(colour, list):
+            n = len(colour); w = (box[2] - box[0]) / n
+            for i, c in enumerate(colour):
+                d.rectangle([x + i * w, box[1], x + (i + 1) * w, box[3]], fill=c)
+            if edge is not None:
+                d.rectangle(box, outline=edge)
+            return
+        d.rectangle(box, fill=colour, outline=edge)
+
+    def _faded_row(self, x, y, px, name, colour, a, fg, f, box, light, kw, blk=None):
+        from PIL import Image, ImageDraw
         X, Y = int(math.floor(x)) - 2, int(math.floor(y)) - 2; dx, dy = x - X, y - Y  # same sub-pixel place as a full row
-        w = int(dx + px * 1.5 + self.d.textlength(name, font=f) + px + 4); h = int(dy + px * 1.6 + 4)
+        w = int(dx + px * 1.5 + (blk.width if blk is not None else self.d.textlength(name, font=f)) + px + 4); h = int(dy + px * 1.6 + 4)
         sub = Image.new("RGBA", (w, h), (0, 0, 0, 0)); d = ImageDraw.Draw(sub)
-        d.rectangle([dx, dy + px * 0.15, dx + px * 0.95, dy + px * 1.1], fill=c + (255,),
-                    outline=None if box else ((0, 0, 0) if light else (255, 255, 255)))
-        d.text((dx + px * 1.5, dy), name, fill=fg, font=f, **kw)
+        self._swatch(d, dx, dy, px, colour, None if box else ((0, 0, 0) if light else (255, 255, 255)))
+        if blk is not None:  # (13.2: styled words or a font of its own stay so while the row fades)
+            blk.draw(sub, dx + px * 1.5, dy, fg, stroke=kw.get("stroke_width", 0), stroke_fill=kw.get("stroke_fill"))
+        else:
+            d.text((dx + px * 1.5, dy), name, fill=fg, font=f, **kw)
         al = sub.getchannel("A").point(lambda v: int(round(v * a))); sub.putalpha(al)
         region = self.layer.crop((X, Y, X + w, Y + h)); self.layer.paste(Image.alpha_composite(region, sub), (X, Y))
 
     def colour_key(self, item, entries, shown, below=None):
-        """PLAN-3.7 12: entries = [(title, lo, hi, colour_at(t) -> rgb 0..1)]: one bar per structure coloured by a
-        measurement, its name and units above, its lowest and highest value under the ends. Its own place is under the
+        """PLAN-3.7 12: entries = [(title, lo, hi, colour_at(t) -> rgb 0..1, there)]: one bar per structure coloured by a
+        measurement (there 0..1: how far its structure is in this part; its bar fades, then its place closes), its name and units above, its lowest and highest value under the ends. Its own place is under the
         legend (below: the legend's lower edge, when the legend is shown at its own place)."""
+        entries = [(one_line(e[0]), *e[1:4], float(e[4]) if len(e) > 4 else 1.0) for e in entries]
+        entries = [e for e in entries if e[4] > 0.002]
         s = _size(item); px = self.px * s; f = self._font_exact(px * 0.9); fs = self._font_exact(px * 0.8)
         if item.get("font"):  # 13.2: a font of its own
             from .fonts import face
             f, fs = face(item["font"], round(px * 0.9))[0], face(item["font"], round(px * 0.8))[0]
         bar_w, bar_h = px * 9.0, px * 0.7; step = px * 3.3
-        tw = max([self.d.textlength(t, font=f) for t, _, _, _ in entries] or [0])
-        bw = max(bar_w, tw) + px * 1.2; bh = step * len(entries) + px * 0.4
+        tw = max([self.d.textlength(e[0], font=f) for e in entries] or [0])
+        bw = max(bar_w, tw) + px * 1.2; bh = step * sum(min(1.0, 2.0 * e[4]) for e in entries) + px * 0.4
         x0, y0 = place(item, bw, bh, self.W, self.H, (self.W - px * 0.6 - bw, (below + px * 0.5) if below is not None else px * 0.6))
         if shown and entries:
             if item.get("box", True):
                 self.d.rounded_rectangle([x0, y0, x0 + bw, y0 + bh], radius=px * 0.5, fill=self._back(item.get("box_opacity", 0.47)))
             y = y0 + px * 0.3
-            for title, lo, hi, at in entries:
+            for title, lo, hi, at, there in entries:
                 x = x0 + px * 0.6
-                self.d.text((x, y), title, fill=self.fg, font=f)
-                yb = y + px * 1.25; n = max(2, int(bar_w))
-                for i in range(n):
-                    r, g, b = at(i / (n - 1))
-                    self.d.line([(x + bar_w * i / (n - 1), yb), (x + bar_w * i / (n - 1), yb + bar_h)],
-                                fill=(int(r * 255), int(g * 255), int(b * 255), 255), width=max(1, int(math.ceil(bar_w / n)) + 1))
-                lt, ht = _short(lo), _short(hi)
-                self.d.text((x, yb + bar_h + px * 0.1), lt, fill=self.fg, font=fs)
-                self.d.text((x + bar_w - self.d.textlength(ht, font=fs), yb + bar_h + px * 0.1), ht, fill=self.fg, font=fs)
-                y += step
+                if there < 0.999:  # leaving or coming: first its picture, then its place
+                    self._faded_key(x, y, px, title, lo, hi, at, max(0.0, 2.0 * there - 1.0), f, fs, bar_w, bar_h)
+                    y += step * min(1.0, 2.0 * there); continue
+                self._key_bar(self.d, x, y, px, title, lo, hi, at, f, fs, bar_w, bar_h); y += step
         self._record("colour_key", x0, y0, bw, bh, shown and bool(entries))
+
+    def _faded_key(self, x, y, px, title, lo, hi, at, a, f, fs, bar_w, bar_h):
+        from PIL import Image, ImageDraw
+        if a <= 0.002:
+            return
+        X, Y = int(math.floor(x)) - 2, int(math.floor(y)) - 2
+        w = int(max(bar_w, self.d.textlength(title, font=f)) + px + 6); h = int(px * 3.3 + 6)
+        sub = Image.new("RGBA", (w, h), (0, 0, 0, 0)); self._key_bar(ImageDraw.Draw(sub), x - X, y - Y, px, title, lo, hi, at, f, fs, bar_w, bar_h)
+        sub.putalpha(sub.getchannel("A").point(lambda v: int(round(v * a))))
+        region = self.layer.crop((X, Y, X + w, Y + h)); self.layer.paste(Image.alpha_composite(region, sub), (X, Y))
+
+    def _key_bar(self, d, x, y, px, title, lo, hi, at, f, fs, bar_w, bar_h):
+        d.text((x, y), title, fill=self.fg, font=f)
+        yb = y + px * 1.25; n = max(2, int(bar_w))
+        for i in range(n):
+            r, g, b = at(i / (n - 1))
+            d.line([(x + bar_w * i / (n - 1), yb), (x + bar_w * i / (n - 1), yb + bar_h)],
+                   fill=(int(r * 255), int(g * 255), int(b * 255), 255), width=max(1, int(math.ceil(bar_w / n)) + 1))
+        lt, ht = _short(lo), _short(hi)
+        d.text((x, yb + bar_h + px * 0.1), lt, fill=self.fg, font=fs)
+        d.text((x + bar_w - d.textlength(ht, font=fs), yb + bar_h + px * 0.1), ht, fill=self.fg, font=fs)
 
     def axes(self, item, dirs, shown):
         """The orientation marker (3.6): dirs = {"x"|"y"|"z": (right, up, towards the viewer)} of the tomogram's axes as
@@ -619,9 +708,9 @@ class Painter:
             self.d.ellipse([cx - px * 0.18, cy - px * 0.18, cx + px * 0.18, cy + px * 0.18], fill=self.fg)
         self._record("axes", x0, y0, bw, bh, shown)
 
-    def scale_bar(self, item, length_px, text, shown, color=None, at=None):
+    def scale_bar(self, item, length_px, text, shown, color=None, at=None, alpha=1.0):
         """A bar of length_px pixels with its label above. at: (x, y) centre of an on-slice bar's label instead of
-        a flat bar (the bar itself is drawn in 3D)."""
+        a flat bar (the bar itself is drawn in 3D). alpha < 1: while its length changes."""
         s = _size(item); px = round(self.px * s); f = self.font(px)
         if item.get("font"):  # 13.2: a font of its own
             from .fonts import face
@@ -642,9 +731,17 @@ class Painter:
         L = max(1.0, float(length_px or 0))
         bw = max(L, r); bh = th + ((b + px * 0.3) if label else 0)
         x0, y0 = place(item, bw, bh, self.W, self.H, (self.W - bw - px * 1.5, self.H - bh - px * 1.1))
-        if shown and length_px:
-            bx = x0 + (bw - L) / 2
+        if shown and length_px and alpha > 0.002:
+            from PIL import Image, ImageDraw
+            sub = Image.new("RGBA", self.layer.size, (0, 0, 0, 0)) if alpha < 0.999 else None
+            d = self.d if sub is None else ImageDraw.Draw(sub); bx = x0 + (bw - L) / 2; kw = {}
+            if item.get("edge"):  # readable over structures and over the slice, light or dark
+                ec = (0, 0, 0, 255) if sum(col[:3]) > 380 else (255, 255, 255, 255); e = max(1, round(px * 0.09))
+                kw = dict(stroke_width=e, stroke_fill=ec)
+                d.rectangle([bx - e, y0 + bh - th - e, bx + L + e, y0 + bh + e], fill=ec)
             if label:
-                self.d.text((x0 + (bw - r) / 2, y0), text, fill=col, font=f)
-            self.d.rectangle([bx, y0 + bh - th, bx + L, y0 + bh], fill=col)
+                d.text((x0 + (bw - r) / 2, y0), text, fill=col, font=f, **kw)
+            d.rectangle([bx, y0 + bh - th, bx + L, y0 + bh], fill=col)
+            if sub is not None:
+                sub.putalpha(sub.getchannel("A").point(lambda v: int(round(v * alpha)))); self.layer.alpha_composite(sub)
         self._record("scale_bar", x0, y0, bw, bh, shown and bool(length_px))

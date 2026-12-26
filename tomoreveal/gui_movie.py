@@ -8,26 +8,26 @@ from . import edits, gui_clicks as clk, moves, orient, storyboard as sb
 from .animations import fx_settings
 from .common import UserError
 from .gui_icons import set_icon
+from .gui_widgets import run_menu, when_set
 from .gui_data import clear_layout
 from .gui_fold import Fold, fold_rows
-from .gui_theme import DIM, part_colour
+from .gui_timeline import ElidedLabel
+from .gui_theme import DIM, figures, part_colour, restyle, variant
 from .transitions import ease_curve, transition_of
 
 TYPE_NAMES = {"slide": "slides", "overview": "overviews", "focus": "close-ups", "hold": "holds", "card": "cards", "path": "camera paths",
               "clip": "video clips"}
 
-ADD_ENTRIES = (("Slide up through the slices", "slide_up"), ("Slide back, revealing the segmentation", "reveal"),
-               ("Overview", "overview"), ("View from here", "view"), ("One slice, zoomed in", "slice_close"), ("Hold (pause)", "hold"))
 # PLAN-3.7 10.2: + Add part ▸ Reveal ▸ ...
 REVEAL_ENTRIES = (("Slide back, revealing the segmentation", "reveal"), ("A wall sweeps along X", "reveal_x"),
                   ("A wall sweeps along Y", "reveal_y"), ("Walls close in", "walls_close"), ("A box opens", "box_open"))
 REVEAL_TIPS = {"reveal": "The slice slides down through the tomogram and the structures appear above it",
                "reveal_x": "A side section of the tomogram sweeps along X and the structures appear behind it",
                "reveal_y": "A side section of the tomogram sweeps along Y and the structures appear behind it",
-               "walls_close": "A new box cut closes in from the edges of the volume to the middle half. Change the box in "
-                              "the Structures step to choose where the walls stop.",
-               "box_open": "A new box cut opens a hole in the middle of everything, growing from nothing. Change the box "
-                           "in the Structures step to choose how big the hole gets."}
+               "walls_close": "A new box cut closes in from the edges of the volume to the middle half. Change its box "
+                              "under Cuts (Movie step) to choose where the walls stop.",
+               "box_open": "A new box cut opens a hole in the middle of everything, growing from nothing. Change its "
+                           "box under Cuts (Movie step) to choose how big the hole gets."}
 CARD_ENTRIES = (("Title card", "title_card"), ("End card (thank you)", "end_card"), ("Blank card", "card"))
 
 
@@ -48,7 +48,7 @@ def _mouse_held(win):
 
 def exec_menu(menu, pos):
     """Show a menu (tests replace this so nothing waits for a click)."""
-    menu.exec(pos)
+    run_menu(menu, pos)
 
 
 # Phase 7: settings of a piece of a split part that change its motion (asked: both pieces, or a part of its own)
@@ -178,6 +178,8 @@ class MovieEditor(QtC.QObject):
         self.redo_btn = self._btn("Redo", "Redo (Ctrl+Shift+Z)", self.redo)
         for i, b in enumerate((self.add_btn, self.step_btn, self.split_btn, self.dup_btn, self.del_btn, self.undo_btn, self.redo_btn)):
             tl.buttons.insertWidget(i, b)
+        for b in (self.undo_btn, self.redo_btn):  # (they are in the bar at the top of the window)
+            b.hide()
         tl.resizing.connect(self.resizing); tl.resized.connect(self.resized); tl.moved.connect(self.moved)
         tl.trimming.connect(self.trimming); tl.trimmed.connect(self.trimmed)  # PLAN-3.7 15
         tl.ann_context.connect(self.ann_menu)
@@ -217,6 +219,14 @@ class MovieEditor(QtC.QObject):
     def changed(self):
         """A setting changed (slider, tick box ...): store it once things settle."""
         self.hist_timer.start()
+        if not self.history.can_undo and not self.undo_btn.isEnabled() and self.can_undo:
+            self.refresh_buttons()  # (the first change can be taken back at once, not only when it is stored)
+
+    @property
+    def can_undo(self):
+        """A step to go back to, or a first change that still waits to be stored."""
+        h = self.history
+        return h.can_undo or (h.current is not None and self.hist_timer.isActive() and self.spec is not None and self.spec != h.current)
 
     # ---- locks (PLAN-3.7 Phase 6) ----
     MOVIE_WIDE = ("shots", "annotations", "overlays", "view", "output", "view_mode", "pivot_mode")  # (not movie-wide looks)
@@ -224,6 +234,12 @@ class MovieEditor(QtC.QObject):
     def _push(self):
         """One undo step, after the lock guard: what changed in a locked part or item is put back, with a message."""
         old = self.history.current
+        if hasattr(self.win, "snack") and (old is None or self.spec != old):  # (25 Dec 2026: also when nothing had changed:
+            self.win.snack.drop_undo()  # the Undo was gone after 0.6 s. An older one would undo this change instead)
+        if old is not None:
+            edits.follow_lengths(old, self.spec)
+            from .auto_labels import follow
+            follow(old, self.spec)  # (untouched automatic labels: a new name, or their part is gone)
         from .gui_models import keep_inside
         kept = keep_inside(self.win)  # 2026-12-16: a model's box stays inside the volume
         if kept:
@@ -237,7 +253,7 @@ class MovieEditor(QtC.QObject):
                 self.win.build_controls(); self.win.schedule(0)
             else:
                 self._note_locked(old)
-        self.history.push(self.spec)
+        self.history.push(self.spec); self.win.levels.apply()  # (an advanced option changed elsewhere comes into view)
 
     def _note_locked(self, old):
         """A movie-wide change (structures, the look, the order ...) changes locked parts too: say so."""
@@ -323,7 +339,7 @@ class MovieEditor(QtC.QObject):
         locked = bool(sel) and edits.part_locked(self.win.parts_panel.part(sel))
         self.add_btn.setEnabled(has); self.dup_btn.setEnabled(bool(sel)); self.del_btn.setEnabled(bool(sel) and not locked)
         free = has and self.free()
-        undo, redo = free and self.history.can_undo, free and self.history.can_redo
+        undo, redo = free and self.can_undo, free and self.history.can_redo
         self.undo_btn.setEnabled(undo); self.redo_btn.setEnabled(redo)
         bar = getattr(self.win, "app_bar", None)
         if bar is not None:  # 3.7: the same Undo and Redo in the app bar
@@ -359,9 +375,12 @@ class MovieEditor(QtC.QObject):
 
     def commit(self, select=None, show=None):
         """After an edit: one undo step, rebuild the Movie step, redraw; optionally select a part and show its start."""
+        self.win.stop_play()  # 2026-12-23: the parts change: the movie playing is no longer this one
         self.hist_timer.stop(); self._push()
         if select is not None:
             self.win.clicks.end_for(select); self.win.selected_part = select
+            from . import gui_topview
+            gui_topview.leave(self.win, select)  # (2026-12-23: Next step or Duplicate left the picture on the path from above)
         if show is not None:
             self.win.req = {"at": {"part": show, "u": 0}}
         self.win.build_controls(); self.win.schedule(0); self.refresh_buttons()
@@ -376,13 +395,18 @@ class MovieEditor(QtC.QObject):
         plan, f = self.plan, self.win.timeline.frame
         if plan is None:
             return shots[-1]["id"]
+        ids = [p["id"] for p in shots]; before = "start"
         for sg in plan.segments:
             if sg["start"] <= f < sg["start"] + sg["count"] and sg["part"]:
+                if sg["part"] not in ids:  # (2026-12-23: deleted or undone since this plan was made: after the part before it)
+                    return before
                 pid = sg["part"]; rng = sb.main_range(plan, pid)
                 if sg["phase"] == "transition" and rng and f < rng[0]:  # leading into pid: insert before it
                     i = [p["id"] for p in shots].index(pid) if pid in [p["id"] for p in shots] else 0
                     return shots[i - 1]["id"] if i > 0 else "start"
                 return pid
+            if sg["part"] in ids:
+                before = sg["part"]
         return shots[-1]["id"]
 
     def target(self, pid=None):
@@ -406,9 +430,14 @@ class MovieEditor(QtC.QObject):
         from .parts import window_part_defaults
         window_part_defaults(part, bool((self.win.info or {}).get("has_tomogram")))  # (a part made in the window)
         from . import models as M  # 2026-12-16: a model left out of every part (a box marks it) stays out of a new one
-        on = [p for p in self.spec["shots"] if p.get("on", True)]
         for m in M.models_of(self.spec):
             k = M.key_of(m)
+            if k in edits.about(part):
+                continue  # (a close-up of the model itself: it was left out of it, and a grey wall was all there was)
+            before = next((p for p in self.spec["shots"] if p["id"] == after), None)
+            if before is not None and k in edits.about(before) and part.get("type") == "hold" and not part.get("view") and (before.get("each") or {}).get(k) != "hide":
+                continue  # (2026-12-24: a step after the zoom into a model: the model vanished from it)
+            on = [p for p in self.spec["shots"] if p.get("on", True) and k not in edits.about(p)]
             if on and all((p.get("each") or {}).get(k) == "hide" for p in on) and k not in (part.get("each") or {}):
                 part["each"] = {**(part.get("each") or {}), k: "hide"}
         edits.insert_part(self.spec, part, after=after)
@@ -459,13 +488,13 @@ class MovieEditor(QtC.QObject):
         else:
             c = cm.new_cut("box", ds.shape, name=f"Cut {n} (hole)", keep="outside")
             move = {"kind": "grow", "ease": "gentle"}; caption = ""
-        self.spec.setdefault("cuts", []).append(c)
+        self.spec.setdefault("cuts", []).append(c); cm.on_everywhere(self.spec, c["id"])
         part = sb.new_part("overview", motion="none", seconds=5.0, caption=caption)
         part["cuts"] = {"move": {c["id"]: move}}
         self.insert(part, after)
         self.win.say(("Added walls that close in. " if kind == "walls_close" else "Added a hole that opens. ")
-                     + "The cut waits at its start before this part and stays open after it. Change its box in the "
-                     "Structures step.", "ok")
+                     + "The cut waits at its start before this part and stays open after it. Change its box under "
+                     "Cuts, in the Movie step.", "ok")
 
     # ---- PLAN-3.7 10.3: reveal the inside ----
     def _structure_choices(self):
@@ -520,7 +549,7 @@ class MovieEditor(QtC.QObject):
             if self.is_locked(part["id"]):
                 self.spec["cuts"].pop(); return
             part["cuts"] = own; self.commit(select=part["id"])
-        self.win.say(f"{name} opens here. The cut is in Structures ▸ Cuts; its angle and where it faces can be changed there.", "ok")
+        self.win.say(f"{name} opens here. The cut is in the Cuts list of the Movie step; its angle and where it faces can be changed there.", "ok")
 
     def peel_away(self, after=None):
         """+ Add part ▸ Peel away...: a still part in which a structure fades away over the whole part."""
@@ -566,9 +595,9 @@ class MovieEditor(QtC.QObject):
         key = M.key_of(m); along = (m.get("place") or {}).get("along")
         outs = [along] if along in (self.spec.get("classes") or {}) else model_swap_parts(self.win, key)
         part = sb.focus_shot({"items": [{"structure": key, "component": None}]}, m.get("name") or "Model",
-                             others={"colour": "keep", "opacity": 1.0}, motion="none", seconds=8.0,
+                             others={"colour": "keep", "opacity": sb.ZOOM_OTHERS}, motion="none", seconds=8.0,
                              push={"on": True, "start": 0.15, "end": 1.6})
-        part["swap"] = {"out": outs, "in": [key], "at": list(sb.SWAP_AT)}
+        part["swap"] = {"out": outs, "in": [key], "at": list(sb.SWAP_AT)}; part["soft_others"] = True
         if order == "first":  # 2026-12-16: the camera zooms in to the box first, then the model fades in
             part["swap"], part["push"] = sb.with_zoom_order(part, "first")
         part["overlays"] = {**(part.get("overlays") or {}), "scale_bar": "show"}  # (2026-12-16: the model's own scale)
@@ -577,10 +606,10 @@ class MovieEditor(QtC.QObject):
             from . import flythrough as fl, gui_turn as gt
             v = self.spec["view"]; c = [(box[2].start + box[2].stop) / 2, (box[1].start + box[1].stop) / 2, (box[0].start + box[0].stop) / 2]
             reach = 0.5 * float(np.linalg.norm(np.array(ds.shape, float)))
-            t, a, n = fl.clear_view(self.spec, ds, gt.framer(self.win), c, set(outs) | {key}, (max(float(v.get("tilt", 42)), 50.0), float(v.get("az", 0.0))), reach)
+            size = 0.5 * float(np.linalg.norm([q.stop - q.start for q in box])) + 2.0 * fl.CLEAR_MAX  # (round the model: its own object)
+            t, a, _n = fl.clear_view(self.spec, ds, gt.framer(self.win), c, set(outs) | {key}, (max(float(v.get("tilt", 42)), 50.0), float(v.get("az", 0.0))), reach,
+                                     beyond=set(outs), size=size)
             part["tilt"] = t; part["view"] = {"az": a}
-            if n:  # (no side is clear: the rest is see-through in this part, so the model is not hidden)
-                part["others"] = {"colour": "keep", "opacity": 0.3}
         part["tomogram"] = dict(part.get("tomogram") or {}, mode="hidden")
         look = dict(m.get("look") or {})
         if M.kind_of(m["path"]) == "atoms" and look.get("close", "same") == "same":
@@ -589,11 +618,13 @@ class MovieEditor(QtC.QObject):
         set_parts(self.win, key, {part["id"]})  # (one more Undo step: the model in this part only)
         names = [(self.spec["classes"].get(k) or {}).get("name", k) for k in outs]
         first = " The camera zooms in first, then" if order == "first" else ""
-        self.win.say(f"Added a zoom-in to {m.get('name') or 'the model'}:{first} " + (f"{', '.join(names)} fade{'s' if len(names) == 1 else ''} "
+        said = (f"Added a zoom-in to {m.get('name') or 'the model'}:{first} " + (f"{', '.join(names)} fade{'s' if len(names) == 1 else ''} "
                      "out as the model fades in." if names else "no structure lies under the model, so it only fades in.")
-                     + (" Other structures stand in front of it from every side, so they are see-through in this part."
-                        if (part.get("others") or {}).get("opacity", 1.0) < 1.0 else "")
-                     + " Change it in the part's settings.", "ok")
+                     + " The other structures fade too; Other structures in the part's settings says how much.")
+        if self.win.busy:  # (the model is placed again now: said when that is done, or it was gone at once)
+            self.win._later_said = said
+        else:
+            self.win.say(said, "ok")
 
     def pick_closeup(self, after=None):
         self.win.clicks.start(clk.NewCloseup(after or self.anchor()))
@@ -654,7 +685,7 @@ class MovieEditor(QtC.QObject):
         first, last, speed = got
         G.new_group(self.spec, first, last, speed); self.commit()
         g = G.group_of(self.spec, first)
-        self.win.say(f"{g['name']}: {len(g['ids'])} parts play at {speed * 100:.0f} %. Right-click its bar over the "
+        self.win.say(f"{g['name']}: {len(g['ids'])} {'part plays' if len(g['ids']) == 1 else 'parts play'} at {speed * 100:.0f} %. Right-click its bar over the "
                      "timeline to change the speed.", "ok")
 
     def group_speed(self, gid, speed):
@@ -732,12 +763,14 @@ class MovieEditor(QtC.QObject):
         if len(items) < 2:
             return
         name = self.win.parts_panel._name; new = []
-        for key, comp in items:
-            q = copy.deepcopy(p); q["id"] = sb.new_id(); q["target"] = sb.make_target([(key, comp)])
+        for key, comp in items:  # (the first keeps the part's id, and so its cuts, arrows and text; the others get them too)
+            q = copy.deepcopy(p); q["id"] = sb.new_id() if new else pid; q["target"] = sb.make_target([(key, comp)])
             q["caption"] = sb.closeup_caption([(key, comp)], name); new.append(q)
         from .groups import replaced
         replaced(self.spec, pid, [q["id"] for q in new])
         self.spec["shots"][i:i + 1] = new
+        for q in reversed(new[1:]):
+            edits.same_things(self.spec, pid, q["id"])
         self.commit(select=new[0]["id"], show=new[0]["id"])
         self.win.say(f"{len(new)} close-ups, one for each object. Undo brings the single close-up back.", "ok")
 
@@ -753,6 +786,38 @@ class MovieEditor(QtC.QObject):
             return
         p = self.spec["shots"][[q["id"] for q in self.spec["shots"]].index(pid)]
         p["on"] = not p.get("on", True); self.commit(select=pid)
+
+    def ready_made(self, kind):
+        """⋮ ▸ Ready-made movies (ready_made.py): the parts are replaced by a movie made for these data, one Undo step. The
+        objects for its close-ups are looked for in a worker: seconds with a large segmentation."""
+        from . import ready_made as rm
+        import os
+        if self.spec is None or self.win.st.ds is None or not self.free():
+            return
+        if any(edits.part_locked(p) for p in self.spec["shots"]):
+            self.win.say("A part is locked. Unlock it first: a ready-made movie replaces every part.", "err"); return
+        info = self.win.info or {}; got = {}
+        title = os.path.splitext(info.get("tomo_name") or "")[0]
+
+        def put():
+            if got.get("shots") and self.spec is not None:
+                self.spec["shots"] = got["shots"]; first = got["shots"][0]["id"]
+                self.commit(select=first, show=first)
+                name = next(n for k, n, _ in rm.KINDS if k == kind)
+                n = len(got["shots"]); here = {p["id"] for p in got["shots"]}
+                mine = [a for a in self.spec.get("annotations") or [] if isinstance((a.get("show") or {}).get("parts"), list) and not here & set(a["show"]["parts"])]
+                self.win.say(f"{name}: {n} part{'s' if n != 1 else ''}, ready to change. " + (
+                    f"{len(mine)} of your own arrows and texts belong to the parts it replaced and no longer show. " if mine else "") + (
+                    f"No close-up of {', '.join(got['left'])} (the smallest). " if got.get("left") else "") + "Undo brings your own parts back.", "ok",
+                             [("Play", lambda: self.win.toggle_play()), ("Undo", lambda: self.undo())], stay=True)
+
+        def job(_log):
+            got["shots"] = rm.make(kind, self.spec, self.win.st.ds, title)
+            got["left"] = rm.left_out(self.spec, self.win.st.ds) if kind == "tour" else []; return self.win.st.info()
+
+        def then():
+            QtC.QTimer.singleShot(0, self, put); return ""
+        self.win.run_job(job, "Making a movie for your data ...", then)
 
     def reset_default(self):
         self.spec["shots"] = sb.default_parts(rock=False); self.commit(select=None)
@@ -792,7 +857,7 @@ class MovieEditor(QtC.QObject):
         pp = getattr(self.win, "parts_panel", None)
         if pp is not None:
             pp.forget_split_answer()  # (after Undo / Redo, a split piece's change asks again)
-        self.hist_timer.stop(); self.win.spec = spec; self.win._sync_thresholds()
+        self.win.stop_play(); self.hist_timer.stop(); self.win.spec = spec; self.win._sync_thresholds()
         self.win.build_controls(); self.win.schedule(0); self.refresh_buttons()
 
     # ---- timeline gestures ----
@@ -838,40 +903,9 @@ class MovieEditor(QtC.QObject):
 
     # ---- menus ----
     def fill_add_menu(self, menu, after=None):
-        menu.clear(); info = self.win.info or {}
-        has_t, has_s = bool(info.get("has_tomogram")), bool(info.get("has_segmentation"))
-        for text, kind in ADD_ENTRIES:
-            if kind == "reveal":  # PLAN-3.7 10.2: the reveals in a short menu
-                sub = menu.addMenu("Reveal"); sub.setEnabled(has_s); sub.setToolTip("" if has_s else "needs a segmentation")
-                self.fill_reveal_menu(sub, after)
-                continue
-            a = menu.addAction(text, lambda kind=kind: self.add(kind, after))
-            need = "needs a tomogram" if kind == "slide_up" and not has_t else "needs a segmentation" if kind == "reveal" and not has_s else ""
-            a.setEnabled(not need); a.setToolTip(need)
-            if kind == "slice_close":
-                a.setToolTip("One slice on its own, zoomed in: draw a frame around the area on the slice (shown from the "
-                             "top); the camera flies in and that area fills the picture. Esc cancels.")
-                a.setEnabled(has_t)
-            if kind == "view":
-                a.setToolTip("A still view with its own camera position; drag in the preview to change it. "
-                             "Two of them in a row make the camera fly from one to the other.")
-            if kind == "overview":
-                sub = menu.addMenu("Close-up of"); sub.setEnabled(has_s); sub.setToolTip("" if has_s else "needs a segmentation")
-                self._fill_closeups(sub, after)
-                a = menu.addAction("Peel away...", lambda: self.peel_away(after)); a.setEnabled(has_s)
-                a.setToolTip("A part of its own in which a structure fades away slowly, leaving what is inside it"
-                             if has_s else "needs a segmentation")
-        self.fill_path_menu(menu, after)
-        menu.addSeparator()
-        for text, kind in CARD_ENTRIES:
-            a = menu.addAction(text, lambda kind=kind: self.add(kind, after))
-            a.setToolTip({"title_card": "A card with a title at the start of the movie",
-                          "end_card": "A 'Thank you' card at the end of the movie",
-                          "card": "An empty card at the playhead, for any text or pictures"}[kind])
-        from . import gui_clips  # PLAN-3.7 15
-        a = menu.addAction("Video clip\u2026", lambda: gui_clips.add(self.win, after))
-        a.setToolTip("A movie file as a part: a clip exported from another TomoReveal movie, or any video")
-        menu.setToolTipsVisible(True)
+        """+ Add part under the timeline and in a part's right-click menu: the Movie step's menu."""
+        from .gui_gallery import fill_part_menu
+        fill_part_menu(self.win, menu, after)
 
     def fill_model_menu(self, menu, after=None):
         """2026-12-16 + Add a part ▸ Zoom into a model: for each model, a zoom-in in which it fades in while the camera
@@ -995,7 +1029,7 @@ class MovieEditor(QtC.QObject):
             et = m.addAction("Export parts\u2026", lambda: gui_trparts.export(self.win, pid))
             et.setToolTip("Save this part (or a stretch of parts) with its arrows, text and cuts, to import into another project")
             m.addSeparator(); m.addAction("Delete", lambda: self.delete(pid))
-        m.exec(pos)
+        run_menu(m, pos)
 
 
 class ClickableHeader(QtW.QWidget):
@@ -1004,6 +1038,9 @@ class ClickableHeader(QtW.QWidget):
     def mousePressEvent(self, e):
         if e.button() == QtC.Qt.LeftButton:
             self.clicked.emit()
+
+    def mouseDoubleClickEvent(self, e):
+        e.accept()  # (the second click of a double-click closed the settings the first one opened)
 
 
 def _combo(items, current, on_change):
@@ -1054,26 +1091,24 @@ SLIDE_ENDS = (("first slice", "first"), ("last slice", "last"), ("where the slic
 SLIDE_AXES = (("Z (through the slices)", "z"), ("X (a side section)", "x"), ("Y (a side section)", "y"),
               ("any angle", "any"))
 STRUCTURES = (("hidden", "none"), ("above the slice", "above"), ("all", "all"), ("leave as they are", "keep"))
-MOTIONS = (("still", "none"), ("rock", "rock"), ("full spin", "spin"))
 # rows of a part's settings that go under "More settings" (3.5), by part type; the unnamed rows after one go with it
 SLICE_MORE = ("Slice crop", "Slice thickness")  # PLAN-3.7 10.5 / 10.6
 MORE_ROWS = {
-    "focus": ("Camera push-in", "Highlight", "Object effect", "Zoom", "Tilt", "Vignette", "Caption", "On the picture", "Slow down at the end") + SLICE_MORE,
-    "overview": ("Caption", "On the picture", "Slow down at the end") + SLICE_MORE,
-    "slide": ("Pause before", "Pause after", "Caption", "On the picture", "Slow down at the end") + SLICE_MORE,
-    "path": ("Looks", "Other structures", "Caption", "On the picture") + SLICE_MORE,
-    "hold": ("Caption", "On the picture") + SLICE_MORE,
-    "card": ("Caption", "On the picture"),
-    "clip": ("Caption", "On the picture"),
+    # (26 Dec 2026: the caption, how the slice is shown and a close-up's zoom are always in view; the rest is advanced)
+    "focus": ("Camera push-in", "Highlight", "Object effect", "Tilt", "Vignette", "On the picture", "Slow down at the end") + SLICE_MORE,
+    "overview": ("On the picture", "Slow down at the end") + SLICE_MORE,
+    "slide": ("Pause before", "Pause after", "On the picture", "Slow down at the end") + SLICE_MORE,
+    "path": ("Looks", "Other structures", "On the picture") + SLICE_MORE,
+    "hold": ("On the picture",) + SLICE_MORE,
+    "card": ("On the picture",),
+    "clip": ("On the picture",),
 }
 EACH_CHOICES = (("as above", ""), ("see-through", "glass"), ("hidden", "hide"))
-FOCUS_MOTIONS = (("orbit around it", "orbit"), ("rock", "rock"), ("wiggle", "wiggle"), ("hold still", "none"))
 HIGHLIGHTS = (("none", "none"), ("pulse (brighter and back)", "pulse"), ("glowing outline", "glow"))
 EFFECTS = (("none", "none"), ("grow in", "grow"))
 OLD_SECTION = ("cross-section sweep (old)", "section")  # (2026-12-15: offered no more, a cut does it; old projects keep it)
 SECTION_DIRS = (("through the slices, top to bottom", "slices"), ("from the viewer's side", "viewer"), ("along the object's longest axis", "axis"))
 GROW_HOW = (("build up from the bottom", "bottom"), ("build up from the slice", "slice"), ("fade in", "fade"))
-OTHERS = (("grey", "grey"), ("hidden", "hide"), ("unchanged", "keep"))
 OTHER_COLOURS = (("grey", "grey"), ("darker", "darken"), ("unchanged colour", "keep"), ("hidden", "hide"))
 
 
@@ -1129,7 +1164,7 @@ class PartsPanel(QtW.QWidget):
         sig = (id(spec), tuple(p["id"] for p in spec["shots"]), bool(info.get("has_tomogram")), bool(info.get("has_segmentation")),
                tuple(c["key"] for c in self.win.listed_structures()))  # (5.1 / 5.3: their order, the removed ones)
         if force or sig != self._sig:
-            self._sig = sig; self.rebuild()
+            self._sig = sig; self.rebuild(keep_rows=not force)
         else:
             self.refresh_lines()
             # its boxes may show values that a timeline drag, undo or threshold changed; 3.6: made again only then, so
@@ -1150,43 +1185,63 @@ class PartsPanel(QtW.QWidget):
                            [(c.get("id"), c.get("name")) for c in (w.spec.get("cuts") or []) if isinstance(c, dict)],
                            bool(info.get("has_tomogram")), getattr(w, "multi_pick", None)], sort_keys=True, default=str)
 
-    def rebuild(self):
-        clear_layout(self.lay); self.rows = {}; keep = self.open_id; self.open_id = None; self._filled = None
+    def rebuild(self, keep_rows=False):
+        """The list of lines. keep_rows: the lines of parts still there stay as they are (a movie of 70 parts made every
+        line again for one new part); a line finds its part by its id, so also after Undo, which brings new dicts)."""
+        if self.open_id is not None and self.open_id not in [p["id"] for p in self.win.spec["shots"]]:
+            self.close_open()  # (2026-12-23: its settings stayed open after Undo or Delete, and did nothing)
+        keep = self.open_id; self.close_open(sync=False)
+        types = {p["id"]: p["type"] for p in self.win.spec["shots"]}
+        if keep_rows and self.rows and types:
+            for pid in [i for i, r in self.rows.items() if types.get(i) != r["type"]]:
+                box = self.rows.pop(pid)["box"]; self.lay.removeWidget(box); box.hide(); box.setParent(None); box.deleteLater()
+        else:
+            clear_layout(self.lay); self.rows = {}
         for i, p in enumerate(self.win.spec["shots"]):
-            box = QtW.QFrame(); box.setFrameShape(QtW.QFrame.StyledPanel); box.setObjectName("part")
-            v = QtW.QVBoxLayout(box); v.setContentsMargins(4, 2, 4, 2); v.setSpacing(2)
-            head = ClickableHeader(); h = QtW.QHBoxLayout(head); h.setContentsMargins(0, 0, 0, 0)
-            head.setToolTip("Click to see the settings of this part on the right of the picture; right-click to duplicate, "
-                            "move or delete it")
-            head.setCursor(QtC.Qt.PointingHandCursor)
-            from .gui_motion import Switch
-            tick = Switch(); tick.setToolTip("Switch off to leave this part out of the movie without deleting it")
-            num = QtW.QLabel(f"{i + 1}"); num.setFixedWidth(18)
-            name = QtW.QLabel(""); dur = QtW.QLabel(""); dur.setStyleSheet(DIM)
-            pid = p["id"]
-            head.setContextMenuPolicy(QtC.Qt.CustomContextMenu)  # 3.7: the ⋮ menu is the right-click menu
-            head.customContextMenuRequested.connect(lambda pos, pid=pid, head=head: self.row_menu(pid).exec(head.mapToGlobal(pos)))
-            stripe = QtW.QFrame(); stripe.setFixedWidth(5); stripe.setObjectName("stripe")  # 3.6: as on the timeline
-            stripe.setStyleSheet(f"QFrame#stripe {{ background: {part_colour(p)}; border-radius: 2px }}")
-            stripe.setToolTip(f"All {TYPE_NAMES.get(p['type'], 'parts of this kind')} have this colour, here and on the timeline")
-            pad = QtW.QLabel(); pad.setToolTip("This part is locked. Select it and click its padlock to change it.")
-            from .gui_icons import pixmap
-            pad.setPixmap(pixmap("lock", 16)); pad.setVisible(False)
-            for w, stretch in ((stripe, 0), (num, 0), (name, 1), (pad, 0), (dur, 0), (tick, 0)):
-                h.addWidget(w, stretch)
-            head.clicked.connect(lambda pid=pid: self.toggle(pid))
-            tick.toggled.connect(lambda on, pid=pid: self.set_on(pid, on))
-            note = QtW.QLabel(""); note.setStyleSheet(DIM); note.setWordWrap(True); note.setContentsMargins(28, 0, 0, 0)
-            v.addWidget(head); v.addWidget(note)
-            self.lay.addWidget(box)
-            self.rows[pid] = dict(box=box, head=head, stripe=stripe, on=tick, num=num, name=name, dur=dur, note=note, pad=pad,
-                                  details=self.details, form=self.form)
-            self.refresh_line(pid)
+            r = self.rows.get(p["id"])
+            if r is None:
+                r = self.rows[p["id"]] = self._new_row(p); self.lay.insertWidget(i, r["box"])
+            elif self.lay.indexOf(r["box"]) != i:
+                self.lay.removeWidget(r["box"]); self.lay.insertWidget(i, r["box"])
+            r["num"].setText(f"{i + 1}")
+            self.refresh_line(p["id"])
+        self.rows = {p["id"]: self.rows[p["id"]] for p in self.win.spec["shots"]}  # (in the movie's order)
         if not self.win.spec["shots"]:
             lab = QtW.QLabel("The movie has no parts. Add one with + Add part."); lab.setStyleSheet(DIM); self.lay.addWidget(lab)
         if keep in self.rows:
-            self.open(keep, select=False)
+            self.open(keep, select=False, front=False)
         self.win.apply_help()
+
+    def _new_row(self, p):
+        """One part's line: its colour, number, name, padlock, length and switch, and the reason when it is left out."""
+        from .gui_icons import pixmap
+        from .gui_motion import Switch
+        pid = p["id"]
+        box = QtW.QFrame(); box.setFrameShape(QtW.QFrame.StyledPanel); box.setObjectName("part")
+        v = QtW.QVBoxLayout(box); v.setContentsMargins(4, 2, 4, 2); v.setSpacing(2)
+        head = ClickableHeader(); h = QtW.QHBoxLayout(head); h.setContentsMargins(4, 2, 4, 2); h.setSpacing(8)
+        head.setToolTip("Click to see the settings of this part on the right of the picture; right-click to duplicate, "
+                        "move or delete it")
+        head.setCursor(QtC.Qt.PointingHandCursor)
+        tick = Switch(); tick.setToolTip("Switch off to leave this part out of the movie without deleting it")
+        tick.setAccessibleName(f"Use part {[q['id'] for q in self.win.spec['shots']].index(pid) + 1}")
+        num = QtW.QLabel(""); num.setFixedWidth(18)
+        name = ElidedLabel(""); dur = QtW.QLabel(""); dur.setStyleSheet(DIM); dur.setFont(figures(dur.font()))
+        head.setContextMenuPolicy(QtC.Qt.CustomContextMenu)  # 3.7: the ⋮ menu is the right-click menu
+        head.customContextMenuRequested.connect(lambda pos: run_menu(self.row_menu(pid), head.mapToGlobal(pos)))
+        stripe = QtW.QFrame(); stripe.setFixedWidth(5); stripe.setObjectName("stripe")  # 3.6: as on the timeline
+        stripe.setStyleSheet(f"QFrame#stripe {{ background: {part_colour(p)}; border-radius: 2px }}")
+        stripe.setToolTip(f"All {TYPE_NAMES.get(p['type'], 'parts of this kind')} have this colour, here and on the timeline")
+        pad = QtW.QLabel(); pad.setToolTip("This part is locked. Select it and click its padlock to change it.")
+        pad.setPixmap(pixmap("lock", 16)); pad.setVisible(False)
+        for w, stretch in ((stripe, 0), (num, 0), (name, 1), (pad, 0), (dur, 0), (tick, 0)):
+            h.addWidget(w, stretch)
+        head.clicked.connect(lambda: self.toggle(pid))
+        tick.toggled.connect(lambda on: self.set_on(pid, on))
+        note = QtW.QLabel(""); note.setStyleSheet(DIM); note.setWordWrap(True); note.setContentsMargins(28, 0, 0, 0)
+        v.addWidget(head); v.addWidget(note)
+        return dict(box=box, head=head, stripe=stripe, on=tick, num=num, name=name, dur=dur, note=note, pad=pad,
+                    details=self.details, form=self.form, type=p["type"])
 
     def row_menu(self, pid):
         """Duplicate, move or delete one part (the outline's right-click menu)."""
@@ -1254,7 +1309,11 @@ class PartsPanel(QtW.QWidget):
 
     # ---- opening and closing ----
     def toggle(self, pid):
-        if self.open_id == pid:
+        plan = self.win.timeline.canvas.plan
+        if self.open_id == pid and plan is not None and sb.part_at_frame(plan, self.win.timeline.frame) != pid \
+                and sb.main_range(plan, pid) is not None:  # (selected, but the picture shows another part: go to it)
+            self.win.req = {"at": {"part": pid, "u": 0}}; self.win.schedule(0)
+        elif self.open_id == pid:
             self.win.clicks.end_for(None); self.close_open(); self.win.selected_part = None; self.win.timeline.set_selected(None)
         else:
             self.open(pid)
@@ -1264,22 +1323,26 @@ class PartsPanel(QtW.QWidget):
         r = self.rows.get(self.open_id)
         if r:
             clear_layout(r["form"]); r["details"].setVisible(False)
-            r["box"].setStyleSheet("")
+            r["box"].setProperty("selected", False); restyle(r["box"])
         self.open_id = None; self.lock_btn.setVisible(False)
         if sync:
             self.win.inspector.sync()
 
-    def open(self, pid, select=True):
-        """Open one line (closing the others); select=True also selects the part on the timeline and shows it."""
+    def open(self, pid, select=True, front=True):
+        """Open one line (closing the others); select=True also selects the part on the timeline and shows it. front=False
+        (the lines were made again, e.g. by Undo): what the inspector shows, a structure or the look, stays (2026-12-23)."""
         if pid not in self.rows:
             return
         self.win.clicks.end_for(pid)
         self.close_open(sync=False); self.open_id = pid; r = self.rows[pid]
         self.fill_details(pid); r["details"].setVisible(True)
-        if getattr(self.win, "selected_structure", None) is not None:
+        if front and getattr(self.win, "selected_structure", None) is not None:
             self.win.select_structure(None, sync=False)  # one thing in the inspector: the part chosen now
-        self._title(pid); self.win._insp_last = "part"; self.win.inspector.sync()
-        r["box"].setStyleSheet("QFrame#part { border: 1px solid palette(highlight); border-radius: 3px }")  # not its labels
+        self._title(pid)
+        if front:
+            self.win._insp_last = "part"
+        self.win.inspector.sync()
+        r["box"].setProperty("selected", True); restyle(r["box"])  # (the design's selected row)
         if select:
             self.win.selected_part = pid; self.win.timeline.set_selected(pid)
             if self.win.timeline.canvas.parts.get(pid):
@@ -1347,13 +1410,13 @@ class PartsPanel(QtW.QWidget):
         """Make the settings of one part (again)."""
         if getattr(self, "_both_for", None) and self._both_for[0] != pid:
             self._both_for = None
-        self._fill_details(pid)
+        self._fill_details(pid); self.win.levels.part_rows(self, pid)
         if self.part(pid) is not None:
             self._filled = (pid, self._detail_key(pid))  # after the rows: making them may tidy the part
 
     def _fill_details(self, pid):
         r, p = self.rows[pid], self.part(pid)
-        form = r["form"]; clear_layout(form)
+        form = r["form"]; clear_layout(form); self.win.levels.begin("part", pid)
         QtC.QTimer.singleShot(0, self.win, self.win.apply_help)  # tooltips for the new rows
         add = form.addRow
         t = p["type"]
@@ -1373,7 +1436,7 @@ class PartsPanel(QtW.QWidget):
                 gentle = QtW.QCheckBox("Start gently"); gentle.setChecked(p.get("ease_start") in ("gentle", "very_gentle"))
                 gentle.setToolTip("The turn starts slowly instead of at full speed")
                 gentle.toggled.connect(lambda on: self.set(pid, "ease_start", "gentle" if on else None))
-                add("", _hrow(steady, gentle))
+                add("Motion", _hrow(steady, gentle))
                 own = p.get("view") or {}
                 free = orient.view_rot(own) if ("rot" in own or "tilt" in own or "az" in own) else orient.view_rot(self.win.spec.get("view"))
                 if free is not None and moves.move_of(p)["axis"] == "z" and kind in ("turn", "spin", "rock"):  # free rotation: only a rolled or tipped view needs it
@@ -1463,7 +1526,7 @@ class PartsPanel(QtW.QWidget):
         cap = RichText(p.get("caption", ""), p.get("caption_runs"), single=True,
                        placeholder="text shown at the bottom while this part plays",
                        tip="The caption of this part, shown at the bottom while it plays. Select words and use B, I, x² or x₂ "
-                           "to style them (13.2)")
+                           "to style them")
         cap.textChanged.connect(lambda txt: self.set(pid, "caption", txt))
         cap.finished.connect(lambda: self.set(pid, "caption_runs", cap.runs())); add("Caption", cap); r["caption"] = cap
         from .gui_overlays import part_overlay_row
@@ -1485,6 +1548,7 @@ class PartsPanel(QtW.QWidget):
 
     def _effects_rows(self, pid, p, form):
         """Effects in this part only (3.5): shadows, outlines, depth fade, membranes. "As in the Look step" = the whole movie."""
+        from .look import OLD_LOOKS
         own = sb.part_look(p); n = len(own)
         fd = Fold(f"Look and effects in this part ({n} changed)" if n else "Look and effects in this part", key="part_effects",
                   tip="A look of its own for this part (for example Ceramic in the overview and see-through membranes in a "
@@ -1513,10 +1577,11 @@ class PartsPanel(QtW.QWidget):
             fd.button.setText(fd._text)
         for label, name in self.EFFECT_ROWS:
             cb = QtW.QComboBox(); cb.setSizeAdjustPolicy(QtW.QComboBox.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(8)
-            choices = sb.PART_LOOK[name]
+            choices = sb.PART_LOOK[name]; cur = own.get(name)
+            if name == "style":  # a look no longer offered stays in the list only where the part uses it
+                old = {d for _, d in OLD_LOOKS}; choices = tuple(c for c in choices if c[1] not in old or c[1] == cur)
             for t, d in choices:
                 cb.addItem(t)
-            cur = own.get(name)
             cb.setCurrentIndex(next((i for i, (_, d) in enumerate(choices) if d == cur and (cur is not None or i == 0)), 0))
             cb.activated.connect(lambda j, name=name, choices=choices: choose(name, choices[j][1])); combos[name] = cb
             cb.setToolTip("A whole look for this part only (the background stays the movie's); the rows below can still "
@@ -1655,9 +1720,9 @@ class PartsPanel(QtW.QWidget):
 
     def _fold_more(self, t, form):
         """Put the less used rows of a part under "More settings" (closed unless the user opened it before)."""
-        fd = Fold("More settings", key=f"part_more_{t}", tip="Captions, what is shown on the picture, and finer settings of this part")
+        fd = Fold("More settings", key=f"part_more_{t}", tip="What is shown on the picture, and finer settings of this part")
         if fold_rows(form, MORE_ROWS.get(t, ()), fd):
-            form.addRow(fd)
+            form.addRow(fd); self.win.levels.part_more(self, fd, MORE_ROWS[t])
         else:
             fd.deleteLater()
 
@@ -1680,14 +1745,16 @@ class PartsPanel(QtW.QWidget):
                 self.set(pid, "transition_in", cur); pic.setPixmap(speed_picture(cur))
         head = QtW.QLabel(f"<b>{self.transition_heading(pid)}</b>"); r["transition_head"] = head
         fd = Fold("", key="part_transition", header=head, tip="How the movie gets from the previous part to this one")
-        form.addRow(fd); form = fd.form
+        form.addRow(fd); form = fd.form; r["transition_fold"] = fd
         trs = p.get("transition")
         secs = _spin(-0.1, 10, -0.1 if trs is None else float(trs), lambda v: self.set(pid, "transition", None if v < 0 else v),
                      step=0.1, special="automatic")
         secs.setToolTip("Seconds of the transition into this part; 0 cuts straight to it")
         kind = _combo(TRANSITION_KINDS, tin["kind"], lambda v: set_tr(kind=v))
         kind.setToolTip("Camera flight, a cut, a cross-dissolve, or a fade through black or white")
-        form.addRow("Kind", _hrow(kind, secs))
+        step = sb.step_of(p) is not None and bool(p.get("step_camera"))
+        if not step:  # (2026-12-23: a step flies over its own Change time: kind, seconds and overlap did nothing there)
+            form.addRow("Kind", _hrow(kind, secs))
         pic = QtW.QLabel(); pic.setPixmap(speed_picture(tin)); pic.setToolTip("Speed during the transition: high where the curve is high")
         leave = _combo(EASE_CHOICES, tin["ease_out_prev"], lambda v: set_tr(ease_out_prev=v)); leave.setToolTip("How gently the camera leaves the previous part")
         arrive = _combo(EASE_CHOICES, tin["ease_in_next"], lambda v: set_tr(ease_in_next=v)); arrive.setToolTip("How gently the camera arrives at this part")
@@ -1696,7 +1763,8 @@ class PartsPanel(QtW.QWidget):
         op.setPrefix("before "); op.setToolTip("Start the transition this many seconds before the previous part ends (its motion goes on meanwhile)")
         on = _spin(0, 10, tin["overlap_next"], lambda v: set_tr(overlap_next=v), step=0.1)
         on.setPrefix("into "); on.setToolTip("This part's own motion already starts this many seconds before the transition ends")
-        form.addRow("Overlap", _hrow(op, on))
+        if not step:
+            form.addRow("Overlap", _hrow(op, on))
         path = _combo((("straight", "straight"), ("arc (a little higher in the middle)", "arc")), tin["path"], lambda v: set_tr(path=v))
         path.setToolTip("Fly straight, or a little higher in the middle (for long moves)")
         form.addRow("Flight path", path)
@@ -1780,7 +1848,8 @@ class PartsPanel(QtW.QWidget):
         form.addRow("Zoom", slider("zoom", 30, 800, 100, lambda x: f"{x / 100:.2f}x"))
         from .gui_viewcube import AngleRow
         self.angle_row = AngleRow(self.win, pid); self.angle_row.setEnabled(not locked)
-        form.addRow("Turn", self.angle_row)  # typed angles (free rotation Phase 4)
+        fine = Fold("Exact angles", "exact_angles", tip="The same view as typed turns around X, Y and Z")
+        fine.form.addRow(self.angle_row); form.addRow(fine)  # typed angles (free rotation Phase 4)
         for s, val, _, _ in self.view_sliders.values():
             s.setEnabled(not locked)
 
@@ -1833,11 +1902,16 @@ class PartsPanel(QtW.QWidget):
             row = QtW.QWidget(); h = QtW.QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0)
             num = QtW.QSpinBox(); num.setRange(1, nz); num.setPrefix("slice " if ax == "z" else f"{ax} ")
             num.setValue((val + 1) if isinstance(val, int) else 1)
-            num.setVisible(mode == "number")
             num.valueChanged.connect(lambda v, key=key: self.set(pid, key, int(v) - 1))
-            cb = _combo(choices, mode, lambda v, key=key, num=num: (num.setVisible(v == "number"),
-                                                                     self.set(pid, key, int(num.value()) - 1 if v == "number" else v)))
-            h.addWidget(cb, 1); h.addWidget(num); form.addRow(label, row)
+
+            def pick(v, key=key, num=num):
+                if v == "number" and num.isHidden():  # 2026-12-23: from the slice it is at now (it jumped to slice 1)
+                    fs = [f for f in (self.win.editor.plan.frames if self.win.editor.plan else []) if f.get("part") == pid and f.get("phase") == "main"]
+                    k = fs[0 if key == "from" else -1].get("k" if ax == "z" else "ak") if fs else None
+                    num.blockSignals(True); num.setValue(int(round(k)) + 1 if k is not None else 1); num.blockSignals(False)
+                num.setVisible(v == "number"); self.set(pid, key, int(num.value()) - 1 if v == "number" else v)
+            cb = _combo(choices, mode, pick)
+            h.addWidget(cb, 1); h.addWidget(num); num.setVisible(mode == "number"); form.addRow(label, row)
         items = STRUCTURES if ax == "z" else tuple(("beyond the section", d) if d == "above" else (t, d) for t, d in STRUCTURES)
         form.addRow("Structures", _combo(items, p.get("structures", "keep"), lambda v: self.set(pid, "structures", v)))
         form.addRow("Pause before", _spin(0, 10, float(p.get("pause_before", 0)), lambda v: self.set(pid, "pause_before", v), step=0.25))
@@ -1855,7 +1929,7 @@ class PartsPanel(QtW.QWidget):
 
         def put():
             self.set(pid, "slice_angle", {"tilt": float(tilt.value()), "turn": float(turn.value())})
-        tilt.editingFinished.connect(put); turn.editingFinished.connect(put)
+        when_set(tilt, put); when_set(turn, put)
         cam = QtW.QPushButton("Use the camera's direction")
         cam.setToolTip("The plane faces you as the preview shows the tomogram now (the slide moves towards you)")
         cam.clicked.connect(lambda: self._angle_from_camera(pid))
@@ -1873,8 +1947,11 @@ class PartsPanel(QtW.QWidget):
         """Slice crop (10.5 D2): the slice only inside a frame drawn on it; outside hidden, dimmed or blurred."""
         from .parts import CROP_OUTSIDE
         c = sb.slice_crop(p)
-        cb = _combo((("whole slice", "none"),) + tuple((f"outside {t}", v) for t, v in CROP_OUTSIDE), c["outside"] if c else "none",
-                    lambda v: self._set_crop(pid, v))
+        def choose(v):
+            self._set_crop(pid, v)
+            if c is None:  # (2026-12-23: no frame drawn yet: Esc left the box saying "dimmed")
+                cb.setCurrentIndex(0)
+        cb = _combo((("whole slice", "none"),) + tuple((f"outside {t}", v) for t, v in CROP_OUTSIDE), c["outside"] if c else "none", choose)
         cb.setToolTip("Show only part of the slice in this part: draw a frame on it; outside the frame the slice is hidden, "
                       "dimmed or blurred. The camera does not move.")
         if c is None:
@@ -1888,7 +1965,7 @@ class PartsPanel(QtW.QWidget):
         if c["outside"] == "dim":
             dim = QtW.QSpinBox(); dim.setRange(0, 100); dim.setSuffix(" % shown"); dim.setValue(int(round(100 * float(c.get("dim", 0.3)))))
             dim.setToolTip("How much of the slice shows outside the frame (0 %: only the background)")
-            dim.editingFinished.connect(lambda: self._set_crop(pid, dim=dim.value() / 100.0)); ws.append(dim)
+            when_set(dim, lambda: self._set_crop(pid, dim=dim.value() / 100.0)); ws.append(dim)
         form.addRow("", _hrow(*ws))
         ins = c.get("inset") if isinstance(c.get("inset"), dict) else None  # 10.5.2: a zoomed-in picture in a corner
         on = QtW.QCheckBox("Inset"); on.setChecked(ins is not None)
@@ -1901,7 +1978,7 @@ class PartsPanel(QtW.QWidget):
         corner.setToolTip("The corner of the picture the inset sits in")
         size = QtW.QSpinBox(); size.setRange(10, 60); size.setSuffix(" % wide"); size.setValue(int(round(100 * float(ins.get("size", 0.3)))))
         size.setToolTip("How wide the inset is, as a share of the picture's width")
-        size.editingFinished.connect(lambda: self._set_crop(pid, inset=dict(ins, size=size.value() / 100.0)))
+        when_set(size, lambda: self._set_crop(pid, inset=dict(ins, size=size.value() / 100.0)))
         lines = QtW.QCheckBox("Lines"); lines.setChecked(bool(ins.get("lines", True)))
         lines.setToolTip("Two lines from the crop to the inset, and a line around the crop")
         lines.toggled.connect(lambda v: self._set_crop(pid, inset=dict(ins, lines=bool(v))))
@@ -1942,7 +2019,7 @@ class PartsPanel(QtW.QWidget):
             if r["x"][1] - r["x"][0] >= 2 and r["y"][1] - r["y"][0] >= 2:
                 self.set(pid, "slice_region", r)
         for _a, _j, b in boxes:
-            b.editingFinished.connect(put)
+            when_set(b, put)
         form.addRow("Region", _hrow(*[b for _a, _j, b in boxes]))
         again = QtW.QPushButton("Draw it again..."); again.setToolTip("Draw a new frame on the slice in the preview")
         again.clicked.connect(lambda: self.win.clicks.start(clk.SliceRegion(pid)))
@@ -2002,7 +2079,7 @@ class PartsPanel(QtW.QWidget):
 
         def colour(v):
             op.setEnabled(v != "hide"); self.set(pid, "others", sb.set_others_choice(self.part(pid).get("others"), colour=v))
-        col = _combo(OTHER_COLOURS, oc, colour)
+        col = _combo(OTHER_COLOURS, oc, colour); col.setMinimumContentsLength(14)  # ("unchanged colour" was cut short)
         col.setToolTip("The structures that are not in focus: grey, darker, in their own colour, or hidden")
         op.valueChanged.connect(lambda v: self.set(pid, "others", sb.set_others_choice(self.part(pid).get("others"), opacity=v / 100)))
         h.addWidget(col); h.addWidget(op); h.addStretch(1)
@@ -2076,7 +2153,7 @@ class PartsPanel(QtW.QWidget):
         ek = _combo(EFFECTS + ((OLD_SECTION,) if ef["kind"] == "section" else ()), ef["kind"],
                     lambda v: self._fx(pid, "effect", rebuild=True, kind=v))
         ek.setToolTip("Grow in: the objects appear gradually. To show an object's inside, add a cut that moves through it "
-                      "(Structures step, Cuts).")
+                      "(Movie step, Cuts).")
         ws = [ek]
         if ef["kind"] == "section":
             ws.append(_combo(SECTION_DIRS, ef.get("direction", "slices"), lambda v: self._fx(pid, "effect", rebuild=True, direction=v)))

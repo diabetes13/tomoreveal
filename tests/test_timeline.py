@@ -6,6 +6,7 @@ import pytest
 
 QtCore = pytest.importorskip("PySide6.QtCore")
 from PySide6 import QtGui, QtTest, QtWidgets  # noqa: E402
+from waiting import wait_for_job
 
 
 @pytest.fixture
@@ -14,7 +15,7 @@ def window(tmp_path, demo, needs_3d):
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     win.resize(1400, 900)
     errors = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errors.append(v)
-    loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
     pump(app)
     assert win.st.ren is not None, "the 3D renderer did not start after loading"
     win.do_preview(); pump(app)
@@ -169,7 +170,7 @@ def test_the_zoom_row_is_by_the_text_and_a_long_name_does_not_widen_the_timeline
     app, win, errors = window
     tl = win.timeline
     assert tl.buttons.indexOf(tl.zoom_bar) == -1 and tl.info_row.indexOf(tl.zoom_bar) >= 0
-    assert tl.buttons.indexOf(win.play_btn) == tl.buttons.count() - 1  # Play stays at the right end of the buttons
+    assert tl.info_row.indexOf(win.play_btn) == 0  # Play is beside the time (2026-12-24)
     w0 = tl.minimumSizeHint().width()
     from tomoreveal import storyboard as sb
     long = "x" * 100

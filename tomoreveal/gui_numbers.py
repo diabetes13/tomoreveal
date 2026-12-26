@@ -16,15 +16,17 @@ def number_in(text):
 
 def nearest_step(slider, fmt, value):
     """The slider position whose shown value is nearest to `value` (the shown value comes from fmt, whatever the units)."""
-    best, err = None, None
+    best, err = [], None
     for v in range(slider.minimum(), slider.maximum() + 1):
         shown = number_in(fmt(v))
         if shown is None:
             continue
         e = abs(shown - value)
         if err is None or e < err - 1e-12:
-            best, err = v, e
-    return best
+            best, err = [v], e
+        elif e < err + 1e-12:  # (2026-12-23: 1.96 ... 2.04 all show as 2.0 x: typing 2 means the middle one, not 1.96)
+            best.append(v)
+    return best[(len(best) - 1) // 2] if best else None
 
 
 class NumberEdit(QtW.QLineEdit):
@@ -42,7 +44,7 @@ class NumberEdit(QtW.QLineEdit):
             self.setText(self.fmt(self.slider.value() if v is None else int(round(v))))
 
     def apply(self):
-        x = number_in(self.text())
+        x = number_in(self.text()) if self.text() != self.fmt(self.slider.value()) else None  # (nothing typed: as it is)
         if x is not None:
             v = nearest_step(self.slider, self.fmt, x)
             if v is not None and v != self.slider.value():

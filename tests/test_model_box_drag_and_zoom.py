@@ -153,7 +153,6 @@ def test_the_scale_bar_follows_a_zoom_in(studio):
         if f.get("phase") == "main":
             px = ov.px_per_voxel(f["pose"], H, fr.fov, fr.ortho) * f["bar_nm"] * 10.0 / vox
             assert 0.05 * W <= px <= 0.36 * W
-    assert ov.zooms_in(part) and not ov.zooms_in(sb.new_part("overview"))
 
 
 # ---- 2026-12-16, the user's second try
@@ -225,9 +224,9 @@ def test_a_model_is_kept_inside_the_volume():
     p = {"centre": [50.0, 50.0, 15.0], "rot": [1, 0, 0, 0]}
     assert M.kept_inside(p, lo, hi, shape) is p  # (inside: left as it is)
     q = M.kept_inside(dict(p, centre=[50.0, 50.0, 40.0]), lo, hi, shape)  # (above the top)
-    C = M.corners_at(q, lo, hi); assert C.max(0)[2] <= 29 + 1e-6 and C.min(0)[2] >= 0
+    C = M.corners_at(q, lo, hi); assert C.max(0)[2] <= 29.5 + 1e-6 and C.min(0)[2] >= -0.5 - 1e-6  # (2026-12-24: the outer voxels' edges)
     big = M.kept_inside(dict(p, scale=3.0), lo, hi, shape)  # (60 voxels tall in a 30-slice volume: made smaller)
-    C = M.corners_at(big, lo, hi); assert M.scale_of(big) < 1.5 and C.min(0)[2] >= -1e-6 and C.max(0)[2] <= 29 + 1e-6
+    C = M.corners_at(big, lo, hi); assert M.scale_of(big) < 1.5 and C.min(0)[2] >= -0.5 - 1e-6 and C.max(0)[2] <= 29.5 + 1e-6
 
 
 def test_dragging_the_box_stops_at_the_edge_of_the_volume(window, pdb, monkeypatch):

@@ -9,6 +9,7 @@ import pytest
 import tomoreveal as tr
 from tomoreveal import model_detail as D, models as M, storyboard as sb
 from test_models import pdb, studio_with_model, write_pdb  # noqa: F401 (fixtures)
+from waiting import wait_for_job
 
 
 class Fake:
@@ -83,7 +84,7 @@ def test_close_up_row_and_turning_with_the_mouse(window, pdb):
     m["place"] = M.put_at([(n - 1) / 2 for n in ds.shape[::-1]])
     win.spec["models"] = [m]; win.editor.commit()
     if win.worker is not None and win.worker.isRunning():
-        loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit); loop.exec()
+        wait_for_job(win.worker)
     pump(app, 30)
     key = M.key_of(m); win.show_step(win.STEP_STRUCTURES); win.select_structure(key); pump(app)
     page = win.inspector.pages["structure"]["page"]
@@ -100,7 +101,7 @@ def test_close_up_row_and_turning_with_the_mouse(window, pdb):
     assert win.st.ren.model_live and nav.drag["model_R"] is not None
     nav.release((0.6, 0.5), P(160, 100)); pump(app)
     if win.worker is not None and win.worker.isRunning():
-        loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit); loop.exec()
+        wait_for_job(win.worker)
     pump(app, 20)
     r1 = M.rot_of(M.models_of(win.spec)[0]["place"])
     assert not np.allclose(r0, r1) and win.spec["view"] == view0 and not win.st.ren.model_live  # the model, not the view
@@ -119,7 +120,7 @@ def test_the_window_makes_the_close_up_in_a_thread(window, pdb):
     win.spec["models"] = [m]; win.editor.commit()
     assert "model_closeup" in pj.requires_of(win.spec)
     if win.worker is not None and win.worker.isRunning():
-        loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit); loop.exec()
+        wait_for_job(win.worker)
     pump(app, 30); win.frame_store.limit_mb(0)
     win.prev_timer.stop(); win.do_preview(); pump(app)
     k = win.st.ds.id_of(M.key_of(m)); t0 = time.time()

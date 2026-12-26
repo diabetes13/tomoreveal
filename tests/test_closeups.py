@@ -10,6 +10,7 @@ import tomoreveal as tr
 from tomoreveal import look as lk
 from tomoreveal import storyboard as sb
 from tomoreveal import edits
+from waiting import wait_for_job
 
 
 def main_frame(st, spec, pid, i=None):
@@ -130,7 +131,7 @@ def window(tmp_path, demo):
     from tomoreveal.gui import build_gui
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     errs = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errs.append(v)
-    loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
     for _ in range(40):
         app.processEvents()
     if win.st.ren is None:

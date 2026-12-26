@@ -16,23 +16,10 @@ import numpy as np
 
 from .common import UserError
 
-VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".mpg", ".mpeg")
 DIALOG_FILTER = "Movies (*.mp4 *.mov *.m4v *.avi *.mkv *.webm *.mpg *.mpeg)"
 FITS = (("fit (whole picture)", "fit"), ("fill (edges cut off)", "fill"))
 LABELS = (("hide this movie's labels", "hide"), ("show them over the clip", "show"))
 SKIP_AHEAD = 90  # frames: further ahead than this, FFmpeg starts again at the time wanted instead of reading on
-
-
-def is_video(path):
-    return str(path).lower().endswith(VIDEO_EXTS)
-
-
-def clip_of(spec, pid):
-    return next((p for p in spec.get("shots") or [] if p.get("id") == pid and p.get("type") == "clip"), None)
-
-
-def clips_of(spec):
-    return [p for p in spec.get("shots") or [] if isinstance(p, dict) and p.get("type") == "clip"]
 
 
 def start_of(part):
@@ -46,13 +33,18 @@ def end_of(part):
 _PROBES = {}
 
 
-def probe(path):
-    """{size: (w, h), fps, duration, frames} of a movie file (cached by path, size and time)."""
+def mark_of(path):
+    """What tells this file from a later one with its name (recorded again): path, size and time."""
     try:
         st = os.stat(path)
     except OSError:
         raise UserError(f"the movie file {path} can't be found") from None
-    key = (os.path.abspath(path), st.st_size, st.st_mtime)
+    return os.path.abspath(path), st.st_size, st.st_mtime
+
+
+def probe(path):
+    """{size: (w, h), fps, duration, frames} of a movie file (cached by path, size and time)."""
+    key = mark_of(path)
     if key in _PROBES:
         return _PROBES[key]
     import imageio_ffmpeg
@@ -61,7 +53,7 @@ def probe(path):
         meta = next(gen)
         gen.close()
     except Exception as e:  # noqa: BLE001 (FFmpeg's message is the file's)
-        raise UserError(f"{os.path.basename(path)} could not be read as a movie ({type(e).__name__})") from None
+        raise UserError(f"{os.path.basename(path)} could not be read as a movie: it may be damaged, or not a movie") from None
     w, h = (int(v) for v in meta.get("size") or (0, 0))
     fps = float(meta.get("fps") or 0) or 30.0; dur = float(meta.get("duration") or 0)
     if not (w and h and dur > 0):
@@ -77,7 +69,7 @@ class Reader:
     """Frames of one file, read on in order; starts again at a time (-ss) when the frame wanted is behind or far."""
 
     def __init__(self, path):
-        self.path = path; self.info = probe(path); self.gen = None; self.at = -1; self.last = None
+        self.path = path; self.mark = mark_of(path); self.info = probe(path); self.gen = None; self.at = -1; self.last = None
         self.frames = self.info["frames"]  # until the end of the pictures is found (the sound may last longer)
 
     def _start(self, index):
@@ -134,20 +126,17 @@ _READERS = {}
 
 def reader(path, use="movie"):
     """The reader of a file for one use: the movie (and the preview) reads on frame by frame; the timeline's pictures
-    ("timeline") jump about, so they have their own (review 2026-12-09: they made the movie's reader start again)."""
+    ("timeline") jump about, so they have their own (review 2026-12-09: they made the movie's reader start again).
+    2026-12-24: a file replaced on disk gets a new reader (the old one went on with its old pictures)."""
     key = (path, use); r = _READERS.get(key)
+    if r is not None and r.mark != mark_of(path):
+        _READERS.pop(key).close(); r = None
     if r is None:
         if len(_READERS) >= 6:
             for p in list(_READERS)[:len(_READERS) - 5]:
                 _READERS.pop(p).close()
         r = _READERS[key] = Reader(path)
     return r
-
-
-def close_all():
-    for r in _READERS.values():
-        r.close()
-    _READERS.clear()
 
 
 def placed(img, size, fit="fit", bg=(0, 0, 0)):
@@ -169,12 +158,22 @@ def frame_at(part, t, size, bg=(0, 0, 0)):
     """The picture (H, W, 3) of a clip part at t seconds into the file, placed in size."""
     path = part.get("path") or ""
     r = reader(path); i = int(np.floor(float(t) * r.info["fps"] + 1e-6))
-    key = (path, i, tuple(size), part.get("fit", "fit"), tuple(bg))
+    key = (r.mark, i, tuple(size), part.get("fit", "fit"), tuple(bg))
     if _LAST.get("key") == key:
         return _LAST["img"]
     img = placed(r.frame(i), size, part.get("fit", "fit"), bg)
     _LAST.update(key=key, img=img)
     return img
+
+
+def refuse_over_clip(spec, paths, on_only=False):
+    """2026-12-24: a movie is never saved over a recording that is in it (on_only: parts that are switched off don't count)."""
+    here = {os.path.normcase(os.path.realpath(p)) for p in paths}
+    for p in spec.get("shots") or []:
+        f = p.get("path") if p.get("type") == "clip" and (p.get("on", True) or not on_only) else None
+        if f and os.path.normcase(os.path.realpath(f)) in here:
+            raise UserError(f"{os.path.basename(f)} is a video clip in this movie, so the movie can't be saved over it. "
+                            "Give the movie another name.")
 
 
 def new_clip(path):

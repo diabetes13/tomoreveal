@@ -151,7 +151,7 @@ def _window_check(app, win, errs, tmp_path, monkeypatch):
     # Make movie twice: the second time every piece is reused, and the window says so
     from PySide6 import QtWidgets
     from test_movie_output import make, make_short
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.Yes)  # (replace the movie)
+    monkeypatch.setattr("tomoreveal.gui_widgets.question", lambda *a, **k: QtWidgets.QMessageBox.Yes)  # (replace the movie)
     make_short(win)
     for p in win.spec["shots"][3:]:
         p["on"] = False

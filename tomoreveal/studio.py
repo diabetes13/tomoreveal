@@ -16,7 +16,7 @@ import traceback
 import numpy as np
 
 from .common import UserError, VIEWS, __version__, norm_path
-from . import methods
+from . import map_axes, methods
 from .dragonfly import OrsSession, guess_roi
 from .matching import apply_match, match_volume
 from .movie import render_movie
@@ -28,7 +28,7 @@ from .volumes import (Dataset, bin_volume, binned_shape, clean_labels, guess_kin
 # what _init_sources creates: the whole state of the loaded sources, which a failed change puts back
 _SOURCE_STATE = ("ds", "sessions", "tomo_files", "seg_sources", "hidden", "tomo_source", "_tomo_auto", "_tomo_loaded",
                  "_seg_loaded", "_matches", "_stale", "match_note", "bin", "_tomo_native", "models", "model_vox", "_model_src",
-                 "model_notes")
+                 "model_notes", "load_notes")
 
 
 def _atomic(method):
@@ -147,6 +147,9 @@ class Studio:
             self._drop(other + p)
         if kind == "tomogram":
             self.tomo_files[p] = dict(arr=a, vox=vox, version=new_version())
+            order = map_axes.order_in(p) if not p.lower().endswith((".tif", ".tiff")) else None
+            if order and map_axes.tomogram_note(p, order):
+                self.load_notes.append(map_axes.tomogram_note(p, order)); log("note: " + self.load_notes[-1])
             return
         src = dict(key=f"{kind}:{p}", kind=kind, path=p, group=os.path.basename(p), enabled=True, native=tuple(a.shape), vox=vox, raw=a)
         if kind == "labels":
@@ -406,7 +409,7 @@ class Studio:
             parts = []
             for s in use:
                 if self.flip or self.bin > 1:  # shown flipped or smaller: a copy of the source's settings (statistics of its own)
-                    parts.append(dict(s, arr=self._flipped(s["arr"]), _stats=None, **({} if s["kind"] in ("labels", "scores") else {"kind": "labels"})))
+                    parts.append(self._as_shown(s))
                 else:
                     parts.append(s if s["kind"] in ("labels", "scores") else dict(s, kind="labels"))
             parts += mparts
@@ -423,6 +426,18 @@ class Studio:
         if make_renderer:
             self.ensure_renderer()
         return self.info()
+
+    def _as_shown(self, s):
+        return dict(s, arr=self._flipped(s["arr"]), in_file=(s["arr"], self.bin), _stats=None, kind="scores" if s["kind"] == "scores" else "labels")
+
+    def parts_of(self, keys, log=print):
+        """(source, its part for a Dataset, the shown grid) of these sources, also of those that are switched off."""
+        for s in self.seg_sources:
+            if s["key"] in keys:
+                t = dict(s, enabled=True); ref = self._tomo_native or next((q["native"] for q in self.seg_sources if q["enabled"]), s["native"])
+                self._place(t, ref, "the tomogram", self._load_tomogram(log), log)
+                if t["usable"]:
+                    yield s, self._as_shown(t), binned_shape(ref, self.bin)
 
     @_atomic
     def set_models(self, models, vox=None, log=print, make_renderer=True):
@@ -532,6 +547,7 @@ class Studio:
             raise
 
     def _init_sources(self):
+        self.load_notes = []  # said once by the window, after the load
         self.ds = Dataset(self.smooth, self.step)
         self.sessions = {}; self.tomo_files = {}; self.seg_sources = []; self.hidden = {}
         self.tomo_source = None; self._tomo_auto = True; self._tomo_loaded = None; self._seg_loaded = None
@@ -566,6 +582,16 @@ class Studio:
         self._tomo_native = tuple(arr.shape)
         self.ds.set_tomogram(self._flipped(arr, True), vox, name)
 
+    def take_load_notes(self):
+        """What there is to say about the files read since the last time (each once)."""
+        out = list(self.load_notes); self.load_notes.clear()
+        return out
+
+    def file_shape(self):
+        """(nz, ny, nx) of the data in their file, also when they are shown smaller."""
+        first = next((s["native"] for s in self.seg_sources if s["enabled"] and s["usable"]), None)
+        return tuple(self._tomo_native or first or self.ds.shape)
+
     def _vox(self, v):
         return v * self.bin if v else v
 
@@ -580,7 +606,7 @@ class Studio:
             self.ds.params = {key: dict(kw, min_object_voxels=max(1, int(round(kw["min_object_voxels"] * r ** 3))))
                               if kw.get("min_object_voxels") else kw for key, kw in self.ds.params.items()}
         self.bin = b; self.ds._mesh_cache.clear(); self.ds.meshes = {}; self._tomo_loaded = None; self._seg_loaded = None
-        self._drop_renderer()
+        self._stale = True  # the renderer is made again on the window's thread, as after a flip: never here (W-07)
         log("making the volume " + ("full size" if b == 1 else f"1/{b} size") + " and building 3D surfaces ...")
         return self._update(log, make_renderer)
 

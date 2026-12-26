@@ -156,7 +156,7 @@ def test_positions_follow_binning_and_flips():
     g = F.new_fill({"kind": "inside", "structures": ["a#1"], "objects": [1, 3]})
     spec = {"shots": [], "fills": [d, g]}
     flip_spec(spec, (10, 24, 24), "z")
-    assert d["source"]["z"] == [0, 8] and g["source"]["objects"] == "all"  # (in order; objects numbered afresh)
+    assert d["source"]["z"] == [0, 8] and g["source"]["objects"] == [1, 3]  # (in order; the chosen objects stay)
 
 
 def test_the_default_colour_is_the_parents_paler_and_follows_it():

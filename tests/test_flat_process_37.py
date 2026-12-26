@@ -35,6 +35,8 @@ def test_same_sheet_as_in_this_process(helper):
 
 
 def test_a_killed_helper_leaves_the_caller_working(helper):
+    if not hasattr(signal, "SIGKILL"):
+        pytest.skip("needs SIGKILL (Linux, macOS)")
     m = sheet(); got = {}
 
     def run():

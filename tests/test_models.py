@@ -257,3 +257,13 @@ def test_a_model_too_big_for_the_memory_gets_a_note(monkeypatch, tmp_path):
     mf = M.read(path)
     with pytest.raises(tr.UserError, match="too many to place"):
         M.voxel_mask(mf, {}, {"centre": [20.0, 20.0, 20.0]}, 1.0, (60, 60, 200))
+
+
+def test_a_file_with_several_models_says_which_is_shown(pdb, tmp_path):
+    assert "models in the file" not in M.read(pdb).summary()
+    atoms = [s for s in open(pdb, encoding="utf-8").read().splitlines() if s.startswith("ATOM")]; p = str(tmp_path / "nmr.pdb")
+    with open(p, "w", encoding="utf-8") as f:
+        for i in range(1, 4):
+            f.write(f"MODEL     {i:4d}\n" + "\n".join(atoms) + "\nENDMDL\n")
+        f.write("END\n")
+    mf = M.read(p); assert len(mf.atoms) == len(M.read(pdb).atoms) and "the first of 3 models in the file" in mf.summary()

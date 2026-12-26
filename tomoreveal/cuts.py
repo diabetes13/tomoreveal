@@ -65,13 +65,13 @@ def find(spec, cid):
 
 
 def on_in(spec, part):
-    """The ids of the cuts that are on in this part (all, unless the part says)."""
+    """The ids of the cuts that are on in this part. A cut limited to some parts (`only_in`) follows its own list; the
+    part's list (part["cuts"]["on"], missing = all, empty = none) is only about the cuts of the whole movie. (Both had to
+    allow a cut before, so one added to a part with a list of its own was never drawn there: E-20.)"""
     pid = (part or {}).get("id")  # (10.3: a cut "already open" in one close-up is on only there)
-    ids = [c["id"] for c in cuts_of(spec) if not isinstance(c.get("only_in"), list) or pid in c["only_in"]]
-    own = (part or {}).get("cuts")
-    if isinstance(own, dict) and isinstance(own.get("on"), list):
-        return [i for i in ids if i in own["on"]]
-    return ids
+    own = (part or {}).get("cuts"); own = own.get("on") if isinstance(own, dict) else None
+    return [c["id"] for c in cuts_of(spec) if (pid in c["only_in"] if isinstance(c.get("only_in"), list) else
+                                               not isinstance(own, list) or c["id"] in own)]
 
 
 def parts_of(cut):
@@ -86,18 +86,15 @@ def switched(spec, cut, pid, on):
     every cut) for the caller to store; `cut["only_in"]` is changed in place."""
     part = next((p for p in spec.get("shots") or [] if p.get("id") == pid), {})
     own = part.get("cuts") if isinstance(part.get("cuts"), dict) else {}
-    ids = [c["id"] for c in cuts_of(spec)]
-    on_list = list(own["on"]) if isinstance(own.get("on"), list) else list(ids)
-    limited = parts_of(cut)
+    ids = [c["id"] for c in cuts_of(spec)]; limited = parts_of(cut)
     if limited is not None:
         cut["only_in"] = [i for i in limited if i != pid] + ([pid] if on else [])
-        if on and cut["id"] not in on_list:
-            on_list.append(cut["id"])
-    elif on and cut["id"] not in on_list:
-        on_list.append(cut["id"])
-    elif not on and cut["id"] in on_list:
-        on_list.remove(cut["id"])
-    return None if set(on_list) >= set(ids) else [i for i in ids if i in on_list]
+        if not isinstance(own.get("on"), list):
+            return None
+    on_list = [i for i in (own["on"] if isinstance(own.get("on"), list) else ids) if i != cut["id"]] + ([cut["id"]] if on else [])
+    if limited is None and {c["id"] for c in cuts_of(spec) if parts_of(c) is None} <= set(on_list):
+        return None
+    return [i for i in ids if i in on_list]  # (also the limited ones: versions up to 3.15 ask this list too)
 
 
 def applies(cut, key):
@@ -109,13 +106,15 @@ def applies(cut, key):
 def frame_cuts(spec, frames):
     """Frames get "cuts": the ids that are on in their part (only when the movie has cuts, so older plans stay), and
     "cutq" while a cut moves (10.2.2): {id: [part id, 0..1]}. A cut waits at its start until the first part that moves
-    it, moves during that part's own frames, and stays where it ended (its own settings) afterwards."""
+    it, moves during that part's own frames, and stays where it ended (its own settings) afterwards. A piece of a split
+    part plays its stretch of the move (part["span"], as turning objects do); after a piece that stops half-way, the cut
+    stays there until the next part that moves it (E-02, E-14)."""
     if not cuts_of(spec):
         return
     shots = spec.get("shots") or []; by_id = {p.get("id"): p for p in shots}
     for f in frames:
         f["cuts"] = on_in(spec, by_id.get(f.get("part")))
-    mv = {}  # cut id -> [(part id, first main frame, last main frame, first frame, last frame)] in movie order
+    mv = {}  # cut id -> [(part id, move, [first frame, last frame, first main frame, last main frame])] in movie order
     spans = {}
     for i, f in enumerate(frames):
         pid = f.get("part")
@@ -131,39 +130,65 @@ def frame_cuts(spec, frames):
                 mv.setdefault(cid, []).append((pid, m, spans[pid]))
     if not mv:
         return
+    from .parts import span_u
     from .transitions import smooth01
+    rest = {}  # (frame, cut id) -> the last frame of the part after which the cut rests half-way
     for i, f in enumerate(frames):
         q = {}
         for cid, lst in mv.items():
-            for pid, m, (a, b, m0, m1) in lst:
-                if i < a:  # before this part: at its start (only before the first that moves it; later ones end the earlier)
-                    if pid == lst[0][0]:
-                        q[cid] = [pid, 0.0]
-                    break
-                if i <= b:
-                    u = 0.0 if i < m0 else 1.0 if i > m1 else (i - m0) / max(1, m1 - m0)
-                    q[cid] = [pid, round(u if m.get("ease") == "steady" else smooth01(u), 5)]
-                    break
+            pid, m, (a, b, m0, m1) = next((x for x in reversed(lst) if x[2][0] <= i), lst[0])  # (the first waits at its start)
+            p = by_id[pid]; L = m1 - m0 + 1; sp = p.get("span")
+            end = min(1.0, int(sp.get("to", 0)) / max(1, int(sp.get("of", 1)) - 1)) if isinstance(sp, dict) else 1.0
+            if i > b and end >= 1.0:
+                continue  # (where its own settings put it)
+            u = end if i > m1 else span_u(p, max(0, i - m0), L)
+            q[cid] = [pid, round(u if m.get("ease") == "steady" else smooth01(u), 5)]
+            if i > b:
+                rest[i, cid] = b
         if q:
             f["cutq"] = q
-    _slice_shares(spec, frames)
+    _slice_shares(spec, frames, _runs(by_id, order), rest)
 
 
-def _slice_shares(spec, frames):
+def _runs(by_id, order):
+    """{part id: the first piece it carries on from} (itself for a whole part): what is worked out over a whole part runs
+    over the pieces that play on where the one before stopped."""
+    out, last = {}, {}
+    for pid in order:
+        p = by_id.get(pid) or {}; sp = p.get("span"); out[pid] = pid
+        if isinstance(sp, dict):
+            own = p.get("split_from") or pid; first, to = last.get(own, (pid, None))
+            if to is not None and int(sp.get("from", 0)) == to + 1:
+                out[pid] = first
+            last[own] = (out[pid], int(sp.get("to", -1)))
+    return out
+
+
+def _slice_shares(spec, frames, run_of, rest):
     """A moving cut that also takes the tomogram slice away starts at the volume's edge while the slice shows, and just
     outside the structures once it is gone (reach_of). In a part in which the slice goes, its "cutq" gets a third
     number, the share of the slice still there (1..0), so the start glides from one to the other (2026-12-23: the cut
-    jumped when the slice had gone). In any other part that shows the slice, the start stays at the volume's edge."""
+    jumped when the slice had gone). In any other part that shows the slice, the start stays at the volume's edge. The
+    pieces of a split part count as one part (run_of), and a cut that rests half-way (rest) keeps its share."""
     both = {c["id"] for c in cuts_of(spec) if applies(c, "slice")}; runs = {}
+    there = lambda i: 1.0 if float(frames[i].get("slice", 1.0) or 0.0) > 0 else 0.0  # (what reach_of takes without a number)
+
+    def put(i, cid, w):
+        if w != there(i):
+            frames[i]["cutq"][cid] = [*frames[i]["cutq"][cid][:2], round(w, 5)]
     for i, f in enumerate(frames):
-        if f.get("cutq") and both & set(f["cutq"]):
-            runs.setdefault(f.get("part"), []).append(i)
+        if any(c in both and (i, c) not in rest for c in f.get("cutq") or {}):
+            runs.setdefault(run_of.get(f.get("part")), []).append(i)
     for idx in runs.values():
         v = [float(frames[i].get("slice", 1.0) or 0.0) for i in idx]; top = max(v)
         for i, x in zip(idx, v):
             w = 0.0 if top <= 0 else x / top if v[-1] <= 0 else 1.0
-            if w != (1.0 if x > 0 else 0.0):
-                frames[i]["cutq"] = {c: [*q, round(w, 5)] if c in both else q for c, q in frames[i]["cutq"].items()}
+            for cid in frames[i]["cutq"]:
+                if cid in both and (i, cid) not in rest:
+                    put(i, cid, w)
+    for (i, cid), b in rest.items():
+        if cid in both:
+            q = frames[b]["cutq"][cid]; put(i, cid, q[2] if len(q) > 2 else there(b))
 
 
 MOVES = {"box": ("grow", "close", "custom"), "plane": ("sweep", "custom"), "slab": ("grow", "sweep", "custom"),
@@ -346,8 +371,8 @@ def box_faces(cut, grid):
 
 def on_gpu(cut):
     """A cut drawn by tightening the clip box planes: a box keeping its inside, or a plane along X, Y or Z (not one
-    limited to a box of its own, "within", 10.3)."""
-    if cut.get("within"):
+    limited to a box of its own, "within", 10.3, or one that slice_place.frame_cuts gives to the processor)."""
+    if cut.get("within") or cut.get("by_processor"):
         return False
     if cut["shape"] == "box":
         return cut.get("keep", "inside") == "inside" and box_turn(cut) is None
@@ -539,14 +564,14 @@ def bin_cuts(spec, r, grid=None):
     rescale_cuts(spec, lambda p: [float(v) * r for v in p], lambda d: float(d) * r, lambda v, a: v * r, grid)
 
 
-def rescale_cuts(spec, to_point, to_length, to_index, grid=None):
+def rescale_cuts(spec, to_point, to_length, to_index, grid=None, to_range=None):
     """Cuts moved with the rest of the settings (parts.rescale_spec)."""
     top = None if grid is None else {"x": grid[2] - 1, "y": grid[1] - 1, "z": grid[0] - 1}
     for c, _own in _with_starts(spec):
         for b in (c.get("box") or {}, c.get("within") or {}):
             for a in "xyz":
                 if b.get(a):
-                    b[a] = [int(round(to_index(v, a))) for v in b[a]]
+                    b[a] = [int(round(to_index(v, a))) for v in b[a]] if to_range is None else to_range(b[a][0], b[a][1], a)
                     if top:
                         b[a] = [max(0, min(top[a], v)) for v in b[a]]
         pl = c.get("plane")

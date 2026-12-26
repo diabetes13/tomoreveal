@@ -13,6 +13,7 @@ from tomoreveal.volumes import load_volume, surface, write_mrc
 
 
 def test_mrc_read_once_and_read_only(tmp_path):
+    pytest.importorskip("resource", reason="measures memory with the resource module (Linux, macOS)")
     a = np.random.default_rng(0).normal(size=(40, 300, 300)).astype(np.float32)
     p = str(tmp_path / "t.mrc"); write_mrc(p, a, 10.0)
     code = ("import resource, sys; from tomoreveal.volumes import load_volume; r0 = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss;"

@@ -3,8 +3,9 @@ Parts are always found by their id, never by their position in the list."""
 import copy
 
 from .common import UserError
+from .part_copies import came_from, closeup_each, joined  # noqa: F401
 from .parts import span_of
-from .storyboard import build_plan, main_range, make_target, merge_settings, migrate_spec, new_id, target_items
+from .storyboard import build_plan, main_range, merge_settings, migrate_spec, new_id
 
 
 def _index(spec, part_id):
@@ -73,28 +74,44 @@ def locked_things(spec):
 
 def locked_changes(old, new):
     """The things locked both before and after an edit whose settings differ, or that are gone, in the order found:
-    [("part" | "ann" | "label", id)]. Locking or unlocking something is not a change of a locked thing."""
+    [("part" | "ann" | "label" | "speed" (of a part, through its group), id)]. Locking or unlocking something is not a
+    change of a locked thing."""
     before, after = locked_things(old), locked_things(new)
     ids_new = {("part", p["id"]) for p in new.get("shots") or []} | {("ann", a["id"]) for a in new.get("annotations") or []}
     out = []
     both = {f"model:{m['id']}#1" for m in old.get("models") or [] if isinstance(m, dict)} & \
         {f"model:{m['id']}#1" for m in new.get("models") or [] if isinstance(m, dict)}
 
-    def plain(k, v):  # (2026-12-16: a new model is hidden in every part, locked ones too; a removed one leaves them)
+    def plain(k, v, spec):  # (2026-12-16: a new model is hidden in every part, locked ones too; a removed one leaves them)
         if k[0] != "part":
             return v
-        for name in ("each", "chains_hidden", "chains_go", "assemble", "chain_look"):
+        if v.get("model_place"):  # (where each model is, not how it is written: W-06, a follower gets its leader's place)
+            from .model_steps import where_in
+            v = {**v, "model_place": where_in(spec, v)}
+        for name in ("each", "chains_hidden", "chains_go", "assemble", "chain_look", "model_place"):
             if isinstance(v.get(name), dict):
                 d = {key: x for key, x in v[name].items() if not str(key).startswith("model:") or key in both}
                 v = {**v, name: d} if d else {a: b for a, b in v.items() if a != name}
         return v
     for k, v in before.items():
         if k in after:
-            if plain(k, after[k]) != plain(k, v):
+            if after[k] != v and plain(k, after[k], new) != plain(k, v, old):
                 out.append(k)
         elif k[0] != "label" and k not in ids_new:  # deleted (still locked when it went)
             out.append(k)
-    return out
+    from .groups import speeds_of
+    was, now = speeds_of(old), speeds_of(new)  # (W-13: a group's speed is not written in its parts)
+    return out + [("speed", i) for k, i in before if k == "part" and (k, i) in after and was.get(i, 1.0) != now.get(i, 1.0)]
+
+
+def locked_share(spec):
+    """What each locked part has of the movie's cuts and groups: {id: (the cuts drawn in it, its speed)}. Their lists of
+    parts are left out: a copy of another part adds its name there (S-3), which changes nothing in a locked part."""
+    from .cuts import cuts_of, on_in
+    from .groups import speed_of
+    on = {p.get("id"): on_in(spec, p) for p in spec.get("shots") or [] if part_locked(p)}
+    return {pid: ([{k: v for k, v in c.items() if k != "only_in"} for c in cuts_of(spec) if c["id"] in ids], speed_of(spec, pid))
+            for pid, ids in on.items()}
 
 
 def put_back(old, new, changes):
@@ -107,6 +124,9 @@ def put_back(old, new, changes):
             if ident in STYLE_SHOW:  # (the legend and slice number are switched on and off in the style)
                 new.setdefault("style", {})[STYLE_SHOW[ident]] = bool(was.get("show"))
             continue
+        if kind == "speed":
+            from .groups import put_back as groups_back
+            groups_back(old, new, ident); continue
         key = "shots" if kind == "part" else "annotations"
         src = [x for x in old.get(key) or [] if x["id"] == ident][0]; dst = new.setdefault(key, [])
         cur = next((x for x in dst if x["id"] == ident), None)
@@ -131,7 +151,7 @@ def keep_locked(current, snap):
 
 
 def what_is(spec, kind, ident):
-    if kind == "part":
+    if kind in ("part", "speed"):
         ids = [p["id"] for p in spec.get("shots") or []]
         return f"Part {ids.index(ident) + 1}" if ident in ids else "That part"
     if kind == "label":
@@ -146,6 +166,8 @@ def what_is(spec, kind, ident):
 
 def locked_message(spec, kind, ident):
     who = what_is(spec, kind, ident)
+    if kind == "speed":
+        return f"{who} is locked, and this would change its speed. Click its padlock to change it."
     if who.startswith("Part") or who == "That part":
         return f"{who} is locked. Click its padlock to change it."
     return f"{who} is locked. Right-click it and choose Unlock to change it."
@@ -212,7 +234,7 @@ def remove_part(spec, part_id):
 def duplicate_part(spec, part_id):
     i = _index(spec, part_id)
     p = copy.deepcopy(spec["shots"][i]); p["id"] = new_id(); p.pop("lock", None); p.pop("split_from", None)  # the copy can be changed
-    spec["shots"].insert(i + 1, p)
+    spec["shots"].insert(i + 1, p); came_from(spec, spec["shots"][i], [p], "duplicate")
     return spec
 
 
@@ -258,7 +280,7 @@ def split_part(spec, ds, part_id, frame):
     sg = next(sg for sg in plan.segments if sg["part"] == part_id and sg["phase"] == "main")
     m = max(1, round(plan.fps * max(0.1, secs)))  # its own frames: transitions may overlap its start (skip) or end
     j = frame - start + sg.get("skip", 0)
-    from .groups import replaced, speed_of
+    from .groups import speed_of
     speed = speed_of(spec, part_id)
     if abs(speed - 1.0) > 1e-9:  # 2026-12-23: in a faster or slower group the plan's frames are not the part's own
         if m < 2:
@@ -268,8 +290,7 @@ def split_part(spec, ds, part_id, frame):
         from .clips import split_at
         first, second = split_at(p, j / plan.fps)
         second["id"] = new_id(); second["split_from"] = p.get("split_from") or p["id"]
-        replaced(spec, part_id, [part_id, second["id"]])
-        spec["shots"][i:i + 1] = [first, second]
+        came_from(spec, p, [second], "split"); spec["shots"][i:i + 1] = [first, second]
         _split_annotations(spec, part_id, second["id"], plan.frames[frame].get("tp"))
         return spec
     first, second = copy.deepcopy(p), copy.deepcopy(p)
@@ -293,8 +314,7 @@ def split_part(spec, ds, part_id, frame):
         if n1 < least or n2 < least:
             raise UserError("Too close to the end of the part to split it there. Move the playhead a little further in.")
         first["seconds"] = n1 / plan.fps; second["seconds"] = n2 / plan.fps
-    replaced(spec, part_id, [part_id, second["id"]])
-    spec["shots"][i:i + 1] = [first, second]
+    came_from(spec, p, [second], "split"); spec["shots"][i:i + 1] = [first, second]
     _split_annotations(spec, part_id, second["id"], plan.frames[frame].get("tp"))
     return spec
 
@@ -331,7 +351,7 @@ def join_parts(spec, part_id):
             p.pop("span")  # the whole part again
     if not p.get("span") and not any(x.get("split_from") == (p.get("split_from") or p["id"]) for x in spec["shots"] if x is not q):
         p.pop("split_from", None)
-    del spec["shots"][i + 1]
+    del spec["shots"][i + 1]; joined(spec, p["id"], q["id"])
     _join_annotations(spec, p["id"], q["id"], T)
     return spec
 
@@ -409,21 +429,6 @@ def _split_annotations(spec, pid, new, T):
                 b["id"] = a["id"]; out[-1] = b; continue
         out.append(b)
     spec["annotations"] = out
-
-
-def whole_structure(spec, key):
-    """Close-ups of single objects of this structure show all of it (its object numbers are about to change). Returns how
-    many there were."""
-    n = 0
-    for p in spec["shots"]:
-        tgt = p.get("target") or {}
-        if p["type"] == "focus" and tgt.get("class") == key and tgt.get("component") is not None:
-            p["target"] = {"class": key}; n += 1
-        elif p["type"] == "focus" and "items" in tgt:
-            items = target_items(tgt)
-            if any(k == key and c is not None for k, c in items):
-                p["target"] = make_target(list(dict.fromkeys((k, None if k == key else c) for k, c in items))); n += 1
-    return n
 
 
 class History:

@@ -247,9 +247,6 @@ def flip_spec(spec, shape, axes):
             sc["c"], sc["pos"] = pt(sc["c"]), pt(sc["pos"])
             if sc.get("up") is not None:
                 sc["up"] = offset(sc["up"])
-        if isinstance(p.get("model_place"), dict):  # 2026-12-17 Steps stage 2: a model's place in this part
-            from .models import flip_place
-            p["model_place"] = {k: flip_place(v, axes, shape) if isinstance(v, dict) else v for k, v in p["model_place"].items()}
         cam = p.get("camera")  # beside a path: still beside the same thing (z does not change which side is left)
         if isinstance(cam, dict) and cam.get("side") in ("left", "right") and ("x" in axes) != ("y" in axes):
             cam["side"] = "right" if cam["side"] == "left" else "left"
@@ -275,10 +272,8 @@ def flip_spec(spec, shape, axes):
     flip_cuts(spec, shape, axes)  # PLAN-3.7 10.1
     from .fills import rescale as move_fills  # PLAN-looks 10.1: points, lines, polygons, slice ranges
     move_fills(spec, pt, lambda d: d, lambda v, a: (n[a] - 1 - int(v)) if a in axes else int(v))
-    from .models import flip_place
-    for mo in spec.get("models") or []:  # PLAN-3.7 14: the place mirrored, the model turned (never mirrored)
-        if isinstance(mo, dict) and mo.get("place"):
-            mo["place"] = flip_place(mo["place"], axes, shape)
+    from .model_flips import flip_models
+    flip_models(spec, axes, shape)  # PLAN-3.7 14: the place mirrored, the model turned (never mirrored)
     c = spec.get("clip")
     if isinstance(c, dict):
         for a in axes:
@@ -289,22 +284,25 @@ def flip_spec(spec, shape, axes):
     return spec
 
 
-def bin_spec(spec, r, shape=None):
+def bin_spec(spec, r, shape=None, old=None):
     """Points, boxes, slice numbers and sizes in the settings scaled by r when the volume is shown at another size
     ("Open smaller", 3.6; r = old bin / new bin, so 0.5 going from full to half size). Like flip_spec, the settings then
-    still mean the same places. shape: the new grid (nz, ny, nx), to keep numbers inside it."""
+    still mean the same places. shape: the new grid (nz, ny, nx), to keep numbers inside it; old: the grid before.
+    A range goes to the whole voxels that hold it (grid_change.cover); points are not rounded."""
     if r == 1:
         return spec
-    rescale_spec(spec, lambda p: [float(v) * r for v in p], lambda d: float(d) * r, lambda v, a: int(v) * r, shape)
+    from .grid_change import ranger
+    rescale_spec(spec, lambda p: [float(v) * r for v in p], lambda d: float(d) * r, lambda v, a: int(v) * r, shape, ranger(r, old, shape))
     for cl in (spec.get("classes") or {}).values():  # sizes in voxels: the same objects are left out
         if isinstance(cl, dict) and cl.get("min_object_voxels"):
             cl["min_object_voxels"] = max(1, int(round(float(cl["min_object_voxels"]) * r ** 3)))
     return spec
 
 
-def rescale_spec(spec, to_point, to_length, to_index, shape=None):
+def rescale_spec(spec, to_point, to_length, to_index, shape=None, to_range=None):
     """Every position in the settings moved: to_point maps a point [x, y, z] (voxels), to_length a distance, to_index(v,
-    axis) a voxel number along "x" / "y" / "z" (rounded and kept inside `shape` here). Used by half size (bin_spec) and
+    axis) a voxel number along "x" / "y" / "z" (rounded and kept inside `shape` here), to_range(v, w, axis) both ends of a
+    range (left out: each end by itself). Used by half size (bin_spec) and
     by importing parts onto another tomogram (trparts). Directions stay as they are."""
     top = None if shape is None else {"x": shape[2] - 1, "y": shape[1] - 1, "z": shape[0] - 1}
 
@@ -314,13 +312,16 @@ def rescale_spec(spec, to_point, to_length, to_index, shape=None):
     def one(v, a):
         v = int(round(to_index(v, a)))
         return max(0, min(top[a], v)) if top else max(0, v)
+
+    def ends(v, w, a):
+        return [one(v, a), one(w, a)] if to_range is None else to_range(v, w, a)
     for a in spec.get("annotations") or []:
         for anc in [a.get("anchor"), a.get("pin")] + list(a.get("more") or []):
             if isinstance(anc, dict) and anc.get("xyz") is not None:
                 anc["xyz"] = pt(anc["xyz"])
     for v in [spec.get("view")] + [p.get("view") for p in spec.get("shots", [])]:
-        if isinstance(v, dict) and v.get("pan") is not None:
-            v["pan"] = pt(v["pan"])
+        if isinstance(v, dict) and v.get("pan") is not None:  # (M-01: a shift, so the difference of two points)
+            v["pan"] = [a - b for a, b in zip(pt(v["pan"]), pt([0.0, 0.0, 0.0]))]
         if isinstance(v, dict) and v.get("pivot") is not None:  # (free rotation)
             v["pivot"] = pt(v["pivot"])
     for p in spec.get("shots", []):
@@ -350,22 +351,27 @@ def rescale_spec(spec, to_point, to_length, to_index, shape=None):
         if p.get("type") == "path" and isinstance(cam, dict) and cam.get("distance") is not None:
             cam["distance"] = to_length(cam["distance"])  # in units of 60 voxels: the same distance in nm
         if p.get("type") == "slide":
-            for key in ("from", "to"):
-                v = p.get(key)
-                if slice_angle(p) is not None and isinstance(v, (int, float)) and not isinstance(v, bool):
-                    p[key] = to_length(v)  # (10.2.5: a distance from the middle along the plane's direction)
-                elif isinstance(v, int) and not isinstance(v, bool):
-                    p[key] = one(v, slice_axis(p))
+            nums = [k for k in ("from", "to") if isinstance(p.get(k), (int, float)) and not isinstance(p.get(k), bool)]
+            if slice_angle(p) is not None:
+                for key in nums:
+                    p[key] = to_length(p[key])  # (10.2.5: a distance from the middle along the plane's direction)
+            elif len(nums) == 2 and isinstance(p["from"], int) and isinstance(p["to"], int):
+                p["from"], p["to"] = ends(p["from"], p["to"], slice_axis(p))
+            else:
+                for key in nums:
+                    if isinstance(p[key], int):  # (the other end is "first", "last" or where the slice is)
+                        other = p.get("to" if key == "from" else "from")
+                        p[key] = ends(0, p[key], slice_axis(p))[1] if other == "first" else ends(p[key], p[key], slice_axis(p))[0]
         for rk in ("slice_region", "slice_crop"):  # 10.5
             reg = p.get(rk)
             if isinstance(reg, dict):
                 for a in ("x", "y"):
                     if reg.get(a):
-                        reg[a] = [one(v, a) for v in reg[a]]
+                        reg[a] = ends(reg[a][0], reg[a][1], a)
     from .cuts import rescale_cuts
-    rescale_cuts(spec, to_point, to_length, to_index, shape)  # PLAN-3.7 10.1
+    rescale_cuts(spec, to_point, to_length, to_index, shape, to_range)  # PLAN-3.7 10.1
     from .fills import rescale as rescale_fills
-    rescale_fills(spec, to_point, to_length, one)  # PLAN-looks 10.1
+    rescale_fills(spec, to_point, to_length, one, to_range)  # PLAN-looks 10.1
     from .models import rescale_place
     for mo in spec.get("models") or []:  # PLAN-3.7 14
         if isinstance(mo, dict) and mo.get("place"):
@@ -374,9 +380,9 @@ def rescale_spec(spec, to_point, to_length, to_index, shape=None):
     if isinstance(c, dict):
         for a in "xyz":
             if c.get(a):
-                c[a] = [one(c[a][0], a), one(c[a][1], a)]
+                c[a] = ends(c[a][0], c[a][1], a)
     if spec.get("z_range"):
-        spec["z_range"] = [one(spec["z_range"][0], "z"), one(spec["z_range"][1], "z")]
+        spec["z_range"] = ends(spec["z_range"][0], spec["z_range"][1], "z")
     styles = [(cl or {}).get("style") for cl in (spec.get("classes") or {}).values() if isinstance(cl, dict)]
     styles += [v for p in spec.get("shots") or [] if isinstance(p, dict)
                for v in (((p.get("look") or {}).get("styles") or {}).values() if isinstance(p.get("look"), dict) else ())]
@@ -715,6 +721,8 @@ def new_step(base, camera):
         v = (base or {}).get(k)
         if k == "each" and isinstance(v, dict):
             v = {s: h for s, h in v.items() if h == "hide"}  # (a close-up's glass is its own)
+        if k == "cuts" and isinstance(v, dict):
+            v = {a: b for a, b in v.items() if a != "move"}  # (E-21: the move is over, the cut stays where it is)
         if v not in (None, {}, []):
             p[k] = copy.deepcopy(v)
     return p

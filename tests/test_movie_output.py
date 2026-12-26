@@ -284,7 +284,7 @@ def test_make_movie_at_once_has_the_new_threshold(window, monkeypatch, tmp_path)
     loop = QtCore.QEventLoop(); win.load(paths=[p], features=[p]); win.worker.finished.connect(loop.quit); loop.exec(); run_for(app, 0.3)
     make_short(win); ds = win.st.ds; k = next(iter(ds.scores)); key = ds.key_of(k)
     got = drawn_with(win, monkeypatch, lambda: ds.classes[k]["threshold"])
-    win._thr_changed(key, 0.8)
+    win.threshold.moved(key, 0.8)
     make(app, win)
     assert got and set(got) == {0.8}
     run_for(app, 0.6); assert ds.classes[k]["threshold"] == 0.8 and not errs, errs
@@ -727,12 +727,12 @@ def test_a_full_disk_gets_a_plain_message(tmp_path, exc):
     import errno
     import signal
     from tomoreveal import encode
+    if exc == "SIGXFSZ" and not hasattr(signal, "SIGXFSZ"):
+        pytest.skip("needs SIGXFSZ (Linux, macOS)")
     out = str(tmp_path / "m.mp4")
     e = (OSError(errno.ENOSPC, "No space left on device") if exc == "ENOSPC" else
          encode.EncoderError("the video encoder failed: ", -signal.SIGXFSZ) if exc == "SIGXFSZ" else
          encode.EncoderError("the video encoder failed: av_interleaved_write_frame(): No space left on device", 1))
-    if exc == "SIGXFSZ" and not hasattr(signal, "SIGXFSZ"):
-        pytest.skip("no SIGXFSZ here")
     p = encode.plain_problem(e, out)
     assert isinstance(p, UserError) and str(p).startswith("The disk is full") and str(tmp_path) in str(p)
 

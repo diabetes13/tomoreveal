@@ -7,6 +7,7 @@ grows smoothly from where it was (over a step's Change takes, else about a secon
 
 Frames get "mpl" = {model key: 4 x 4 matrix (nested lists) from the movie's place to this frame's}; only when some part
 has a place of its own and the model is not at the movie's place. The renderer puts it on the model's actors."""
+import copy
 import math
 
 import numpy as np
@@ -46,6 +47,47 @@ def places_of(part):
         if isinstance(k, str) and p is not None:
             out[k] = p
     return out
+
+
+def _bare(place):
+    """A place without what it was fitted to, stands on or lies along (true of the model placed so, not of a follower)."""
+    return {k: copy.deepcopy(v) for k, v in place.items() if k not in ("fit", "on", "along")}
+
+
+def where_in(spec, part):
+    """{model key: place} of a part, as written, with the models that follow another where that one is: two parts with
+    the same answer show their models in the same places."""
+    d = dict(part.get(PLACE_KEY) or {}) if isinstance(part.get(PLACE_KEY), dict) else {}; mods = M.models_of(spec)
+    for m in mods:
+        lead = M.leader_of(mods, m)
+        if lead is not None:
+            d.pop(M.key_of(m), None); got = d.get(M.key_of(lead))
+            if isinstance(got, dict):
+                d[M.key_of(m)] = _bare(got)
+    return d
+
+
+def hand_over(spec, mid):
+    """W-06: before model `mid` goes, every model that follows it gets its place, in the movie and in every step (locked
+    ones too: nothing moves there, see edits.locked_changes); a place of its own from before it followed goes."""
+    mods = M.models_of(spec); lead = M.find(spec, mid)
+    for m in [m for m in mods if lead is not None and M.leader_of(mods, m) is lead]:
+        key, own = M.key_of(m), [(p, where_in(spec, p)) for p in spec.get("shots") or [] if isinstance(p.get(PLACE_KEY), dict)]
+        m.pop("follow")
+        for name in ("place", "mirror"):
+            m.pop(name, None)
+        if lead.get("place"):
+            m["place"] = _bare(lead["place"])
+        elif lead.get("mirror"):
+            m["mirror"] = copy.deepcopy(lead["mirror"])
+        for p, at in own:
+            d = {k: v for k, v in p[PLACE_KEY].items() if k != key}
+            if key in at:
+                d[key] = at[key]
+            if d:
+                p[PLACE_KEY] = d
+            else:
+                p.pop(PLACE_KEY)
 
 
 def movie_place(spec, key, shape):
@@ -126,3 +168,37 @@ def model_frames(spec, frames, fps, shape):
         if out:
             f["mpl"] = out
         last = out or None
+
+
+def mark_parts(spec, key, show):
+    """The model `key` in the parts with ids in `show`, left out of the others (parts that are on). True: that
+    changed something."""
+    changed = False
+    for p in spec.get("shots") or []:
+        if not p.get("on", True):
+            continue
+        each = dict(p.get("each") or {}); hide = p["id"] not in show
+        if hide == (each.get(key) == "hide"):
+            continue
+        changed = True
+        if hide:
+            each[key] = "hide"
+        else:
+            each.pop(key, None)
+        if each:
+            p["each"] = each
+        else:
+            p.pop("each", None)
+    return changed
+
+
+def models_in_new_part(spec, part, only=None):
+    """Before a new part goes in. 2026-12-16: a model left out of every part (a box marks it) stays out of a new one.
+    only: a model that shows in the new part and leaves the others."""
+    on = [p for p in spec["shots"] if p.get("on", True)]
+    for m in M.models_of(spec):
+        k = M.key_of(m)
+        if k != only and on and all((p.get("each") or {}).get(k) == "hide" for p in on) and k not in (part.get("each") or {}):
+            part["each"] = {**(part.get("each") or {}), k: "hide"}
+    if only:
+        mark_parts(spec, only, set())

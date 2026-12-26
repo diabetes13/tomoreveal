@@ -7,11 +7,13 @@ import os
 import numpy as np
 from PySide6 import QtCore as QtC, QtWidgets as QtW
 
-from . import edits
+from . import edits, model_flips
 from . import models as M
 from .gui_icons import set_icon
 from .common import UserError
 from .gui_clicks import Mode
+from .gui_model_place import on_change, position_row, rotation_row
+from .model_steps import hand_over, mark_parts
 
 
 def ask_file(win):
@@ -48,7 +50,7 @@ def add(win, path=None):
 def remove(win, mid):
     """The model goes, and with it every mention of it: its zoom-in parts, its hiding and swaps in other parts
     (2026-12-16: a zoom part kept pointing at a removed model and zoomed into nothing)."""
-    key = f"model:{mid}#1"
+    key = f"model:{mid}#1"; hand_over(win.spec, mid)
     win.spec["models"] = [m for m in M.models_of(win.spec) if m["id"] != mid]
     if not win.spec["models"]:
         win.spec.pop("models")
@@ -528,7 +530,8 @@ def follow_row(win, form, mid):
         else:
             mm["follow"] = v
             if any(x.get("follow") == mid for x in M.models_of(win.spec)):  # (a model followed by others can't follow)
-                win.say("Other models are in this one's place, so it keeps its own.", "err"); mm.pop("follow", None); return
+                win.say("Other models are in this one's place, so it keeps its own.", "err"); mm.pop("follow", None)
+                cb.setCurrentIndex(0); return
         win.editor.commit()
     cb.activated.connect(put); win._follow_cb = cb
     form.addRow("Same place as", cb)
@@ -630,7 +633,7 @@ class PlaceNew(FitModel):
             hit = None
         if hit is None or ds.pick_component(hit[0], hit[1]) is None:
             win.say("Shift-click on a structure: the object the model belongs to.", "err"); return True
-        fit_model(win, self.mid, ds.classes[hit[0]]["key"], hit[1], then=lambda: later_offer(win, self.mid, ""))
+        fit_model(win, self.mid, ds.classes[hit[0]]["key"], hit[1], done=lambda: later_offer(win, self.mid, ""))
         return False
 
 
@@ -653,34 +656,42 @@ def offer_zoom(win, mid, first):
     win.say(text.strip(), "ok", ("Zoom into it", lambda: win.editor.zoom_to_model(mid, win.editor.anchor())) if not shown else None)
 
 
-def fit_model(win, mid, structure, point, then=None):
-    """Fit model mid into the object of `structure` at `point` (grid voxels), in a thread; then one Undo step."""
+def fit_model(win, mid, structure, point, done=None):
+    """Fit model mid into the object of `structure` at `point` (grid voxels), in a thread; then one Undo step. A second
+    fit waits for the first."""
     from . import fitting as F
-    m = M.find(win.spec, mid); ds = win.st.ds; k = ds.id_of(structure) if ds is not None else None
-    if m is None or k is None:
+    if M.find(win.spec, mid) is None or win.st.ds is None or win.st.ds.id_of(structure) is None:
         return
-    if getattr(win, "_fit_thread", None) is not None:
-        win.say("A fit is already being worked out.", "err"); return
-    cid = ds.pick_component(k, point)
-    if cid is None:
-        win.say("No object there any more: click the object again (Fit into an object…).", "err"); return
-    try:
-        mf = M.read(m["path"]); mask, off = F.object_mask(ds, k, cid)
-    except UserError as exc:
-        win.say(str(exc), "err"); return
-    vox, look, name = voxel(win), m.get("look"), _structure_name(win, k)
-    win.say(f"Fitting {m.get('name') or 'the structure'} into the {name} object you clicked ...")
-    got = {}
-    done = _Done(win)
+    name = _structure_name(win, win.st.ds.id_of(structure)); held = {}
 
-    def finished():
-        win._fit_thread = None
-        if "error" in got:
-            win.say(got["error"], "err"); return
+    def gone(ds):
+        """No object of the structure at the point (any more)."""
+        k = ds.id_of(structure)
+        return k is None or ds.pick_component(k, point) is None
+
+    def prepare():
+        m, ds = M.find(win.spec, mid), win.st.ds.frozen()
+        if m is None:
+            return None
+        if gone(ds):
+            win.say("No object there any more: click the object again (Fit into an object…).", "err"); return None
+        k = ds.id_of(structure)
+        try:
+            mf = M.read(m["path"]); mask, off = F.object_mask(ds, k, ds.pick_component(k, point))
+        except UserError as exc:
+            win.say(str(exc), "err"); return None
+        vox, look = voxel(win), m.get("look"); held["path"] = m["path"]
+        return lambda cancelled: F.fit_into(mf, look, mask, off, vox, point=point)
+
+    def then(res):
+        if isinstance(res, Exception):
+            win.say(str(res) if isinstance(res, UserError) else f"The structure could not be fitted: {res}", "err"); return
         mm = M.find(win.spec, mid)
-        if mm is None or not got["res"]["fits"]:
+        if mm is None or mm["path"] != held["path"] or not res["fits"]:
             return
-        res = got["res"]; best = res["fits"][0]
+        if gone(win.st.ds):
+            win.say(f"The fit was not added: the {name} object is not there any more.", "err"); return
+        best = res["fits"][0]
         mm["place"] = dict(centre=best["centre"], rot=best["rot"],
                            fit=dict(structure=structure, point=[round(float(v), 3) for v in point], name=name,
                                     fits=res["fits"], chosen=0, note=res["note"], lengths=res["lengths"],
@@ -688,21 +699,10 @@ def fit_model(win, mid, structure, point, then=None):
         win.editor.commit()
         win.say(f"Fitted into {name}: {score_words(best, res.get('near'))}." + (f" {res['note']}" if res["note"] else "")
                 + " Its settings have the other good fits, End for end, and moving it by hand.", "ok")
-        if then is not None:
-            then()
-    done.finished.connect(finished)
-
-    def run():
-        try:
-            got["res"] = F.fit_into(mf, look, mask, off, vox, point=point)
-        except UserError as exc:
-            got["error"] = str(exc)
-        except Exception as exc:  # noqa: BLE001
-            got["error"] = f"The structure could not be fitted: {exc}"
-        finally:
-            done.finished.emit()
-    import threading
-    win._fit_thread = threading.Thread(target=run, daemon=True); win._fit_thread.start()
+        if done is not None:
+            done()
+    win.background.ask("fit", prepare, then, said="The fit", stops=False, names=(structure,),
+                       line=f"Fitting {M.find(win.spec, mid).get('name') or 'the structure'} into the {name} object you clicked ...")
 
 
 def score_of(f, near):
@@ -725,10 +725,9 @@ def fit_rows(win, form, mid, place):
     fits = fit.get("fits") or []; ch = int(fit.get("chosen", 0) or 0)
     txt = f"Fitted into {fit.get('name') or 'the object'}" + (f": {score_words(fits[ch], fit.get('near'))}."
                                                              if ch < len(fits) else ".")
-    if fit.get("note"):
-        txt += " " + fit["note"]
-    if fit.get("moved"):
-        txt += " Moved by hand since."
+    txt += (f" {fit['note']}" if fit.get("note") else "") + (" Moved by hand since." if fit.get("moved") else "")
+    if place.get("mirror"):  # (P-16: the volume was flipped since)
+        txt = model_flips.mirrored_note((M.find(win.spec, mid) or {}).get("name") or "the model")
     info = QtW.QLabel(txt); info.setWordWrap(True); info.setStyleSheet("color: palette(placeholder-text)")
     form.addRow("", info)
 
@@ -821,23 +820,6 @@ class ModelsBox(QtW.QWidget):
 
 
 # ---- the Model rows of a model's settings (Structures step)
-
-def _angles(place):
-    """(X, Y, Z) degrees of a place's rotation (R = Rz Ry Rx)."""
-    R = M.rot_of(place)
-    y = float(np.degrees(np.arcsin(-np.clip(R[2, 0], -1, 1))))
-    if abs(R[2, 0]) < 0.9999:
-        x = float(np.degrees(np.arctan2(R[2, 1], R[2, 2]))); z = float(np.degrees(np.arctan2(R[1, 0], R[0, 0])))
-    else:
-        x = float(np.degrees(np.arctan2(-R[1, 2], R[1, 1]))); z = 0.0
-    return x, y, z
-
-
-def _from_angles(x, y, z):
-    from . import orient
-    R = orient.rotation("z", z) @ orient.rotation("y", y) @ orient.rotation("x", x)
-    return [round(float(v), 6) for v in orient.from_matrix(R)]
-
 
 def model_rows(win, form, key):
     """The Model section of a model's settings: draw as, resolution or contour, colours, place, position, rotation."""
@@ -991,7 +973,7 @@ def model_rows(win, form, key):
         ax.activated.connect(lambda j: restand(axis=ax.itemData(j)))
         spin = QtW.QDoubleSpinBox(); spin.setRange(-180, 180); spin.setDecimals(0); spin.setSingleStep(15); spin.setSuffix(" °"); spin.setPrefix("turn ")
         spin.setValue(float(on.get("spin", 0.0))); spin.setToolTip("Turn the model about the axis it stands on")
-        spin.editingFinished.connect(lambda: restand(spin=float(spin.value())))
+        on_change(spin, lambda v: restand(spin=float(v))); win._model_stand_turn = spin
         along = QtW.QPushButton("Lay along a filament…")
         along.setToolTip("Click a filament (or any long structure): the model's longest direction lies along it there, its "
                          "middle on the filament's middle line. Turn it with Rotation or Turn with the mouse afterwards.")
@@ -1003,22 +985,7 @@ def model_rows(win, form, key):
         form.addRow("Place", flow_row(put, fitb, along))
         fit_rows(win, form, mid, place)
         form.addRow("", flow_row(click, ax, spin))
-        c = place.get("centre") or [0.0, 0.0, 0.0]
-        pos = []
-        for i, n in enumerate("xyz"):
-            s = QtW.QDoubleSpinBox(); s.setRange(-100000, 100000); s.setDecimals(1); s.setPrefix(f"{n} "); s.setValue(float(c[i]))
-            s.setToolTip(f"Where the model's middle is, along {n.upper()} (voxels of the volume as shown)"); pos.append(s)
-
-        def moved():
-            mm = M.find(win.spec, mid)
-            if mm is not None:
-                p = M.put_at([s.value() for s in pos], mm.get("place"))
-                if p.get("fit"):
-                    p["fit"] = {**p["fit"], "moved": True}
-                put_place(p)
-        for s in pos:
-            s.editingFinished.connect(moved)
-        form.addRow("Position", flow_row(*pos))
+        pos = position_row(win, form, mid, place, put_place)
         size = QtW.QDoubleSpinBox(); size.setRange(M.SCALE_MIN, M.SCALE_MAX); size.setDecimals(2); size.setSingleStep(0.1)
         size.setSuffix(" × its real size"); size.setValue(M.scale_of(place)); win._model_size = size
         size.setToolTip("How big the model is drawn: 1 = its real size in the tomogram's scale. Also: drag a corner of "
@@ -1035,34 +1002,18 @@ def model_rows(win, form, key):
             if p.get("centre") is None:
                 p["centre"] = [s.value() for s in pos]
             put_place(p)
-        size.editingFinished.connect(resized)
+        on_change(size, lambda _v: resized())
         real = QtW.QPushButton("Real size"); real.setEnabled(abs(M.scale_of(place) - 1.0) > 1e-6)
         real.setToolTip("Back to the model's real size (1 ×)")
         real.clicked.connect(lambda _=False: (size.setValue(1.0), resized()))
         form.addRow("Size", flow_row(size, real))
         clip_row(win, form, mid)
-        ang = _angles(place); rot = []
-        for i, n in enumerate("XYZ"):
-            s = QtW.QDoubleSpinBox(); s.setRange(-180, 180); s.setDecimals(0); s.setSingleStep(15); s.setPrefix(f"{n} "); s.setSuffix(" °")
-            s.setValue(round(ang[i])); s.setToolTip(f"The model's rotation about the volume's {n} axis"); rot.append(s)
-
-        def turned():
-            mm = M.find(win.spec, mid)
-            if mm is not None:
-                p = dict(mm.get("place") or {}); p["rot"] = _from_angles(*[s.value() for s in rot]); p.pop("on", None)
-                if p.get("fit"):
-                    p["fit"] = {**p["fit"], "moved": True}
-                if p.get("centre") is None:
-                    p["centre"] = [s.value() for s in pos]
-                put_place(p)
-        for s in rot:
-            s.editingFinished.connect(turned)
         mouse = QtW.QPushButton("Turn with the mouse"); mouse.setCheckable(True)
         mouse.setChecked(getattr(win, "model_turn", None) == mid)
         mouse.setToolTip("While this is on, a left drag on the picture turns the model itself (not the view), about its "
                          "middle, as in ChimeraX. Right drag and the wheel still move the view. Esc or a second click ends it.")
         mouse.toggled.connect(lambda on: set_mouse_turn(win, mid if on else None)); win._model_turn_btn = mouse
-        form.addRow("Rotation", flow_row(*rot))
+        rotation_row(win, form, mid, place, put_place, pos)
         by = QtW.QDoubleSpinBox(); by.setRange(-180, 180); by.setDecimals(0); by.setSingleStep(15); by.setValue(90.0)
         by.setSuffix(" °"); by.setToolTip("How far one press turns the model about its own long axis")
         own = QtW.QPushButton("Turn about its own axis")
@@ -1077,20 +1028,13 @@ def model_rows(win, form, key):
                 except (M.UserError, OSError) as exc:
                     win.say(f"The model could not be turned: {exc}", "err")
         own.clicked.connect(lambda _=False: own_turn()); win._own_turn_btn = own; win._own_turn_by = by
-        spin = QtW.QPushButton("Spin it in this part")
-        spin.setToolTip("The selected part spins the model once about its own long axis (change the move in the "
+        spin_b = QtW.QPushButton("Spin it in this part")
+        spin_b.setToolTip("The selected part spins the model once about its own long axis (change the move in the "
                         "part's settings: turn, rock, how many turns)")
 
-        def own_spin():  # 2026-12-19: the part's object move, about the model's own axis
-            from . import objects as ob
-            pid = win.selected_part; part = win.parts_panel.part(pid) if pid else None
-            if part is None or part.get("type") in ("card", "clip"):
-                win.say("Select the part that should spin the model first (on the timeline).", "err")
-                return
-            win.parts_panel.set(pid, "object_move", ob.new_move([(key, None)], kind="spin", axis="own"), rebuild=True)
-            win.say("This part now spins the model about its own axis. Its settings say how.", "ok")
-        spin.clicked.connect(lambda _=False: own_spin()); win._own_spin_btn = spin
-        form.addRow("Own axis", flow_row(own, by)); form.addRow("", spin); form.addRow("", mouse)
+        from .gui_objects import spin_model
+        spin_b.clicked.connect(lambda _=False: spin_model(win, key)); win._own_spin_btn = spin_b
+        form.addRow("Own axis", flow_row(own, by)); form.addRow("", spin_b); form.addRow("", mouse)
     form.addRow(PartsChecks(win, key))  # 3.13: only some parts of the movie (2026-12-13: a list you can see)
     marker_row(win, form, mid)  # 2026-12-15
     rm = QtW.QPushButton("Remove model"); rm.setToolTip("Remove this model from the project (the file is not touched)")
@@ -1257,23 +1201,7 @@ def words(spec, key):
 
 def set_parts(win, key, show):
     """The model in the parts with ids in `show` and left out of the others: one Undo step."""
-    changed = False
-    for p in win.spec.get("shots") or []:
-        if not p.get("on", True):
-            continue
-        each = dict(p.get("each") or {}); hide = p["id"] not in show
-        if hide == (each.get(key) == "hide"):
-            continue
-        changed = True
-        if hide:
-            each[key] = "hide"
-        else:
-            each.pop(key, None)
-        if each:
-            p["each"] = each
-        else:
-            p.pop("each", None)
-    if changed:
+    if mark_parts(win.spec, key, show):
         win.editor.commit()
 
 
@@ -1378,31 +1306,51 @@ def show_everywhere(win, key):
 
 # ---- 2026-12-13: close-up meshes made in a thread, and turning a model with the mouse
 
-class _Done(QtC.QObject):
-    finished = QtC.Signal()
-
-
 def make_details(win):
-    """Make the close-up meshes the last picture asked for (ren.model_pending) in a thread, then draw again."""
-    ren = win.st.ren
-    if ren is None or not getattr(ren, "model_pending", None) or getattr(win, "_detail_thread", None) is not None:
+    """Make the close-up meshes the last picture asked for (ren.model_pending) in a thread, then draw again. One that can't
+    be made is remembered with its reason (ren.model_failed): it is said once, and tried again only when its file or its
+    settings have changed."""
+    ren, bg = win.st.ren, win.background
+    if ren is None or not getattr(ren, "model_pending", None) or bg.busy("detail"):
         return
-    jobs = list(ren.model_pending.values()); ren.model_pending = {}
     from . import model_detail as D
-    done = _Done(win); done.finished.connect(lambda: (setattr(win, "_detail_thread", None), win.schedule(0)))
-    win.say("Making the model's close-up view ...")
+    jobs = []
 
-    def run():
-        try:
+    def prepare():
+        r = win.st.ren; jobs.extend(getattr(r, "model_pending", None) and r.model_pending.values() or [])
+        if not jobs:
+            return None
+        r.model_pending = {}
+
+        def work(cancelled):
+            failed = []
             for m, vox, how in jobs:
+                if cancelled():
+                    break
+                key = D.asked_key(m, vox, how)
                 try:
                     D.detail(m, vox, how)
-                except Exception as exc:  # noqa: BLE001 (the far view stays; the reason goes to the log)
+                except Exception as exc:  # noqa: BLE001 (the far view stays; the reason also goes to the log)
                     print(f"  note: the close-up of {m.get('name')} could not be made: {type(exc).__name__}: {exc}", flush=True)
-        finally:
-            done.finished.emit()
-    import threading
-    win._detail_thread = threading.Thread(target=run, daemon=True); win._detail_thread.start()
+                    failed.append((key, m, _why(exc)))
+            return failed
+        return work
+
+    def then(failed):
+        r = win.st.ren
+        for key, m, why in failed if isinstance(failed, list) and r is not None else ():
+            said = {(p, w) for p, w in r.model_failed.values()}; r.model_failed[key] = (m["path"], why)
+            if (m["path"], why) not in said:
+                win.say(f"The close-up view of {m.get('name') or 'the model'} could not be made: {why}. Its usual view is shown.", "err")
+        win.schedule(0)
+    bg.ask("detail", prepare, then, line="Making the model's close-up view ...", stops=False)
+
+
+def _why(exc):
+    """A failure in a few words, without a full stop."""
+    if isinstance(exc, FileNotFoundError):
+        return "its file is not there"
+    return (str(exc) or type(exc).__name__).rstrip(".")
 
 
 def set_mouse_turn(win, mid):

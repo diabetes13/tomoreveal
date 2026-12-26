@@ -97,3 +97,19 @@ def test_the_menu_writes_the_files(window, tmp_path, monkeypatch):
     monkeypatch.setattr(gcx, "ask_folder", lambda w, start: None)
     assert gcx.continue_in(win, pid) is None
     assert not errs, errs
+
+
+def a_map(tmp_path):
+    import mrcfile
+    z, y, x = np.mgrid[:20, :20, :20]; p = str(tmp_path / "m.mrc")
+    with mrcfile.new(p) as f:
+        f.set_data(np.exp(-((z - 10) ** 2 + (y - 10) ** 2 + (x - 10) ** 2) / 30.0).astype(np.float32)); f.voxel_size = 4.0
+    return p
+
+
+def test_a_map_goes_to_chimerax_with_its_contour_and_colour(tmp_path):
+    m = M.new_model(a_map(tmp_path)); m["look"]["contour"] = 0.25
+    assert CX._form_commands(2, m, "#ff8800") == ["volume #2 style surface level 0.25 color #ff8800"]
+    m["look"]["contour"] = None; got = CX._form_commands(1, m, None)
+    assert got == [f"volume #1 style surface level {M.default_contour(M.read(m['path'])):.6g}"]
+    os.remove(m["path"]); assert CX._form_commands(1, m, "#ff8800") == ["color #1 #ff8800"]

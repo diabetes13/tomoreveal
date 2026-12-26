@@ -13,6 +13,7 @@ Progress and cancel come from the caller's thread (watch()), so code deep down (
 arguments: the window's worker thread sets them around its job.
 """
 import contextlib
+import gc
 import math
 import multiprocessing as mp
 import os
@@ -105,6 +106,42 @@ def _watching():
 
 # ---------------------------------------------------------------- the helper process
 
+def _sheet(job, conn):
+    """One job in the helper: the answer to send. Everything that holds the mask's file open ends with this function
+    (M-02: Windows can't remove a file that is open)."""
+    from . import flat_membrane as fm
+    mask = np.load(job["mask"], mmap_mode="r")
+    if job.get("limit") and sys.platform != "win32":  # tests: a small memory limit, set after the imports
+        import resource
+        resource.setrlimit(resource.RLIMIT_AS, (int(job["limit"]), int(job["limit"])))
+    if job.get("sleep"):  # tests: a job that lasts, to be cancelled or killed
+        time.sleep(float(job["sleep"]))
+
+    def mark(name, i=None, n=None):
+        conn.send(("progress", name, i, n))
+    off, shape, flat = job["off"], job["full_shape"], dict(job["flat"])
+    if job.get("half"):  # every second voxel (a voxel of the half grid is set when any of its 8 is)
+        m = np.asarray(mask)
+        m = np.pad(m, [(0, s % 2) for s in m.shape])
+        m = m.reshape(m.shape[0] // 2, 2, m.shape[1] // 2, 2, m.shape[2] // 2, 2).any(axis=(1, 3, 5))
+        off = [o / 2.0 for o in off]; shape = None if shape is None else [math.ceil(s / 2) for s in shape]
+        if flat.get("thickness"):
+            flat["thickness"] = float(flat["thickness"]) / 2.0
+        if flat.get("gaps"):  # gaps and the smallest piece are in full voxels too
+            flat["gaps"] = max(1, int(round(int(flat["gaps"]) / 2.0)))
+        mask = m
+    pd = fm.flat_surface(np.asarray(mask), off, shape, flat, job["smooth"], job["step"], info={}, mark=mark,
+                         min_piece=max(1, fm.MIN_PIECE // 8) if job.get("half") else fm.MIN_PIECE)
+    if pd is None:
+        return ("none",)
+    pts = np.asarray(pd.points, np.float32)
+    fd = {k: np.array(pd.field_data[k]) for k in pd.field_data.keys()}
+    if job.get("half"):
+        pts = pts * 2.0 + 0.5
+        fd = {k: (v * 2.0 if k in ("thickness", "measured") else v) for k, v in fd.items()}
+    return ("done", pts, np.asarray(pd.faces), np.asarray(pd.point_data["Normals"], np.float32), fd)
+
+
 def _child(conn):
     """The helper's loop: one job at a time; None ends it."""
     if sys.platform.startswith("linux"):
@@ -113,7 +150,7 @@ def _child(conn):
                 f.write("1000")
         except OSError:
             pass
-    from . import flat_membrane as fm
+    from . import flat_membrane  # noqa: F401
     import mmap  # noqa: F401 (loaded now: under a memory limit even loading a module can fail)
     from scipy import ndimage, spatial  # noqa: F401
     from skimage import measure  # noqa: F401
@@ -126,45 +163,22 @@ def _child(conn):
         if job is None:
             return
         try:
-            mask = np.load(job["mask"], mmap_mode="r")
-            if job.get("limit") and sys.platform != "win32":  # tests: a small memory limit, set after the imports
-                import resource
-                resource.setrlimit(resource.RLIMIT_AS, (int(job["limit"]), int(job["limit"])))
-            if job.get("sleep"):  # tests: a job that lasts, to be cancelled or killed
-                time.sleep(float(job["sleep"]))
-
-            def mark(name, i=None, n=None):
-                conn.send(("progress", name, i, n))
-            off, shape, flat = job["off"], job["full_shape"], dict(job["flat"])
-            if job.get("half"):  # every second voxel (a voxel of the half grid is set when any of its 8 is)
-                m = np.asarray(mask)
-                m = np.pad(m, [(0, s % 2) for s in m.shape])
-                m = m.reshape(m.shape[0] // 2, 2, m.shape[1] // 2, 2, m.shape[2] // 2, 2).any(axis=(1, 3, 5))
-                off = [o / 2.0 for o in off]; shape = None if shape is None else [math.ceil(s / 2) for s in shape]
-                if flat.get("thickness"):
-                    flat["thickness"] = float(flat["thickness"]) / 2.0
-                if flat.get("gaps"):  # gaps and the smallest piece are in full voxels too
-                    flat["gaps"] = max(1, int(round(int(flat["gaps"]) / 2.0)))
-                mask = m
-            info = {}
-            pd = fm.flat_surface(np.asarray(mask), off, shape, flat, job["smooth"], job["step"], info=info, mark=mark,
-                                 min_piece=max(1, fm.MIN_PIECE // 8) if job.get("half") else fm.MIN_PIECE)
-            if pd is None:
-                conn.send(("none",)); continue
-            pts = np.asarray(pd.points, np.float32)
-            fd = {k: np.asarray(pd.field_data[k]) for k in pd.field_data.keys()}
-            if job.get("half"):
-                pts = pts * 2.0 + 0.5
-                fd = {k: (v * 2.0 if k in ("thickness", "measured") else v) for k, v in fd.items()}
-            conn.send(("done", pts, np.asarray(pd.faces), np.asarray(pd.point_data["Normals"], np.float32), fd))
+            answer = _sheet(job, conn)
         except MemoryError:
-            conn.send(("error", "memory", ""))
+            answer = ("error", "memory", "")
         except Exception as exc:  # a bug: the message goes to the log (allocation failures inside libraries: memory)
             text = str(exc).lower()
             if any(w in text for w in ("cannot allocate", "failed to map", "out of memory", "bad_alloc", "unable to allocate")):
-                conn.send(("error", "memory", "")); continue
-            import traceback
-            conn.send(("error", "bug", "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))))
+                answer = ("error", "memory", "")
+            else:
+                import traceback
+                answer = ("error", "bug", "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+        gc.collect()  # (an error can leave the file held in a circle of references)
+        try:
+            conn.send(answer)
+        except MemoryError:
+            conn.send(("error", "memory", ""))
+        answer = None
 
 
 class FlatHelper:

@@ -31,6 +31,10 @@ A split part plays a stretch of the frames of the part it came from:
   - the depth range of the depth fade is the original part's (`split_from`), so it doesn't jump at the join;
   - the slice where the original began (slides: its from / to; close-ups: the slice under the close-up) comes from the
     first half, remembered by `split_from` while the plan is built.
+- Moving cuts (`cuts.frame_cuts`, since 2026-12-26) play their stretch too (`parts.span_u`, as turning objects do). After a
+  half that stops half-way the cut stays there until the next part that moves it. Cuts limited to some parts take in the new
+  half (`part_copies.came_from`, shared by every way to make a part from another one); a painted cross-section's cut and
+  depth are shared by its halves.
 - Arrows and text: `_split_annotations` as now (copies in the second half, times shifted).
 - Motion blur takes its neighbours from the frames around it, so it is the same at the join.
 - `split_part` no longer sets `ease_end = "sudden"`.

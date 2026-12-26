@@ -74,7 +74,7 @@ def test_shift_click_fits_a_new_model_into_the_object(window, pdb, monkeypatch):
     monkeypatch.setattr(win.st.ren, "pick", lambda fx, fy: (ves, tuple(pt)))
     monkeypatch.setattr(gm.QtW.QApplication, "keyboardModifiers", staticmethod(lambda: QtCore.Qt.ShiftModifier))
     got = []
-    monkeypatch.setattr(gm, "fit_model", lambda w, m_, s_, p_, then=None: got.append((m_, s_)))
+    monkeypatch.setattr(gm, "fit_model", lambda w, m_, s_, p_, done=None: got.append((m_, s_)))
     win.clicks.click(0.5, 0.5); pump(app)
     assert got == [(mid, ds.classes[ves]["key"])] and win.clicks.mode is None
     assert not errs, errs

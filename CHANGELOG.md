@@ -10,6 +10,132 @@ part before it made for the labels (legend, scale bar and so on). Give the Hold 
 that. Movie pieces kept for reuse are made again once: balls, sticks and ribbons are rounder. Everything else draws as
 before. Projects that use steps, part groups, a model's own place or form per part, or turns about a model's own axis
 need this version or later.
+A project that is shown flipped or smaller and names single objects (a close-up of one object, for example) needs this
+version or later too: older versions refuse it, because they would show other objects. Such a project of an older version
+is converted when you open it, and shows the same objects as before. Ranges in slices (the clip box, slice ranges, cut
+boxes) can be a slice or a few longer after **Open at** half size and back: they are never cut shorter any more.
+Some pictures change because they were wrong; the list is under "Numbers and scientific statements are right" below.
+Density maps stored in another axis order are now drawn the right way round: when you open such a project, a message names
+them once, and they need to be fitted or placed again. A project with such a map needs this version or later. Projects
+that are shown flipped stay as they are; version 3.15.0 still calls a fitted model fitted while the volume is a mirror
+image. Movie pieces kept for reuse are made again once.
+Projects with a look, a background or a structure style that 3.14 does not have, or with a close-up moved sideways with the
+mouse, need this version or later: 3.14 opened them and drew something else without a word. 3.15.0 refuses them too, because
+it does not know these new names. Projects without them still open in 3.14 and 3.15.0.
+
+- **Exporting and importing parts (2026-12-26)**, the sixth and last part of the fixes from that review:
+  - **Cuts** from a parts file apply to the imported parts only; before, they cut the other parts too. Your own cuts of the
+    whole movie stay off in the imported parts. A cut that a part left behind moves stands where it stood. An imported
+    cross-section has a cut of its own. Into its own project, a part has each cut and arrow once, not twice.
+  - **Models**: only those that the exported parts show go into the file. They are hidden in the parts that were there, and
+    yours in the imported ones. Their colours, forms and places are kept in another project, and a model that follows another
+    still does. A model is never matched to a structure of the same name any more.
+  - **Single objects** (close-ups, paths, arrows): the file says how many voxels an object has and where it is. If the object
+    with that number is another one here, the part shows none, and a message asks you to choose it again; before, it could show
+    another object. Parts made with the volume flipped another way: a question comes first.
+  - **Groups**: exported parts keep the speed of their group, in a group of their own.
+  - **Relative to the clip box** no longer shifts a view that was not shifted.
+  - After **Export parts…**, a message says what is not in the file: fills, and what a part takes over from earlier ones.
+  - Older versions can read the new files, but not what is new in them: groups, the object check and the flip.
+- **The window says what it does (2026-12-26)**, the fifth part of the fixes from that review:
+  - **After Undo and Redo** the settings of a cut and of a fill show the values they have again. They kept the undone number,
+    and changing the box beside it wrote it back.
+  - **Zoom into it** (a model) is one Undo step; after one Undo the model was hidden in its own zoom-in.
+  - **Locked parts keep their speed**: a group's speed, **Group parts…** and **Ungroup** are refused when they would change the
+    speed of a locked part, and the message names the part. Before, the part changed and the message disappeared at once.
+  - **Spin it in this part**: the settings of the spin show in every part that has one, steps and slides too. If the model
+    is hidden there, or the part is locked, the button says so and changes nothing.
+  - **While a movie is made or files are read**, New, Open, Open recent, Import parts, Revert to saved and a dropped file say
+    why they can't go on; nothing happened. **View ▸ Turning** and **Turn around** are off meanwhile: they changed the
+    settings.
+  - Texts that named the Structures step for the **Cuts** list name the Movie step, where it is.
+  - **Continue in ChimeraX** gives a density map its contour level and its colour.
+  - A model file with several models (NMR) says that the first is shown. A refused **Same place as** jumps back. The methods
+    text says "an opaque slice".
+- **Models, reuse, memory and older versions (2026-12-26)**, the fourth part of the fixes from that review:
+  - **A model drawn as a tube or balls** stays one when you come close; pieces of a molecular surface appeared in it.
+    **Close up ▸ fine surface** gives the surface all over, from the share of the picture you set, whatever the size of the
+    movie. A new **Draw as** counts for the close-up at once.
+  - **Missing residues**: a tube or ribbon stops at a gap and goes on after it; it ran straight across. Modified nucleotides
+    belong to the chain. A piece of fewer than three residues has no ribbon.
+  - **Residues with two positions** in the file are drawn once, in the position with the higher occupancy; they had bonds
+    that do not exist.
+  - **The legend's chains** have the colours of the part on screen, and list the chains that are highlighted there.
+  - **Removing a model that others follow** (Same place as) leaves the others where they are, in locked steps too. The
+    methods text calls them placed, not fitted.
+  - **Position and rotation**: a click in and out of a box changes nothing (it rounded the other numbers, and a fitted model
+    counted as moved by hand). A number you type leaves the others exact. **Turn**, beside **Stand on a surface…**, works.
+  - **A structure without some of its objects** (while they spin, lift, move apart or fade) is cut at an angle like the
+    structure; it came back on the side that was cut away.
+  - **Memory**: a moving cut or slice no longer keeps a surface or a picture for every frame.
+  - **Reuse unchanged parts** and **Continue**: a changed label choice, a replaced picture on a card, or a replaced clip or
+    model file (Continue) is noticed. The movie kept the old pictures.
+  - **Clips**: on Windows the file of a clip can be moved, renamed or replaced a moment after it was shown, and a replaced
+    file shows its new pictures.
+  - A flat sheet's helper program closes its file when it ends, also after an error.
+  - Projects with such models, gaps or cuts look different: they were wrong.
+
+- **Cuts, splitting and copying (2026-12-26)**, the third part of the fixes from that review:
+  - **A split part plays exactly as before the split**: a moving cut plays its move once over the two halves (each half
+    played the whole move), a cut of that part stays on in both, and an object the part turned stays as the second half left
+    it. A part put between the halves shows the cut where the first half stopped.
+  - **Duplicate, Next step and one close-up per object** keep the cuts that are on in the part only. A duplicate and the
+    close-ups per object get the part's arrows and texts too, as copies of their own, and a duplicate of a painted
+    cross-section gets a cut of its own.
+  - **One close-up per object** from the second half of a split close-up: the camera flies to every object, and each one
+    plays the whole movement over the length of that half. It jumped from object to object.
+  - **Next step** after a part with a moving cut: the cut stays where the part left it; it played its move again.
+  - **Cuts in this part**: a cut added to a part that had its own choice of cuts was never drawn there, and the only cut of
+    the movie could not be switched off in one part. A cut that was hidden by this in an older project now shows; switch
+    it off in the part's settings if you do not want it.
+  - **A group's speed** reaches all of its parts: automatic flights, pauses and times on a camera path, and the tomogram's
+    fade. Movies with a faster group get a little shorter, with a slower group a little longer. A copy of a group's last
+    part belongs to the group.
+  - **Painted cross-sections**: the depth fade follows the cut while it moves.
+  - "This also changes locked part 2" is no longer said for a cut that the locked part does not show.
+  - Projects with a split part whose cut or object moves, or with a moving cross-section, look different: they were wrong.
+
+- **Numbers and scientific statements are right (2026-12-26)**, the second part of the fixes from that review:
+  - **Slides at an angle**: box and straight cuts and the clip box no longer move the plane that reveals the structures, and
+    nothing below the clip box is drawn. Cuts that cut the slice cut the tilted slice too. Arrows appear when the plane
+    has passed them. **Slice thickness** averages along the plane's direction (it did nothing there). Depth effects use
+    the real plane, and a scale bar "on the slice" is left out, as for slides along X and Y.
+  - **A cut stays where it is** when a model stands somewhere else in a step: the cut moved with the model.
+  - **Objects moved apart keep their colours**: sizes and other measurements stay with their object, every object has its
+    mesh lines, and dots and outlines move along.
+  - **A cut changes no measurement**: colours by distance or curvature are measured on the whole surfaces.
+  - **Curvature** of round objects read 13 to 18 % too high; it is within 5 % now. Colours by curvature shift a little.
+  - **Density maps in another axis order** (the header says which) were drawn mirrored or turned; they are put in X, Y, Z
+    order. A tomogram stored in another order is shown as it is, with a warning.
+  - **Continue in ChimeraX…** uses the voxel size you typed, asks for one when there is none, and puts a model that was
+    never placed where TomoReveal draws it.
+  - **Flipping the volume** keeps a model in its object, standing or lying as before, and flipping back is exact. While the
+    volume is a mirror image, a model that was fitted counts as placed, and a message says to fit it again.
+  - **The methods text** says when a model was fitted (and moved by hand afterwards), when it is not to scale in some parts
+    or through the model it follows, and which other forms it takes; it no longer lists models among the surfaces made from
+    the segmentation, gives no nanometres without a voxel size, and gives clip times with pauses and flights.
+
+- **No work is lost (2026-12-25)**, the first part of the fixes from the review of 2026-12-23:
+  - **Objects keep their number.** A close-up, camera path, move, arrow or fill of one object stays with that object through
+    flips, half and quarter size, and files switched off and on. Chosen objects in a fill stay chosen. An object that is
+    too small at half size is named in a message and is back at full size; a part with several objects goes on with the
+    others.
+  - **A new threshold** (easymode and Ais structures) keeps the objects too: a close-up of one object no longer goes back to
+    the whole structure. The value takes effect when the slider rests, as one Undo step, and going back to the old value
+    gives the old objects. A message names what is gone or has become one object. While a locked part or arrow names an
+    object of the structure, the threshold can't be changed.
+  - **Fills, fits and zoom-in meshes** are made one after the other in the background. A second fill or fit waits for the first
+    instead of being dropped; a result never lands in another project or in data that were flipped meanwhile, and a message
+    says when one was not added. **Cancel** stops only the fills that are being made; stopped fills say so, and can be made
+    later.
+  - **Open at** half size keeps the clip box, slice ranges, cuts and shifted views; it reset them.
+  - **A tomogram of another size**: the same one binned scales places, ranges, object sizes and a typed voxel size along;
+    with any other size a message says what was reset and what to check.
+  - **A data file you skip** when you open a project stays in the project and comes back with it. **Remove from project**, a
+    new button beside **Skip**, forgets the file.
+  - Messages about something lost stay readable while a progress line shows beside them.
+  - Saving a picture or taking a photo while a movie is made gives a message instead of an error, and closing the window
+    during a fit or a fill ends cleanly.
 
 - **Fixes from the review (2026-12-23)**, all in what is new since 3.15.0 unless said otherwise:
   - Groups: **Split** cuts at the playhead in a faster or slower group, both pieces stay in the group and the join no

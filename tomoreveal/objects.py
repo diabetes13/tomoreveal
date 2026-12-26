@@ -147,7 +147,7 @@ def frame_moves(spec, ds, frames):
     from .parts import span_u
     if not moves:
         return
-    where = {}
+    where, resting = {}, set()  # resting: the frames in which an object stays as an earlier part left it
     for i, f in enumerate(frames):
         where.setdefault(f.get("part"), []).append(i)
     for pid, om in moves:
@@ -190,10 +190,11 @@ def frame_moves(spec, ds, frames):
             keys = {(k, comp) for k, comp in om["items"]}
             for i in range(idx[-1] + 1, len(frames)):
                 o = frames[i].get("om")
-                if o is not None and keys & {(k, comp) for k, comp in o["items"]}:
+                same = o is not None and keys & {(k, comp) for k, comp in o["items"]}
+                if same and i not in resting:
                     break
-                if o is None:
-                    put(i, u1)
+                if o is None or same:  # (E-29: also where an earlier part had left it)
+                    put(i, u1); resting.add(i)
 
 
 def moved_point(s, anc, xyz):

@@ -37,6 +37,8 @@ class FillFaces:
         hit = cache.get(key)
         if hit is not None and hit[0] is self.ds.classes:
             return hit[1]
+        if key in self.__dict__.setdefault("fills_stopped", set()) and getattr(self, "surface_async", False):
+            return None  # (Cancel was pressed: the preview does not ask again by itself; a movie makes it)
         if getattr(self, "fills_async", False) or getattr(self, "surface_async", False):
             pend = self.fills_pending = getattr(self, "fills_pending", {})
             pend[key] = f
@@ -49,7 +51,11 @@ class FillFaces:
         return m
 
     def put_fill(self, key, mask, why=None):
-        """Keep a fill's mask (None: it can't be made; why: the reason in words, shown in the fill's settings)."""
+        """Keep a fill's mask (None: it can't be made; why: the reason in words, shown in the fill's settings). One that
+        was cancelled is not kept as one that can't be made."""
+        stop = self.__dict__.setdefault("fills_stopped", set()); stop.discard(key)
+        if why == F.NOT_MADE:
+            stop.add(key); getattr(self, "fills_pending", {}).pop(key, None); return
         notes = self.__dict__.setdefault("fill_notes", {})
         if why:
             notes[key] = why
@@ -62,6 +68,10 @@ class FillFaces:
             cache.pop(next(iter(cache)))
         cache[key] = (self.ds.classes, mask)
         getattr(self, "fills_pending", {}).pop(key, None)
+
+    def restart_fills(self):
+        """The fills that were cancelled may be made again."""
+        self.__dict__.setdefault("fills_stopped", set()).clear()
 
     def _fill_cuts(self, spec, f):
         """The cuts of the frame being drawn that take away from fill f too (see fills.cut_by)."""
@@ -201,20 +211,22 @@ class FillFaces:
         acts = getattr(self, "fill_actors", None)
         if acts is None:
             acts = self.fill_actors = {}
-        want = {}
+        want, at = {}, {}  # (one picture object per face, not per position: P-09; at: the face shown at a position)
         fl = [f for f in F.fills_of(spec) if f.get("on", True) and f.get("in_3d", "cut") == "cut"]
         if fl:
             slice_on = show_slice and float(s.get("slice", 1.0)) >= 0.999 and not s.get("an")
             for ax, pos, side, through, own in self._face_planes(s):
+                key = (own or "slice", ax, through is not None)
                 at_slice = slice_on and ax == 2 and through is None and abs(pos - (int(s.get("k", 0)) + 0.5)) < 1e-6
                 pic = self._face_picture(spec, fl, ax, pos, side, through, grey=self._slice_grey_now() if at_slice else None, own=own)
                 if pic is not None:
+                    want.pop(at.get((ax, round(pos, 2))), None); at[ax, round(pos, 2)] = key  # (two at one place: the last)
                     if at_slice:  # on the slice's own points and right on it: drawn exactly as the slice is (a face a
                         # voxel above it was shifted against the slice's grain when seen at an angle)
                         k = int(s.get("k", 0))
-                        want[(ax, round(pos, 2))] = (ax, k + side * SLICE_LIFT, (pic, self._slice_grey_now()))
+                        want[key] = (ax, k + side * SLICE_LIFT, (pic, self._slice_grey_now()))
                         continue
-                    want[(ax, round(pos, 2))] = (ax, pos + side * FACE_LIFT, pic)
+                    want[key] = (ax, pos + side * FACE_LIFT, pic)
         for key, a in acts.items():
             if key not in want:
                 a.SetVisibility(False)

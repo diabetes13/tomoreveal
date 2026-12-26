@@ -14,10 +14,13 @@ import os
 import numpy as np
 
 from . import models as M
+from .model_steps import movie_place
+from .overlays import voxel_size
 
 STL_MOST = 1_500_000      # triangles of one structure's surface in the file at most (a lighter copy above)
 CXC = "continue.cxc"
 CLIP = "chimerax_clip.mp4"
+NO_VOXEL_SIZE = "Type the voxel size in the Data step first."
 
 
 def _affine(A, b):
@@ -73,7 +76,9 @@ def focus_objects(ds, frame, k):
 def scene_of(spec, ds, frame):
     """(grid -> scene 4 x 4, [(model settings, ModelFile, model -> scene 4 x 4, model key)]) for this frame: the first
     shown model is the scene; each model's own place in a step (frames "mpl") counts."""
-    shown = []
+    vox = voxel_size(spec, ds); shown = []  # (P-04: the size typed in the Data step wins over the file's)
+    if vox is None:
+        raise M.UserError(NO_VOXEL_SIZE)
     for m in M.models_of(spec):
         k = ds.id_of(M.key_of(m)) if hasattr(ds, "id_of") else None
         if k is None or not os.path.exists(str(m.get("path") or "")):
@@ -84,13 +89,12 @@ def scene_of(spec, ds, frame):
             mf = M.read(m["path"])
         except (M.UserError, OSError):
             continue
-        lead = M.leader_of(M.models_of(spec), m) or m
-        G = grid_to_model(mf, lead.get("place") or {}, ds.model_info[k][1] if k in getattr(ds, "model_info", {}) else ds.vox)
+        G = grid_to_model(mf, movie_place(spec, M.key_of(m), ds.shape) or {}, vox)  # (P-14: one never placed stands in the middle)
         Mm = _mpl(frame, M.key_of(m))  # (grid: the model shown = Mm ∘ to_grid; to_grid = G⁻¹)
         to_grid = np.linalg.inv(G) if Mm is None else Mm @ np.linalg.inv(G)
         shown.append((m, mf, to_grid))
     if not shown:
-        return _affine(np.eye(3) * float(ds.vox), np.zeros(3)), []
+        return _affine(np.eye(3) * vox, np.zeros(3)), []
     S = np.linalg.inv(shown[0][2])  # grid -> the first model's file coordinates
     return S, [(m, mf, S @ tg, M.key_of(m)) for m, mf, tg in shown]
 
@@ -118,7 +122,13 @@ def camera_command(pos, foc, up, S, angle, scale, size):
 
 def _form_commands(n, m, own=None):
     """How a model is drawn in TomoReveal, as near as ChimeraX's own commands get."""
-    look = m.get("look") or {}
+    look = m.get("look") or {}; own = own if isinstance(own, str) and own.startswith("#") else None
+    if m.get("kind") == "map":  # (its contour level and colour)
+        try:
+            lvl = look.get("contour"); lvl = M.default_contour(M.read(m["path"])) if lvl is None else float(lvl)
+        except (M.UserError, OSError):
+            return [f"color #{n} {own}"] if own else []
+        return [f"volume #{n} style surface level {lvl:.6g}" + (f" color {own}" if own else "")]
     if m.get("kind") != "atoms":
         return []
     draw = look.get("draw", "surface"); out = []
@@ -141,7 +151,7 @@ def _form_commands(n, m, own=None):
         out.append(f"color bfactor #{n}")
     elif col == "hydrophobic":
         out.append(f"color byattribute kdHydrophobicity #{n} palette cyanmaroon")
-    elif isinstance(own, str) and own.startswith("#"):  # (one colour: the structure's colour in TomoReveal)
+    elif own:  # (one colour: the structure's colour in TomoReveal)
         out.append(f"color #{n} {own}")
     return out
 

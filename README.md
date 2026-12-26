@@ -207,7 +207,7 @@ Sometimes the image is changed during the import into Dragonfly: it is cropped, 
 
 A **clip** is a finished piece of video. **Right-click a part on the timeline ▸ Export as a clip…** saves that part, or a stretch of parts (choose the first and the last), as an MP4 of high quality, with or without the labels; it is made like a movie, with progress and Cancel. Beside it, a small `name.clip.json` notes where it came from (project, parts, size, voxel size).
 
-**Parts to reuse in another project.** **Right-click a part ▸ Export parts…** saves that part, or a stretch of parts, to a `.trparts` file with the arrows and text shown in them, their cuts and models, and (if you tick it) the movie's look; card pictures go into a folder beside it. **File ▸ Import parts…** (or drop the file on the window) puts them after the part under the playhead, as one Undo step. When something differs, a dialog asks: which structure here stands for each one in the file (matched by name or colour first; **Leave out** skips it), where positions go (**Same voxels**, **Scale to this tomogram**, or **Relative to the clip box**), and whose look to keep.
+**Parts to reuse in another project.** **Right-click a part ▸ Export parts…** saves that part, or a stretch of parts, to a `.trparts` file with the arrows and text shown in them, their cuts and models, and (if you tick it) the movie's look; card pictures go into a folder beside it. Parts of a group keep their speed. Fills are not saved, and a part can take over its slice, labels and turned objects from earlier parts; a message says so after the export. **File ▸ Import parts…** (or drop the file on the window) puts them after the part under the playhead, as one Undo step. When something differs, a dialog asks: which structure here stands for each one in the file (matched by name or colour first; **Leave out** skips it), where positions go (**Same voxels**, **Scale to this tomogram**, or **Relative to the clip box**), and whose look to keep. The file's cuts and models apply to the imported parts only, and your own cuts and models stay off there. If the parts were made with the volume flipped another way, a question comes first. If a single object is not the same one here, a message names the part or arrow, so you can choose it again.
 
 **+ Add a part ▸ Video clip…** puts a clip, or any other movie file, into this movie after the part under the playhead.
 - It plays at its own speed. **Use from / to** (or drag the yellow ends of its block on the timeline) plays a stretch of it; Split cuts it in two.
@@ -234,8 +234,8 @@ In the close-up that zooms in to a model, **How** (under **Turns into**) chooses
 - It is drawn from its own surface, made at its own resolution in Å and scaled with the tomogram's voxel size, so its detail is kept even when the tomogram has 10–20 Å voxels.
 - **Shown in** (in its Model settings) chooses the parts of the movie it is in: untick a part to leave it out there (the same as its eye in that part).
 - Its settings (Structures step, select it ▸ **Model**): **Draw as** a molecular surface at a resolution (8 Å by default; 15–20 Å looks like a tomogram's density), a backbone tube or atoms as balls (atomic models); **Contour** (maps); **Colours**: one colour or by chain; **Place by a click…** with the axis that points up and a turn about it; **Position** (voxels) and **Rotation** (degrees) typed.
-- **Flip** and **Open at** (Data step) move the model with the tomogram. A flip mirrors where it is, never the model itself, so a protein keeps its hand.
-- The project keeps the model's path, not its data; a moved file is found again like the data files. The methods file names the model file and how it was drawn and placed.
+- **Flip** and **Open at** (Data step) move the model with the tomogram. A flip mirrors where it is, never the model itself, so a protein keeps its hand; it stays in its object, standing or lying as before. While the volume is a mirror image (one or three axes flipped), a fitted model counts as placed: fit it again, or flip back.
+- The project keeps the model's path, not its data; a moved file is found again like the data files. The methods file names the model file, how it was drawn, and whether it was fitted, placed or shown not to scale. A density map is read in X, Y, Z order whatever the axis order in its header.
 
 ![A made-up two-chain model standing on the membrane, coloured by chain, in a close-up; its Model settings on the right (demo data)](docs/images/37-models.png)
 - Reading PDB and mmCIF files needs the package gemmi. It is in `environment.yml`; after updating TomoReveal, run `conda env update -n tomoreveal -f environment.yml` once (or the installer script again).
@@ -252,7 +252,7 @@ The **Structures** step lists the structures with the names and colours that are
 
 - The **eye** hides or shows a structure. **Eyes hide or show in: the selected part only** (the default) hides it only in the part selected on the timeline: it fades out and back in at the part's edges, and an orange dot marks the eye. Switch to **the whole movie** to hide it everywhere. Right-click a structure in the picture ▸ **Hide … in this part** does the same.
 - **Click a row** for the structure's settings on the right: its **Name** (the legend uses it), its **colour**, and **Add close-up**; then
-  - **Appearance**: **Opacity** (100 % is solid; lower values let you see through it) and **Threshold** (easymode and Ais structures only: the surface is drawn where the score of the network is above it. It is saved with the movie, and Undo brings it back. A close-up of one object then shows the whole structure, because the objects change with the threshold).
+  - **Appearance**: **Opacity** (100 % is solid; lower values let you see through it) and **Threshold** (easymode and Ais structures only: the surface is drawn where the score of the network is above it. It takes effect when the slider rests, is saved with the movie, and Undo brings it back. Close-ups, paths, arrows and fills of one object stay with that object; a message names those whose object is not there at the new threshold).
   - **Surface**: **Smoother surface**: off, a little, more or much takes away the bumps a segmentation leaves (**Smoothing steps**, folded under it, sets how round it is; 0 shows the raw voxel steps). **Flat sheet, even thickness** draws a membrane as a smooth sheet of the thickness measured in the segmentation (or one you type), with holes and breaks up to the **Fill gaps** size bridged. It is a model of the membrane, not the segmentation as it is: use the other levels to show what was segmented. A flat sheet takes a while on large membranes: the settings show its progress, the time so far and **Cancel**, and you can keep working meanwhile. If it may need more memory than your computer has free, TomoReveal offers to make it at half size first. **Flatness: less** keeps membranes that run 2 to 4 voxels apart as two sheets. **Remove specks smaller than** a number of voxels leaves out small separate bits of a noisy segmentation. **Detail**: full, or half (about 4 times fewer triangles, so large structures draw much faster).
   - **Style**: Normal, Outlined (flat colour with dark outlines; called Cartoon in earlier versions), Dots, Glossy (shiny, metallic or glass), the mesh styles, or **Shiny material** (its own plastic, jelly, pearl or metal, with the Shiny look). **Apply to all** gives every structure this style.
     - **Mesh** draws the surface's triangles as lines, so you see what is inside; **Mesh over surface** puts the lines over a see-through surface; **Square mesh** draws lines where the surface crosses evenly spaced planes along X, Y and Z. Set the line width, the line colour and the spacing (**auto** is about a twelfth of a typical object). Lines on the far side, and on the inner wall of hollow objects such as vesicles, are left out, so a mesh still reads as a solid shape. Mesh styles have no soft shadows and no outline.
@@ -276,7 +276,7 @@ Structures that are hidden in Dragonfly, and the background, are listed in grey 
 
 #### Cuts
 
-Under the structures, **Cuts** lists what cuts the picture. The first line is **The whole tomogram (clip box)**, the clip box of the Data step (click it to go there). **+ Add cut** adds a **box**, a **plane**, a **slab** (a thick plane) or a **wedge**; click a cut for its settings on the right:
+In the Movie step, under the parts, **Cuts** lists what cuts the picture. The first line is **Whole movie (clip box)** (click it for its settings; the Data step has a button that opens it too). **+ Add cut** adds a **box**, a **plane**, a **slab** (a thick plane) or a **wedge**; click a cut for its settings on the right:
 
 - **Cuts**: **Everything (all structures and the slice)**, or tick the structures it cuts (and **the slice**); the others stay whole. So the outer membrane can be cut open while the proteins inside stay whole.
 - **Keep**: what stays: inside the box or outside it (a hole); the side a plane faces or the other side; inside a slab or outside it; everything but the wedge (cut away) or only the wedge.
@@ -299,7 +299,7 @@ A cut can also **move** during a part: in the part's settings, **Moves** says ho
 - **Walls close in**: a new box cut closes in from the edges of the volume to the middle half.
 - **A box opens**: a new box cut opens a hole in the middle, growing from nothing.
 
-Change the new cut in **Structures ▸ Cuts** to choose where the walls stop or how big the hole gets.
+Change the new cut in **Movie step ▸ Cuts** to choose where the walls stop or how big the hole gets.
 
 #### Reveal the inside
 
@@ -309,7 +309,7 @@ Change the new cut in **Structures ▸ Cuts** to choose where the walls stop or 
 - A close-up's settings have a **Cut it open…** button too: it opens just the objects in focus (one vesicle, one organelle), and the same structure elsewhere stays whole.
 - **+ Add a part ▸ Close-up ▸ Peel away…**: a still part in which a structure fades away slowly over the whole part, leaving what is inside.
 
-The cut is an ordinary cut in **Structures ▸ Cuts**, so its angle, where it faces and how it moves can be changed there and in the part's **Moves**.
+The cut is an ordinary cut in **Movie step ▸ Cuts**, so its angle, where it faces and how it moves can be changed there and in the part's **Moves**.
 
 #### A region of the slice
 
@@ -388,7 +388,7 @@ Lock what is finished, so it can't change by accident:
 - **An arrow, text box, drawn shape or label** (legend, slice number, scale bar, title, caption, orientation marker): right-click it ▸ **Lock**. It can still be selected, but not dragged or changed. A small padlock shows beside it in the preview, never in the movie.
 - **Edit ▸ Lock all parts** and **Edit ▸ Unlock all** (which also unlocks arrows, text and labels).
 
-Settings for the whole movie still apply to locked parts, as a master style applies to every slide: structure colours and styles, the Look step, the order of the structures. When such a change reaches a locked part, the window says so ("This also changes locked part 3."). Trying to change something locked does nothing and says "Part 3 is locked. Click its padlock to change it.", with **Unlock**. Locking and unlocking are undo steps; undoing an older change never changes a part that is still locked.
+Settings for the whole movie still apply to locked parts, as a master style applies to every slide: structure colours and styles, the Look step, the order of the structures. When such a change reaches a locked part, the window says so ("This also changes locked part 3."). A locked part keeps its speed too: a group's speed, **Group parts…** and **Ungroup** are refused when they would change it. Trying to change something locked does nothing and says "Part 3 is locked. Click its padlock to change it.", with **Unlock**. Locking and unlocking are undo steps; undoing an older change never changes a part that is still locked.
 
 ![Part 1 locked (padlock, striped block, greyed settings) and an overview split into parts 3 and 4 (demo data)](docs/images/29-lock-split.png)
 
@@ -486,7 +486,7 @@ They can be combined:
 - **Camera movement: wiggle**: the camera circles slightly around the object, so its 3D shape shows while it stays in place. It starts and ends at rest, and fits whole circles into the close-up so it ends where it began. Choose the size, the speed (slow to fast) and the shape: circle, figure eight, or drift (slow, never repeating).
 - **Camera push-in**: the camera moves slowly closer (it never goes so close that the objects leave the picture).
 - **Highlight**: the objects pulse brighter, or get a glowing outline.
-- **Object effect: cross-section sweep** is no longer offered (2026-12-15): a cut that moves through the objects does the same and more (Structures step, Cuts; a cut can be used only in this close-up). Projects that already use it play as before.
+- **Object effect: cross-section sweep** is no longer offered (2026-12-15): a cut that moves through the objects does the same and more (Movie step, Cuts; a cut can be used only in this close-up). Projects that already use it play as before.
 - **Object effect: grow in**: the objects build up from the bottom or from the slice, or fade in.
 
 #### View from here
@@ -671,7 +671,7 @@ Save the movies in a folder that is not your data folder.
 ## Save your work
 
 - **File > Save** (Ctrl+S) saves a project file (`.tomoreveal`). It records where your data files are, which tomogram and segmentations are switched on, and every setting of the movie. It does not copy the data. **File > Open project** (or dropping the project file on the window) brings everything back. The window title shows the project's name, with a * when there are unsaved changes; opening another project, starting over or quitting asks whether to save first. **File > Revert to saved** takes back every change since the last save.
-- If you move the data and the project together, the project still finds the files. If a file is missing or has changed, one dialog lists them: **Locate...**, **Skip**, or **Use it anyway**. Skipped files are left out; their structures and close-ups come back when you locate the file later.
+- If you move the data and the project together, the project still finds the files. If a file is missing or has changed, one dialog lists them: **Locate...**, **Skip**, **Remove from project**, or **Use it anyway**. Skipped files are left out but stay in the project; they and their structures and close-ups come back when the file is there again. A file you remove from the project is not asked for again once you save.
 - **If TomoReveal crashes**: your tomograms, sessions and segmentation files are only ever read, so a crash cannot damage them. Your settings are autosaved a few seconds after each change and just before a movie starts; when you start TomoReveal again, it offers to **Restore** your work. Restored work counts as not saved until you save it.
 - **If a movie is interrupted** (a crash, a power cut, an error), start TomoReveal if needed, restore or open your project, and press **Make movie** with the same name: it offers to **continue** the movie from where it stopped (in whole steps of 300 frames), as long as the settings, the data and the program are the same. A movie is renamed to its final name only when it is complete, so a half-written file never looks like a finished movie.
 - **Make again only what changed** (off at first): tick **Edit ▸ Preferences ▸ Making movies ▸ Reuse unchanged parts of a movie**. TomoReveal then keeps each part of a movie as a finished piece, and after you change something it makes only the changed parts again (and the transitions next to them), then joins the pieces without encoding them again. The Make movie page says which parts are reused, and at the end how many frames were made and how many reused. A piece is reused only when everything that changes its pictures is the same: its parts' settings, the movie's look, the size, frame rate and format, the data, and the versions of TomoReveal, VTK and FFmpeg. **Pieces kept** sets the disk space (20 GB unless you change it; the pieces used longest ago go first) and **Folder** where they are kept; **File ▸ Clear the movie cache…** removes them all (your movies are not touched). With this on, a stopped movie also goes on from its finished pieces.

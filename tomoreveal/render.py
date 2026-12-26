@@ -15,9 +15,11 @@ from .parts import mean_slice
 from .picking import PreviewPicking
 from .camera import pose_camera
 from .picture_looks import PictureLooks
+from .render_objects import ObjectSurfaces
 from .render_styles import MeshStyles
 from .render_markers import ChainMoves, ModelMarkers, ModelMorph, ModelSharpen
 from .shadows import restore_unlit, unlit_to_ambient
+from .slice_place import AngleSlice, at_an_angle, frame_cuts, plane as slice_plane
 from .storyboard import Framer, class_spec, clip_box, others_of, target_items
 from .volumes import FLAT
 
@@ -155,7 +157,7 @@ HEAVY_WHILE_MOVING = True  # 2026-12-20 (the user's window lagged with a 13.7 M 
 # light far copy (0.2 s -> 0.05 s per picture on an RTX 4070 with the user's TD session)
 
 
-class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelSharpen, ChainMoves, ModelMorph, FillFaces):
+class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelSharpen, ChainMoves, ModelMorph, FillFaces, AngleSlice, ObjectSurfaces):
     def __init__(self, ds, headless=False):
         if headless and software_rendering_available():
             os.environ["VTK_DEFAULT_OPENGL_WINDOW"] = "vtkOSOpenGLRenderWindow"
@@ -178,6 +180,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self._markers, self._path_actors, self.preview_part, self._path3d, self.path_view = [], [], None, None, None
         self._slice_grey, self._shadow_key = None, None
         self.surface_async, self.surfaces_pending, self._soften_now = False, set(), {}  # smoother membranes per part (3.5)
+        self.model_failed = {}  # asked_key -> (path, reason) of a close-up mesh the window could not make
         self.model_pending, self._cam_now = {}, None  # 2026-12-13: models' close-up meshes the window makes in a thread
         self.model_live = {}  # 2026-12-13: structure id -> 4x4 matrix of a model being turned with the mouse
         self.shadows_async, self.shadows_wanted = False, None  # 3.7 4.5b: soft shadows worked out by the window's worker
@@ -209,6 +212,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         for p in self.cplanes[:4]:
             self.slice_actor.mapper.AddClippingPlane(p)
         self.actors, self.comp_actors, self._fonts = {}, {}, {}
+        self.whole, self._apart = {}, {}  # {structure: its surface before cuts}, {structure: with its objects moved apart}
         self._cuts_now, self._cpu_cut_cache = [], {}  # PLAN-3.7 10.1: the cuts of the frame being drawn; processor cuts
         self._shown = {}  # structure id -> the surface its actor shows: the structure's own, or a part's (3.5)
         self.bar_actor, self.last_rects = None, {}
@@ -282,6 +286,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 self.__dict__.setdefault("_chain_src", {})[kk] = mesh  # (the moving chains are cut from it)
                 if hid and mesh is not None:
                     mesh = self._without_chains(kk, mesh, hid)
+            self.whole[kk] = mesh  # (before any cut: measurements are made on it, P-05)
             if mesh is not None and self._cuts_now:  # PLAN-3.7 10.1: cuts that need the processor (kept once made)
                 cc = cutm.cpu_cuts(self._cuts_now, ds.classes[kk]["key"])
                 if cc:
@@ -309,7 +314,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         else:
             how, at = D.close_of(cur.get("look"), settings.get("kind", "atoms"))
         tiles = None; mixed = how == "mix"  # (chains drawn their own way: only from close_at on, as set)
-        if settings.get("kind", "atoms") == "atoms" and how in ("same", "surface", "mix"):  # 2026-12-18: 2 Å where seen
+        plain = (settings.get("look") or {}).get("draw", "surface") == "surface"  # (P-01: a tube or balls stay as they
+        # are, unless "fine surface" is chosen: then a surface with the fine pieces in it, from the share set, close_at)
+        if settings.get("kind", "atoms") == "atoms" and (how == "surface" or (plain and how in ("same", "mix"))):  # 2026-12-18: 2 Å where seen
             tiles = self._fine_tiles(kk, settings, vox, fine=how == "surface")
             if tiles is not None:
                 how = ("tiles",) + tiles
@@ -322,16 +329,19 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             return None
         lo = [b[2].start, b[1].start, b[0].start]; hi = [b[2].stop, b[1].stop, b[0].stop]
         pos, _foc, _up, angle, scale = self._cam_now
-        if form is None and (tiles is None or mixed) and D.share_of_picture(lo, hi, pos, angle, scale) < at:
+        if form is None and (tiles is None or mixed or not plain) and D.share_of_picture(lo, hi, pos, angle, scale) < at:
             return None
         now = cur.get("look") or {}  # (look keys that change no surface are read from the settings now: 2026-12-16)
         base = {k: v for k, v in (settings.get("look") or {}).items() if k not in M.DRAWN_ONLY}
         m = dict(settings, look={**base, **{k: now[k] for k in M.DRAWN_ONLY if k in now}, "close": how})
+        if tiles is not None:
+            m["look"]["draw"] = "surface"
         got = D.ready(m, vox, how)
         if got is not None and tiles is not None:
             self.__dict__.setdefault("_last_fine", {})[kk] = (D.key_of(m, vox, "tiles"), got)
         if got is None and self.surface_async:
-            self.model_pending[(kk, "tiles" if tiles else how)] = (m, vox, how)
+            if D.asked_key(m, vox, how) not in self.model_failed:
+                self.model_pending[(kk, "tiles" if tiles else how)] = (m, vox, how)
             if tiles is not None:  # (meanwhile the pieces made for the picture before, if it is the same model)
                 last = (getattr(self, "_last_fine", None) or {}).get(kk)
                 try:
@@ -622,7 +632,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         if "tomo_shadow" in own:
             lk["shadows"]["slice"]["on"] = bool(own["tomo_shadow"])
         self._l35 = L35
-        self._cuts_now = cutm.active(spec, s, self.shape, cutm.reach_of(spec, self.ds, s) if s.get("cutq") else None)  # PLAN-3.7 10.1
+        self._cuts_now = frame_cuts(spec, s, self.ds, clip_box(spec, self.shape))  # PLAN-3.7 10.1
         self._mch_now = s.get("mch") if isinstance(s.get("mch"), dict) else {}  # 2026-12-16: chains hidden in this part
         self._mfx_now = s.get("mfx") if isinstance(s.get("mfx"), dict) else {}  # ... and chains moving (chain_moves)
         self._crop_now = s.get("crop") if isinstance(s.get("crop"), dict) else None  # 10.5 D2
@@ -653,7 +663,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         # No depth peeling for a see-through slice alone: with software rendering (VTK 9.6, OSMesa, 3.2) it hid the slice
         # in frames drawn without anti-aliasing. Plain blending looks right for the slice.
         ax = s.get("ax") if s.get("ax") in ("x", "y") else None  # PLAN-3.7 10.2: a section along X or Y instead
-        tilted = s.get("ax") == "any" and s.get("an") is not None  # (after PLAN-3.7, 10.2.5: along any angle)
+        tilted = at_an_angle(s)  # (after PLAN-3.7, 10.2.5: along any angle)
         flat_z = ax is None and not tilted  # the ordinary Z slice
         self.slice_actor.SetVisibility(show_slice and flat_z); self.slice_actor.GetProperty().SetOpacity(float(s["slice"]))
         # the cutting plane keeps what lies above it: structures above the slice, all of them, or none
@@ -662,11 +672,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         (x0, y0, z0), (x1, y1, z1) = cb if cb else ((-far, -far, -far), (far, far, far))
         for p, o in zip(self.cplanes, ((x0 - 0.5, 0, 0), (x1 + 0.5, 0, 0), (0, y0 - 0.5, 0), (0, y1 + 0.5, 0), (0, 0, z1 + 0.5))):
             p.SetOrigin(*o)
-        if tilted:  # the reveal plane faces the slide's direction (the clip box's lower Z face is not used meanwhile)
-            self._axis_planes(2); n = np.asarray(s["an"], float); n = n / (np.linalg.norm(n) or 1.0)
-            mid = np.array([(self.shape[2] - 1) / 2.0, (self.shape[1] - 1) / 2.0, (self.shape[0] - 1) / 2.0])
-            d = {"above": float(s["ak"]) + 0.5, "all": -1e5}.get(cut, 1e5)
-            self.plane.SetNormal(*n); self.plane.SetOrigin(*(mid + n * d)); self._plane_axis = None
+        if tilted:  # the reveal plane faces the slide's direction (the clip box's lower Z face: a cut, see frame_cuts)
+            self._axis_planes(2); n, d = slice_plane(s, self.shape)
+            self.plane.SetNormal(*n); self.plane.SetOrigin(*(n * {"above": d + 0.5, "all": -1e5}.get(cut, 1e5))); self._plane_axis = None
         elif ax is None:
             self._axis_planes(2)
             self.plane.SetOrigin(0, 0, max({"above": k + 0.5, "all": -10.0}.get(cut, self.shape[0] + 10), z0 - 0.5))
@@ -676,7 +684,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             o = [0.0, 0.0, 0.0]; o[i] = max({"above": ak + 0.5, "all": -10.0}.get(cut, self.shape[2 - i] + 10), lo_i - 0.5)
             self.plane.SetOrigin(*o); self.cplanes[2 * i].SetOrigin(0, 0, z0 - 0.5)
         self._side_slice(s, ax, show_slice, (x0, y0, z0, x1, y1, z1), con, inv)
-        self._angle_slice(s if tilted else None, show_slice, z0, con, inv)
+        self._angle_slice(s if tilted else None, show_slice, (x0, y0, z0, x1, y1, z1), con, inv)
         self._sync_cut_planes()  # PLAN-3.7 10.1: boxes of some structures tighten their own planes
         self._crop_outline(k, show_slice and flat_z)  # 10.5 D2
         self._tone_slice(L35, bg)  # (after stage A) the slice in the look's colours, or hidden
@@ -696,7 +704,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             if comp is not None:
                 objects.setdefault(tid, []).append(int(comp))
         translucent = False; self._legend_col = {}
-        self._reset_moves(); self._goes = {}  # PLAN-3.7 Phase 11
+        self._reset_moves(); self._goes = {}; self._apart = {}  # PLAN-3.7 Phase 11
         from .look import presence
         self._presence = {}  # 3.7 1.4: structures on their way in or out (0..1); their shadows and outlines are blended
         for kk, act in self.actors.items():
@@ -719,10 +727,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             act.SetVisibility(True); set_opacity(act, op); translucent |= op < 0.999 and act.GetVisibility()
             act.GetProperty().SetColor(*col)
             if op < 0.999 and kk in objects:  # see-through: drawn without its objects in focus (they can't match
-                rest = self._fx_mesh(kk, tuple(sorted(objects[kk])), "rest")  # when drawn over their own glass)
-                cc = cutm.cpu_cuts(self._cuts_now, ds.classes[kk]["key"]) if self._cuts_now and rest is not None else []
-                if cc:  # (10.3: cut like the rest of the structure)
-                    rest = self._cpu_cut((kk, "rest"), rest, cc)
+                rest = self._rest_mesh(kk, objects[kk])  # when drawn over their own glass)
                 if rest is not None:
                     act.mapper.SetInputData(rest); act._rest = True; act._shown_mesh = rest
         for act in self.comp_actors.values():
@@ -782,7 +787,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             self._vig = dict(self._vig, blur=0.0)  # (the background blur waits for the full picture)
         self._apply_blur(self._vig)
         self.pl.renderer.ResetCameraClippingRange()
-        self._bar_label = self._prepare_slice_bar(s, spec, size, show_slice and ax is None) if annotate else None
+        self._bar_label = self._prepare_slice_bar(s, spec, size, show_slice and flat_z) if annotate else None
         if not self.shown:
             self.pl.show(auto_close=False); self.shown = True
         lit = unlit_to_ambient(self.pl.renderer) if self._real_shadows else []
@@ -956,36 +961,11 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self.path_view = dict(lines=lines, marks=marks)
 
     # ---------- close-up animations (fx) ----------
-    def _fx_mesh(self, k, cid, kind="item"):
-        """Surfaces used by the effects, cached: the item itself, the item with outward-facing polygons (for capped
-        clipping), and the rest of a structure without some of its objects (cid: a tuple of them)."""
-        src = self.mesh_of(k); key = (k, cid, kind, id(src), tuple(sorted(self._soften_now.items())))
-        if key not in self._fx_meshes or self._fx_meshes[key][0] is not src:
-            ds = self.ds
-            cids = [int(c) for c in (cid if isinstance(cid, tuple) else (cid,))] if cid is not None else []
-            if kind == "rest" and self.level_of(k) == FLAT:  # 3.7 1.2: the sheet without them
-                if self._flat_pending(k, cids, "rest"):
-                    return src  # the whole sheet meanwhile (not kept: asked again next frame)
-                m = ds.flat_piece(k, cids, "rest", self._soften_now.get(k))
-            elif kind == "rest":
-                from .volumes import surface
-                lbl, _, _ = ds.components(k); sl = ds.bbox[k]
-                m = surface(ds.kept_mask(k, sl) & ~np.isin(lbl, cids), [x.start for x in sl], ds.param(k, "smoothing"), ds.step,
-                            self._soften_now.get(k, ds.param(k, "soften")), ds.shape)
-            else:
-                if cid is not None and self._flat_pending(k, (int(cid),)):
-                    return ds.comp_mesh(k, int(cid), self._soften_now.get(k), plain=True)  # meanwhile, not kept
-                m = src if cid is None else ds.comp_mesh(k, int(cid), self._soften_now.get(k))
-                if m is not None and kind == "outward":
-                    m = m.compute_normals(flip_normals=True, split_vertices=False)  # our surfaces are wound inwards
-            self._fx_meshes[key] = (src, m)
-        return self._fx_meshes[key][1]
-
     def _clipped(self, k, cid, normal, origin):
         """(body, cap) of an item cut by a plane on the CPU (the six OpenGL clipping planes are all in use); cached by the
         plane's position rounded to 0.5 voxel."""
         n = np.asarray(normal, float); o = np.round(np.asarray(origin, float) * 2) / 2
-        src = self.mesh_of(k)
+        src = self._own_mesh(k, cid)
         meanwhile = cid is not None and self._flat_pending(k, (int(cid),))  # a flat piece not made yet (3.7 1.2)
         key = (k, cid, tuple(np.round(n, 3)), tuple(o), id(src), meanwhile)
         if key in self._cut_cache and self._cut_cache[key][2] is src:
@@ -1040,7 +1020,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                     act.SetVisibility(False)
                 else:  # the greyed structure must not draw this object (nor the others in focus) uncut over the cut
                     cids = tuple(sorted(int(c) for kk, c in items if kk == k and c is not None))
-                    act.SetVisibility(False); rest = self._fx_mesh(k, cids, "rest"); sa = self.actors.get(k)
+                    act.SetVisibility(False); rest = self._rest_mesh(k, cids); sa = self.actors.get(k)
                     if sa is not None and rest is not None:
                         sa.mapper.SetInputData(rest); sa._rest = True; sa._shown_mesh = rest
                 col = np.array(pr.GetColor())
@@ -1164,7 +1144,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
             pr.SetAmbient(amb); pr.SetDiffuse(0.6 if matte else 0.8); pr.SetSpecular(spec_amt); pr.SetSpecularPower(15)
             if ceramic:  # a porcelain model: bright, matte, with a broad soft sheen
                 pr.SetAmbient(0.5); pr.SetDiffuse(0.62); pr.SetSpecular(0.12); pr.SetSpecularPower(6)
-            mesh = None if obj else self.mesh_of(kk)  # (an object keeps its own surface: no dots, no outline)
+            mesh = None if obj else self._apart.get(kk) or self.mesh_of(kk)  # (an object keeps its own surface: no dots, no outline)
             if kind == "dots" and mesh is not None:
                 pr.SetRepresentationToPoints(); pr.RenderPointsAsSpheresOn(); pr.SetPointSize(float(st["point_size"]))
                 dm = self._dots_mesh(kk, mesh, float(st["point_size"]))
@@ -1297,51 +1277,6 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         self._slice_at = (i, float(ak), [(max(0.0, l - 0.5) if l > -1e8 else 0.0, min(nn[j] - 1.0, h + 0.5) if h < 1e8 else nn[j] - 1.0)
                                          for j, (l, h) in enumerate(((x0, x1), (y0, y1), (z0, z1)))])
 
-    ANGLE_PX = 1024  # the longest side of a section along any angle, in samples (larger tomograms: a coarser step)
-
-    def _angle_slice(self, s, show, z0, con, inv):
-        """10.2.5: the grey section on a plane at any angle (the tomogram resampled on it, nothing outside), drawn
-        instead of the Z slice, clipped by the clip box."""
-        act = getattr(self, "angle_actor", None)
-        if s is None or not show or self.ds.tomo is None:
-            if act is not None:
-                act.SetVisibility(False)
-            return
-        ds, pv, vtk = self.ds, self.pv, self.vtk; nz, ny, nx = self.shape
-        L = float(np.linalg.norm([nx, ny, nz])); step = max(1.0, L / self.ANGLE_PX); m = int(math.ceil(L / step)) + 1
-        if act is None or act._img.dimensions[:2] != (m, m):
-            if act is not None:
-                self.pl.remove_actor(act, render=False)
-            img = pv.ImageData(dimensions=(m, m, 1), spacing=(step, step, 1), origin=(0, 0, 0))
-            img.point_data["I"] = np.full(img.n_points, np.nan, np.float32)
-            act = self.pl.add_mesh(img, scalars="I", cmap="gray", clim=(0, 255), lighting=False, show_scalar_bar=False,
-                                   nan_opacity=0.0, pickable=False, render=False)
-            act._img, act._key = img, None
-            for p in self.cplanes:  # (the clip box: x, y and the top; its own lower Z face)
-                act.mapper.AddClippingPlane(p)
-            act._z0 = vtk.vtkPlane(); act._z0.SetNormal(0, 0, 1); act.mapper.AddClippingPlane(act._z0)
-            self.angle_actor = act
-        n = np.asarray(s["an"], float); n = n / (np.linalg.norm(n) or 1.0)
-        e1 = np.cross(n, [0.0, 0.0, 1.0] if abs(n[2]) < 0.9 else [1.0, 0.0, 0.0]); e1 /= np.linalg.norm(e1); e2 = np.cross(n, e1)
-        mid = np.array([(nx - 1) / 2.0, (ny - 1) / 2.0, (nz - 1) / 2.0]); ak = float(s["ak"])
-        o = mid + n * ak - (m - 1) / 2.0 * step * (e1 + e2)
-        key = (round(ak, 2), tuple(np.round(n, 6)), tuple(con), inv, id(ds.tomo), ds.tomo_version, ds.flip, m)
-        if key != act._key or getattr(act, "_src", None) is not ds.tomo:
-            from scipy.ndimage import map_coordinates
-            t = np.arange(m, dtype=np.float32) * step
-            P = o[:, None, None] + e1[:, None, None] * t[None, None, :] + e2[:, None, None] * t[None, :, None]  # (3, j, i)
-            v = map_coordinates(ds.tomo, [P[2], P[1], P[0]], order=1, mode="constant", cval=np.nan, prefilter=False)
-            lo, hi = ds.levels(con[0], con[1])
-            g = np.clip((v.astype(np.float32) - lo) * (255.0 / (hi - lo)), 0, 255)
-            g = 255.0 - g if inv else g
-            act._img.point_data["I"] = g.ravel().astype(np.float32); act._key, act._src = key, ds.tomo
-        M = vtk.vtkMatrix4x4()
-        for r in range(3):
-            M.SetElement(r, 0, e1[r]); M.SetElement(r, 1, e2[r]); M.SetElement(r, 2, n[r]); M.SetElement(r, 3, o[r])
-        act.SetUserMatrix(M); act._z0.SetOrigin(0, 0, z0 - 0.5 if z0 > -1e8 else -1e5)
-        act.SetVisibility(True); act.GetProperty().SetOpacity(float(s["slice"]))
-        self._slice_at = (2, None)
-
     def _crop_outline(self, k, show):
         """10.5 D2: a line around the crop of the slice, in the colour the part chose (none: no line)."""
         crop = self._crop_now; a = getattr(self, "crop_actor", None)
@@ -1390,6 +1325,8 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
         for own, shared in zip(act._own_planes, sh):
             own.SetNormal(*shared.GetNormal())  # (10.2: the shared planes turn with a section along X or Y)
             o = list(shared.GetOrigin()); nrm = own.GetNormal(); i = int(np.argmax(np.abs(nrm)))
+            if shared is self.plane and getattr(self, "_plane_axis", 2) is None:  # (no cut moves the reveal of a slide at an angle)
+                own.SetOrigin(*o); continue
             lim = b[2 * i] - 0.5 if nrm[i] > 0 else b[2 * i + 1] + 0.5
             o[i] = max(o[i], lim) if nrm[i] > 0 else min(o[i], lim)
             own.SetOrigin(*o)
@@ -1495,6 +1432,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 continue
             if ex is not None and any(cid is None for cid in comps):  # every object of the structure moves apart
                 m = self._exploded(k, self.mesh_of(k), c, float(ex["a"]) * float(ex.get("far", 1.0)))
+                self._apart[k] = m
                 if m is not getattr(sa, "_shown_mesh", None):  # (an actor not drawn from a surface of its own yet has none)
                     sa.mapper.SetInputData(m); sa._shown_mesh = m
                 sa._rest = True; sa._moving = True
@@ -1515,7 +1453,7 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 sa._moving = True
                 continue
             cids = tuple(sorted(int(x) for x in comps))
-            rest = self._fx_mesh(k, cids, "rest")  # the structure without them, so they are not seen twice
+            rest = self._rest_mesh(k, cids)  # the structure without them, so they are not seen twice
             if rest is not None:
                 sa.mapper.SetInputData(rest); sa._rest = True; sa._shown_mesh = rest
             for cid in cids:
@@ -1672,7 +1610,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
 
     def _cpu_cut(self, k, mesh, cc):
         """Structure k's surface with the processor cuts cc applied (no caps yet: 10.4); kept per surface and cut."""
-        key = (k, id(mesh), cutm.cpu_key(cc, self.shape))
+        kk = k[0] if isinstance(k, tuple) else k  # (P-18: a model placed its own way in a step is cut where it stands there)
+        at = (getattr(self, "_mpl_raw", None) or {}).get(self.ds.classes[kk]["key"]) if kk in self.ds.classes else None
+        key = (k, id(mesh), cutm.cpu_key(cc, self.shape), None if at is None else tuple(np.ravel(at)))
         hit = self._cpu_cut_cache.get(key)
         if hit is not None and hit[0] is mesh:
             return hit[1]
@@ -1706,6 +1646,9 @@ class Renderer(PreviewPicking, PictureLooks, MeshStyles, ModelMarkers, ModelShar
                 else:  # the shape inside the box goes
                     g.SetOperationTypeToIntersection(); g.AddFunction(fn); g.AddFunction(box)
                 fn, keep_in = g, False
+            if at is not None:
+                t = vtk.vtkTransform(); t.SetMatrix([float(v) for v in np.ravel(at)])
+                g = vtk.vtkImplicitBoolean(); g.AddFunction(fn); g.SetTransform(t); fn = g
             # the function is negative inside the cut's shape; clip keeps the positive side unless InsideOut
             f.SetInsideOut(keep_in); f.SetClipFunction(fn); f.SetInputData(out); f.Update()
             out = pv.wrap(f.GetOutput())

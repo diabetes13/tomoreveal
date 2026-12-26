@@ -5,6 +5,7 @@ import os
 from PySide6 import QtWidgets as QtW
 
 from . import camera, chimerax as CX, parts, storyboard as sb
+from .overlays import voxel_size
 
 
 def ask_folder(win, start):
@@ -61,6 +62,8 @@ def continue_in(win, pid=None):
     fr = sb.Framer(win.st.ds.shape, w / h, float(st.get("fov", 30)), bool(st.get("ortho", False)))
     cam = camera.pose_camera(fr, f["pose"])
     shown = structures_in(win, f)
+    if voxel_size(win.spec, win.st.ds) is None:
+        win.say(CX.NO_VOXEL_SIZE, "err"); return None
     if not shown and not CX.scene_of(win.spec, win.st.ds, f)[1]:
         win.say("This picture shows no structure or model to bring into ChimeraX. Put the playhead where one shows first.", "err")
         return None

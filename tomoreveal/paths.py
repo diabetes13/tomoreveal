@@ -25,7 +25,10 @@ def _items_mask(ds, items, clip=None, max_voxels=4_000_000):
         k = ds.id_of(key)
         if k is None or ds.bbox.get(k) is None:
             continue
-        sl = ds._comp_slices(k, int(comp)) if comp is not None else ds.bbox[k]
+        try:
+            sl = ds._comp_slices(k, int(comp)) if comp is not None else ds.bbox[k]
+        except KeyError:
+            raise UserError("The object to follow is not there at this size.")
         boxes.append((k, comp, sl))
     if not boxes:
         raise UserError("The structure to follow is not loaded.")
@@ -391,7 +394,8 @@ def work_out(ds, items, cb):
 def missing_paths(spec, ds):
     """The items of every path part that is switched on and whose centre line has still to be worked out."""
     from .storyboard import clip_box
-    cb, out = clip_box(spec, ds.shape), {}
+    from .object_numbers import only_there
+    spec = only_there(spec, ds); cb, out = clip_box(spec, ds.shape), {}
     for p in spec.get("shots", []):
         items = path_items(p) if p.get("type") == "path" and p.get("on", True) else []
         if items and path_key(items, cb) not in ds.path_cache:

@@ -94,7 +94,7 @@ def test_a_cut_of_one_structure_cuts_only_its_own_fills():
 def _settle(app, win, n=8):
     for _ in range(n):
         gf.wait(win); pump(app); win.prev_timer.stop(); win.do_preview(); pump(app)
-        if not getattr(win.st.ren, "fills_pending", None) and getattr(win, "_fill_thread", None) is None:
+        if not getattr(win.st.ren, "fills_pending", None) and not win.background.busy("fill"):
             return
 
 

@@ -53,10 +53,10 @@ class MeshStyles:
     # ---- colour by a measurement
     def _values_of(self, spec, kk, mesh, cb):
         """(values per point of `mesh` (structure kk's surface, a cut or thinned copy, or one of its objects), lo, hi)."""
-        ds = self.ds; nm = ss.nm_per_voxel(spec, ds); base = self.mesh_of(kk)
+        ds = self.ds; nm = ss.nm_per_voxel(spec, ds); base = self._whole_of(kk)  # (a cut changes no measurement: P-05)
         other = None
         if cb["by"] == "distance" and cb.get("to"):
-            oid = ds.id_of(cb["to"]); other = self.mesh_of(oid) if oid is not None else None
+            oid = ds.id_of(cb["to"]); other = self._whole_of(oid) if oid is not None else None
         ck = (kk, id(base), id(other), nm, tuple(sorted((k, str(v)) for k, v in cb.items() if k not in ("ramp", "reverse"))))
         if not hasattr(self, "_cb_vals"):
             self._cb_vals, self._cb_moved = {}, {}
@@ -65,13 +65,29 @@ class MeshStyles:
             v, lo, hi = ss.values(ds, kk, base, cb, nm, other_mesh=other)
             got = _remember(self._cb_vals, ck, base, (v, lo, hi, other))
         v, lo, hi, _ = got
-        if mesh is not base:
-            tk = (id(mesh), ck)
-            moved = _lookup(self._cb_moved, tk, mesh)
+
+        def carried(src, vals, dst):  # (the nearest point of the surface it was made from)
+            if dst is src:
+                return vals
+            tk = (id(src), id(dst), ck); moved = _lookup(self._cb_moved, tk, dst)
             if moved is None or moved[1] is not got:
-                moved = _remember(self._cb_moved, tk, mesh, (ss.transfer(np.asarray(base.points), v, np.asarray(mesh.points)), got))
-            v = moved[0]
-        return v, lo, hi
+                moved = _remember(self._cb_moved, tk, dst, (ss.transfer(np.asarray(src.points), vals, np.asarray(dst.points)), got))
+            return moved[0]
+        apart = self._apart.get(kk)
+        if apart is not None and (mesh is apart or mesh is self._drawn_mesh(kk, self.actors[kk])):
+            # P-02: objects moved apart: the same points in the same order as before (dots: a thinned copy of those)
+            return carried(apart, carried(base, v, self.mesh_of(kk)), mesh), lo, hi
+        return carried(base, v, mesh), lo, hi
+
+    def _whole_of(self, kk):
+        """Structure kk's surface as this frame draws it, before any cut."""
+        m = self.whole.get(kk)
+        return m if m is not None else self.mesh_of(kk)
+
+    def _objects_at(self, kk, mesh):
+        """The object of each point of a surface; objects moved apart are looked up where they were (the same points)."""
+        src = self.mesh_of(kk) if mesh is self._apart.get(kk) else mesh
+        return ss.object_of_points(self.ds, kk, np.asarray(src.points, np.float64))
 
     def _colour_by(self, spec, kk, act, st, mesh):
         """act._cb_rgb: N x 3 colours (0..1) for `mesh`, blended towards the actor's colour where the part greys or tints
@@ -131,7 +147,7 @@ class MeshStyles:
         if got is None:
             L = ss.lines_for(kind, mesh, spacing)
             try:  # (inner walls of hollow objects: their lines are left out)
-                L.drop_inner(ss.inner_walls(mesh, ss.object_of_points(self.ds, kk, np.asarray(mesh.points, np.float64))))
+                L.drop_inner(ss.inner_walls(mesh, self._objects_at(kk, mesh)))
             except (KeyError, ValueError, IndexError, TypeError):
                 pass
             got = _remember(self._line_cache, key, mesh, L)

@@ -111,16 +111,25 @@ def write(img, path, ext, transparent, dpi=DPI):
                     f'  <image width="{w}" height="{h}" xlink:href="data:image/png;base64,{data}"/>\n</svg>\n')
 
 
+def not_now(win):
+    """True (and the message) while data are loading: the renderer and the settings belong to different data then."""
+    if win.busy:
+        win.say("The data are still loading: save the picture when they are shown.", "err")
+    return win.busy
+
+
 def save_picture(win):
     """File ▸ Save picture...: asks, draws the frame at the playhead at that size, writes it, says where."""
     import tomoreveal.gui_still as me
     from .common import UserError
+    if not_now(win):
+        return None
     if win.spec is None or win.st.ren is None or not win.st.can_show:
         win.say("Load data first: the picture is the frame at the playhead.", "err"); return None
     if win.gen is not None:
         win.say("A movie is being made: save the picture when it is finished.", "err"); return None
     got = me.ask_still(win)
-    if got is None:
+    if got is None or not_now(win):  # (loading may have started while the dialog was open)
         return None
     path, ext, want, transparent, *more = got; dpi = int(more[0]) if more else DPI
     spec = win.spec_for(); plan, i = win.st.plan_frame(spec, {"t": win.frame / max(1, win.total - 1)})

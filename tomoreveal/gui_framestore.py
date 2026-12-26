@@ -87,7 +87,8 @@ class FrameStore:
     def put(self, key, img, ren, shown):
         """Keep a picture drawn just now with show(): img and what clicks on it refer to."""
         if self.limit <= 0 or ren.surfaces_pending or ren.pieces_pending or getattr(ren, "shadows_wanted", None) \
-                or getattr(ren, "model_pending", None) or getattr(ren, "fills_pending", None):  # (2026-12-13: a model's close-up still being made)
+                or getattr(ren, "model_pending", None) or getattr(ren, "fills_pending", None) \
+                or getattr(ren, "fills_stopped", None):  # (2026-12-13: a model's close-up still being made)
             return
         if key in self.items:
             self._drop(key)

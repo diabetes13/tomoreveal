@@ -3,6 +3,10 @@ import os
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if os.name == "nt":
+    # Off-screen Qt looks for fonts in a folder of its own, which is empty on Windows: every letter became a box twice as
+    # wide, and about 34 good tests of widths failed.
+    os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "Fonts"))
 
 
 @pytest.fixture(scope="session")

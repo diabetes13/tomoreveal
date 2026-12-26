@@ -75,7 +75,11 @@ def test_dragging_the_legend_moves_its_picture_without_redrawing(window):
     od = win.prev.overlay
     plan = win.timeline.canvas.plan
     win.frame = next(i for i, f in enumerate(plan.frames) if f["reveal"])
-    win.req = {"frame": win.frame}; win.do_preview(); pump(app)
+    win.req = {"frame": win.frame}; win.prev_timer.stop(); win.do_preview(); pump(app)
+    while win.prev_timer.isActive() or (win._shade_worker is not None and win._shade_worker.isRunning()):
+        pump(app, 2)
+    win._warm_shadows = lambda *a: None  # (soft shadows that become ready draw the picture once more: not during the drag)
+    win.prev_timer.stop(); win.do_preview(); pump(app)
     r = od.rects()["legend"]; assert r[1], "the legend is shown"
     (x0, y0, x1, y1), _ = r; start = ((x0 + x1) / 2, (y0 + y1) / 2)
     draws = []; real = win.st.ren.draw
@@ -83,7 +87,9 @@ def test_dragging_the_legend_moves_its_picture_without_redrawing(window):
     try:
         from PySide6 import QtCore
         assert od.press(start, QtCore.Qt.NoModifier)
-        n0 = len(draws)  # one frame without the legend
+        while win.prev_timer.isActive():
+            pump(app, 2)
+        n0 = len(draws)  # one frame without the legend: the quick one, and the full one that follows it after a pause
         for i in range(1, 11):
             od.move((start[0] - 0.03 * i, start[1] + 0.02 * i), QtCore.Qt.NoModifier); pump(app, 2)
         assert len(draws) == n0, "no frame is drawn while the legend moves"

@@ -106,14 +106,14 @@ def test_a_fill_ready_after_file_new_is_dropped(window, monkeypatch, demo):
     assert win.spec is None and not errs, errs
     win.load(paths=[demo["tomogram"], demo["labels"]]); idle(win)
     k = keys(win)[1]; gf.add_one(win, k); win.start_over(); win.load(paths=[demo["tomogram"], demo["labels"]]); idle(win)
-    assert until(lambda: getattr(win, "_fill_thread", None) is None); spin(50)
+    assert until(lambda: not win.background.busy("fill")); spin(50)
     assert not win.spec.get("fills") and not errs, errs
 
 
 def test_two_fills_asked_for_one_after_the_other_are_both_made(window, monkeypatch):
     app, win, errs = window; slow_fills(monkeypatch, 0.2); a, b = keys(win)[:2]
     gf.add_one(win, a); gf.add_one(win, b); gf.add_one(win, a)
-    assert until(lambda: len(F.fills_of(win.spec)) == 2 and getattr(win, "_fill_thread", None) is None)
+    assert until(lambda: len(F.fills_of(win.spec)) == 2 and not win.background.busy("fill"))
     spin(300); assert [f["source"]["structures"] for f in F.fills_of(win.spec)] == [[a], [b]]
     assert not errs, errs
 

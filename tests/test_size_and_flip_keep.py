@@ -63,7 +63,7 @@ def test_half_size_keeps_the_places_and_full_size_gives_them_back(window, tmp_pa
     job(app, win, lambda: win.bin_volume(2)); half = places(win.spec)
     assert win.st.bin == 2 and half["model"]["centre"] == [30.5, 40.5, 10.5]
     assert half["clip"]["x"] == [10, 100] and half["z"] == [2, 20] and half["pan"][:2] == [5.5, 10.5]
-    assert half["crop"]["x"] == [10, 30] and half["slide"] == [6, 16] and half["cut"]["x"] == [20, 50] and half["centre"][0] == 25.5
+    assert half["crop"]["x"] == [10, 30] and half["slide"] == [5, 15] and half["cut"]["x"] == [20, 50] and half["centre"][0] == 25.5
     assert win.spec["shots"][3]["lock"] is True
     win.spec["view"]["pan"] = [6.0, 10.5, 0.0]; win.editor.commit()  # changed at half size: the change stays
     job(app, win, lambda: win.bin_volume(4)); job(app, win, lambda: win.bin_volume(1)); back = places(win.spec)
@@ -77,11 +77,11 @@ def test_undo_goes_on_through_a_size_change_and_a_flip(window):
     dress(win); win.spec["style"]["title"] = "one"; win.editor.commit()
     win.spec["clip"]["x"] = [31, 150]; win.editor.commit()
     job(app, win, lambda: win.bin_volume(2))
-    assert win.act_undo.isEnabled() and win.spec["clip"]["x"] == [16, 75]
+    assert win.act_undo.isEnabled() and win.spec["clip"]["x"] == [15, 75]
     win.editor.undo(); assert win.spec["clip"]["x"] == [10, 100] and win.spec["bin"] == 2 and win.spec["style"]["title"] == "one"
-    win.editor.redo(); assert win.spec["clip"]["x"] == [16, 75]
+    win.editor.redo(); assert win.spec["clip"]["x"] == [15, 75]
     job(app, win, lambda: win.flip_volume(["x"]))
-    assert win.spec["clip"]["x"] == [127 - 75, 127 - 16]
+    assert win.spec["clip"]["x"] == [127 - 75, 127 - 15]
     win.editor.undo(); assert win.spec["clip"]["x"] == [127 - 100, 127 - 10] and win.spec["flip"] == ["x"]
     k = win.st.ds.id_of(win.spec["shots"][4]["target"]["items"][0]["structure"])
     sl = win.st.ds._comp_slices(k, win.spec["shots"][4]["target"]["items"][0]["component"])
@@ -117,7 +117,7 @@ def test_another_grid_says_that_places_and_undo_start_again(window, tmp_path):
     if win.st.ds.shape != (20, 60, 50):  # (the old tomogram still chosen)
         job(app, win, lambda: win.set_tomogram("file:" + p))
     assert win.st.ds.shape == (20, 60, 50) and win.spec["clip"] is None and not win.act_undo.isEnabled()
-    assert "start again" in win.msg_lbl.text() and "Undo" in win.msg_lbl.text() and not errs
+    assert "Undo starts again" in win.msg_lbl.text() and "Reset: the clip box" in win.msg_lbl.text() and not errs
 
 
 def test_a_surface_is_smoothed_from_ordinary_arrays(monkeypatch):

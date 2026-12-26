@@ -112,7 +112,7 @@ def test_add_the_space_around_in_the_window(window, monkeypatch, tmp_path):
     assert show.currentData() == "cloud" and show.itemData(show.findData("cloud"), 3)  # (its own tooltip)
     for _ in range(6):
         gf.wait(win); pump(app); win.prev_timer.stop(); win.do_preview(); pump(app)
-        if not getattr(win.st.ren, "fills_pending", None) and getattr(win, "_fill_thread", None) is None:
+        if not getattr(win.st.ren, "fills_pending", None) and not win.background.busy("fill"):
             break
     assert any(v.GetVisibility() for v in win.st.ren.fill_clouds.values())
     win.fill_settings.fill(fl[0]["id"], force=True)

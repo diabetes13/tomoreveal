@@ -88,6 +88,8 @@ def test_without_a_screen(window, tmp_path):
     """No display: the graphics card without a window (EGL) when it can, else the processor (after Phase 17)."""
     import subprocess
     import sys
+    if sys.platform == "win32":
+        pytest.skip("Windows always has a screen")
     from tomoreveal.render import card_without_screen
     app, win, errs = window
     proj = str(tmp_path / "p.tomoreveal"); save_project(win, proj)

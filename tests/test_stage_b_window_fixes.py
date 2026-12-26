@@ -52,7 +52,7 @@ def test_long_messages_with_a_button_and_the_fill_message(window, monkeypatch, t
     gf.add_inside(win); pump(app)
     for _ in range(6):
         gf.wait(win); pump(app); win.prev_timer.stop(); win.do_preview(); pump(app)
-        if not getattr(win.st.ren, "fills_pending", None) and getattr(win, "_fill_thread", None) is None:
+        if not getattr(win.st.ren, "fills_pending", None) and not win.background.busy("fill"):
             break
     assert not (snack.isVisible() and "Making the fills" in snack.label.text())
     # the cross-section's depth: its number fits its box

@@ -255,19 +255,23 @@ def test_a_failed_flip_changes_nothing(window, monkeypatch):
     assert (r["lo"][0], r["hi"][0]) == (nx - 1 - 20, nx - 1 - 10) and not errs, errs
 
 
-def test_history_after_a_flip_has_the_new_object_numbers(window):
+def test_history_after_a_flip_goes_on_with_the_same_object(window):
     """(2026-12-24: the Undo steps move along with the flip; before, they were thrown away.)"""
     from test_structure_settings import run_for, wait_for
     app, win, errs = window; pid = one_particle(win); run_for(app, 1.0)
-    changed = 0; n = len(win.editor.history.states); assert n > 1
+    # (S-4: the number is the one in the file, so it stays; the object has moved)
+    first = win.parts_panel.part(pid)["target"]["component"]; n = win.st.ds.shape[2]; n_steps = len(win.editor.history.states); assert n_steps > 1
+
+    def middle_x():
+        lo, hi = win.st.ds.target_box(win.parts_panel.part(pid)["target"], pad=False); return (lo[0] + hi[0]) / 2
+    x = middle_x()
     for axes in (("z",), ("y", "z"), ("x",)):
-        was = win.parts_panel.part(pid)["target"]["component"]
         wait_for(win, lambda: win.flip_volume(axes)); run_for(app, 1.2)
-        changed += win.parts_panel.part(pid)["target"]["component"] != was
-        now = win.parts_panel.part(pid)["target"]["component"]; steps = win.editor.history.states
-        assert win.editor.history.can_undo and len(steps) == n
-        assert all(p["target"]["component"] == now for s in steps for p in s["shots"] if p["id"] == pid)
-    assert changed and not errs, errs
+        assert win.parts_panel.part(pid)["target"]["component"] == first; steps = win.editor.history.states
+        assert abs(middle_x() - (n - 1 - x if "x" in axes else x)) < 1.5
+        assert win.editor.history.can_undo and len(steps) == n_steps
+        assert all(p["target"]["component"] == first for s in steps for p in s["shots"] if p["id"] == pid)
+    assert not errs, errs
 
 
 def test_the_flip_stays_with_the_movie(window, demo):

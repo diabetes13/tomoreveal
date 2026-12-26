@@ -450,7 +450,7 @@ class Studio:
             parts = []
             for s in use:
                 if self.flip or self.bin > 1 or self.stretch:  # not shown as stored: a copy of the source's settings (statistics of its own)
-                    parts.append(dict(s, arr=self._flipped(s["arr"], smooth=s["kind"] == "scores"), _stats=None, **({} if s["kind"] in ("labels", "scores") else {"kind": "labels"})))
+                    parts.append(self._as_shown(s))
                 else:
                     parts.append(s if s["kind"] in ("labels", "scores") else dict(s, kind="labels"))
             parts += mparts
@@ -467,6 +467,19 @@ class Studio:
         if make_renderer:
             self.ensure_renderer()
         return self.info()
+
+    def _as_shown(self, s):
+        scores = s["kind"] == "scores"
+        return dict(s, arr=self._flipped(s["arr"], smooth=scores), in_file=(s["arr"], self.bin), _stats=None, kind="scores" if scores else "labels")
+
+    def parts_of(self, keys, log=print):
+        """(source, its part for a Dataset, the shown grid) of these sources, also of those that are switched off."""
+        for s in self.seg_sources:
+            if s["key"] in keys:
+                t = dict(s, enabled=True); ref = self._tomo_native or next((q["native"] for q in self.seg_sources if q["enabled"]), s["native"])
+                self._place(t, ref, "the tomogram", self._load_tomogram(log), log)
+                if t["usable"]:
+                    yield s, self._as_shown(t), self._shown(ref)
 
     @_atomic
     def set_models(self, models, vox=None, log=print, make_renderer=True):
@@ -612,7 +625,9 @@ class Studio:
 
     def full_shape(self):
         """The grid as shown at full size ("Open smaller" left out)."""
-        return equal_shape(self._tomo_native, self.stretch) if self._tomo_native else tuple(int(n) * self.bin for n in self.ds.shape)
+        first = next((s["native"] for s in self.seg_sources if s["enabled"] and s["usable"]), None)
+        native = self._tomo_native or first
+        return tuple(equal_shape(native, self.stretch)) if native else tuple(int(n) * self.bin for n in self.ds.shape)
 
     def _flipped(self, arr, average=False, smooth=False):
         """The volume as shown: flipped in the chosen axes (a view: nothing is copied and the files are not changed), and
@@ -658,7 +673,7 @@ class Studio:
             self.ds.params = {key: dict(kw, min_object_voxels=max(1, int(round(kw["min_object_voxels"] * r ** 3))))
                               if kw.get("min_object_voxels") else kw for key, kw in self.ds.params.items()}
         self.bin = b; self.ds._mesh_cache.clear(); self.ds.meshes = {}; self._tomo_loaded = None; self._seg_loaded = None
-        self._drop_renderer()
+        self._stale = True  # the renderer is made again on the window's thread, as after a flip: never here (W-07)
         log("making the volume " + ("full size" if b == 1 else f"1/{b} size") + " and building 3D surfaces ...")
         return self._update(log, make_renderer)
 

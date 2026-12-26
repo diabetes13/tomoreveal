@@ -169,7 +169,13 @@ def test_clear_and_prune_never_follow_a_link(tmp_path):
     other = tmp_path / "my_work" / "results"; other.mkdir(parents=True); (other / "meta.json").write_text("{}")
     os.utime(other / "meta.json", (1, 1))
     root = P.store_dir(str(tmp_path / "chosen")); os.makedirs(root)
-    os.symlink(tmp_path / "my_work", os.path.join(root, "ab"))
+    try:
+        os.symlink(tmp_path / "my_work", os.path.join(root, "ab"))
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        import pytest
+        pytest.skip("this Windows user may not make links")
     os.makedirs(os.path.join(root, "cd")); os.symlink(other, os.path.join(root, "cd", "linked"))
     P.prune(str(tmp_path / "chosen"), limit_gb=0)
     assert other.is_dir()

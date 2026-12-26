@@ -221,9 +221,9 @@ def test_a_flip_closes_the_renderer_on_the_window_thread_and_nothing_draws_meanw
     real_close, real_draw = Renderer.close, Renderer.draw
     monkeypatch.setattr(Renderer, "close", lambda self: closed.append(threading.current_thread() is threading.main_thread()) or real_close(self))
     monkeypatch.setattr(Renderer, "draw", lambda self, *a, **k: draws.append(win.busy) or real_draw(self, *a, **k))
-    for axes in (("x",), ()):
+    for change in (lambda: win.flip_volume(("x",)), lambda: win.flip_volume(()), lambda: win.bin_volume(2)):  # (W-07: half size too)
         queue_thumbnails(win); start_estimate(win, 3)
-        win.flip_volume(axes); wait_for_job(win.worker)
+        change(); wait_for_job(win.worker)
         pump(app, 40)
     assert closed and all(closed), closed  # every close on the window's thread
     assert not any(draws)  # nothing drew while the worker had the data

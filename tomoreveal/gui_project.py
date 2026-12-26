@@ -123,6 +123,7 @@ class ProjectManager(QtC.QObject):
         self.pending = None          # data, resolved, dirty, autosave (restored from) while a project is being loaded
         self.found_then = ()         # the paths of the files found when it was opened
         self.skipped = []            # (entry, what was on in it) of the files skipped when the project was opened
+        self.new_name = None         # the file name to offer when the project must not be saved over its own file
         self.kept = None             # state, spec, info: the project as last shown, while a job runs or nothing can be shown
         self.closed = False          # after a clean exit nothing is autosaved any more
         self.autosave = pj.Autosave(f"{os.getpid()}_{id(self) % 100000}")
@@ -276,8 +277,7 @@ class ProjectManager(QtC.QObject):
     def forget(self):
         """No project: what the window shows next is a new one."""
         self.path, self.extra, self.saved_core, self.pending, self.kept, self.disk = None, {}, None, None, None, None
-        self.skipped = []
-        self.refresh()
+        self.skipped = []; self.new_name = None; self.refresh()
 
     def mark_saved(self):
         if self.pending is not None:
@@ -424,6 +424,7 @@ class ProjectManager(QtC.QObject):
             w = w.parentWidget()
         if w is not None:
             w.interpretText()
+        self.win.threshold.settle()  # (so does a threshold slider that does not rest yet)
 
     def confirm_discard(self, what):
         """True when it is fine to drop the current work (saved, or the user chose)."""
@@ -470,14 +471,14 @@ class ProjectManager(QtC.QObject):
         self.take_typing()
         if not self.loaded:
             return False
-        name = (self.win.name_le.text().strip() or "project").removesuffix("_reveal") + pj.EXT
+        name = self.new_name or (self.win.name_le.text().strip() or "project").removesuffix("_reveal") + pj.EXT
         p, _ = QtW.QFileDialog.getSaveFileName(self.win, "Save project", os.path.join(self.default_folder(), name),
                                                f"TomoReveal projects (*{pj.EXT})")
         p = with_ending(self.win, p, pj.EXT)
         return self.save_to(p) if p else False
 
     def save_to(self, path):
-        path = os.path.abspath(path)
+        path = os.path.abspath(path); self.win.threshold.settle()
         if self.pending is not None and self.win.spec is not None:  # (2026-12-24: a project still being opened: what the window shows is not it yet)
             self.win.say("The project is still being opened, so it can't be saved yet. Open it again if this stays.", "err"); return False
         try:
@@ -487,7 +488,8 @@ class ProjectManager(QtC.QObject):
         except Exception as exc:  # 2026-12-24: never without a word
             traceback.print_exc()
             self.win.say(f"The project could not be saved ({type(exc).__name__}: {exc}). The details are in the log (Help ▸ Show log folder).", "err"); return False
-        self.path, self.disk = path, pj.content_mark(path); self.win.settings.setValue("project_dir", os.path.dirname(path)); self._add_recent(path)
+        self.path, self.disk, self.new_name = path, pj.content_mark(path), None
+        self.win.settings.setValue("project_dir", os.path.dirname(path)); self._add_recent(path)
         self.mark_saved(); self.win.say(f"Saved {os.path.basename(path)}.", "ok")
         return True
 
@@ -568,6 +570,7 @@ class ProjectManager(QtC.QObject):
             w.say("None of the project's data files could be used." if resolved else "The project has no data files.", "err")
             return False
         w.unload()
+        self.new_name = None
         xray = bool(data.pop(pj.XRAY_NOTE, False))  # PLAN-looks 1: said once the project is shown
         self.path, self.extra = path, {k: v for k, v in data.items() if k not in known}
         self.pending = SimpleNamespace(data=data, resolved=resolved, dirty=dirty, autosave=autosave, xray=xray, note=note)
@@ -620,6 +623,10 @@ class ProjectManager(QtC.QObject):
             pj.discard_autosave(p.autosave)
         name = os.path.basename(self.path) if self.path else "the project"
         msg = p.note or f"Opened {name}." if not p.dirty or p.note else "Your work was restored. Save it to keep it."
+        lost = data.pop(pj.LOST_OBJECTS, None)
+        if lost:  # (Save must not replace the only file that still has these objects)
+            old = os.path.splitext(name)[0]; self.new_name = f"{old} without {', '.join(lost)}{pj.EXT}"
+            self.path = self.saved_core = self.disk = None; self.refresh()
         if self._skipped:
             msg += f" Left out: {', '.join(self._skipped)}."
         if p.xray:  # not red: nothing failed
@@ -627,6 +634,10 @@ class ProjectManager(QtC.QObject):
                   None, ("Open Look", lambda: w.show_step(w.STEP_LOOK)))
         else:
             w.say(msg, "ok")
+        if lost:
+            w.working.add(f"An older version of TomoReveal made this project, and its single objects in {' and '.join(lost)} can't be found "
+                          f"without the file{'s' if len(lost) > 1 else ''}. Your old project is not changed. To get these objects back, "
+                          f"open it again when the file{'s are' if len(lost) > 1 else ' is'} there.")
         self.offer_smoother_paths()
 
     def offer_smoother_paths(self):

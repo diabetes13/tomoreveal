@@ -2,7 +2,7 @@
 calls `add`) and the part's own row, Depth behind the cut. The cut itself is in the Cuts list (Movie step), where it can
 be moved, tilted, or set to sweep through the volume during the part."""
 from . import section as sec
-from .gui_look import _slider
+from .gui_look import _setv, _slider
 
 
 def add(editor, after=None):
@@ -25,11 +25,13 @@ def section_rows(panel, pid, p, form):
 
     def put(v):
         part = panel.part(pid)
-        if part is None or w.editor.is_locked(pid):
+        if part is None:
             return
+        if any(w.editor.is_locked(p["id"]) for p in sec.sharing(w.spec, part) or [part]):
+            _setv(row, sec.depth_of(part)); return  # (the halves of a split one share the cut: a locked half would change too)
         sec.set_depth(w.spec, part, float(v)); w.schedule(0)
     row = _slider(2, 200, lambda v: f"{v}", put)  # (the unit is in the row's name: "voxels" did not fit the box)
-    row.s.setValue(int(round(sec.depth_of(p))))
+    _setv(row, sec.depth_of(p))
     tip = ("Depth behind the cut: how far behind the cut the structures show, fading into the background; nothing "
            "further shows. The cut itself is in the Cuts list")
     for x in (row, row.s):

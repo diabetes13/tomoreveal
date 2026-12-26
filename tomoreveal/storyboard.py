@@ -20,6 +20,7 @@ from .parts import (  # most of them are used from here by other modules and tes
     others_of, part_name, part_region, set_others_choice, shot_tomogram, slice_axis, slice_crop, slice_region, target_items, text_block, tomogram_setting)
 from .parts import plane_range, slice_angle  # (after PLAN-3.7: slides along any angle)
 from .parts import carried_frames  # (split parts)
+from .flights import auto_flight_seconds, calm_flight_seconds
 from .parts import span_u, step_camera, step_of  # noqa: F401 (2026-12-17 Steps)
 from .paths import PathPending, path_poses
 from .transitions import ease_curve, lerp_camera, same_camera_pose, smooth01, transition_of, with_end_ease
@@ -299,32 +300,6 @@ def part_visibility(spec, frames, fps):
             f["swq"] = sharp[i]
 
 
-FLIGHT_PER_DEGREE = 0.7 / 90  # 3.6 auto_flight: seconds added per degree the camera turns (90° -> about 1.2 s)
-FLIGHT_MAX = 2.0
-
-
-def auto_flight_seconds(a, b):
-    """Seconds of the automatic flight between two poses (3.6): longer when the camera turns more."""
-    d_az = abs(((b["az"] - a["az"] + 180.0) % 360.0) - 180.0); d_t = abs(b["tilt"] - a["tilt"])
-    return min(FLIGHT_MAX, OTHER_TRANSITION + FLIGHT_PER_DEGREE * math.hypot(d_az, d_t))
-
-
-CALM_DEG_PER_S = 40.0  # 3.6 path flights: with the gentle ease (peak 1.5 x the mean) this keeps a turn under 2° per frame
-CALM_MAX = 4.0
-
-
-def calm_flight_seconds(fr, a, b, diag):
-    """Seconds of the automatic flight into or out of a camera path (3.6, R9): long enough that the view turns less
-    than 2° per frame at 30 fps and the camera does not dash across the volume (at most CALM_MAX)."""
-    from .camera import pose_camera
-    pa, fa, _, _, _ = pose_camera(fr, a); pb, fb, _, _, _ = pose_camera(fr, b)
-    da, db = fa - pa, fb - pb
-    cosang = float(da @ db) / max(1e-9, float(np.linalg.norm(da) * np.linalg.norm(db)))
-    deg = math.degrees(math.acos(min(1.0, max(-1.0, cosang))))
-    move = float(np.linalg.norm(pb - pa)) / max(1e-6, diag)
-    return min(CALM_MAX, OTHER_TRANSITION + max(deg / CALM_DEG_PER_S, 1.5 * move))
-
-
 def with_start_ease(fn, part):
     """A part's own motion starting gently (3.6 "ease_start"): speed 0 at its first frame; unchanged without it."""
     how = (part or {}).get("ease_start", "sudden")
@@ -476,6 +451,15 @@ def build_plan(spec, ds):
     rown = [None]  # whose depth range the frames show now (a part id, or OVERVIEW); see "rng" in emit and depth_ranges
     split = dict(span=None, cont=False, on=False, piece=False)  # PLAN-3.7 Phase 7: the stretch of its original a split part plays (see docs/dev/split.md)
     begun = {}  # per original part: where it began (the slice, a slide's range), for its later pieces
+
+    def pace():
+        """The speed of the group the current part is in: the lengths the app chooses itself follow it too (E-11)."""
+        return speeds.get(cur["id"], 1.0)
+
+    def flight_seconds(part, own=None):
+        """The length of the flight into a part: its own setting (already at its group's speed), else the usual one."""
+        t = part.get("transition")
+        return float(t) if t is not None else (own or (CLOSEUP_TRANSITION if st["e"] > 0 else OTHER_TRANSITION)) / pace()
 
     def owner():
         """Whose depth range a part shows: a piece of a split part shows its original's."""
@@ -629,7 +613,7 @@ def build_plan(spec, ds):
         tr = tr or transition_of({})
         p0, k0, e0, s0 = pose[0], st["k"], st["e"], st["slice"]
         if calm_out[0] and part.get("transition") is None:  # 3.6: out of a camera path, calmly (R9)
-            seconds = max(seconds, calm_flight_seconds(fr, p0, p1, diag))
+            seconds = max(seconds, calm_flight_seconds(fr, p0, p1, diag) / pace())
         calm_out[0] = False
         n = round(fps * max(0.0, seconds))
         m1 = round(fps * tr["overlap_prev"]); m2 = min(round(fps * tr["overlap_next"]), n, max(0, nn - 1)) if nxt else 0
@@ -696,7 +680,7 @@ def build_plan(spec, ds):
         before = (st["reveal"], st["cut"])
         rv = {"none": dict(reveal=False, cut=None), "above": dict(reveal=True, cut=None), "all": dict(reveal=True, cut="all")}.get(
             show, dict(reveal=st["reveal"], cut="all" if st["reveal"] else None))
-        t = part.get("transition"); back = st["e"] > 0; t = (CLOSEUP_TRANSITION if back else OTHER_TRANSITION) if t is None else float(t)
+        back = st["e"] > 0; t = flight_seconds(part)
         A = overlap(tr, t); start_fade(part)
         if nrm is not None:
             an = [round(float(v), 6) for v in nrm]
@@ -760,7 +744,7 @@ def build_plan(spec, ds):
             if split["cont"] and "ab" in org:
                 a, b = org["ab"]
             org.setdefault("ab", (a, b))
-            t = part.get("transition"); back = st["e"] > 0; t = (CLOSEUP_TRANSITION if back else OTHER_TRANSITION) if t is None else float(t)
+            back = st["e"] > 0; t = flight_seconds(part)
             A = overlap(tr, t); start_fade(part)
             slide = (lambda u, a=a, b=b: dict(k=a + int(round(u * (b - a)))))
             pb = _pause_frames(fps, part.get("pause_before"))
@@ -789,7 +773,7 @@ def build_plan(spec, ds):
                 emit(pa, lambda u: {}, "pause")
         elif typ == "overview":
             vw = part.get("view") or None; k1 = st["k"]  # (the slice the part before ends on)
-            t = part.get("transition"); t = (CLOSEUP_TRANSITION if st["e"] > 0 else OTHER_TRANSITION) if t is None else float(t)
+            t = flight_seconds(part)
             back = st["e"] > 0
             auto_t = part.get("transition") is None and part.get("auto_flight") and not back
             mv, new = moves.move_of(part), moves.is_new(part)  # Phase 9: a camera move (older parts: their own keys, as before)
@@ -838,7 +822,7 @@ def build_plan(spec, ds):
             main_w = with_end_ease(main, ep)
             first = main_w(own_u(0, n))["pose"] if own_u(0, n) > 0 and n > 1 else start_pose
             if auto_t:  # 3.6: a larger turn gets a longer flight (it was always 0.5 s)
-                t = auto_flight_seconds(pose[0], first)
+                t = auto_flight_seconds(pose[0], first) / pace()
             A = overlap(tr, t); start_fade(part)  # (once the flight's length is known)
             need_structures()
             skip = go_to(first, k1, t, slice_to=ramp["s1"] if back else None, tr=tr,
@@ -861,7 +845,7 @@ def build_plan(spec, ds):
                                             if all(key in gone for key, _ in target_items(tgt)) else
                                             "structure switched off in the Structures step")
                 continue
-            t = part.get("transition"); t = CLOSEUP_TRANSITION if t is None else float(t)
+            t = flight_seconds(part, CLOSEUP_TRANSITION)
             nt = round(fps * max(0.0, t)); k0 = org.get("k0", st["k"]) if split["cont"] else st["k"]; org.setdefault("k0", k0)
             A = overlap(tr, t) if tr["kind"] == "flight" else []  # (a close-up flown into goes on from the rewound slice)
             start_fade(part)
@@ -1016,7 +1000,7 @@ def build_plan(spec, ds):
         elif typ == "hold":
             vw = part.get("view") or None; A = []
             if vw:  # a view of its own (3.5): the camera flies there first
-                t = part.get("transition"); t = (CLOSEUP_TRANSITION if st["e"] > 0 else OTHER_TRANSITION) if t is None else float(t)
+                t = flight_seconds(part)
                 k1 = st["k"]; A = overlap(tr, t)
             start_fade(part)
             if vw:
@@ -1036,9 +1020,9 @@ def build_plan(spec, ds):
             except UserError as exc:
                 problems[part.get("id")] = str(exc)
                 continue
-            t = part.get("transition"); t = (CLOSEUP_TRANSITION if st["e"] > 0 else OTHER_TRANSITION) if t is None else float(t)
+            t = flight_seconds(part)
             if part.get("auto_flight") and part.get("transition") is None:  # 3.6: calm flight into the path (R9)
-                t = max(t, calm_flight_seconds(fr, pose[0], poses[0], diag))
+                t = max(t, calm_flight_seconds(fr, pose[0], poses[0], diag) / pace())
             k1 = st["k"]; A = overlap(tr, t); start_fade(part)
             need_structures()
             m = len(poses)

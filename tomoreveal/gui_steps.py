@@ -30,6 +30,10 @@ def next_step(win, pid=None):
         return None
     from .gui_turn import framer
     step = parts.new_step(parts.carried(win.spec["shots"], base), parts.camera_json(framer(win), fs[-1]["pose"]))
+    from . import cuts as cm
+    from .part_copies import came_from
+    ds = win.st.ds  # (S-3: the cuts that are on, standing where they are on the last picture)
+    came_from(win.spec, base, [step], "step", {c["id"]: c for c in cm.active(win.spec, fs[-1], ds.shape, cm.reach_of(win.spec, ds, fs[-1]))})
     ed.insert(step, pid)
     show_main(win, step["id"])
     n = [p["id"] for p in win.spec["shots"]].index(step["id"]) + 1

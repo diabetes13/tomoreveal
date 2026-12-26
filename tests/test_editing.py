@@ -10,6 +10,7 @@ from PySide6 import QtTest, QtWidgets  # noqa: E402
 
 import tomoreveal as tr  # noqa: E402
 from tomoreveal import storyboard as sb  # noqa: E402
+from waiting import wait_for_job
 
 
 @pytest.fixture
@@ -18,7 +19,7 @@ def window(tmp_path, demo, needs_3d):
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     win.resize(1400, 900)
     errors = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errors.append(v)
-    loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
     pump(app)
     assert win.st.ren is not None, "the 3D renderer did not start after loading"
     refresh(app, win)

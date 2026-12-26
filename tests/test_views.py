@@ -7,6 +7,7 @@ import pytest
 
 import tomoreveal as tr
 from tomoreveal import storyboard as sb
+from waiting import wait_for_job
 
 
 @pytest.fixture(scope="module")
@@ -53,7 +54,7 @@ def window(tmp_path, demo, needs_3d):
     from tomoreveal.gui import build_gui
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     errors = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errors.append(v)
-    loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
     for _ in range(30):
         app.processEvents()
     assert win.st.ren is not None, "the 3D renderer did not start after loading"

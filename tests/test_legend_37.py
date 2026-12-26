@@ -7,6 +7,7 @@ from tomoreveal import look as lk
 from tomoreveal import storyboard as sb
 from tomoreveal.overlays import set_item
 from tomoreveal.render import Renderer
+from waiting import wait_for_job
 
 SIZE = (640, 360)
 
@@ -50,7 +51,7 @@ def test_new_projects_close_the_gap_and_the_setting_changes_it(tmp_path, demo, n
     from tomoreveal.gui import build_gui
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     try:
-        loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+        win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
         for _ in range(30):
             app.processEvents()
         assert win.spec["overlays"]["legend"]["empty_rows"] == "close"

@@ -8,6 +8,7 @@ import tomoreveal as tr
 from tomoreveal import project as pj
 from tomoreveal import storyboard as sb
 from tomoreveal import edits
+from waiting import wait_for_job
 
 
 def with_cards(ds):
@@ -142,7 +143,7 @@ def test_window_adds_cards(tmp_path, demo):
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     errs = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errs.append(v)
     try:
-        loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+        win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
         for _ in range(40):
             app.processEvents()
         if win.st.ren is None:

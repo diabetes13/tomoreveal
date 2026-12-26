@@ -7,6 +7,7 @@ import pytest
 
 QtCore = pytest.importorskip("PySide6.QtCore")
 from PySide6 import QtTest  # noqa: E402
+from waiting import wait_for_job
 
 
 @pytest.fixture
@@ -15,7 +16,7 @@ def window(tmp_path, demo, needs_3d):
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     win.resize(1200, 800)
     errors = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errors.append(v)
-    loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
     for _ in range(30):
         app.processEvents()
     assert win.st.ren is not None, "the 3D renderer did not start after loading"
@@ -106,9 +107,7 @@ def test_nothing_draws_while_files_are_loading(window, demo, monkeypatch):
         assert not win.timeline.isEnabled() and not win.play_btn.isEnabled() and not win.explore.page.isEnabled()
     finally:
         go.set()
-        loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit)
-        if win.worker.isRunning():
-            loop.exec()
+        wait_for_job(win.worker)
         run_for(app, 0.2)
     assert win.timeline.isEnabled() and win.explore.page.isEnabled() and not errors, errors
 

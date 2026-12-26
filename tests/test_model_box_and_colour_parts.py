@@ -8,12 +8,13 @@ from tomoreveal import models as M
 from tomoreveal import storyboard as sb
 from test_models import pdb  # noqa: F401 (fixture)
 from test_tidy_panels import pump, window  # noqa: F401 (fixture)
+from waiting import wait_for_job
 
 
 def _wait(app, win):
     from PySide6 import QtCore
     if win.worker is not None and win.worker.isRunning():
-        loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit); loop.exec()
+        wait_for_job(win.worker)
     pump(app, 30)
 
 

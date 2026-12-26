@@ -11,6 +11,7 @@ import tomoreveal as tr
 from tomoreveal import methods, models as M, project as pj
 from tomoreveal import storyboard as sb
 from test_tidy_panels import pump, window  # noqa: F401 (fixture)
+from waiting import wait_for_job
 
 pytest.importorskip("gemmi")
 
@@ -206,7 +207,7 @@ def test_adding_and_placing_in_the_window(window, pdb, monkeypatch):
 
     def wait():
         if win.worker is not None and win.worker.isRunning():
-            loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit); loop.exec()
+            wait_for_job(win.worker)
         pump(app, 30)
     win.models_box.add_btn.click(); wait()
     m = M.models_of(win.spec)[0]; key = M.key_of(m)

@@ -8,6 +8,7 @@ import pytest
 from PySide6 import QtCore, QtGui, QtTest
 
 from test_tidy_panels import pump, window  # noqa: F401 (fixture)
+from waiting import wait_for_job
 
 
 def test_empty_stage_then_the_movie_and_a_message_with_play(tmp_path, demo):
@@ -20,7 +21,7 @@ def test_empty_stage_then_the_movie_and_a_message_with_play(tmp_path, demo):
         assert all(b.badge is None for b in win.steps.buttons)
         win.empty.set_drop(True); assert win.empty.head.text() == "Drop to load"
         win.empty.set_drop(False); assert win.empty.head.text().startswith("Drop your tomogram")
-        loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+        win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
         pump(app, 40)
         if win.st.ren is None:
             pytest.skip("3D rendering is not available here")

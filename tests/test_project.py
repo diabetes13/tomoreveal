@@ -11,6 +11,7 @@ import pytest
 import tomoreveal as tr
 from tomoreveal import project as pj
 from tomoreveal.common import UserError
+from waiting import wait_for_job
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -149,7 +150,7 @@ def wait(app, win, start=None):
     if start:
         start()
     if win.worker is not None and win.worker.isRunning():
-        loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit); loop.exec()
+        wait_for_job(win.worker)
     for _ in range(40):
         app.processEvents()
 

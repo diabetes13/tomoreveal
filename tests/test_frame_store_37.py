@@ -12,6 +12,7 @@ import pytest
 import tomoreveal as tr
 from tomoreveal import storyboard as sb
 from tomoreveal.gui_framestore import FrameStore, frame_key
+from waiting import wait_for_job
 
 FAKE = SimpleNamespace(preview_part=None, hide_overlay=None, text_ref_h=None)
 
@@ -112,7 +113,7 @@ def win(tmp_path, demo, needs_3d, monkeypatch):
     from tomoreveal.gui import build_gui
     app, w = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     errs = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errs.append(v)
-    loop = QtCore.QEventLoop(); w.load(paths=[demo["tomogram"], demo["labels"]]); w.worker.finished.connect(loop.quit); loop.exec()
+    w.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(w.worker)
     for _ in range(30):
         app.processEvents()
     w.req = {"frame": 0}; w.do_preview()  # soft shadows are worked out in the background first (4.5b)

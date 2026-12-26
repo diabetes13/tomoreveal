@@ -5,6 +5,7 @@ import sys
 import pytest
 
 from tomoreveal import storyboard as sb
+from waiting import wait_for_job
 
 
 def test_new_overviews_are_still_but_the_default_movie_keeps_its_rock():
@@ -19,7 +20,7 @@ def window(tmp_path, demo, needs_3d):
     from tomoreveal.gui import build_gui
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True)); win.resize(1400, 900)
     errs = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errs.append(v)
-    loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+    win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
     for _ in range(30):
         app.processEvents()
     yield app, win, errs

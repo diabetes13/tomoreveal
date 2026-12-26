@@ -8,6 +8,7 @@ import pytest
 
 import tomoreveal as tr
 from tomoreveal import overlays as ov
+from waiting import wait_for_job, until
 
 
 def overview(st, spec, i=0):
@@ -118,7 +119,7 @@ def wait(app, win, start=None):
     if start:
         start()
     if win.worker is not None and win.worker.isRunning():
-        loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit); loop.exec()
+        wait_for_job(win.worker)
     for _ in range(40):
         app.processEvents()
 
@@ -151,11 +152,8 @@ def test_wrong_voxel_size_warns_and_can_be_typed(window, demo, tmp_path):
 def activate(app, win):
     """Typing tests need the window active, also off-screen."""
     win.show(); win.activateWindow(); win.windowHandle().requestActivate()
-    for _ in range(200):
-        app.processEvents()
-        if win.isActiveWindow():
-            return
-    pytest.skip("the window could not be made active here")
+    if not until(app, win.isActiveWindow, 5):
+        pytest.skip("the window could not be made active here")
 
 
 def test_voxel_size_can_be_typed_key_by_key(window, demo, tmp_path, monkeypatch):

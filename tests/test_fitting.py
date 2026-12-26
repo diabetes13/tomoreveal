@@ -7,6 +7,7 @@ from scipy import ndimage
 import tomoreveal as tr
 from tomoreveal import fitting as F, models as M, orient
 from test_models import write_pdb
+from waiting import wait_for_job
 
 
 @pytest.fixture
@@ -80,7 +81,7 @@ def test_add_click_fit_choose_and_undo_in_the_window(window, pdb, monkeypatch):
     def wait():
         for _ in range(400):
             if win.worker is not None and win.worker.isRunning():
-                loop = QtCore.QEventLoop(); win.worker.finished.connect(loop.quit); loop.exec()
+                wait_for_job(win.worker)
             t = getattr(win, "_fit_thread", None)
             if t is not None:
                 t.join(); pump(app, 5); continue

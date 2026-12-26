@@ -11,6 +11,7 @@ import tomoreveal as tr
 from tomoreveal import encode
 from tomoreveal.estimate import Estimator
 from test_movie_output import window  # noqa: F401 (fixture)
+from waiting import wait_for_job
 
 
 def short_spec(ds, seconds=0.5, size=(320, 180), fps=10, **out):
@@ -107,7 +108,7 @@ def test_estimate_in_the_window_stops_when_settings_change(tmp_path, demo):
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     errs = []; old = sys.excepthook; sys.excepthook = lambda t, v, tb: errs.append(v)
     try:
-        loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+        win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
         for _ in range(40):
             app.processEvents()
         if win.st.ren is None:

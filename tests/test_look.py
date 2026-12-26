@@ -5,6 +5,7 @@ import pytest
 import tomoreveal as tr
 from tomoreveal import look as lk
 from tomoreveal.volumes import load_volume
+from waiting import wait_for_job
 
 
 def overview(st, spec):
@@ -136,7 +137,7 @@ def test_window_offers_the_settings(tmp_path, demo):
     from tomoreveal.gui import build_gui
     app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
     try:
-        loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+        win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
         for _ in range(60):
             app.processEvents()
         if win.st.ren is None:
@@ -175,7 +176,7 @@ def test_a_shadow_test_that_ends_after_its_window_never_reaches_it(tmp_path, dem
         monkeypatch.setattr(shadows, "real_shadows_available", lambda headless: (headless or (inside.set(), go.wait(20))) and (False, "test"))
         app, win = build_gui(argparse.Namespace(files=[], outdir=str(tmp_path), headless=True))
         monkeypatch.setattr(sys, "excepthook", lambda t, v, tb: errs.append(v))  # (after build_gui, which sets its own)
-        loop = QtCore.QEventLoop(); win.load(paths=[demo["tomogram"], demo["labels"]]); win.worker.finished.connect(loop.quit); loop.exec()
+        win.load(paths=[demo["tomogram"], demo["labels"]]); wait_for_job(win.worker)
         for _ in range(30):
             app.processEvents()
         assert win.spec is not None  # (the answer is shown in the Look settings only when something is loaded)

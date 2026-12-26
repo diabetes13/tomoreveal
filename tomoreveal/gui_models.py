@@ -7,7 +7,7 @@ import os
 import numpy as np
 from PySide6 import QtCore as QtC, QtWidgets as QtW
 
-from . import edits
+from . import edits, model_flips
 from . import models as M
 from .gui_icons import set_icon
 from .gui_widgets import when_set, when_slid, swatch_css
@@ -227,8 +227,7 @@ def sync(win):
         if said:
             QtC.QTimer.singleShot(0, win, lambda: win.say(said, "ok"))
         notes = [f"{(M.find(win.spec, mid) or {}).get('name', 'a model')}: {why}" for mid, why in win.st.model_notes.items()]
-        mirrored, win._mirrored = getattr(win, "_mirrored", None), None  # (25 Dec 2026: after a flip; this job ends later)
-        return " ".join(t for t in ("Model not shown: " + "; ".join(notes) + "." if notes else "", mirrored) if t)
+        return "Model not shown: " + "; ".join(notes) + "." if notes else ""
     win.run_job(lambda log: st.set_models(models, vox, log=log, make_renderer=False), "Placing the model ...", then,
                 back=lambda: _called_off(win, pending))
 
@@ -764,10 +763,9 @@ def fit_rows(win, form, mid, place):
     fits = fit.get("fits") or []; ch = int(fit.get("chosen", 0) or 0)
     txt = f"Fitted into {fit.get('name') or 'the object'}" + (f": {score_words(fits[ch], fit.get('near'))}."
                                                              if ch < len(fits) else ".")
-    if fit.get("note"):
-        txt += " " + fit["note"]
-    if fit.get("moved"):
-        txt += " Moved by hand since."
+    txt += (f" {fit['note']}" if fit.get("note") else "") + (" Moved by hand since." if fit.get("moved") else "")
+    if place.get("mirror"):  # (P-16: the volume was flipped since)
+        txt = model_flips.mirrored_note((M.find(win.spec, mid) or {}).get("name") or "the model")
     info = QtW.QLabel(txt); info.setWordWrap(True); info.setStyleSheet("color: palette(placeholder-text)")
     form.addRow("", info)
 

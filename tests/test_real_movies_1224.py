@@ -175,7 +175,7 @@ def test_the_methods_say_a_model_was_fitted_and_how_it_was_drawn_close_up():
     assert "fitted into one object of Flagella" in s and "61 % of the model lies inside it" in s and "by hand" not in s
     assert "from close up as a cartoon (ribbons)" in s
     fit["moved"] = True; assert "then moved by hand" in methods._model_words(spec, ds)[0]
-    m["place"].pop("fit"); assert "placed by hand" in methods._model_words(spec, ds)[0]
+    m["place"].pop("fit"); assert methods._model_words(spec, ds)[0].endswith(", placed.")  # (how is not known: no mark of a fit)
 
 
 def test_a_leaving_legend_row_is_gone_before_the_next_one_slides_up(studio, monkeypatch):

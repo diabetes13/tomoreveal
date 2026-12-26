@@ -59,6 +59,7 @@ def open_project(path, folders=(), headless=True, log=print):
     """(Studio, spec, data) of a saved project, loaded as the window opens it. Files that can't be found or have changed
     stop it with a plain message (the window asks; here nothing can be asked)."""
     from . import project as pj
+    from .map_axes import turned_note
     from .storyboard import default_spec, merge_settings
     from .studio import Studio
     data = pj.read_project(path)
@@ -76,6 +77,8 @@ def open_project(path, folders=(), headless=True, log=print):
     st = Studio(headless=headless)
     pj.load_into(st, data, res, log=log)
     sp = pj.project_spec(data, res)
+    if data.get(pj.TURNED_MAPS):
+        log(turned_note(data.pop(pj.TURNED_MAPS)))
     if not sp:
         raise UserError(f"{os.path.basename(path)} has no movie settings.")
     spec = merge_settings(sp, default_spec(st.ds), same_grid=True)

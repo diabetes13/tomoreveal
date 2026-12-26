@@ -32,9 +32,9 @@ def in_view(win, label):
 def test_5_a_flip_says_that_models_no_longer_fit(window, tmp_path):  # noqa: F811
     app, win, errs = window; path = str(tmp_path / "m.pdb"); write_pdb(path)
     job(app, win, lambda: win.flip_volume(("x",))); assert "mirror" not in win.msg_lbl.text()  # (no model: nothing to say)
-    m = M.new_model(path, "m"); m["place"] = dict(centre=[90.0, 150.0, 20.0], rot=[1.0, 0.0, 0.0, 0.0], on=None); win.spec["models"] = [m]
+    m = M.new_model(path, "m"); m["place"] = dict(centre=[90.0, 150.0, 20.0], rot=[1.0, 0.0, 0.0, 0.0], on=None, fit=dict(fits=[], chosen=0)); win.spec["models"] = [m]
     win.editor.commit(); wait(app, 20, lambda: not win.busy and win.st.models); job(app, win, lambda: win.flip_volume(("x", "y")))
-    wait(app, 20, lambda: not win.busy); wait(app, 0.3, lambda: win.busy); wait(app, 20, lambda: not win.busy); assert "mirror image" in win.msg_lbl.text() and "no longer fit" in win.msg_lbl.text()
+    wait(app, 20, lambda: not win.busy); wait(app, 0.3, lambda: win.busy); wait(app, 20, lambda: not win.busy); assert "mirror image" in win.msg_lbl.text() and "Fit it again" in win.msg_lbl.text()
     win.say(""); job(app, win, lambda: win.flip_volume(())); wait(app, 0.3, lambda: win.busy); wait(app, 20, lambda: not win.busy); assert "mirror" not in win.msg_lbl.text()  # (two at once: only turned)
 
 

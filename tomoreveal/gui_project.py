@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 from PySide6 import QtCore as QtC, QtGui as QtG, QtWidgets as QtW
 
-from . import project as pj
+from . import map_axes, project as pj
 from .common import UserError
 from .encode import in_use, read_partial
 
@@ -557,7 +557,7 @@ class ProjectManager(QtC.QObject):
             return False
         try:  # 2026-12-24: settings that can't be used are found out before what is open goes
             from .parts import migrate_spec
-            migrate_spec(pj.project_spec(data, []) or {})
+            migrate_spec(pj.project_spec(dict(data), []) or {})  # (a copy: what it notes is said once the project is shown)
         except Exception as exc:
             if not isinstance(exc, UserError):
                 traceback.print_exc()
@@ -626,7 +626,8 @@ class ProjectManager(QtC.QObject):
             w.req = {"frame": int(ui["playhead_frame"])}
         w.timeline.canvas.pending_view = ui.get("timeline") if isinstance(ui.get("timeline"), dict) else None
         w.schedule(0)
-        self.saved_core = None if (p.dirty or p.xray or self._removed) else self.current_core()  # (X-ray replaced: the file differs)
+        turned = data.pop(pj.TURNED_MAPS, None)  # P-03
+        self.saved_core = None if (p.dirty or p.xray or self._removed or turned) else self.current_core()  # (X-ray replaced: the file differs)
         self.refresh()
         if p.autosave and self.autosave_now():
             pj.discard_autosave(p.autosave)
@@ -645,6 +646,8 @@ class ProjectManager(QtC.QObject):
                   None, ("Open Look", lambda: w.show_step(w.STEP_LOOK)))
         else:
             w.say(msg, "ok")
+        if turned:
+            w.working.add(map_axes.turned_note(turned))
         if lost:
             w.working.add(f"An older version of TomoReveal made this project, and its single objects in {' and '.join(lost)} can't be found "
                           f"without the file{'s' if len(lost) > 1 else ''}. Your old project is not changed. To get these objects back, "

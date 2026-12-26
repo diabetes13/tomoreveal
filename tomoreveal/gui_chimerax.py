@@ -10,6 +10,7 @@ from PySide6 import QtCore as QtC, QtWidgets as QtW
 from . import camera, chimerax as CX, parts, storyboard as sb
 from .common import UserError, short_name
 from .gui_theme import DIM
+from .overlays import voxel_size
 
 PROGRAM = "chimerax/program"  # QSettings: ChimeraX's own file, when it was found by hand
 WATCH_MS = 1500
@@ -193,6 +194,8 @@ def continue_in(win, pid=None):
     ds = win.st.ds; pid = pid or f.get("part"); out = win.spec.get("output") or {}; w, h = out.get("size", [1920, 1080])
     st = win.spec.get("style") or {}; fr = sb.Framer(ds.shape, w / h, float(st.get("fov", 30)), bool(st.get("ortho", False)))
     cam = camera.pose_camera(fr, f["pose"])
+    if voxel_size(win.spec, ds) is None:
+        win.say(CX.NO_VOXEL_SIZE, "err"); return None
     QtW.QApplication.setOverrideCursor(QtC.Qt.WaitCursor)
     try:
         drawn(win, f); shown = structures_in(win, f, cut=True); whole = structures_in(win, f, cut=False)

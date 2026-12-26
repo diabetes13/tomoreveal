@@ -12,7 +12,7 @@ import numpy as np
 
 from .common import UserError, VIEWS, short_name
 from .demo import make_demo
-from . import edits
+from . import edits, model_flips
 from .movie import poster_path
 from .grid_change import follow
 from .paths import missing_paths, work_out
@@ -1199,17 +1199,12 @@ def build_gui(args):
 
         def _flip_settings(self, shape, toggled, axes):
             """After a flip: the points in the settings and in every Undo step move along, so Undo goes on. (An object keeps
-            its number: object_numbers.) Returns a message, or ""."""
+            its number: object_numbers.)"""
             for s in [self.spec, *self.editor.history.states]:
-                flip_spec(s, shape, toggled); s.pop("flip", None)
-                if axes:
-                    s["flip"] = list(axes)
+                flip_spec(s, shape, toggled); s.pop("flip", None); s.update({"flip": list(axes)} if axes else {})
             self._grid_kept = True
-            if len(toggled) % 2 and self.spec.get("models"):  # 25 Dec 2026: a fitted model was left out of its density without a word
-                self._mirrored = ("The volume is now a mirror image of what it was. Models keep their hand, so they no longer fit: "
-                                  "check them, and place them again.")  # (said again after the models are placed: gui_models.sync)
-                return self._mirrored
-            return ""
+            for text in model_flips.mirrored_notes(self.spec, toggled):
+                self.working.add(text)
 
         def bin_volume(self, b):
             """Open smaller (Data step, 3.6): show everything at full, half or quarter size. The settings' points, slice
@@ -1293,8 +1288,6 @@ def build_gui(args):
                 traceback.print_exc(); self.set_busy(False); self.say(f"Could not start the 3D renderer: {exc}", "err"); return
             self.set_busy(False); self.threshold.home = {}; kept, self._grid_kept = getattr(self, "_grid_kept", False), False
             self.apply_info(info, grid_kept=kept)
-            if not self.busy:
-                self._mirrored = None  # (no model was placed again)
             if problem:
                 self.say(problem, "err")
             self._objects_gone(); self.settled()

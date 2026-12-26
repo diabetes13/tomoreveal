@@ -209,10 +209,10 @@ def _surface_words(spec, ds, seen=None):
         for k, name in flats:
             m = ds.meshes.get(k); fd = getattr(m, "field_data", None)
             t = float(fd["thickness"][0]) if fd is not None and "thickness" in fd else None
-            th.append(_num(t * vox / 10.0) if (t is not None and vox) else BLANK)
+            th.append(BLANK if t is None else _num(t * vox / 10.0 if vox else t))
         names = " and ".join(n for _, n in flats)
         nm = th[0] if len(set(th)) == 1 else ", ".join(th)
-        flat = f"{names} {'was' if len(flats) == 1 else 'were'} drawn as flat sheets {nm} nm thick"
+        flat = f"{names} {'was' if len(flats) == 1 else 'were'} drawn as flat sheets {nm} {'nm' if vox or BLANK in th else 'voxels'} thick"
     b = int(spec.get("bin") or 1); how = f" on every {b}{'nd' if b == 2 else 'th'} voxel" if b > 1 else ""
     cuts = [(name, ds.classes[k].get("threshold")) for k, name, _ in shown if ds.classes[k].get("kind") == "score"]
     if cuts:  # 2026-12-24: the threshold decides the surface of a score volume more than anything else
@@ -426,12 +426,42 @@ def _resolution_words(spec, m):
     return f"{far:.3g} Å resolution, and at {near:g} Å where seen close up"
 
 
-def _model_words(spec, ds, seen=None):
-    """PLAN-3.7 14: one sentence per model shown: its file, how it was drawn, how it was placed."""
+FORMS = {"surface": "a finer molecular surface", "cartoon": "a cartoon (ribbons)", "sticks": "sticks", "balls": "balls"}
+
+
+def _form_words(spec, m, parts):
+    """The other forms an atomic model takes: close up, and in some parts, or ""."""
     from . import models as M
     from .frame_passes import model_forms_of
     from .model_detail import close_of
+    draw = (m.get("look") or {}).get("draw") or "surface"; close = close_of(m.get("look"), m.get("kind"))[0]
+    own = {model_forms_of(p).get(M.key_of(m)) for p in parts} & set(FORMS) - {draw}
+    out = f", and from close up as {FORMS[close]}" if close in FORMS and close != draw else ""
+    return out + (f", and in some parts as {_and([FORMS[v] for v in sorted(own)])}" if own else "")
+
+
+def _size_words(spec, ds, m, parts):
+    """"not to scale", with how much, for a model enlarged in the movie, in some parts or by the one it follows; or ""."""
+    from . import models as M
+    from .model_steps import movie_place, places_of
+    key = M.key_of(m); lead = M.leader_of(M.models_of(spec), m) or m
+    sc = M.scale_of(movie_place(spec, key, ds.shape) or {}); out = ""
+    if abs(sc - 1.0) > 1e-6:  # 2026-12-16: resized on its box
+        out = f", and shown at {sc:.3g} times its real size (not to scale)"
+    own = sorted({round(M.scale_of(q), 4) for p in parts if (p.get("each") or {}).get(key) != "hide"
+                  for q in [places_of(p).get(M.key_of(lead))] if q is not None and abs(M.scale_of(q) - sc) > 1e-6})
+    if own:
+        out += f", and shown at {' or '.join(f'{v:.3g}' for v in own)} times its real size in some parts"
+        out += "" if own == [1.0] else " (not to scale)"
+    return out
+
+
+def _model_words(spec, ds, seen=None):
+    """PLAN-3.7 14: one sentence per model shown: its file, how it was drawn, how it was placed."""
+    from . import models as M
+    from .model_flips import fitted
     from .parts import class_spec
+    parts = _on(spec)
     shown = {c["key"] for k, c in (getattr(ds, "classes", None) or {}).items()
              if c.get("kind") == "model" and class_spec(spec, ds, k).get("show", True) and (seen is None or c["key"] in seen)}
     out = []
@@ -442,13 +472,7 @@ def _model_words(spec, ds, seen=None):
         if m.get("kind") == "atoms":
             how = {"tube": "a tube through the backbone (Cα atoms)", "balls": "atoms as balls"}.get(
                 lk.get("draw"), f"a molecular surface at {_resolution_words(spec, m)} (the sum of a Gaussian for each atom)")
-            what = f"The atomic model {name} was drawn as {how}"
-            close = close_of(lk, "atoms")[0]
-            if close in FORMS:
-                what += f", and from close up as {FORMS[close]}"
-            own = {model_forms_of(p).get(M.key_of(m)) for p in _on(spec)} & set(FORMS)
-            if own:
-                what += f", and in some parts as {_and([FORMS[v] for v in sorted(own)])}"
+            what = f"The atomic model {name} was drawn as {how}" + _form_words(spec, m, parts)
         elif m.get("kind") == "map":
             c = lk.get("contour")
             what = f"The density map {name} was drawn as a surface at contour level {('%.4g' % c) if c is not None else 'the 96th percentile of its values'}"
@@ -459,18 +483,10 @@ def _model_words(spec, ds, seen=None):
         if isinstance(on, dict) and on.get("structure"):
             sname = ((spec.get("classes") or {}).get(on["structure"]) or {}).get("name") or on["structure"].split("#")[-1]
             where = f", placed by hand standing on the surface of {sname}"
-        elif isinstance((m.get("place") or {}).get("fit"), dict) and m["place"]["fit"].get("fits"):
-            where = _fit_words(spec, m["place"]["fit"])
-        elif m.get("place"):
-            where = ", placed by hand"
-        sc = M.scale_of(m.get("place"))
-        if abs(sc - 1.0) > 1e-6:  # 2026-12-16: resized on its box
-            where += f", and shown at {sc:.3g} times its real size (not to scale)"
-        out.append(what + where + ".")
+        elif m.get("place"):  # (no mark of a fit: how it was placed is not known; a mirror image: the fit no longer holds)
+            fit = fitted(m["place"]); where = _fit_words(spec, fit) if fit else ", placed"
+        out.append(what + where + _size_words(spec, ds, m, parts) + ".")
     return out
-
-
-FORMS = {"cartoon": "a cartoon (ribbons)", "sticks": "sticks", "balls": "balls"}  # an atomic model close up, or in one part
 
 
 def _and(names):
@@ -510,7 +526,7 @@ def _look_words(spec, ds):
 
 FILL_HOW = {"ends": "open shapes closed by straight lines where the segmentation ends",
             "closed": "closed shapes filled in 3D", "slices": "filled holes in each slice",
-            "bridge": "gaps up to {nm} nm bridged", "surrounded": "space mostly surrounded by the structure filled"}
+            "bridge": "gaps up to {nm} bridged", "surrounded": "space mostly surrounded by the structure filled"}
 
 
 def _fill_words(spec, ds):
@@ -554,7 +570,8 @@ def _fill_words(spec, ds):
     if not n:
         rest = [f for f in fl if f not in inside]
         return out + ([f"Empty space was {_fill_shown(rest)} for illustration by hand" + end] if other else [])
-    how = "; ".join(FILL_HOW[m].format(nm=_num(used[m])) for m in F.METHODS if m in used)
+    gap = (lambda v: f"{_num(v)} nm") if _voxel(spec, ds) else (lambda v: f"{_num(v / F._vox_nm(spec, ds))} voxels")
+    how = "; ".join(FILL_HOW[m].format(nm=gap(used[m])) for m in F.METHODS if m in used)
     s = (f"The inside of {n} object{'s' if n != 1 else ''} of {' and '.join(parents)} was {_fill_shown(inside)} for "
          f"illustration ({how})")
     return out + [s + (", and other empty space was filled by hand" if other else "") + end]
